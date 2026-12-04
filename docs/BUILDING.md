@@ -34,6 +34,7 @@ on a native Windows runner to produce a supported MSVC Qt application.
 ## Quick start: local Linux build
 
 Prerequisites:
+- Rust stable toolchain (rustup/cargo) for the ANT+ USB bridge
 - Docker Engine or Docker Desktop with Linux containers enabled
 - Git and Bash (Linux, macOS, WSL2, or Git Bash)
 - Network access to GHCR for the published builder image
@@ -118,13 +119,13 @@ Do not commit the token or put it in shell history.
 ## Windows x64 GUI build
 
 Windows x64 is built natively using:
+- Rust stable (MSVC target) for the ANT+ USB bridge
 - Windows Server 2022
 - Visual Studio 2022 / MSVC x64
 - Qt 6.8.3 desktop kit (`win64_msvc2022_64`) with Qt Connectivity
 - CMake and Ninja/Visual Studio generator
 
-The GitHub Actions workflow installs the Qt kit, configures CMake, compiles
-the GUI, runs `windeployqt` and uploads
+The GitHub Actions workflow tests and builds `antplus-bridge` with the native Rust toolchain, installs the Qt kit, configures CMake, stages the bridge beside the GUI, compiles the GUI, runs `windeployqt` and uploads
 `kinetiqo-trainer-windows-x64.zip`.
 
 The Linux builder image is not used for this target: it is not a Windows
