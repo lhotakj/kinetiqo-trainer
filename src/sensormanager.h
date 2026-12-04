@@ -61,6 +61,7 @@ private:
     void parseCscMeasurement(Peer *peer, const QByteArray &data);
     void parseHeartRate(Peer *peer, const QByteArray &data);
     void publishTelemetry();
+    void clearAntPlusTelemetry();
     void setStatus(const QString &status);
     void handleAntPlusOutput();
     void handleAntPlusMessage(const QJsonObject &message);
@@ -69,6 +70,7 @@ private:
     QList<QBluetoothDeviceInfo> m_devices;
     QList<Peer *> m_peers;
     WorkoutTelemetry m_telemetry;
+    WorkoutTelemetry m_antPlusTelemetry;
     QString m_status = QStringLiteral("No sensors connected");
     QProcess *m_antPlusProcess = nullptr;
     QList<QJsonObject> m_antPlusDevices;

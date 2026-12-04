@@ -215,7 +215,7 @@ jobs:
               export QMAKE="$(command -v qmake6)"
               export LINUXDEPLOY_OUTPUT_VERSION="$KINETIQO_TRAINER_VERSION"
               export LDAI_OUTPUT="kinetiqo-trainer-linux-arm64-$KINETIQO_TRAINER_VERSION.AppImage"
-              .ci-tools/linuxdeploy --appdir AppDir --executable build-arm64/kinetiqo-trainer --desktop-file packaging/kinetiqo-trainer.desktop --icon-file packaging/kinetiqo-trainer.png --plugin qt --output appimage
+              .ci-tools/linuxdeploy --appdir AppDir --executable build-arm64/kinetiqo-trainer --executable build-arm64/antplus-bridge --desktop-file packaging/kinetiqo-trainer.desktop --icon-file packaging/kinetiqo-trainer.png --plugin qt --output appimage
               test -s "$LDAI_OUTPUT"
             '
       - uses: actions/upload-artifact@v4
@@ -277,7 +277,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
           Copy-Item -LiteralPath $exe -Destination (Join-Path $package "kinetiqo-trainer.exe") -Force
           Copy-Item -LiteralPath "build/antplus-bridge.exe" -Destination (Join-Path $package "antplus-bridge.bin") -Force
-          & (Join-Path $package "antplus-bridge.bin") --self-test
+          & "build/antplus-bridge.exe" --self-test
           if ($LASTEXITCODE -ne 0) { throw "ANT+ bridge smoke test failed." }
 
           $expectedFileVersion = "$version.0"
