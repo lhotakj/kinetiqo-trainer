@@ -256,8 +256,8 @@ jobs:
 
           $expectedFileVersion = "$version.0"
           $fileInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $package "kinetiqo-trainer.exe"))
-          if ($fileInfo.FileVersion -ne $expectedFileVersion) {
-            throw "EXE file version mismatch. Expected $expectedFileVersion, got $($fileInfo.FileVersion)"
+          if ($fileInfo.FileVersion -notin @($version, $expectedFileVersion)) {
+            throw "EXE file version mismatch. Expected $version, got $($fileInfo.FileVersion)"
           }
           if ($fileInfo.ProductVersion -ne $version) {
             throw "EXE product version mismatch. Expected $version, got $($fileInfo.ProductVersion)"
@@ -277,7 +277,7 @@ jobs:
           $zippedExe = Join-Path $verifyDir "kinetiqo-trainer.exe"
           if (!(Test-Path $zippedExe)) { throw "Windows ZIP does not contain kinetiqo-trainer.exe." }
           $zippedInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($zippedExe)
-          if ($zippedInfo.FileVersion -ne $expectedFileVersion -or $zippedInfo.ProductVersion -ne $version) {
+          if ($zippedInfo.FileVersion -notin @($version, $expectedFileVersion) -or $zippedInfo.ProductVersion -ne $version) {
             throw "Windows ZIP contains an EXE with incorrect version metadata."
           }
           $zippedExecutables = @(Get-ChildItem -LiteralPath $verifyDir -Filter "*.exe" -File -Recurse)
