@@ -21,6 +21,7 @@ private:
     void openSelectedWorkout();
     void showLibrary();
     void updateExecution(const WorkoutSnapshot &snapshot);
+    void updateSensorReadouts(const WorkoutTelemetry &telemetry);
     Workout m_displayWorkout;
     QWidget *m_workoutChart = nullptr;
     WorkoutRepository m_repository;
@@ -38,6 +39,9 @@ private:
     QLabel *m_cadence = nullptr;
     QLabel *m_heartRate = nullptr;
     QLabel *m_sensorStatus = nullptr;
+    QLabel *m_libraryHeartRate = nullptr;
+    QLabel *m_libraryPower = nullptr;
+    QLabel *m_libraryCadence = nullptr;
     QLabel *m_executionFtpLabel = nullptr;
     QComboBox *m_sensorDevices = nullptr;
     QPushButton *m_startPauseButton = nullptr;
