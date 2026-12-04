@@ -329,15 +329,15 @@ Qt DLL/plugin files; do not distribute the bare executable alone.
 ## Automatic versioning
 
 `version.txt` is the **single source of truth** for the release baseline.
-Keep its value in `MAJOR.MINOR.PATCH` form (for example `0.3.0`). The
+Keep its value in `MAJOR.MINOR.PATCH` form (currently `0.5.3`). The
 patch component in this file is a baseline placeholder; each build resolves
 its own patch/build identifier using the same convention as Cmdiqo.
 
 | Build context | Resolved version | Example |
 |---|---|---|
-| Local build | `MAJOR.MINOR.devel+HEX_TIMESTAMP` | `0.3.devel+6A9C0B2D` |
-| GitHub Actions | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.3.127` |
-| Explicit override | Supplied version | `0.3.5` |
+| Local build | `MAJOR.MINOR.devel+HEX_TIMESTAMP` | `0.5.devel+6A9C0B2D` |
+| GitHub Actions | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.5.127` |
+| Explicit override | Supplied version | `0.5.4` |
 
 The timestamp is the Unix epoch in uppercase hexadecimal, matching
 `development/update_version.py` in Cmdiqo. GitHub Actions uses the workflow
@@ -357,7 +357,7 @@ filenames. If CMake is run directly without the build script or CI, it reads
 the baseline from `version.txt`.
 
 To bump the application baseline, edit **only** `version.txt`, for example
-from `0.3.0` to `0.4.0`. Do not edit the CMake project version separately.
+from `0.5.3` to `0.6.0`. Do not edit the CMake project version separately.
 
 ## Build summary and downloads
 
