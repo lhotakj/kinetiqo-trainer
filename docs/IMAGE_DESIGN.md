@@ -42,9 +42,9 @@ Kinetiqo logo sourced from:
 
 `lhotakj/kinetiqo/src/kinetiqo/web/static/img/kinetiqo_logo.png`
 
-The logo is stored in the application repository as base64 text and embedded
-into the Qt resource system, so the app icon works in both the Windows ZIP and
-Linux AppImages. CI decodes the same source into a PNG for desktop integration.
+The original PNG is committed as `packaging/kinetiqo-trainer.png` and embedded
+directly into the Qt resource system, so the app icon works in both the Windows
+ZIP and Linux AppImages. The same PNG is used for Linux desktop integration.
 
 The Windows package uses `windeployqt` to collect the Qt runtime and plugins
 beside the executable.
