@@ -86,7 +86,7 @@ async fn run(key: [u8; 8]) -> Result<(), String> {
                     emit(json!({"type":"status","text":"ANT+ sensor connected"}));
                     loop {
                         if let Ok(command) = commands_rx.try_recv() {
-                            if command["command"] == "stop" { let _ = session.stop().await; return Ok(()); }
+                            if command["command"] == "stop" { return Ok(()); }
                         }
                         if let Some(event) = session.poll().await {
                             if let SessionEvent::DataReceived { data, .. } = event {
