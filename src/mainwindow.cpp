@@ -357,7 +357,7 @@ void MainWindow::buildUi()
     titleBox->addWidget(m_totalCountdown);
     top->addLayout(titleBox);
     top->addStretch();
-    auto *sensorBadge = new QLabel("LIVE TRAINING", main);
+    auto *sensorBadge = new QLabel("WORKOUT SESSION", main);
     sensorBadge->setStyleSheet(
         "background:#eaf0ff;color:#3456c7;border-radius:12px;"
         "padding:9px 12px;font-size:9pt;font-weight:800;"
