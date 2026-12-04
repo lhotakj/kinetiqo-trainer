@@ -309,7 +309,26 @@ void SensorManager::disconnectAll()
 
 void SensorManager::publishTelemetry()
 {
-    emit telemetryChanged(m_telemetry);
+    WorkoutTelemetry telemetry = m_telemetry;
+    if (m_antPlusTelemetry.powerAvailable) {
+        telemetry.powerWatts = m_antPlusTelemetry.powerWatts;
+        telemetry.powerAvailable = true;
+    }
+    if (m_antPlusTelemetry.cadenceAvailable) {
+        telemetry.cadenceRpm = m_antPlusTelemetry.cadenceRpm;
+        telemetry.cadenceAvailable = true;
+    }
+    if (m_antPlusTelemetry.heartRateAvailable) {
+        telemetry.heartRateBpm = m_antPlusTelemetry.heartRateBpm;
+        telemetry.heartRateAvailable = true;
+    }
+    emit telemetryChanged(telemetry);
+}
+
+void SensorManager::clearAntPlusTelemetry()
+{
+    m_antPlusTelemetry = {};
+    publishTelemetry();
 }
 
 void SensorManager::setStatus(const QString &status)
@@ -387,6 +406,7 @@ void SensorManager::startAntPlusDiscovery()
         handleAntPlusOutput();
         if (m_antPlusProcess) m_antPlusProcess->deleteLater();
         m_antPlusProcess = nullptr;
+        clearAntPlusTelemetry();
     });
     m_antPlusProcess->start(program);
     if (!m_antPlusProcess->waitForStarted(3000)) {
@@ -428,6 +448,7 @@ void SensorManager::stopAntPlus()
         }
     }
     process->deleteLater();
+    clearAntPlusTelemetry();
 }
 
 void SensorManager::handleAntPlusOutput()
@@ -463,20 +484,19 @@ void SensorManager::handleAntPlusMessage(const QJsonObject &message)
     } else if (type == "telemetry") {
         const auto data = message.value("data").toObject();
         if (!data.value("power").isNull()) {
-            m_telemetry.powerWatts = data.value("power").toDouble();
-            m_telemetry.powerAvailable = true;
+            m_antPlusTelemetry.powerWatts = data.value("power").toDouble();
+            m_antPlusTelemetry.powerAvailable = true;
         }
         if (!data.value("cadence").isNull()) {
-            m_telemetry.cadenceRpm = data.value("cadence").toInt();
-            m_telemetry.cadenceAvailable = true;
+            m_antPlusTelemetry.cadenceRpm = data.value("cadence").toInt();
+            m_antPlusTelemetry.cadenceAvailable = true;
         }
         if (!data.value("heartRate").isNull()) {
-            m_telemetry.heartRateBpm = data.value("heartRate").toInt();
-            m_telemetry.heartRateAvailable = true;
+            m_antPlusTelemetry.heartRateBpm = data.value("heartRate").toInt();
+            m_antPlusTelemetry.heartRateAvailable = true;
         }
         publishTelemetry();
     } else if (type == "status" || type == "error") {
         setStatus(message.value("text").toString());
     }
 }
-
