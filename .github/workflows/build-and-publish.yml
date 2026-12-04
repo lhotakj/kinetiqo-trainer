@@ -34,7 +34,7 @@ jobs:
           file: docker/Dockerfile
           platforms: ${{ matrix.platform }}
           push: false
-          tags: kinetiqo-qt6-builder:verify
+          tags: kinetiqo-trainer-builder:verify
           cache-from: type=gha,scope=verify-${{ matrix.platform }}
           cache-to: type=gha,mode=max,scope=verify-${{ matrix.platform }}
 
@@ -59,6 +59,6 @@ jobs:
           file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ghcr.io/${{ github.repository_owner }}/kinetiqo-qt6-builder:ubuntu24.04-qt6
+          tags: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6
           cache-from: type=gha,scope=publish
           cache-to: type=gha,mode=max,scope=publish
