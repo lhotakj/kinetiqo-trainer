@@ -188,10 +188,11 @@ Releases are created from version tags, not from every push to main. This keeps
 continuous CI builds available for testing while making published downloads
 intentional and versioned.
 
-1. Merge the changes intended for a release into `main`.
-2. Choose a new semantic version that has not already been tagged, for example
-   `v0.4.0`.
-3. Create and push the tag from the commit on `main`:
+1. Update `version.txt` to the new release baseline (for example `0.4.0`),
+   commit it, and merge the release-ready changes into `main`.
+2. Choose the matching semantic version tag that has not already been used,
+   for example `v0.4.0`.
+3. Create and push the tag from that commit on `main`:
 
 ```bash
 git checkout main
