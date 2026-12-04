@@ -98,7 +98,7 @@ void SensorManager::connectPeer(const QBluetoothDeviceInfo &info)
     m_peers.append(peer);
     auto *controller = QLowEnergyController::createCentral(info, this);
     peer->controller = controller;
-    connect(controller, &QLowEnergyController::connected, this, [this, peer] {
+    connect(controller, &QLowEnergyController::connected, this, [this, peer, controller] {
         setStatus("Connected to " + peer->info.name() + " — discovering sensor services…");
         controller->discoverServices();
     });
