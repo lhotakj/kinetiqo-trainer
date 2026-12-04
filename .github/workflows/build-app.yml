@@ -15,7 +15,8 @@ permissions:
 
 concurrency:
   group: trainer-app-${{ github.ref }}
-  cancel-in-progress: true
+  # Queue commits instead of cancelling builds that are already running.
+  cancel-in-progress: false
 
 env:
   BUILDER_IMAGE: ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6
@@ -53,7 +54,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Pull shared builder image
-        run: docker pull --platform linux/amd64 "$BUILDER_IMAGE"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 40); do
+            if docker pull --platform linux/amd64 "$BUILDER_IMAGE"; then
+              exit 0
+            fi
+            echo "Builder image not published yet (attempt $attempt/40); waiting 30 seconds..."
+            sleep 30
+          done
+          echo "::error::Builder image was not available after 20 minutes."
+          exit 1
       - name: Configure application
         run: docker run --rm --platform linux/amd64 -e KINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}" -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
@@ -81,7 +93,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Pull shared builder image
-        run: docker pull --platform linux/arm64 "$BUILDER_IMAGE"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 40); do
+            if docker pull --platform linux/arm64 "$BUILDER_IMAGE"; then
+              exit 0
+            fi
+            echo "Builder image not published yet (attempt $attempt/40); waiting 30 seconds..."
+            sleep 30
+          done
+          echo "::error::Builder image was not available after 20 minutes."
+          exit 1
       - name: Configure application
         run: docker run --rm --platform linux/arm64 -e KINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}" -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
