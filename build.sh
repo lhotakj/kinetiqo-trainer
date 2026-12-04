@@ -76,7 +76,9 @@ done
 
 command -v docker >/dev/null 2>&1 || { echo "Docker CLI is required." >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "Docker daemon is not running. Start Docker Desktop or Docker Engine." >&2; exit 1; }
-command -v cmake >/dev/null 2>&1 || true
+command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required to resolve the build version." >&2; exit 1; }
+VERSION="$(python3 development/update_version.py --print-version)"
+echo "[INFO] Build version: $VERSION"
 
 if [[ "$CLEAN" == true ]]; then
   echo "[INFO] Cleaning $BUILD_DIR"
@@ -110,10 +112,11 @@ echo "[INFO] Configuring $PLATFORM using $IMAGE"
 docker run --rm --platform "$PLATFORM" \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp \
+  -e "KINETIQO_TRAINER_VERSION=$VERSION" \
   -v "$HOST_PATH:/workspace" \
   -v "$BUILD_PATH:/workspace/$BUILD_DIR" \
   -w /workspace "$IMAGE" \
-  cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE="$CONFIG"
+  cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE="$CONFIG" -DKINETIQO_TRAINER_VERSION="$VERSION"
 
 echo "[INFO] Compiling Kinetiqo Trainer ($PLATFORM)"
 docker run --rm --platform "$PLATFORM" \
