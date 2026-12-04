@@ -79,7 +79,17 @@ add_custom_command(
     DEPENDS "${_antplus_bridge_source}"
     VERBATIM
 )
-add_custom_target(antplus-bridge-stage ALL DEPENDS "${_antplus_bridge_output}")
+if(WIN32)
+    add_custom_target(antplus-bridge-stage ALL
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_antplus_bridge_source}"
+            "$<TARGET_FILE_DIR:kinetiqo-trainer>/antplus-bridge.bin"
+        DEPENDS "${_antplus_bridge_output}" kinetiqo-trainer
+        VERBATIM
+    )
+else()
+    add_custom_target(antplus-bridge-stage ALL DEPENDS "${_antplus_bridge_output}")
+endif()
 
 install(TARGETS kinetiqo-trainer RUNTIME DESTINATION bin)
 if(WIN32)
