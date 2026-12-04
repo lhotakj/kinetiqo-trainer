@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Kinetiqo Trainer
+Comment=Indoor cycling workout trainer
+Exec=kinetiqo-trainer
+Icon=kinetiqo-trainer
+Categories=Education;Sports;
+Terminal=false

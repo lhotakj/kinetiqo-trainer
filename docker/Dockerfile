@@ -23,7 +23,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       qt6-base-dev qt6-base-dev-tools \
       qt6-tools-dev qt6-tools-dev-tools \
       qt6-connectivity-dev \
-      libqt6charts6-dev \
       libgl1-mesa-dev libegl1-mesa-dev \
       libxkbcommon-dev libxkbcommon-x11-0 \
       libxcb-cursor0 libxcb-xinerama0 libxcb-xinput0 \

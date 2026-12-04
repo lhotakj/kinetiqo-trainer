@@ -1,24 +1,110 @@
-# Using the image
+# Kinetiqo Trainer — User Guide
+
+Kinetiqo Trainer is a native desktop application for importing and running
+structured indoor cycling workouts. Your workout library and FTP setting are
+stored locally.
+
+## 1. Install and launch
+
+Download the package for your operating system from
+[GitHub Releases](https://github.com/lhotakj/kinetiqo-trainer/releases/latest).
+
+### Linux x64 and ARM64
+
+1. Download the matching `.AppImage` file.
+2. Open a terminal in the download folder.
+3. Make the file executable and launch it:
 
 ```bash
-docker pull ghcr.io/lhotakj/kinetiqo-qt6-builder:ubuntu24.04-qt6
-
-docker run --rm -it \
-  -v "$PWD:/workspace" \
-  -w /workspace \
-  ghcr.io/lhotakj/kinetiqo-qt6-builder:ubuntu24.04-qt6 \
-  bash
+chmod +x kinetiqo-trainer-linux-*.AppImage
+./kinetiqo-trainer-linux-*.AppImage
 ```
 
-Inside the container:
+If your distribution does not provide FUSE support, try:
 
 ```bash
-./scripts/verify-image.sh
-cmake -S . -B build -G Ninja \
-  -DKINETIQO_BUILD_GUI=ON \
-  -DKINETIQO_REQUIRE_GUI=ON
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+APPIMAGE_EXTRACT_AND_RUN=1 ./kinetiqo-trainer-linux-*.AppImage
 ```
 
-The application repository must provide its own CMake project and tests.
+The AppImage bundles the Qt application runtime and plugins. It still uses
+system graphics drivers and core operating-system libraries.
+
+### Windows x64
+
+1. Download the Windows x64 ZIP.
+2. Extract the complete folder.
+3. Launch `kinetiqo-trainer.exe` from the extracted folder.
+
+Keep the deployed Qt DLLs and plugin folders alongside the executable.
+
+## 2. Set your FTP
+
+Use the FTP control in the top-right corner of the workout library. Enter your
+Functional Threshold Power in watts. Kinetiqo Trainer uses this value to
+calculate the power targets shown for each workout interval.
+
+You can change FTP later; the setting is saved locally.
+
+## 3. Import a workout
+
+1. Select **Import ZWO**.
+2. Choose a Zwift `.zwo` workout file.
+3. The workout appears in your local library after a successful import.
+4. Double-click a workout or select it and choose **Open selected workout**.
+
+The importer currently supports the basic ZWO workout structure and converts
+supported steps into executable intervals. Complex or unsupported ZWO
+extensions may not be represented exactly.
+
+## 4. Connect Bluetooth sensors
+
+1. Turn on your smart trainer or Bluetooth sensors.
+2. Choose **Scan Bluetooth**.
+3. Select the device from the discovered-device list.
+4. Choose **Connect**.
+5. Check the sensor status and live values on the workout screen.
+
+Current BLE data support:
+
+- FTMS Indoor Bike Data: trainer power, cadence and heart rate when exposed by
+  the device.
+- Cycling Speed and Cadence (CSC): cadence calculated from crank events.
+- Heart Rate Service (HRS): 8-bit and 16-bit heart-rate measurements.
+
+A device may connect successfully but provide only the measurements supported
+by its advertised BLE services. Kinetiqo Trainer is currently a telemetry
+consumer; smart-trainer resistance control is not implemented.
+
+If a device is not discovered, check that it is awake, not exclusively
+connected to another application, and within Bluetooth range. On Linux, also
+check that the desktop session and Bluetooth service permit BLE discovery.
+
+## 5. Run a workout
+
+1. Open a workout from the library.
+2. Review the interval plan and power profile.
+3. Select **Start workout**.
+4. Use **Pause** and **Resume** as needed.
+5. Select **Stop** to end the session and return to the ready state.
+
+The execution screen shows the interval countdown, target power, current power,
+cadence and heart rate when those measurements are available. Power targets
+are calculated from the FTP configured in the library.
+
+## 6. Local data
+
+Workout definitions and the FTP setting are stored in a local SQLite database
+under the application data directory for the current operating-system user.
+They are not automatically synchronized to Kinetiqo, Strava, Garmin or a cloud
+service.
+
+Back up the application data directory if you want to preserve your workout
+library when migrating to another computer.
+
+## Current limitations
+
+- ANT+ is not implemented.
+- Smart-trainer resistance control is not implemented.
+- Workout recording/export and Garmin upload are not implemented.
+- Compatibility depends on the BLE services and characteristics exposed by
+  the connected hardware.

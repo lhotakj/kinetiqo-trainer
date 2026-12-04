@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/branding">
+    <file alias="kinetiqo-logo.png">packaging/kinetiqo-trainer.png</file>
+  </qresource>
+</RCC>

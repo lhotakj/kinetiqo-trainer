@@ -1,15 +1,36 @@
-# Initial Ubuntu 24.04 package set.
-# For byte-for-byte reproducibility, replace package names with exact package
-# versions after the first successful build and validate availability for both
-# amd64 and arm64. Base image digest must also be pinned before release.
+# Package names installed by docker/Dockerfile.
+# This is an inventory, not yet a version-pinned lockfile. Pin exact package
+# versions for both amd64 and arm64 before claiming byte-for-byte reproducibility.
 build-essential
 gcc
 g++
+gdb
 cmake
 ninja-build
+ccache
+pkg-config
+git
+curl
+zip
+unzip
+tar
+python3
+python3-pip
+python3-venv
+ca-certificates
 qt6-base-dev
-qt6-connectivity-dev
+qt6-base-dev-tools
 qt6-tools-dev
-libqt6charts6-dev
+qt6-tools-dev-tools
+qt6-connectivity-dev
+libgl1-mesa-dev
+libegl1-mesa-dev
+libxkbcommon-dev
+libxkbcommon-x11-0
+libxcb-cursor0
+libxcb-xinerama0
+libxcb-xinput0
 libsqlite3-dev
 libxml2-dev
+libssl-dev
+zlib1g-dev

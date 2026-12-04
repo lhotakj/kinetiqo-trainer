@@ -8,7 +8,14 @@ else()
     endif()
     set(_trainer_version "${_trainer_base_version}")
 endif()
-project(KinetiqoTrainer VERSION ${_trainer_version} LANGUAGES CXX)
+# CMake's project VERSION field accepts numeric components only. Keep the full
+# Cmdiqo-style development version for the application while using a numeric
+# fallback for CMake's own version metadata.
+set(_cmake_project_version "${_trainer_version}")
+if(_trainer_version MATCHES "^([0-9]+)\\.([0-9]+)\\.devel\\+[0-9A-Fa-f]+$")
+    set(_cmake_project_version "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.0")
+endif()
+project(KinetiqoTrainer VERSION ${_cmake_project_version} LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -16,6 +23,7 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth)
 qt_standard_project_setup()
 qt_add_executable(kinetiqo-trainer
     src/main.cpp
+    resources.qrc
     src/mainwindow.cpp src/mainwindow.h
     src/workout.h
     src/workoutrepository.cpp src/workoutrepository.h
@@ -24,5 +32,5 @@ qt_add_executable(kinetiqo-trainer
     src/sensormanager.cpp src/sensormanager.h
 )
 target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth)
-target_compile_definitions(kinetiqo-trainer PRIVATE KINETIQO_TRAINER_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(kinetiqo-trainer PRIVATE KINETIQO_TRAINER_VERSION="${_trainer_version}")
 install(TARGETS kinetiqo-trainer RUNTIME DESTINATION bin)
