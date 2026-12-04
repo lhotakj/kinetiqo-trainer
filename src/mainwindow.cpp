@@ -10,8 +10,12 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QMessageBox>
+#include <QImage>
 #include <QPainter>
 #include <QPaintEvent>
+#include <QRadialGradient>
+#include <QShowEvent>
+#include <QHideEvent>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QTableWidget>
@@ -40,6 +44,7 @@
 #include <QScrollArea>
 #include <QGroupBox>
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <QSet>
 
@@ -104,6 +109,83 @@ protected:
 
 private:
     int m_bars = 4;
+};
+
+class AmbientDialog : public QDialog {
+public:
+    explicit AmbientDialog(QWidget *parent = nullptr)
+        : QDialog(parent), m_buffer(240, 135, QImage::Format_RGB32)
+    {
+        setAttribute(Qt::WA_OpaquePaintEvent);
+        m_timer.setInterval(66); // ~15 FPS calm drift for minimal CPU/GPU usage
+        connect(&m_timer, &QTimer::timeout, this, [this] {
+            m_phase += 0.012;
+            renderFrame();
+            update();
+        });
+        renderFrame();
+    }
+
+protected:
+    void showEvent(QShowEvent *event) override
+    {
+        QDialog::showEvent(event);
+        renderFrame();
+        m_timer.start();
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        m_timer.stop();
+        QDialog::hideEvent(event);
+    }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        painter.drawImage(rect(), m_buffer);
+    }
+
+private:
+    void renderFrame()
+    {
+        m_buffer.fill(QColor(0, 0, 0));
+        QPainter painter(&m_buffer);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        const qreal w = m_buffer.width();
+        const qreal h = m_buffer.height();
+
+        struct BlobSpec {
+            qreal cxBase, cyBase, ax, ay, fx, fy, phaseOffset, radiusScale;
+            QColor color;
+        };
+        const BlobSpec blobs[3] = {
+            {0.28, 0.34, 0.22, 0.18, 0.70, 0.50, 0.0, 0.72, QColor(32, 92, 196, 96)},
+            {0.72, 0.42, 0.20, 0.22, 0.55, 0.80, 2.1, 0.68, QColor(18, 138, 150, 84)},
+            {0.48, 0.74, 0.24, 0.16, 0.45, 0.65, 4.2, 0.66, QColor(42, 132, 102, 74)}
+        };
+        for (const auto &b : blobs) {
+            const qreal cx = w * (b.cxBase + b.ax * std::sin(m_phase * b.fx + b.phaseOffset));
+            const qreal cy = h * (b.cyBase + b.ay * std::cos(m_phase * b.fy + b.phaseOffset));
+            const qreal r = qMax(w, h) * b.radiusScale;
+            QRadialGradient grad(cx, cy, r);
+            QColor mid = b.color;
+            mid.setAlpha(qRound(b.color.alpha() * 0.42));
+            QColor edge = b.color;
+            edge.setAlpha(0);
+            grad.setColorAt(0.0, b.color);
+            grad.setColorAt(0.45, mid);
+            grad.setColorAt(1.0, edge);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(grad);
+            painter.drawEllipse(QPointF(cx, cy), r, r);
+        }
+    }
+
+    QImage m_buffer;
+    QTimer m_timer;
+    qreal m_phase = 0.0;
 };
 
 class WorkoutProfileWidget final : public QWidget {
@@ -649,10 +731,10 @@ void MainWindow::openProfile()
 
 void MainWindow::openDeviceSetup()
 {
-    QDialog dialog(this);
+    AmbientDialog dialog(this);
     dialog.setWindowTitle("Device setup");
     dialog.setModal(true);
-    dialog.setStyleSheet("QDialog{background:#080a0f;color:#f3f6fc;} QLabel{color:#f3f6fc;} QPushButton{background:#151c27;color:#edf4ff;border:1px solid #354357;border-radius:16px;padding:14px;font-weight:700;} QPushButton:hover{border:1px solid #65d8ff;background:#202b39;} QListWidget{background:#111720;color:#edf4ff;border:1px solid #344255;border-radius:12px;} QListWidget::item{padding:12px;border-bottom:1px solid #273344;} QListWidget::item:selected{background:#25405a;}");
+    dialog.setStyleSheet("QLabel{color:#f3f6fc;background:transparent;} QPushButton{background:rgba(21,28,39,215);color:#edf4ff;border:1px solid #354357;border-radius:16px;padding:14px;font-weight:700;} QPushButton:hover{border:1px solid #65d8ff;background:rgba(32,43,57,230);} QListWidget{background:#111720;color:#edf4ff;border:1px solid #344255;border-radius:12px;} QListWidget::item{padding:12px;border-bottom:1px solid #273344;} QListWidget::item:selected{background:#25405a;}");
     dialog.setWindowState(Qt::WindowFullScreen);
     auto *root=new QVBoxLayout(&dialog); root->setContentsMargins(36,28,36,28); root->setSpacing(20);
     auto *header=new QHBoxLayout();
@@ -805,12 +887,12 @@ void MainWindow::openDeviceSetup()
         const int signalBarHeight=qMax(18,qRound(regularTextPx*0.65));
         const int liveTextPx=qMax(14,qRound(regularTextPx*0.65));
 
-        QDialog picker(&dialog);
+        AmbientDialog picker(&dialog);
         picker.setWindowTitle(roles[i]);
         picker.setModal(true);
         picker.setWindowFlags(Qt::Window|Qt::FramelessWindowHint);
         picker.setGeometry(screenGeom);
-        picker.setStyleSheet("QDialog{background:#000000;color:#ffffff;} QScrollArea{background:#000000;border:0;} QScrollBar:vertical{width:8px;background:#0a0a0a;border-radius:4px;} QScrollBar::handle:vertical{background:#3a3a3a;border-radius:4px;min-height:28px;} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");
+        picker.setStyleSheet("QScrollArea{background:transparent;border:0;} QScrollArea > QWidget > QWidget{background:transparent;} QScrollBar:vertical{width:8px;background:rgba(255,255,255,15);border-radius:4px;} QScrollBar::handle:vertical{background:rgba(255,255,255,75);border-radius:4px;min-height:28px;} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");
 
         auto *pbox=new QVBoxLayout(&picker);
         pbox->setContentsMargins(0,0,0,0);
@@ -819,7 +901,8 @@ void MainWindow::openDeviceSetup()
         // Top 20% safe zone: holds header (7%) and leave button (7%) while keeping top 20% clear above the list.
         auto *topZone=new QWidget(&picker);
         topZone->setFixedHeight(topSafeHeight);
-        topZone->setStyleSheet("background:#000000;");
+        topZone->setAttribute(Qt::WA_TranslucentBackground);
+        topZone->setStyleSheet("background:transparent;");
         auto *topZoneLayout=new QVBoxLayout(topZone);
         topZoneLayout->setContentsMargins(42,24,42,0);
         topZoneLayout->setSpacing(0);
@@ -853,7 +936,8 @@ void MainWindow::openDeviceSetup()
 
         // Middle 60% zone: centered device list, bounded so 20% top & 20% bottom always stay free.
         auto *middleZone=new QWidget(&picker);
-        middleZone->setStyleSheet("background:#000000;");
+        middleZone->setAttribute(Qt::WA_TranslucentBackground);
+        middleZone->setStyleSheet("background:transparent;");
         auto *middleLayout=new QVBoxLayout(middleZone);
         middleLayout->setContentsMargins(42,0,42,0);
         middleLayout->setSpacing(0);
@@ -862,12 +946,15 @@ void MainWindow::openDeviceSetup()
         auto *scroll=new QScrollArea(middleZone);
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setAttribute(Qt::WA_TranslucentBackground);
+        scroll->viewport()->setAutoFillBackground(false);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         scroll->setFixedWidth(qMin(screenW-84,qMax(640,qRound(screenW*0.72))));
         scroll->setMaximumHeight(maxListHeight);
 
         auto *rowsHost=new QWidget(scroll);
-        rowsHost->setStyleSheet("background:#000000;");
+        rowsHost->setAttribute(Qt::WA_TranslucentBackground);
+        rowsHost->setStyleSheet("background:transparent;");
         auto *rowsLayout=new QVBoxLayout(rowsHost);
         rowsLayout->setContentsMargins(0,0,0,0);
         rowsLayout->setSpacing(rowSpacing);
@@ -879,7 +966,8 @@ void MainWindow::openDeviceSetup()
         // Bottom 20% safe zone: kept clear below the list, with bottom-right Rescan button (7% screen height).
         auto *bottomZone=new QWidget(&picker);
         bottomZone->setFixedHeight(bottomSafeHeight);
-        bottomZone->setStyleSheet("background:#000000;");
+        bottomZone->setAttribute(Qt::WA_TranslucentBackground);
+        bottomZone->setStyleSheet("background:transparent;");
         auto *bottomZoneLayout=new QVBoxLayout(bottomZone);
         bottomZoneLayout->setContentsMargins(42,0,42,24);
         bottomZoneLayout->setSpacing(0);
@@ -955,7 +1043,7 @@ void MainWindow::openDeviceSetup()
             for(const auto &sensor:sensors) {
                 auto *row=new QFrame(rowsHost);
                 row->setFixedHeight(rowHeight);
-                row->setStyleSheet(QString("QFrame{background:#101010;border:1px solid #2a2a2a;border-radius:%1px;}").arg(rowRadius));
+                row->setStyleSheet(QString("QFrame{background:rgba(16,16,16,195);border:1px solid rgba(255,255,255,38);border-radius:%1px;}").arg(rowRadius));
 
                 auto *rowLayout=new QHBoxLayout(row);
                 rowLayout->setContentsMargins(20,0,16,0);
