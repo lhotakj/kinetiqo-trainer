@@ -36,6 +36,8 @@
 #include <QScrollArea>
 #include <QGroupBox>
 #include <algorithm>
+#include <functional>
+#include <QSet>
 
 static QString clockText(int seconds)
 {
@@ -516,7 +518,6 @@ void MainWindow::openProfile()
     auto *height = new QSpinBox(&dialog); height->setRange(100,230); height->setValue(settings.value("profile/heightCm",182).toInt()); height->setSuffix(" cm");
     auto *weight = new QSpinBox(&dialog); weight->setRange(30,250); weight->setValue(settings.value("profile/weightKg",82).toInt()); weight->setSuffix(" kg");
     auto *maxHr = new QSpinBox(&dialog); maxHr->setRange(100,240); maxHr->setValue(settings.value("profile/maxHeartRate",188).toInt()); maxHr->setSuffix(" bpm");
-    for (auto *label : {new QLabel("Name",&dialog),new QLabel("Functional threshold power",&dialog),new QLabel("Height",&dialog),new QLabel("Weight",&dialog),new QLabel("Maximum heart rate",&dialog)}) label->setStyleSheet("font-size:14px;color:#9eafc4;");
     form->addRow("Name",name); form->addRow("FTP",ftp); form->addRow("Height",height); form->addRow("Weight",weight); form->addRow("Maximum HR",maxHr);
     layout->addLayout(form);
     auto *zoneTitle = new QLabel("HEART RATE ZONES",&dialog);
