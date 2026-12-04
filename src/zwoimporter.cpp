@@ -2,7 +2,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QXmlStreamReader>
-#include <algorithm>
 bool ZwoImporter::readFile(const QString &path, Workout *workout, QString *error)
 {
     if (!workout) { if(error)*error="No workout output was provided."; return false; }
@@ -15,7 +14,7 @@ bool ZwoImporter::readFile(const QString &path, Workout *workout, QString *error
         xml.readNext();
         if(!xml.isStartElement()) continue;
         const auto a=xml.attributes();
-        const QStringRef tag=xml.name();
+        const auto tag=xml.name();
         if(tag==u"name" && parsed.name.isEmpty()) parsed.name=xml.readElementText().trimmed();
         else if(tag==u"description") parsed.description=xml.readElementText().trimmed();
         else if(tag==u"SteadyState" || tag==u"Warmup" || tag==u"Cooldown" || tag==u"Ramp") {
@@ -23,10 +22,9 @@ bool ZwoImporter::readFile(const QString &path, Workout *workout, QString *error
             const int duration=a.value("Duration").toInt(&dOk);
             const double start=a.value(tag==u"Warmup"?"PowerLow":"Power").toDouble(&pOk);
             const double end=a.value(tag==u"Warmup"?"PowerHigh":tag==u"Cooldown"?"PowerLow":"Power").toDouble(&eOk);
-            if(dOk && duration>0) {
+            if(dOk&&duration>0) {
                 const double s=pOk?start:(tag==u"Cooldown"?0.5:0.0);
-                const double e=eOk?end:s;
-                parsed.intervals.append({tag.toString(),duration,s,e,0});
+                parsed.intervals.append({tag.toString(),duration,s,eOk?end:s,0});
             }
         } else if(tag==u"IntervalsT") {
             bool rOk=false,onOk=false,offOk=false;
@@ -35,12 +33,11 @@ bool ZwoImporter::readFile(const QString &path, Workout *workout, QString *error
             const int off=a.value("OffDuration").toInt(&offOk);
             const double onPower=a.value("OnPower").toDouble();
             const double offPower=a.value("OffPower").toDouble();
-            if(rOk&&onOk&&offOk&&repeats>0&&on>0&&off>0&&repeats<100) {
+            if(rOk&&onOk&&offOk&&repeats>0&&on>0&&off>0&&repeats<100)
                 for(int i=0;i<repeats;++i) {
                     parsed.intervals.append({"Interval "+QString::number(i+1),on,onPower,onPower,0});
                     parsed.intervals.append({"Recovery",off,offPower,offPower,0});
                 }
-            }
         }
     }
     if(xml.hasError()) { if(error)*error="Invalid ZWO XML: "+xml.errorString(); return false; }
