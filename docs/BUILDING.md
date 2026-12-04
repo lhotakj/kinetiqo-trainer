@@ -24,7 +24,7 @@ inputs change.
 | Application target | Build environment | Notes |
 |---|---|---|
 | Linux x64 | Shared image, `linux/amd64` | Native container build |
-| Linux ARM64 | Same shared image, `linux/arm64` | Native on ARM64 hosts; QEMU emulation on x64 CI/hosts |
+| Linux ARM64 | Same shared image, `linux/arm64` | Native on the `ubuntu-24.04-arm` CI runner; QEMU is only needed for local x64 hosts |
 | Windows x64 GUI | Windows Server + MSVC 2022 + Qt 6 | Native Windows CI job; not cross-compiled by the Linux image |
 
 The shared image is a Linux Qt development environment. It does not contain
