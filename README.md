@@ -19,7 +19,7 @@ The script pulls `ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6`
 and builds inside that image. To rebuild the image locally, pass
 `--rebuild-image`.
 
-See **[docs/BUILDING.md](docs/BUILDING.md)** for complete instructions,
+Builds use automatic Cmdiqo-style versioning from `version.txt` and publish a per-run summary with download links for each successful platform artifact. See **[docs/BUILDING.md](docs/BUILDING.md)** for complete instructions,
 platform details, Windows build steps, CI artifacts, image lifecycle and
 troubleshooting.
 
