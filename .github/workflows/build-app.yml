@@ -105,7 +105,6 @@ jobs:
               apt-get install -y --no-install-recommends file
               rm -rf /var/lib/apt/lists/*
               mkdir -p .ci-tools
-              base64 -d packaging/kinetiqo-logo.png.b64 > packaging/kinetiqo-trainer.png
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -o .ci-tools/linuxdeploy
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage -o .ci-tools/linuxdeploy-plugin-qt
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage -o .ci-tools/linuxdeploy-plugin-appimage
@@ -182,7 +181,6 @@ jobs:
               apt-get install -y --no-install-recommends file
               rm -rf /var/lib/apt/lists/*
               mkdir -p .ci-tools
-              base64 -d packaging/kinetiqo-logo.png.b64 > packaging/kinetiqo-trainer.png
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-aarch64.AppImage -o .ci-tools/linuxdeploy
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-aarch64.AppImage -o .ci-tools/linuxdeploy-plugin-qt
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-aarch64.AppImage -o .ci-tools/linuxdeploy-plugin-appimage
