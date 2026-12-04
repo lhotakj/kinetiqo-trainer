@@ -2,33 +2,57 @@
 
 Native C++20 / Qt 6 desktop application for indoor cycling workouts.
 
-## Implemented in v0.2
+## Build
+
+Kinetiqo Trainer uses one shared multi-architecture Qt 6 Linux builder image
+for Linux x64 and Linux ARM64, plus a native MSVC/Qt build job for Windows x64.
+
+Quick local Linux build:
+
+```bash
+chmod +x build.sh
+./build.sh                       # Linux x64
+./build.sh --platform linux-arm64
+```
+
+The script pulls `ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6`
+and builds inside that image. To rebuild the image locally, pass
+`--rebuild-image`.
+
+See **[docs/BUILDING.md](docs/BUILDING.md)** for complete instructions,
+platform details, Windows build steps, CI artifacts, image lifecycle and
+troubleshooting.
+
+## Implemented
 
 - Qt 6 desktop workout library backed by SQLite
 - Import of basic Zwift ZWO workout structure into executable intervals
 - Persisted interval timeline with duration and FTP-relative power targets
 - Workout execution engine with start, pause, resume, stop, elapsed time and interval/overall countdowns
 - Interpolated target power for ramp intervals
-- Execution screen showing current interval, target watts, interval timeline, current power, cadence and heart rate
-- Bluetooth Low Energy discovery and connection UI\n- Bluetooth FTMS Indoor Bike Data parsing for trainer power/cadence/heart rate\n- Bluetooth CSC cadence sensor support with crank-event cadence calculation\n- Bluetooth Heart Rate Service support, including 8-bit and 16-bit heart-rate values\n- Live telemetry wired into the workout execution engine
+- MyWhoosh-inspired workout execution layout with interval rail and power profile
+- Bluetooth Low Energy discovery and connection UI
+- Bluetooth FTMS Indoor Bike Data parsing for trainer power/cadence/heart rate
+- Bluetooth CSC cadence sensor support with crank-event cadence calculation
+- Bluetooth Heart Rate Service support, including 8-bit and 16-bit heart-rate values
+- Live telemetry wired into the workout execution engine
 
-**Bluetooth sensor integration is implemented for standard BLE FTMS, CSC and Heart Rate Service devices.** Actual compatibility depends on which services your devices advertise. ANT+ support, trainer resistance control, workout recording and Garmin upload are not implemented yet.
+**Bluetooth compatibility depends on the services advertised by each physical
+device.** ANT+ support, trainer resistance control, workout recording and
+Garmin upload are not implemented yet.
 
-## Build with Docker
+## Build targets
 
-    docker buildx build --platform linux/amd64 -f docker/Dockerfile -t kinetiqo-qt6-builder:local --load .
-    docker run --rm -v "$PWD:/workspace" -w /workspace kinetiqo-qt6-builder:local bash -lc 'cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel'
+| Target | Build environment |
+|---|---|
+| Windows x64 GUI | Native Windows 2022 + MSVC 2022 + Qt 6 |
+| Linux x64 GUI | Shared Qt 6 builder image |
+| Linux ARM64 GUI | Same shared multi-architecture Qt 6 builder image |
 
-## Local build
+## Repository layout
 
-Requires CMake 3.21+, a C++20 compiler, and Qt 6 development packages
-(Qt Widgets, Qt SQL with SQLite driver, Qt XML, and Qt Bluetooth).
-
-    cmake -S . -B build -G Ninja
-    cmake --build build --parallel
-
-## Layout
-
-- src/ — application source and workout engine
-- docker/ — multi-architecture Linux builder image
-- .github/workflows/ — builder image and application CI
+- `src/` — application source and workout engine
+- `docker/Dockerfile` — shared multi-architecture builder image
+- `build.sh` — local Linux build driver
+- `docs/BUILDING.md` — complete build documentation
+- `.github/workflows/` — builder image publishing and application CI
