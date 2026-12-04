@@ -144,6 +144,12 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+      - name: Install Rust toolchain and test ANT+ bridge
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test and build ANT+ USB bridge
+        run: |
+          cargo test --manifest-path antplus-bridge/Cargo.toml
+          cargo build --release --manifest-path antplus-bridge/Cargo.toml
       - name: Authenticate to GHCR
         uses: docker/login-action@v3
         with:
