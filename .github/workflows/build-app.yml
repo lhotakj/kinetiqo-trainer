@@ -132,10 +132,10 @@ jobs:
     if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
     name: Linux ARM64
     needs: version
-    runs-on: ubuntu-latest
+    # Native ARM64 avoids the QEMU emulation overhead of the previous x64 runner.
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
       - name: Authenticate to GHCR
         uses: docker/login-action@v3
         with:
@@ -227,11 +227,18 @@ jobs:
           arch: win64_msvc2022_64
           modules: qtconnectivity
           cache: true
+      - name: Prepare Windows application icon
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install --disable-pip-version-check pillow
+          python -c "from PIL import Image; Image.open('packaging/kinetiqo-trainer.png').convert('RGBA').save('packaging/kinetiqo-trainer.ico', format='ICO', sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])"
+          if (!(Test-Path "packaging/kinetiqo-trainer.ico")) { throw "Windows icon generation failed." }
       - name: Configure application
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
         run: cmake --build build --config Release --parallel
-      - name: Package Windows GUI and Qt runtime
+      - name: Package and verify Windows GUI
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -240,9 +247,41 @@ jobs:
           if (!(Test-Path $exe)) { throw "Expected application executable not found: $exe" }
           $package = "package/kinetiqo-trainer"
           New-Item -ItemType Directory -Force -Path $package | Out-Null
+
+          # windeployqt deploys Qt libraries/plugins but intentionally does not
+          # copy the application executable itself.
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime --dir $package $exe
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
-          Compress-Archive -Path "$package/*" -DestinationPath "kinetiqo-trainer-windows-x64-$version.zip" -Force
+          Copy-Item -LiteralPath $exe -Destination (Join-Path $package "kinetiqo-trainer.exe") -Force
+
+          $expectedFileVersion = "$version.0"
+          $fileInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $package "kinetiqo-trainer.exe"))
+          if ($fileInfo.FileVersion -ne $expectedFileVersion) {
+            throw "EXE file version mismatch. Expected $expectedFileVersion, got $($fileInfo.FileVersion)"
+          }
+          if ($fileInfo.ProductVersion -ne $version) {
+            throw "EXE product version mismatch. Expected $version, got $($fileInfo.ProductVersion)"
+          }
+
+          $appExecutables = @(Get-ChildItem -LiteralPath $package -Filter "*.exe" -File -Recurse)
+          if ($appExecutables.Count -ne 1 -or $appExecutables[0].Name -ne "kinetiqo-trainer.exe") {
+            throw "Expected exactly one application EXE in the package, found: $($appExecutables.Name -join ', ')"
+          }
+
+          $zip = "kinetiqo-trainer-windows-x64-$version.zip"
+          Compress-Archive -Path "$package/*" -DestinationPath $zip -Force
+
+          # Verify the actual ZIP, not just the staging directory.
+          $verifyDir = "package/windows-zip-verification"
+          Expand-Archive -LiteralPath $zip -DestinationPath $verifyDir -Force
+          $zippedExe = Join-Path $verifyDir "kinetiqo-trainer.exe"
+          if (!(Test-Path $zippedExe)) { throw "Windows ZIP does not contain kinetiqo-trainer.exe." }
+          $zippedInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($zippedExe)
+          if ($zippedInfo.FileVersion -ne $expectedFileVersion -or $zippedInfo.ProductVersion -ne $version) {
+            throw "Windows ZIP contains an EXE with incorrect version metadata."
+          }
+          $zippedExecutables = @(Get-ChildItem -LiteralPath $verifyDir -Filter "*.exe" -File -Recurse)
+          if ($zippedExecutables.Count -ne 1) { throw "Windows ZIP must contain exactly one application EXE." }
       - uses: actions/upload-artifact@v4
         with:
           name: kinetiqo-trainer-windows-x64
@@ -287,7 +326,7 @@ jobs:
 
             - **Linux x64** — self-contained AppImage
             - **Linux ARM64** — self-contained AppImage
-            - **Windows x64** — ZIP with the application and deployed Qt runtime
+            - **Windows x64** — ZIP with one versioned application EXE (Kinetiqo icon and Windows version metadata) plus required Qt runtime files
 
             SHA256SUMS contains SHA-256 checksums for every downloadable asset.
             On Linux, make the AppImage executable with chmod +x before launching it.
