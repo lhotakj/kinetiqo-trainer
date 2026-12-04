@@ -74,6 +74,8 @@ jobs:
           done
           echo "::error::Builder image was not available after 20 minutes."
           exit 1
+      - name: Validate local development version format
+        run: docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B /tmp/kinetiqo-version-smoke -G Ninja -DKINETIQO_TRAINER_VERSION="0.3.devel+ABC123"
       - name: Configure application
         run: docker run --rm --platform linux/amd64 -e KINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}" -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
