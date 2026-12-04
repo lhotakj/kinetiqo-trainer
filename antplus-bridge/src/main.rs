@@ -1,5 +1,5 @@
 use antplus::{
-    AntDevice, DeviceData, DeviceId, DiscoveredDevice, Discovery, DiscoveryConfig,
+    AntDevice, DeviceData, DeviceId, DeviceType, DiscoveredDevice, Discovery, DiscoveryConfig,
     DiscoveryEvent, Session, SessionEvent,
 };
 use serde_json::{Value, json};
@@ -63,9 +63,9 @@ async fn run(key: [u8; 8]) -> Result<(), String> {
     let (commands_tx, mut commands_rx) = mpsc::unbounded_channel();
     input_thread(commands_tx);
 
-    let mut device = AntDevice::open().map_err(|e| format!("USB dongle: {e}"))?;
+    let device = AntDevice::open().map_err(|e| format!("USB dongle: {e}"))?;
     device.reset().await.map_err(|e| format!("ANT USB reset: {e}"))?;
-    let mut discovery = Discovery::new(device, DiscoveryConfig::new(key));
+    let config = DiscoveryConfig {\n        device_types: vec![DeviceType::HeartRate, DeviceType::BikePower, DeviceType::FitnessEquipment],\n        ..DiscoveryConfig::new(key)\n    };\n    let mut discovery = Discovery::new(device, config);
     discovery.start().await.map_err(|e| format!("ANT+ scan start: {e}"))?;
     emit(json!({"type":"status","text":"ANT+ scan running"}));
 
