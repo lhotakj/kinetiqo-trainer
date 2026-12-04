@@ -265,7 +265,7 @@ jobs:
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime --dir $package $exe
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
           Copy-Item -LiteralPath $exe -Destination (Join-Path $package "kinetiqo-trainer.exe") -Force
-          Copy-Item -LiteralPath "build/Release/antplus-bridge.exe" -Destination (Join-Path $package "antplus-bridge.bin") -Force
+          Copy-Item -LiteralPath "build/antplus-bridge.exe" -Destination (Join-Path $package "antplus-bridge.bin") -Force
           & (Join-Path $package "antplus-bridge.bin") --self-test
           if ($LASTEXITCODE -ne 0) { throw "ANT+ bridge smoke test failed." }
 
