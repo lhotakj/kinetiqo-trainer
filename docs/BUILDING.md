@@ -162,8 +162,32 @@ cmake --build build --config Release --parallel
 
 $package = "package/kinetiqo-trainer"
 New-Item -ItemType Directory -Force -Path $package | Out-Null
-& "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime --dir $package build/Release/kinetiqo-trainer.exe
+# Deploy the Qt Widgets runtime without optional translations or the software OpenGL fallback.
+& "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir $package build/Release/kinetiqo-trainer.exe
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
+
+# Remove plugins and modules not used by the current application.
+$unusedPlugins = @(
+  "generic/qtuiotouchplugin.dll",
+  "Qt6Svg.dll",
+  "iconengines/qsvgicon.dll",
+  "imageformats/qgif.dll",
+  "imageformats/qico.dll",
+  "imageformats/qjpeg.dll",
+  "imageformats/qsvg.dll",
+  "sqldrivers/qsqlmimer.dll",
+  "sqldrivers/qsqlodbc.dll",
+  "sqldrivers/qsqlpsql.dll"
+)
+foreach ($relativePath in $unusedPlugins) {
+  $candidate = Join-Path $package $relativePath
+  if (Test-Path -LiteralPath $candidate) { Remove-Item -LiteralPath $candidate -Force }
+}
+Get-ChildItem -LiteralPath $package -Directory -Recurse |
+  Sort-Object FullName -Descending |
+  Where-Object { @(Get-ChildItem -LiteralPath $_.FullName -Force).Count -eq 0 } |
+  Remove-Item -Force
+
 Copy-Item build/Release/kinetiqo-trainer.exe $package/kinetiqo-trainer.exe -Force
 Copy-Item build/antplus-bridge.exe $package/antplus-bridge.bin -Force
 & build/antplus-bridge.exe --self-test
@@ -171,10 +195,19 @@ if ($LASTEXITCODE -ne 0) { throw "ANT+ bridge self-test failed" }
 Compress-Archive -Path "$package/*" -DestinationPath kinetiqo-trainer-windows-x64.zip -Force
 ```
 
-The package ZIP contains the GUI executable, the ANT+ bridge sidecar, and the
-Qt runtime/plugin files produced by `windeployqt`. The CI job additionally
-checks the executable's file/product version and inspects the actual ZIP to
-ensure it contains exactly one application `.exe`.
+The package ZIP contains the GUI executable, the ANT+ bridge sidecar, and a
+curated Qt runtime. It retains the Qt Core/Gui/Widgets/SQL/Bluetooth/Network
+libraries, Windows platform integration, SQLite driver, network-information
+and TLS plugins, Windows style plugin, and compiler runtime.
+
+The deployment intentionally omits Qt translation catalogs, the software
+OpenGL fallback and its system D3D compiler, unused GIF/ICO/JPEG/SVG image
+plugins, the SVG runtime, the touch plugin, and unused Mimer/ODBC/PostgreSQL
+SQL drivers. The application uses an embedded PNG logo, SQLite only, and Qt
+Widgets; it does not use Qt Quick or OpenGL rendering. The CI job checks the
+EXE's file/product version, verifies required runtime files, rejects the
+excluded components, and inspects the actual ZIP to ensure it contains exactly
+one application `.exe`.
 
 ## Shared builder image lifecycle
 
@@ -217,7 +250,7 @@ It has a version-resolution job followed by three platform jobs:
   `linux/arm64` container on a native `ubuntu-24.04-arm` runner. The workflow
   waits for the shared image to be available before compiling.
 - `windows-x64`: uses `windows-2022`, native MSVC 2022, Rust MSVC and Qt 6.8.3;
-  it builds the GUI, deploys Qt with `windeployqt`, stages the ANT+ sidecar,
+  it builds the GUI, deploys a curated Qt runtime with `windeployqt`, prunes unused plugins/modules, stages the ANT+ sidecar,
   checks version metadata and validates the ZIP contents.
 
 Each Linux job runs the ANT+ bridge tests/build, configures and compiles the
@@ -230,7 +263,7 @@ Successful jobs upload:
 - `kinetiqo-trainer-linux-arm64` (AppImage)
 - `kinetiqo-trainer-windows-x64`
 
-The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. The AppImage is built with the official Kinetiqo logo and Qt runtime deployment. The Windows artifact is a ZIP containing the GUI executable and deployed Qt runtime. These per-run CI artifacts are retained for 90 days; public, versioned releases are published separately when a `vMAJOR.MINOR.PATCH` tag is pushed.
+The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. The AppImage is built with the official Kinetiqo logo and Qt runtime deployment. The Windows artifact is a ZIP containing the GUI executable, ANT+ bridge sidecar, and curated Qt runtime. These per-run CI artifacts are retained for 90 days; public, versioned releases are published separately when a `vMAJOR.MINOR.PATCH` tag is pushed.
 
 ## GitHub Releases
 
@@ -268,7 +301,7 @@ Release containing:
 
 - Linux x64 self-contained AppImage
 - Linux ARM64 self-contained AppImage
-- Windows x64 ZIP with the Qt runtime
+- Windows x64 ZIP with the GUI executable, ANT+ bridge sidecar and curated Qt runtime
 - SHA-256 checksum manifest
 
 GitHub generates the release notes from the changes since the previous tag;
@@ -313,9 +346,9 @@ publishes the multi-platform tag.
 
 ### Windows executable starts but reports missing Qt DLL/plugin
 Use the packaged directory generated by `windeployqt`, not the bare
-`.exe`. Keep the Qt version and compiler kit consistent with the build. The packaged
-ZIP must include `kinetiqo-trainer.exe`, `antplus-bridge.bin`, and the deployed
-Qt DLL/plugin files; do not distribute the bare executable alone.
+`.exe`. Keep the Qt version and compiler kit consistent with the build. The packaged ZIP must include `kinetiqo-trainer.exe`, `antplus-bridge.bin`,
+and the curated Qt DLL/plugin files; do not distribute the bare executable
+alone or delete files from the extracted runtime folder.
 
 ## Source layout
 
@@ -329,15 +362,15 @@ Qt DLL/plugin files; do not distribute the bare executable alone.
 ## Automatic versioning
 
 `version.txt` is the **single source of truth** for the release baseline.
-Keep its value in `MAJOR.MINOR.PATCH` form (currently `0.5.3`). The
+Keep its value in `MAJOR.MINOR.PATCH` form (currently `0.7.0`). The
 patch component in this file is a baseline placeholder; each build resolves
 its own patch/build identifier using the same convention as Cmdiqo.
 
 | Build context | Resolved version | Example |
 |---|---|---|
-| Local build | `MAJOR.MINOR.devel+HEX_TIMESTAMP` | `0.5.devel+6A9C0B2D` |
-| GitHub Actions | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.5.127` |
-| Explicit override | Supplied version | `0.5.4` |
+| Local build | `MAJOR.MINOR.devel+HEX_TIMESTAMP` | `0.7.devel+6A9C0B2D` |
+| GitHub Actions | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.7.127` |
+| Explicit override | Supplied version | `0.7.1` |
 
 The timestamp is the Unix epoch in uppercase hexadecimal, matching
 `development/update_version.py` in Cmdiqo. GitHub Actions uses the workflow
@@ -357,7 +390,7 @@ filenames. If CMake is run directly without the build script or CI, it reads
 the baseline from `version.txt`.
 
 To bump the application baseline, edit **only** `version.txt`, for example
-from `0.5.3` to `0.6.0`. Do not edit the CMake project version separately.
+from `0.7.0` to `0.6.0`. Do not edit the CMake project version separately.
 
 ## Build summary and downloads
 

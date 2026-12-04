@@ -35,7 +35,10 @@ system graphics drivers and core operating-system libraries.
 2. Extract the complete folder.
 3. Launch `kinetiqo-trainer.exe` from the extracted folder.
 
-Keep the deployed Qt DLLs and plugin folders alongside the executable.
+Keep the deployed Qt DLLs and plugin folders alongside the executable. The
+ZIP is a curated portable runtime: optional Qt translations, unused image
+codecs, SVG/touch support, extra SQL drivers and the software OpenGL fallback
+are intentionally omitted. Do not delete or move any of the files that remain.
 
 ## 2. Set your FTP
 

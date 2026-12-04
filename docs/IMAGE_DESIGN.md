@@ -46,8 +46,26 @@ The original PNG is committed as `packaging/kinetiqo-trainer.png` and embedded
 directly into the Qt resource system, so the app icon works in both the Windows
 ZIP and Linux AppImages. The same PNG is used for Linux desktop integration.
 
-The Windows package uses `windeployqt` to collect the Qt runtime and plugins
-beside the executable.
+The Windows package uses `windeployqt` with the following deployment profile:
+
+```powershell
+windeployqt --release --compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir <package> <application.exe>
+```
+
+The current GUI is a Qt Widgets application. It embeds its PNG logo as a Qt
+resource, uses SQLite as its only SQL backend, and does not use Qt Quick, SVG
+rendering, external GIF/ICO/JPEG images, touch input, or OpenGL widgets. CI
+therefore removes the unused Qt SVG module, SVG/icon and image-format plugins,
+extra SQL drivers, touch plugin, translation catalogs, and software OpenGL
+fallback. It also omits the software renderer's D3D compiler dependency.
+
+The deployment retains the core Qt libraries, Bluetooth and Network runtime,
+Windows platform plugin, SQLite driver, network-information and TLS plugins,
+Windows style plugin, compiler runtime, application executable and
+`antplus-bridge.bin` sidecar. The CI package check verifies both required and
+excluded files in the final ZIP. The curated Windows package measured 13.8 MB
+compressed in the first validation build, compared with 25.7 MB for the
+previous package (approximately 46% smaller).
 
 AppImages still rely on system glibc and graphics drivers. They bundle Qt and
 application dependencies, not a complete Linux operating system.

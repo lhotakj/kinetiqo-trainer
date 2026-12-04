@@ -30,11 +30,12 @@ Every published GitHub Release contains all supported desktop packages:
 |---|---|
 | Linux x64 | Self-contained AppImage |
 | Linux ARM64 | Self-contained AppImage |
-| Windows x64 | ZIP with the application and deployed Qt runtime |
+| Windows x64 | ZIP with the application, ANT+ bridge and curated Qt runtime |
 
 Go to **[Latest release](https://github.com/lhotakj/kinetiqo-trainer/releases/latest)**,
 download the asset for your platform, and verify it against the included
-`SHA256SUMS` file. Linux users should mark the AppImage executable before
+`SHA256SUMS` file. Keep the complete extracted Windows folder together; its
+DLLs and plugin folders are part of the portable runtime. Linux users should mark the AppImage executable before
 launching it:
 
 ```bash
