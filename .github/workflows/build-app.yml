@@ -273,8 +273,37 @@ jobs:
 
           # windeployqt deploys Qt libraries/plugins but intentionally does not
           # copy the application executable itself.
-          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime --dir $package $exe
+          # This is a Qt Widgets application: it uses the built-in PNG support,
+          # the SQLite SQL driver, and Bluetooth. It does not use Qt Quick,
+          # SVG/image codecs, touch input, or OpenGL rendering.
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir $package $exe
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
+
+          # Keep only runtime plugins that the application actually uses.
+          # SQLite is the sole QSqlDatabase driver referenced by the source.
+          $unusedPlugins = @(
+            "generic/qtuiotouchplugin.dll",
+            "iconengines/qsvgicon.dll",
+            "imageformats/qgif.dll",
+            "imageformats/qico.dll",
+            "imageformats/qjpeg.dll",
+            "imageformats/qsvg.dll",
+            "sqldrivers/qsqlmimer.dll",
+            "sqldrivers/qsqlodbc.dll",
+            "sqldrivers/qsqlpsql.dll"
+          )
+          foreach ($relativePath in $unusedPlugins) {
+            $candidate = Join-Path $package $relativePath
+            if (Test-Path -LiteralPath $candidate) {
+              Remove-Item -LiteralPath $candidate -Force
+            }
+          }
+          # Remove empty plugin folders left behind by pruning.
+          Get-ChildItem -LiteralPath $package -Directory -Recurse |
+            Sort-Object FullName -Descending |
+            Where-Object { @(Get-ChildItem -LiteralPath $_.FullName -Force).Count -eq 0 } |
+            Remove-Item -Force
+
           Copy-Item -LiteralPath $exe -Destination (Join-Path $package "kinetiqo-trainer.exe") -Force
           Copy-Item -LiteralPath "build/antplus-bridge.exe" -Destination (Join-Path $package "antplus-bridge.bin") -Force
           & "build/antplus-bridge.exe" --self-test
@@ -308,6 +337,44 @@ jobs:
           }
           $zippedExecutables = @(Get-ChildItem -LiteralPath $verifyDir -Filter "*.exe" -File -Recurse)
           if ($zippedExecutables.Count -ne 1) { throw "Windows ZIP must contain exactly one application EXE." }
+
+          # Guard the curated runtime: required components must remain, while
+          # the known-unused plugins and bulky software OpenGL fallback stay out.
+          $requiredFiles = @(
+            "Qt6Core.dll",
+            "Qt6Gui.dll",
+            "Qt6Widgets.dll",
+            "Qt6Sql.dll",
+            "Qt6Bluetooth.dll",
+            "platforms/qwindows.dll",
+            "sqldrivers/qsqlite.dll",
+            "kinetiqo-trainer.exe",
+            "antplus-bridge.bin"
+          )
+          foreach ($relativePath in $requiredFiles) {
+            if (!(Test-Path -LiteralPath (Join-Path $verifyDir $relativePath))) {
+              throw "Windows ZIP is missing required runtime file: $relativePath"
+            }
+          }
+          $forbiddenFiles = @(
+            "opengl32sw.dll",
+            "D3Dcompiler_47.dll",
+            "translations",
+            "generic/qtuiotouchplugin.dll",
+            "iconengines/qsvgicon.dll",
+            "imageformats/qgif.dll",
+            "imageformats/qico.dll",
+            "imageformats/qjpeg.dll",
+            "imageformats/qsvg.dll",
+            "sqldrivers/qsqlmimer.dll",
+            "sqldrivers/qsqlodbc.dll",
+            "sqldrivers/qsqlpsql.dll"
+          )
+          foreach ($relativePath in $forbiddenFiles) {
+            if (Test-Path -LiteralPath (Join-Path $verifyDir $relativePath)) {
+              throw "Windows ZIP contains an excluded runtime component: $relativePath"
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: kinetiqo-trainer-windows-x64
