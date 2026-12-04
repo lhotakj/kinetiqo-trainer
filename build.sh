@@ -89,7 +89,7 @@ if [[ "$REBUILD_IMAGE" == true ]]; then
   IMAGE="kinetiqo-trainer-builder:local"
 elif [[ "$NO_PULL" == false ]]; then
   echo "[INFO] Pulling shared multi-architecture image: $IMAGE"
-  docker pull "$IMAGE"
+  docker pull --platform "$PLATFORM" "$IMAGE"
 else
   docker image inspect "$IMAGE" >/dev/null 2>&1 || {
     echo "Image '$IMAGE' is not available locally; remove --no-pull or build it with --rebuild-image." >&2
