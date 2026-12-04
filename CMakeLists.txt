@@ -60,4 +60,26 @@ if(WIN32)
     target_sources(kinetiqo-trainer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/kinetiqo-trainer.rc")
 endif()
 
+
+# The ANT+ protocol implementation is a small Rust sidecar. CI builds it
+# natively for each target; CMake stages it beside the Qt application.
+if(WIN32)
+    set(_antplus_bridge_source "${CMAKE_CURRENT_SOURCE_DIR}/antplus-bridge/target/release/antplus-bridge.exe")
+    set(_antplus_bridge_output "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge.exe")
+else()
+    set(_antplus_bridge_source "${CMAKE_CURRENT_SOURCE_DIR}/antplus-bridge/target/release/antplus-bridge")
+    set(_antplus_bridge_output "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge")
+endif()
+if(NOT EXISTS "${_antplus_bridge_source}")
+    message(FATAL_ERROR "ANT+ bridge is not built. Run cargo build --release --manifest-path antplus-bridge/Cargo.toml first.")
+endif()
+add_custom_command(
+    OUTPUT "${_antplus_bridge_output}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_antplus_bridge_source}" "${_antplus_bridge_output}"
+    DEPENDS "${_antplus_bridge_source}"
+    VERBATIM
+)
+add_custom_target(antplus-bridge ALL DEPENDS "${_antplus_bridge_output}")
+
 install(TARGETS kinetiqo-trainer RUNTIME DESTINATION bin)
+install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge)
