@@ -1,4 +1,5 @@
 #pragma once
+#include "sensormanager.h"
 #include "workoutengine.h"
 #include "workoutrepository.h"
 #include <QMainWindow>
@@ -6,6 +7,7 @@ class QTableWidget;
 class QLabel;
 class QPushButton;
 class QStackedWidget;
+class QComboBox;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -20,6 +22,7 @@ private:
     void updateExecution(const WorkoutSnapshot &snapshot);
     WorkoutRepository m_repository;
     WorkoutEngine m_engine;
+    SensorManager m_sensors;
     QStackedWidget *m_pages = nullptr;
     QTableWidget *m_workoutTable = nullptr;
     QTableWidget *m_intervalTable = nullptr;
@@ -31,5 +34,7 @@ private:
     QLabel *m_currentPower = nullptr;
     QLabel *m_cadence = nullptr;
     QLabel *m_heartRate = nullptr;
+    QLabel *m_sensorStatus = nullptr;
+    QComboBox *m_sensorDevices = nullptr;
     QPushButton *m_startPauseButton = nullptr;
 };
