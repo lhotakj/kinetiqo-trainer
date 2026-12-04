@@ -176,12 +176,11 @@ It has three independent jobs:
 - `windows-x64`: installs native Qt/MSVC and builds the Windows GUI.
 
 Successful jobs upload:
-- `kinetiqo-trainer-linux-x64`
-- `kinetiqo-trainer-linux-arm64`
+- `kinetiqo-trainer-linux-x64` (AppImage)
+- `kinetiqo-trainer-linux-arm64` (AppImage)
 - `kinetiqo-trainer-windows-x64`
 
-These are GitHub Actions artifacts, not release assets. Download them from
-the successful workflow run's **Artifacts** section.
+The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. Download them from the successful workflow run's **Artifacts** section, mark the file executable (`chmod +x`), and run it directly. The Windows artifact is a ZIP containing the GUI executable and deployed Qt runtime. These are GitHub Actions artifacts, not release assets.
 
 ## Troubleshooting
 
@@ -255,8 +254,8 @@ job writes a Markdown table to the GitHub Actions run summary. It reports the
 resolved version and commit, status of each platform, and individual download
 links for every artifact successfully uploaded:
 
-- Linux x64 `.tar.gz`
-- Linux ARM64 `.tar.gz`
+- Linux x64 `.AppImage` (Qt runtime bundled)
+- Linux ARM64 `.AppImage` (Qt runtime bundled)
 - Windows x64 GUI `.zip` (includes Qt runtime deployment)
 
 Artifacts are retained for 90 days. The links are repository-access controlled
