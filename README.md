@@ -1,58 +1,110 @@
-# Kinetiqo Trainer
+<p align="center">
+  <img src="https://raw.githubusercontent.com/lhotakj/kinetiqo/main/src/kinetiqo/web/static/img/kinetiqo_logo.png" width="88" alt="Kinetiqo logo">
+</p>
 
-Native C++20 / Qt 6 desktop application for indoor cycling workouts.
+<h1 align="center">Kinetiqo Trainer</h1>
 
-## Build
+<p align="center">
+  A focused desktop companion for structured indoor cycling workouts.
+</p>
 
-Kinetiqo Trainer uses one shared multi-architecture Qt 6 Linux builder image
-for Linux x64 and Linux ARM64, plus a native MSVC/Qt build job for Windows x64.
+<p align="center">
+  <a href="https://github.com/lhotakj/kinetiqo-trainer/releases/latest">Latest release</a>
+  ·
+  <a href="https://github.com/lhotakj/kinetiqo-trainer/releases">All releases</a>
+  ·
+  <a href="docs/USAGE.md">User guide</a>
+  ·
+  <a href="docs/BUILDING.md">Build guide</a>
+</p>
 
-Quick local Linux build:
+Kinetiqo Trainer is a native C++20 / Qt 6 application for importing, organizing
+and running structured cycling workouts. It keeps the workout library and
+training profile local to your computer.
+
+## Downloads
+
+Every published GitHub Release contains all supported desktop packages:
+
+| Platform | Download format |
+|---|---|
+| Linux x64 | Self-contained AppImage |
+| Linux ARM64 | Self-contained AppImage |
+| Windows x64 | ZIP with the application and deployed Qt runtime |
+
+Go to **[Latest release](https://github.com/lhotakj/kinetiqo-trainer/releases/latest)**,
+download the asset for your platform, and verify it against the included
+`SHA256SUMS` file. Linux users should mark the AppImage executable before
+launching it:
+
+```bash
+chmod +x kinetiqo-trainer-linux-x64-*.AppImage
+./kinetiqo-trainer-linux-x64-*.AppImage
+```
+
+For systems without FUSE support, try launching with
+`APPIMAGE_EXTRACT_AND_RUN=1`.
+
+## What it does
+
+- **Workout library** — keep imported sessions in a local SQLite database.
+- **ZWO import** — import the basic Zwift workout structure and executable intervals.
+- **Workout execution** — start, pause, resume and stop sessions with elapsed and interval countdowns.
+- **Power targets** — calculate FTP-relative targets and interpolate ramp intervals.
+- **Workout profile** — see the interval sequence and power profile while riding.
+- **Bluetooth sensors** — discover and connect compatible BLE devices.
+- **Live telemetry** — read trainer power, cadence and heart rate from supported services.
+- **Personal FTP** — configure the FTP value used to calculate workout targets.
+
+## Getting started
+
+1. Download the package for your operating system from the [latest release](https://github.com/lhotakj/kinetiqo-trainer/releases/latest).
+2. Launch Kinetiqo Trainer.
+3. Set your FTP from the library screen.
+4. Import a `.zwo` workout.
+5. Scan for your Bluetooth trainer or sensors and connect the devices that you use.
+6. Open a workout and start your session.
+
+See the **[User guide](docs/USAGE.md)** for the full walkthrough and compatibility notes.
+
+## Bluetooth compatibility and scope
+
+Sensor compatibility depends on the services exposed by each physical device.
+The current implementation supports:
+
+- Bluetooth FTMS Indoor Bike Data for trainer power, cadence and heart rate.
+- Bluetooth CSC cadence sensors, using crank-event cadence calculation.
+- Bluetooth Heart Rate Service, including 8-bit and 16-bit heart-rate values.
+
+ANT+, trainer resistance control, workout recording and Garmin upload are not
+implemented yet. Kinetiqo Trainer currently reads sensor telemetry; it does not
+control resistance on a smart trainer.
+
+## Build from source
+
+Linux x64:
 
 ```bash
 chmod +x build.sh
-./build.sh                       # Linux x64
+./build.sh
+```
+
+Linux ARM64:
+
+```bash
 ./build.sh --platform linux-arm64
 ```
 
-The script pulls `ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6`
-and builds inside that image. To rebuild the image locally, pass
-`--rebuild-image`.
+The Linux builds use the shared multi-architecture Qt builder image.
+Windows x64 is built natively with MSVC 2022 and Qt 6. See the
+**[Build guide](docs/BUILDING.md)** for prerequisites, local Windows steps,
+CI details, packaging and release procedures.
 
-Builds use automatic Cmdiqo-style versioning from `version.txt` and publish a per-run summary with download links for each successful platform artifact. See **[docs/BUILDING.md](docs/BUILDING.md)** for complete instructions,
-platform details, Windows build steps, CI artifacts, image lifecycle and
-troubleshooting.
+## Project structure
 
-## Implemented
-
-- Qt 6 desktop workout library backed by SQLite
-- Import of basic Zwift ZWO workout structure into executable intervals
-- Persisted interval timeline with duration and FTP-relative power targets
-- Workout execution engine with start, pause, resume, stop, elapsed time and interval/overall countdowns
-- Interpolated target power for ramp intervals
-- MyWhoosh-inspired workout execution layout with interval rail and power profile
-- Bluetooth Low Energy discovery and connection UI
-- Bluetooth FTMS Indoor Bike Data parsing for trainer power/cadence/heart rate
-- Bluetooth CSC cadence sensor support with crank-event cadence calculation
-- Bluetooth Heart Rate Service support, including 8-bit and 16-bit heart-rate values
-- Live telemetry wired into the workout execution engine
-
-**Bluetooth compatibility depends on the services advertised by each physical
-device.** ANT+ support, trainer resistance control, workout recording and
-Garmin upload are not implemented yet.
-
-## Build targets
-
-| Target | Build environment |
-|---|---|
-| Windows x64 GUI | Native Windows 2022 + MSVC 2022 + Qt 6 |
-| Linux x64 GUI | Shared Qt 6 builder image |
-| Linux ARM64 GUI | Same shared multi-architecture Qt 6 builder image |
-
-## Repository layout
-
-- `src/` — application source and workout engine
-- `docker/Dockerfile` — shared multi-architecture builder image
+- `src/` — desktop application and workout engine
+- `packaging/` — desktop entry and the official Kinetiqo brand asset
+- `docker/Dockerfile` — shared multi-architecture Linux builder image
 - `build.sh` — local Linux build driver
-- `docs/BUILDING.md` — complete build documentation
-- `.github/workflows/` — builder image publishing and application CI
+- `.github/workflows/` — builder publishing, platform builds and releases
+- `docs/` — user, build and architecture documentation
