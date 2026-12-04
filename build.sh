@@ -14,6 +14,7 @@ REBUILD_IMAGE=false
 NO_PULL=false
 CLEAN=false
 JOBS="${BUILD_JOBS:-2}"
+VERSION_OVERRIDE=""
 
 usage() {
   cat <<'EOF'
@@ -29,6 +30,7 @@ Options:
   -b, --build-dir <path>   Host build directory (default: build / build-arm64)
   -c, --config <name>      CMake configuration (default: Release)
       --jobs <n>           Parallel compile jobs (default: 2)
+      --version <version>  Explicit version override (Cmdiqo-compatible)
       --clean              Remove the selected build directory first
   -h, --help               Show this help
 
@@ -68,6 +70,9 @@ while (($#)); do
     --jobs)
       [[ $# -ge 2 ]] || { echo "Missing value for --jobs" >&2; exit 2; }
       JOBS="$2"; shift 2 ;;
+    --version|-v)
+      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 2; }
+      VERSION_OVERRIDE="$2"; shift 2 ;;
     --clean) CLEAN=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -77,7 +82,9 @@ done
 command -v docker >/dev/null 2>&1 || { echo "Docker CLI is required." >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "Docker daemon is not running. Start Docker Desktop or Docker Engine." >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required to resolve the build version." >&2; exit 1; }
-VERSION="$(python3 development/update_version.py --print-version)"
+VERSION_ARGS=(--print-version)
+[[ -z "$VERSION_OVERRIDE" ]] || VERSION_ARGS+=(--version "$VERSION_OVERRIDE")
+VERSION="$(python3 development/update_version.py "${VERSION_ARGS[@]}")"
 echo "[INFO] Build version: $VERSION"
 
 if [[ "$CLEAN" == true ]]; then
