@@ -180,7 +180,54 @@ Successful jobs upload:
 - `kinetiqo-trainer-linux-arm64` (AppImage)
 - `kinetiqo-trainer-windows-x64`
 
-The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. Download them from the successful workflow run's **Artifacts** section, mark the file executable (`chmod +x`), and run it directly. The Windows artifact is a ZIP containing the GUI executable and deployed Qt runtime. These are GitHub Actions artifacts, not release assets.
+The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. The AppImage is built with the official Kinetiqo logo and Qt runtime deployment. The Windows artifact is a ZIP containing the GUI executable and deployed Qt runtime. These per-run CI artifacts are retained for 90 days; public, versioned releases are published separately when a `vMAJOR.MINOR.PATCH` tag is pushed.
+
+## GitHub Releases
+
+Releases are created from version tags, not from every push to main. This keeps
+continuous CI builds available for testing while making published downloads
+intentional and versioned.
+
+1. Merge the changes intended for a release into `main`.
+2. Choose a new semantic version that has not already been tagged, for example
+   `v0.4.0`.
+3. Create and push the tag from the commit on `main`:
+
+```bash
+git checkout main
+git pull --ff-only
+git tag -a v0.4.0 -m "Kinetiqo Trainer v0.4.0"
+git push origin v0.4.0
+```
+
+The tag must use `vMAJOR.MINOR.PATCH`. The build workflow takes the release
+version directly from the tag, compiles all three platforms, and only starts
+the release job after Linux x64, Linux ARM64 and Windows x64 have all passed.
+A failed or missing platform prevents publication.
+
+The release job downloads all three CI artifacts, verifies that each expected
+package exists, generates a `SHA256SUMS` manifest and publishes one GitHub
+Release containing:
+
+- Linux x64 self-contained AppImage
+- Linux ARM64 self-contained AppImage
+- Windows x64 ZIP with the Qt runtime
+- SHA-256 checksum manifest
+
+GitHub generates the release notes from the changes since the previous tag;
+`.github/release.yml` groups them by feature, fix, documentation and
+maintenance labels. Release notes and downloads are available from
+[GitHub Releases](https://github.com/lhotakj/kinetiqo-trainer/releases).
+
+To verify a downloaded asset on Linux:
+
+```bash
+sha256sum -c SHA256SUMS
+chmod +x kinetiqo-trainer-linux-x64-0.4.0.AppImage
+```
+
+Do not move an existing version tag to a different commit. Publish a new patch
+version instead.
 
 ## Troubleshooting
 
@@ -254,8 +301,8 @@ job writes a Markdown table to the GitHub Actions run summary. It reports the
 resolved version and commit, status of each platform, and individual download
 links for every artifact successfully uploaded:
 
-- Linux x64 `.AppImage` (Qt runtime bundled)
-- Linux ARM64 `.AppImage` (Qt runtime bundled)
+- Linux x64 `.AppImage` (Qt runtime and official Kinetiqo logo bundled)
+- Linux ARM64 `.AppImage` (Qt runtime and official Kinetiqo logo bundled)
 - Windows x64 GUI `.zip` (includes Qt runtime deployment)
 
 Artifacts are retained for 90 days. The links are repository-access controlled
