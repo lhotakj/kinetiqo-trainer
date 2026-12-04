@@ -7,6 +7,7 @@
 #include <QHeaderView>
 #include <QHBoxLayout>
 #include <QInputDialog>
+#include <QLineEdit>
 #include <QLabel>
 #include <QMessageBox>
 #include <QPainter>
@@ -78,6 +79,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     connect(&m_sensors,&SensorManager::telemetryChanged,this,&MainWindow::updateSensorReadouts);
     connect(&m_sensors,&SensorManager::devicesChanged,this,[this](const QStringList &devices){m_sensorDevices->clear();m_sensorDevices->addItems(devices);});
     connect(&m_sensors,&SensorManager::statusChanged,this,[this](const QString &status){m_sensorStatus->setText(status);});
+    connect(&m_sensors, &SensorManager::antPlusDevicesChanged, this, [this](const QStringList &devices) { m_antPlusDevices->clear(); m_antPlusDevices->addItems(devices); });
     connect(&m_engine,&WorkoutEngine::finished,this,[this]{
         m_startPauseButton->setText("Workout complete");m_startPauseButton->setEnabled(false);
         QMessageBox::information(this,"Workout complete","Workout finished.");
@@ -217,6 +219,50 @@ void MainWindow::buildUi()
     connect(disconnectButton, &QPushButton::clicked, &m_sensors, &SensorManager::disconnectAll);
     sensorLayout->addWidget(disconnectButton);
     layout->addWidget(sensorCard);
+
+    // ANT+ uses a USB receiver and has its own clearly branded discovery flow.
+    auto *antCard = new QFrame(library);
+    antCard->setObjectName("surfaceCard");
+    auto *antLayout = new QHBoxLayout(antCard);
+    antLayout->setContentsMargins(18, 12, 18, 12);
+    antLayout->setSpacing(10);
+    auto *antBadge = new QLabel("ANT+", antCard);
+    antBadge->setAlignment(Qt::AlignCenter);
+    antBadge->setStyleSheet("QLabel { color: #FFFFFF; background: #E87524; border-radius: 7px; padding: 6px 10px; font-weight: 800; letter-spacing: 1px; }");
+    antLayout->addWidget(antBadge);
+    auto *antDescription = new QLabel("USB receiver  ·  Power meters  ·  Heart rate  ·  FE-C", antCard);
+    antDescription->setObjectName("mutedLabel");
+    antLayout->addWidget(antDescription, 1);
+    auto *keyButton = new QPushButton("Network key", antCard);
+    connect(keyButton, &QPushButton::clicked, this, [this] {
+        bool accepted = false;
+        const QString key = QInputDialog::getText(this, "ANT+ network key",
+            "Enter the 8-byte ANT+ network key (16 hexadecimal characters). It is stored locally.",
+            QLineEdit::Password, QString(), &accepted);
+        if (accepted && !key.trimmed().isEmpty()) m_sensors.configureAntPlusNetworkKey(key);
+    });
+    antLayout->addWidget(keyButton);
+    auto *antScanButton = new QPushButton("Scan ANT+", antCard);
+    connect(antScanButton, &QPushButton::clicked, this, [this] {
+        if (!m_sensors.antPlusNetworkKeyConfigured()) {
+            QMessageBox::information(this, "ANT+", "Configure your ANT+ network key first.");
+            return;
+        }
+        m_sensors.startAntPlusDiscovery();
+    });
+    antLayout->addWidget(antScanButton);
+    m_antPlusDevices = new QComboBox(antCard);
+    m_antPlusDevices->setMinimumWidth(210);
+    m_antPlusDevices->setCurrentIndex(-1);
+    antLayout->addWidget(m_antPlusDevices);
+    auto *antConnectButton = new QPushButton("Connect", antCard);
+    connect(antConnectButton, &QPushButton::clicked, this, [this] {
+        if (!m_sensors.connectAntPlusDevice(m_antPlusDevices->currentIndex()))
+            QMessageBox::information(this, "ANT+", "Scan for ANT+ devices and select one first.");
+    });
+    antLayout->addWidget(antConnectButton);
+    layout->addWidget(antCard);
+
 
     // Live sensor values remain visible in the library, not only during workouts.
     auto *readouts = new QHBoxLayout();
