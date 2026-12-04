@@ -33,4 +33,29 @@ qt_add_executable(kinetiqo-trainer
 )
 target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth)
 target_compile_definitions(kinetiqo-trainer PRIVATE KINETIQO_TRAINER_VERSION="${_trainer_version}")
+
+if(WIN32)
+    enable_language(RC)
+    if(_trainer_version MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
+        set(KINETIQO_VERSION_MAJOR "${CMAKE_MATCH_1}")
+        set(KINETIQO_VERSION_MINOR "${CMAKE_MATCH_2}")
+        set(KINETIQO_VERSION_PATCH "${CMAKE_MATCH_3}")
+    elseif(_trainer_version MATCHES "^([0-9]+)\\.([0-9]+)\\.devel\\+[0-9A-Fa-f]+$")
+        set(KINETIQO_VERSION_MAJOR "${CMAKE_MATCH_1}")
+        set(KINETIQO_VERSION_MINOR "${CMAKE_MATCH_2}")
+        set(KINETIQO_VERSION_PATCH "0")
+    else()
+        message(FATAL_ERROR "Unsupported Windows file version: ${_trainer_version}")
+    endif()
+    # The CI workflow generates this multi-resolution ICO from the canonical
+    # Kinetiqo PNG logo before configuring the Windows build.
+    set(KINETIQO_ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/packaging/kinetiqo-trainer.ico")
+    configure_file(
+        packaging/windows/kinetiqo-trainer.rc.in
+        "${CMAKE_CURRENT_BINARY_DIR}/kinetiqo-trainer.rc"
+        @ONLY
+    )
+    target_sources(kinetiqo-trainer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/kinetiqo-trainer.rc")
+endif()
+
 install(TARGETS kinetiqo-trainer RUNTIME DESTINATION bin)
