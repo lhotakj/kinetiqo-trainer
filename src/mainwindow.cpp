@@ -94,10 +94,13 @@ void MainWindow::buildUi()
     if (const auto logo = kinetiqoLogo(128); !logo.isNull()) setWindowIcon(QIcon(logo));
 
     setStyleSheet(R"(
-        QMainWindow, QWidget {
+        QMainWindow {
+            background: #f5f7fb;
+        }
+        QWidget {
             font-family: "Segoe UI", "Inter", sans-serif;
             color: #1d2939;
-            background: #f5f7fb;
+            background: transparent;
             font-size: 10pt;
         }
         QFrame#surfaceCard, QFrame#metricCard {
@@ -176,6 +179,7 @@ void MainWindow::buildUi()
 
     m_pages = new QStackedWidget(this);
     auto *library = new QWidget(m_pages);
+    library->setStyleSheet("background:#f5f7fb;");
     auto *layout = new QVBoxLayout(library);
     layout->setContentsMargins(30, 26, 30, 22);
     layout->setSpacing(18);
@@ -455,7 +459,7 @@ void MainWindow::openSelectedWorkout()
     if(workout.intervals.isEmpty()){QMessageBox::warning(this,"No intervals","This workout has no executable interval data.");return;}
     m_displayWorkout=workout;m_engine.loadWorkout(workout,m_repository.ftp());
     static_cast<WorkoutProfileWidget*>(m_workoutChart)->setWorkout(workout,m_repository.ftp());
-    m_intervalTable->setRowCount(0);const QColor colors[]={QColor("#b9c5d2"),QColor("#18afd7"),QColor("#35bd87"),QColor("#f4b51b"),QColor("#f16b45"),QColor("#3b66d8")};
+    m_intervalTable->setRowCount(0);const QColor colors[]={QColor("#dfe6f0"),QColor("#cfeaf2"),QColor("#d8f0e5"),QColor("#fff0cc"),QColor("#fbe1d8"),QColor("#e2e8fb")};
     for(int i=0;i<workout.intervals.size();++i){const auto &v=workout.intervals.at(i);m_intervalTable->insertRow(i);
         auto *name=new QTableWidgetItem(v.name.isEmpty()?QString("%1 W").arg(qRound(v.endPowerFraction*m_repository.ftp())):v.name);
         auto *duration=new QTableWidgetItem(clockText(v.durationSeconds));name->setBackground(colors[i%6]);duration->setBackground(colors[i%6]);name->setForeground(QColor("#1f2c42"));duration->setForeground(QColor("#1f2c42"));m_intervalTable->setItem(i,0,name);m_intervalTable->setItem(i,1,duration);m_intervalTable->setRowHeight(i,36);
@@ -468,7 +472,7 @@ void MainWindow::updateExecution(const WorkoutSnapshot &s)
     if(s.intervalIndex>=0){m_intervalName->setText(m_displayWorkout.name);m_intervalCountdown->setText(clockText(s.intervalRemainingSeconds));
         m_totalCountdown->setText(QString("IF —     TSS —     %1 / %2").arg(clockText(s.elapsedSeconds),clockText(m_displayWorkout.durationSeconds)));
         m_targetPower->setText(QString::number(qRound(s.targetPowerWatts))+" W");
-        for(int r=0;r<m_intervalTable->rowCount();++r){const QColor base=QColor(r%6==0?"#b9c5d2":r%6==1?"#18afd7":r%6==2?"#35bd87":r%6==3?"#f4b51b":r%6==4?"#f16b45":"#3b66d8");m_intervalTable->item(r,0)->setBackground(r==s.intervalIndex?base.darker(112):base);m_intervalTable->item(r,1)->setBackground(r==s.intervalIndex?base.darker(112):base);}
+        for(int r=0;r<m_intervalTable->rowCount();++r){const QColor base=QColor(r%6==0?"#dfe6f0":r%6==1?"#cfeaf2":r%6==2?"#d8f0e5":r%6==3?"#fff0cc":r%6==4?"#fbe1d8":"#e2e8fb");m_intervalTable->item(r,0)->setBackground(r==s.intervalIndex?base.darker(112):base);m_intervalTable->item(r,1)->setBackground(r==s.intervalIndex?base.darker(112):base);}
     }
     m_currentPower->setText(s.telemetry.powerAvailable?QString::number(qRound(s.telemetry.powerWatts))+" W":"—");
     m_cadence->setText(s.telemetry.cadenceAvailable?QString::number(s.telemetry.cadenceRpm)+" rpm":"—");
