@@ -5,7 +5,8 @@ on:
     branches: [main]
     paths: ["CMakeLists.txt", "version.txt", "development/**", "src/**", "build.sh", "docs/BUILDING.md", "packaging/**", ".github/workflows/build-app.yml", ".github/workflows/build-and-publish.yml", "docker/Dockerfile"]
   pull_request:
-    paths: ["CMakeLists.txt", "version.txt", "development/**", "src/**", "build.sh", "docs/BUILDING.md", ".github/workflows/build-app.yml", ".github/workflows/build-and-publish.yml", "docker/Dockerfile"]
+    tags: ["v*.*.*"]
+    paths: ["CMakeLists.txt", "version.txt", "development/**", "src/**", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", ".github/workflows/**", "docker/Dockerfile"]
   workflow_dispatch:
 
 permissions:
@@ -36,7 +37,15 @@ jobs:
         name: Resolve Cmdiqo-style version
         shell: bash
         run: |
-          VERSION="$(python development/update_version.py --print-version)"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+            if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Release tags must use vMAJOR.MINOR.PATCH, for example v0.4.0."
+              exit 1
+            fi
+          else
+            VERSION="$(python development/update_version.py --print-version)"
+          fi
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
           echo "KINETIQO_TRAINER_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "Build version: $VERSION"
@@ -80,7 +89,11 @@ jobs:
             -e KINETIQO_TRAINER_VERSION \
             -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" \
             bash -euo pipefail -c '
+              apt-get update
+              apt-get install -y --no-install-recommends file
+              rm -rf /var/lib/apt/lists/*
               mkdir -p .ci-tools
+              base64 -d packaging/kinetiqo-logo.png.b64 > packaging/kinetiqo-trainer.png
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage -o .ci-tools/linuxdeploy
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage -o .ci-tools/linuxdeploy-plugin-qt
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-x86_64.AppImage -o .ci-tools/linuxdeploy-plugin-appimage
@@ -88,11 +101,20 @@ jobs:
               echo "cfc1055b2b9dbc08412b579f20990b7b41a17b61beaa5847dc9477c96c9e9617  .ci-tools/linuxdeploy-plugin-qt" | sha256sum -c -
               echo "31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098  .ci-tools/linuxdeploy-plugin-appimage" | sha256sum -c -
               chmod +x .ci-tools/*
+              python3 - <<'PY'
+              from pathlib import Path
+              for tool in Path(".ci-tools").iterdir():
+                  with tool.open("r+b") as image:
+                      image.seek(8)
+                      if image.read(3) == bytes((0x41, 0x49, 0x02)):
+                          image.seek(8)
+                          image.write(bytes(3))
+              PY
               export PATH="$PWD/.ci-tools:$PATH"
               export QMAKE="$(command -v qmake6)"
               export LINUXDEPLOY_OUTPUT_VERSION="$KINETIQO_TRAINER_VERSION"
               export LDAI_OUTPUT="kinetiqo-trainer-linux-x64-$KINETIQO_TRAINER_VERSION.AppImage"
-              .ci-tools/linuxdeploy --appdir AppDir --executable build/kinetiqo-trainer --desktop-file packaging/kinetiqo-trainer.desktop --icon-file packaging/kinetiqo-trainer.svg --plugin qt --output appimage
+              .ci-tools/linuxdeploy --appdir AppDir --executable build/kinetiqo-trainer --desktop-file packaging/kinetiqo-trainer.desktop --icon-file packaging/kinetiqo-trainer.png --plugin qt --output appimage
               test -s "$LDAI_OUTPUT"
             '
       - uses: actions/upload-artifact@v4
@@ -142,7 +164,11 @@ jobs:
             -e KINETIQO_TRAINER_VERSION \
             -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" \
             bash -euo pipefail -c '
+              apt-get update
+              apt-get install -y --no-install-recommends file
+              rm -rf /var/lib/apt/lists/*
               mkdir -p .ci-tools
+              base64 -d packaging/kinetiqo-logo.png.b64 > packaging/kinetiqo-trainer.png
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-aarch64.AppImage -o .ci-tools/linuxdeploy
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-aarch64.AppImage -o .ci-tools/linuxdeploy-plugin-qt
               curl -fsSL https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-aarch64.AppImage -o .ci-tools/linuxdeploy-plugin-appimage
@@ -150,11 +176,20 @@ jobs:
               echo "d5b5a9020065cefda8c7af7c9500f686b23640eac50c88201a81752c6ee2e49c  .ci-tools/linuxdeploy-plugin-qt" | sha256sum -c -
               echo "158b3310cc30fbebd934accc0d14a4975125882ad45a52623b7d8bccb0be7d7d  .ci-tools/linuxdeploy-plugin-appimage" | sha256sum -c -
               chmod +x .ci-tools/*
+              python3 - <<'PY'
+              from pathlib import Path
+              for tool in Path(".ci-tools").iterdir():
+                  with tool.open("r+b") as image:
+                      image.seek(8)
+                      if image.read(3) == bytes((0x41, 0x49, 0x02)):
+                          image.seek(8)
+                          image.write(bytes(3))
+              PY
               export PATH="$PWD/.ci-tools:$PATH"
               export QMAKE="$(command -v qmake6)"
               export LINUXDEPLOY_OUTPUT_VERSION="$KINETIQO_TRAINER_VERSION"
               export LDAI_OUTPUT="kinetiqo-trainer-linux-arm64-$KINETIQO_TRAINER_VERSION.AppImage"
-              .ci-tools/linuxdeploy --appdir AppDir --executable build-arm64/kinetiqo-trainer --desktop-file packaging/kinetiqo-trainer.desktop --icon-file packaging/kinetiqo-trainer.svg --plugin qt --output appimage
+              .ci-tools/linuxdeploy --appdir AppDir --executable build-arm64/kinetiqo-trainer --desktop-file packaging/kinetiqo-trainer.desktop --icon-file packaging/kinetiqo-trainer.png --plugin qt --output appimage
               test -s "$LDAI_OUTPUT"
             '
       - uses: actions/upload-artifact@v4
@@ -201,6 +236,54 @@ jobs:
           path: kinetiqo-trainer-windows-x64-*.zip
           if-no-files-found: error
           retention-days: 90
+
+  release:
+    name: Publish GitHub release
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: [version, linux-amd64, linux-arm64, windows-x64]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download all platform deliverables
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kinetiqo-trainer-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify release matrix and generate checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-linux-x64-*.AppImage' -print -quit)"
+          test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-linux-arm64-*.AppImage' -print -quit)"
+          test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-windows-x64-*.zip' -print -quit)"
+          cd release-assets
+          sha256sum kinetiqo-trainer-* > SHA256SUMS
+          ls -lh
+      - name: Publish release and attach platform downloads
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Kinetiqo Trainer ${{ github.ref_name }}
+          body: |
+            ## Downloads
+
+            This release includes all supported desktop targets:
+
+            - **Linux x64** — self-contained AppImage
+            - **Linux ARM64** — self-contained AppImage
+            - **Windows x64** — ZIP with the application and deployed Qt runtime
+
+            SHA256SUMS contains SHA-256 checksums for every downloadable asset.
+            On Linux, make the AppImage executable with chmod +x before launching it.
+          generate_release_notes: true
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          make_latest: true
 
   summary:
     name: Build deliverables summary
