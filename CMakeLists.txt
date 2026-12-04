@@ -82,4 +82,8 @@ add_custom_command(
 add_custom_target(antplus-bridge-stage ALL DEPENDS "${_antplus_bridge_output}")
 
 install(TARGETS kinetiqo-trainer RUNTIME DESTINATION bin)
-install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge)
+if(WIN32)
+    install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge.bin)
+else()
+    install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge)
+endif()
