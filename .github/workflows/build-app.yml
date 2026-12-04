@@ -235,9 +235,12 @@ jobs:
       - name: Install Rust toolchain and test ANT+ bridge
         uses: dtolnay/rust-toolchain@stable
       - name: Test and build ANT+ USB bridge
+        shell: pwsh
         run: |
           cargo test --manifest-path antplus-bridge/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --manifest-path antplus-bridge/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install Qt 6
         uses: jurplel/install-qt-action@v4
         with:
