@@ -337,7 +337,7 @@ bool SensorManager::antPlusNetworkKeyConfigured() const
 
 void SensorManager::configureAntPlusNetworkKey(const QString &key)
 {
-    const QString compact = QString(key).remove(QRegularExpression("[\\\\s:-]"));
+    const QString compact = QString(key).remove(QRegularExpression("[\\s:-]"));
     if (compact.size() != 16 || !QRegularExpression("^[0-9A-Fa-f]{16}$").match(compact).hasMatch()) {
         setStatus("ANT+ key must be 8 bytes (16 hexadecimal characters)");
         return;
@@ -408,7 +408,7 @@ bool SensorManager::connectAntPlusDevice(int index)
         {"deviceType", id.value("deviceType")},
         {"transmissionType", id.value("transmissionType")}
     };
-    m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + "\\n");
+    m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + "\n");
     return true;
 }
 
@@ -416,7 +416,7 @@ void SensorManager::stopAntPlus()
 {
     if (!m_antPlusProcess) return;
     if (m_antPlusProcess->state() != QProcess::NotRunning) {
-        m_antPlusProcess->write("{\\"command\\":\\"stop\\"}\\n");
+        m_antPlusProcess->write("{\"command\":\"stop\"}\n");
         m_antPlusProcess->terminate();
         if (!m_antPlusProcess->waitForFinished(1000)) m_antPlusProcess->kill();
     }
@@ -429,7 +429,7 @@ void SensorManager::handleAntPlusOutput()
     if (!m_antPlusProcess) return;
     m_antPlusBuffer += m_antPlusProcess->readAllStandardOutput();
     while (true) {
-        const qsizetype newline = m_antPlusBuffer.indexOf('\\n');
+        const qsizetype newline = m_antPlusBuffer.indexOf('\n');
         if (newline < 0) break;
         const QByteArray line = m_antPlusBuffer.left(newline).trimmed();
         m_antPlusBuffer.remove(0, newline + 1);
