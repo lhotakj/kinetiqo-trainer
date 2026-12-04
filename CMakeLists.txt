@@ -16,6 +16,7 @@ find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth)
 qt_standard_project_setup()
 qt_add_executable(kinetiqo-trainer
     src/main.cpp
+    resources.qrc
     src/mainwindow.cpp src/mainwindow.h
     src/workout.h
     src/workoutrepository.cpp src/workoutrepository.h
