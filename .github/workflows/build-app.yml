@@ -5,7 +5,7 @@ on:
     branches: [main]
     tags: ["v*.*.*"]
   pull_request:
-    paths: ["CMakeLists.txt", "version.txt", "development/**", "src/**", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", ".github/workflows/**", "docker/Dockerfile"]
+    paths: ["CMakeLists.txt", "version.txt", "development/**", "src/**", ".gitignore", ".github/release.yml", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", ".github/workflows/**", "docker/Dockerfile"]
   workflow_dispatch:
 permissions:
   contents: read
