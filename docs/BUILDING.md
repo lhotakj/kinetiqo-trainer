@@ -184,26 +184,28 @@ The Linux artifacts are self-contained AppImages with the Qt runtime and require
 
 ## GitHub Releases
 
-Releases are created from version tags, not from every push to main. This keeps
-continuous CI builds available for testing while making published downloads
-intentional and versioned.
+Releases are created only when a commit pushed to `main` explicitly opts in
+with `/release` in its commit message. Ordinary commits continue to run the
+continuous build without publishing a release.
 
-1. Update `version.txt` to the new release baseline (for example `0.4.0`),
-   commit it, and merge the release-ready changes into `main`.
-2. Choose the matching semantic version tag that has not already been used,
-   for example `v0.4.0`.
-3. Create and push the tag from that commit on `main`:
+Example:
 
 ```bash
-git checkout main
-git pull --ff-only
-git tag -a v0.4.0 -m "Kinetiqo Trainer v0.4.0"
-git push origin v0.4.0
+git commit -m "Prepare next desktop release /release"
+git push origin main
 ```
 
-The tag must use `vMAJOR.MINOR.PATCH`. The build workflow takes the release
-version directly from the tag, compiles all three platforms, and only starts
-the release job after Linux x64, Linux ARM64 and Windows x64 have all passed.
+The release-command workflow reads the `MAJOR.MINOR` baseline from
+`version.txt`, finds the highest existing matching `vMAJOR.MINOR.PATCH` tag,
+creates the next patch tag on that exact commit, and explicitly dispatches the
+application workflow against the new tag. It uses GitHub Actions' token for
+both operations, so no personal access token is required. The ordinary main
+branch build is skipped for `/release` commits to avoid building the same
+commit twice.
+
+The tag uses `vMAJOR.MINOR.PATCH`. The tagged build takes the release version
+directly from the tag, compiles all three platforms, and only starts the
+release job after Linux x64, Linux ARM64 and Windows x64 have all passed.
 A failed or missing platform prevents publication.
 
 The release job downloads all three CI artifacts, verifies that each expected
