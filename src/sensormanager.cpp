@@ -16,6 +16,8 @@
 namespace {
 const QBluetoothUuid ftmsService(QStringLiteral("00001826-0000-1000-8000-00805f9b34fb"));
 const QBluetoothUuid indoorBikeData(QStringLiteral("00002ad2-0000-1000-8000-00805f9b34fb"));
+const QBluetoothUuid cyclingPowerService(QStringLiteral("00001818-0000-1000-8000-00805f9b34fb"));
+const QBluetoothUuid cyclingPowerMeasurement(QStringLiteral("00002a63-0000-1000-8000-00805f9b34fb"));
 const QBluetoothUuid cscService(QStringLiteral("00001816-0000-1000-8000-00805f9b34fb"));
 const QBluetoothUuid cscMeasurement(QStringLiteral("00002a5b-0000-1000-8000-00805f9b34fb"));
 const QBluetoothUuid heartRateService(QStringLiteral("0000180d-0000-1000-8000-00805f9b34fb"));
@@ -25,6 +27,89 @@ const QBluetoothUuid cccdUuid(QStringLiteral("00002902-0000-1000-8000-00805f9b34
 quint16 readU16(const QByteArray &data, qsizetype offset)
 {
     return qFromLittleEndian<quint16>(reinterpret_cast<const uchar *>(data.constData() + offset));
+}
+
+int signalBarsFromRssi(qint16 rssi)
+{
+    if (rssi == 0) return 4;
+    if (rssi >= -60) return 4;
+    if (rssi >= -72) return 3;
+    if (rssi >= -84) return 2;
+    return 1;
+}
+
+QString antPlusKeyForId(const QJsonObject &id)
+{
+    return QString("%1:%2:%3")
+        .arg(id.value("deviceNumber").toInt())
+        .arg(id.value("deviceType").toInt())
+        .arg(id.value("transmissionType").toInt());
+}
+
+bool matchesBleRole(const QBluetoothDeviceInfo &device, const QString &roleKey,
+                    bool peerHr, bool peerPower, bool peerCadence, bool peerTrainer)
+{
+    if (roleKey.isEmpty()) return true;
+
+    const auto uuids = device.serviceUuids();
+    const bool hasHrService = uuids.contains(heartRateService) || peerHr;
+    const bool hasPowerService = uuids.contains(cyclingPowerService) || peerPower;
+    const bool hasCscService = uuids.contains(cscService) || peerCadence;
+    const bool hasFtmsService = uuids.contains(ftmsService) || peerTrainer;
+
+    if (hasHrService || hasPowerService || hasCscService || hasFtmsService) {
+        if (roleKey == QStringLiteral("heartRate")) return hasHrService;
+        if (roleKey == QStringLiteral("cadence")) return hasCscService || hasPowerService || hasFtmsService;
+        if (roleKey == QStringLiteral("power")) return hasPowerService || hasFtmsService;
+        if (roleKey == QStringLiteral("trainer")) return hasFtmsService;
+    }
+
+    const QString name = device.name();
+    static const QRegularExpression hrRe(QStringLiteral("\\bhr\\b|\\bhrm\\b|heart|belt|strap|tickr|polar|oh1|verity"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression powerRe(QStringLiteral("power|watt|crank|assioma|rally|vector|stages|4iii|quarq|favero|srm"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression cadenceRe(QStringLiteral("cadence|\\bcsc\\b|speed|\\brpm\\b"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression trainerRe(QStringLiteral("trainer|kickr|tacx|elite|saris|thinkrider|zwift|neo|flux|direto|suito|smart\\s*bike"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression watchRe(QStringLiteral("garmin|fenix|forerunner|epix"), QRegularExpression::CaseInsensitiveOption);
+
+    const bool isHr = hrRe.match(name).hasMatch();
+    const bool isPower = powerRe.match(name).hasMatch();
+    const bool isCadence = cadenceRe.match(name).hasMatch();
+    const bool isTrainer = trainerRe.match(name).hasMatch();
+    const bool isWatch = watchRe.match(name).hasMatch();
+
+    if (roleKey == QStringLiteral("heartRate")) return isHr || (isWatch && !isPower && !isTrainer);
+    if (roleKey == QStringLiteral("cadence")) return isCadence || isPower || isTrainer;
+    if (roleKey == QStringLiteral("power")) return isPower || isTrainer;
+    if (roleKey == QStringLiteral("trainer")) return isTrainer;
+    return true;
+}
+
+bool matchesAntPlusRole(const QJsonObject &device, const QString &roleKey)
+{
+    if (roleKey.isEmpty()) return true;
+    const int deviceType = device.value("id").toObject().value("deviceType").toInt();
+    const QString profile = device.value("profile").toString();
+
+    if (roleKey == QStringLiteral("heartRate")) {
+        return deviceType == 120 || profile.contains("heart", Qt::CaseInsensitive);
+    }
+    if (roleKey == QStringLiteral("power")) {
+        return deviceType == 11 || deviceType == 17 ||
+               profile.contains("power", Qt::CaseInsensitive) ||
+               profile.contains("fitness", Qt::CaseInsensitive);
+    }
+    if (roleKey == QStringLiteral("cadence")) {
+        return deviceType == 121 || deviceType == 122 || deviceType == 11 || deviceType == 17 ||
+               profile.contains("cadence", Qt::CaseInsensitive) ||
+               profile.contains("power", Qt::CaseInsensitive) ||
+               profile.contains("fitness", Qt::CaseInsensitive);
+    }
+    if (roleKey == QStringLiteral("trainer")) {
+        return deviceType == 17 ||
+               profile.contains("fitness", Qt::CaseInsensitive) ||
+               profile.contains("trainer", Qt::CaseInsensitive);
+    }
+    return true;
 }
 }
 
@@ -50,6 +135,7 @@ SensorManager::SensorManager(QObject *parent) : QObject(parent)
                 [&deviceName](const QString &token) { return deviceName.contains(token); });
             const bool advertisesRelevantService =
                 info.serviceUuids().contains(ftmsService) ||
+                info.serviceUuids().contains(cyclingPowerService) ||
                 info.serviceUuids().contains(cscService) ||
                 info.serviceUuids().contains(heartRateService);
             if (!nameLooksRelevant && !advertisesRelevantService) return;
@@ -88,6 +174,86 @@ QStringList SensorManager::discoveredDeviceNames() const
     return names;
 }
 
+QList<DiscoveredSensor> SensorManager::discoveredSensors(const QString &roleKey) const
+{
+    QList<DiscoveredSensor> sensors;
+    for (int i = 0; i < m_devices.size(); ++i) {
+        const auto &device = m_devices.at(i);
+        const Peer *matchedPeer = nullptr;
+        for (const auto *peer : m_peers) {
+            if (peer->info.address() == device.address()) {
+                matchedPeer = peer;
+                break;
+            }
+        }
+        const bool peerHr = matchedPeer && matchedPeer->heartRateSensor;
+        const bool peerPower = matchedPeer && matchedPeer->powerSensor;
+        const bool peerCadence = matchedPeer && matchedPeer->cadenceSensor;
+        const bool peerTrainer = matchedPeer && matchedPeer->trainer;
+        if (!matchesBleRole(device, roleKey, peerHr, peerPower, peerCadence, peerTrainer)) {
+            continue;
+        }
+        const QString label = device.name().isEmpty() ? QStringLiteral("Unknown device") : device.name();
+        DiscoveredSensor entry;
+        entry.displayName = label;
+        entry.identifier = QString("%1 (%2)").arg(label, device.address().toString());
+        entry.protocol = QStringLiteral("BLE");
+        entry.index = i;
+        entry.signalBars = signalBarsFromRssi(device.rssi());
+        if (matchedPeer && matchedPeer->controller) {
+            const auto state = matchedPeer->controller->state();
+            entry.connected = (state == QLowEnergyController::ConnectedState ||
+                               state == QLowEnergyController::DiscoveredState);
+            entry.connecting = (state == QLowEnergyController::ConnectingState ||
+                                state == QLowEnergyController::DiscoveringState);
+        }
+        sensors.append(entry);
+    }
+    for (int i = 0; i < m_antPlusDevices.size(); ++i) {
+        const auto &device = m_antPlusDevices.at(i);
+        if (!matchesAntPlusRole(device, roleKey)) {
+            continue;
+        }
+        const QString name = device.value("name").toString();
+        const QString profile = device.value("profile").toString();
+        const QString key = antPlusKeyForId(device.value("id").toObject());
+        DiscoveredSensor entry;
+        entry.displayName = name;
+        entry.identifier = QString("%1  ·  %2  ·  ANT+").arg(name, profile);
+        entry.protocol = QStringLiteral("ANT+");
+        entry.index = i;
+        entry.signalBars = 4;
+        if (!m_activeAntPlusKey.isEmpty() && key == m_activeAntPlusKey) {
+            entry.connected = m_antPlusConnected;
+            entry.connecting = !m_antPlusConnected;
+        }
+        sensors.append(entry);
+    }
+    return sensors;
+}
+
+void SensorManager::disconnectSensor(const QString &protocol, int index)
+{
+    if (protocol == QStringLiteral("ANT+")) {
+        stopAntPlus();
+        emit sensorStateChanged();
+        return;
+    }
+    if (index < 0 || index >= m_devices.size()) return;
+    const QBluetoothAddress address = m_devices.at(index).address();
+    for (auto *peer : m_peers) {
+        if (peer->info.address() == address && peer->controller) {
+            peer->controller->disconnectFromDevice();
+            return;
+        }
+    }
+}
+
+bool SensorManager::isDiscovering() const
+{
+    return m_discovery && m_discovery->isActive();
+}
+
 void SensorManager::startDiscovery()
 {
     if (m_discovery->isActive()) m_discovery->stop();
@@ -124,6 +290,7 @@ void SensorManager::connectPeer(const QBluetoothDeviceInfo &info)
     peer->controller = controller;
     connect(controller, &QLowEnergyController::connected, this, [this, peer, controller] {
         setStatus("Connected to " + peer->info.name() + " — discovering sensor services…");
+        emit sensorStateChanged();
         controller->discoverServices();
     });
     connect(controller, &QLowEnergyController::disconnected, this, [this, peer, controller] {
@@ -150,28 +317,39 @@ void SensorManager::connectPeer(const QBluetoothDeviceInfo &info)
 
         setStatus(deviceName + " disconnected");
         publishTelemetry();
+        emit sensorStateChanged();
     });
     connect(controller, &QLowEnergyController::serviceDiscovered, this,
             [this, peer](const QBluetoothUuid &uuid) { subscribeService(peer, uuid); });
     connect(controller, &QLowEnergyController::discoveryFinished, this, [this, peer] {
         QStringList roles;
-        if (peer->trainer) roles << "trainer/power";
+        if (peer->trainer) roles << "trainer";
+        if (peer->powerSensor) roles << "power";
         if (peer->cadenceSensor) roles << "cadence";
         if (peer->heartRateSensor) roles << "heart rate";
         setStatus(peer->info.name() + ": " +
                   (roles.isEmpty() ? QStringLiteral("no supported cycling services found") : roles.join(", ")));
+        emit sensorStateChanged();
     });
     connect(controller, &QLowEnergyController::errorOccurred, this,
-            [this, peer](QLowEnergyController::Error) {
+            [this, peer, controller](QLowEnergyController::Error) {
         setStatus("Connection error for " + peer->info.name() + ": " + peer->controller->errorString());
+        if (controller->state() == QLowEnergyController::UnconnectedState) {
+            m_peers.removeOne(peer);
+            QObject::disconnect(controller, nullptr, this, nullptr);
+            controller->deleteLater();
+            delete peer;
+        }
+        emit sensorStateChanged();
     });
     setStatus("Connecting to " + info.name() + "…");
     controller->connectToDevice();
+    emit sensorStateChanged();
 }
 
 void SensorManager::subscribeService(Peer *peer, const QBluetoothUuid &uuid)
 {
-    if (uuid != ftmsService && uuid != cscService && uuid != heartRateService) return;
+    if (uuid != ftmsService && uuid != cyclingPowerService && uuid != cscService && uuid != heartRateService) return;
     auto *service = peer->controller->createServiceObject(uuid, this);
     if (!service) return;
     peer->services.insert(uuid, service);
@@ -181,6 +359,9 @@ void SensorManager::subscribeService(Peer *peer, const QBluetoothUuid &uuid)
         if (uuid == ftmsService) {
             peer->trainer = true;
             characteristicUuid = indoorBikeData;
+        } else if (uuid == cyclingPowerService) {
+            peer->powerSensor = true;
+            characteristicUuid = cyclingPowerMeasurement;
         } else if (uuid == cscService) {
             peer->cadenceSensor = true;
             characteristicUuid = cscMeasurement;
@@ -193,12 +374,14 @@ void SensorManager::subscribeService(Peer *peer, const QBluetoothUuid &uuid)
         connect(service, &QLowEnergyService::characteristicChanged, this,
                 [this, peer, characteristicUuid](const QLowEnergyCharacteristic &changed, const QByteArray &value) {
             if (changed.uuid() == indoorBikeData) parseIndoorBikeData(peer, value);
+            else if (changed.uuid() == cyclingPowerMeasurement) parseCyclingPowerMeasurement(peer, value);
             else if (changed.uuid() == cscMeasurement) parseCscMeasurement(peer, value);
             else if (changed.uuid() == heartRateMeasurement) parseHeartRate(peer, value);
         });
         const auto descriptor = characteristic.descriptor(cccdUuid);
         if (descriptor.isValid()) service->writeDescriptor(descriptor, QByteArray::fromHex("0100"));
         setStatus("Subscribed to " + peer->info.name() + " sensor data");
+        emit sensorStateChanged();
     });
     connect(service, &QLowEnergyService::errorOccurred, this,
             [this, peer](QLowEnergyService::ServiceError) {
@@ -236,6 +419,14 @@ void SensorManager::parseIndoorBikeData(Peer *, const QByteArray &data)
         m_telemetry.heartRateBpm = static_cast<quint8>(data.at(offset));
         m_telemetry.heartRateAvailable = true;
     }
+    publishTelemetry();
+}
+
+void SensorManager::parseCyclingPowerMeasurement(Peer *, const QByteArray &data)
+{
+    if (data.size() < 4) return;
+    m_telemetry.powerWatts = static_cast<qint16>(readU16(data, 2));
+    m_telemetry.powerAvailable = true;
     publishTelemetry();
 }
 
@@ -355,6 +546,11 @@ bool SensorManager::antPlusNetworkKeyConfigured() const
     return !QSettings().value("antplus/networkKey").toString().isEmpty();
 }
 
+bool SensorManager::isAntPlusRunning() const
+{
+    return m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning;
+}
+
 void SensorManager::configureAntPlusNetworkKey(const QString &key)
 {
     const QString compact = QString(key).remove(QRegularExpression("[\\s:-]"));
@@ -406,7 +602,10 @@ void SensorManager::startAntPlusDiscovery()
         handleAntPlusOutput();
         if (m_antPlusProcess) m_antPlusProcess->deleteLater();
         m_antPlusProcess = nullptr;
+        m_activeAntPlusKey.clear();
+        m_antPlusConnected = false;
         clearAntPlusTelemetry();
+        emit sensorStateChanged();
     });
     m_antPlusProcess->start(program);
     if (!m_antPlusProcess->waitForStarted(3000)) {
@@ -423,6 +622,8 @@ bool SensorManager::connectAntPlusDevice(int index)
     if (!m_antPlusProcess || m_antPlusProcess->state() == QProcess::NotRunning ||
         index < 0 || index >= m_antPlusDevices.size()) return false;
     const auto id = m_antPlusDevices.at(index).value("id").toObject();
+    m_activeAntPlusKey = antPlusKeyForId(id);
+    m_antPlusConnected = false;
     const QJsonObject command{
         {"command", "connect"},
         {"deviceNumber", id.value("deviceNumber")},
@@ -430,12 +631,15 @@ bool SensorManager::connectAntPlusDevice(int index)
         {"transmissionType", id.value("transmissionType")}
     };
     m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + "\n");
+    emit sensorStateChanged();
     return true;
 }
 
 void SensorManager::stopAntPlus()
 {
     auto *process = m_antPlusProcess;
+    m_activeAntPlusKey.clear();
+    m_antPlusConnected = false;
     if (!process) return;
     m_antPlusProcess = nullptr;
     QObject::disconnect(process, nullptr, this, nullptr);
@@ -449,6 +653,7 @@ void SensorManager::stopAntPlus()
     }
     process->deleteLater();
     clearAntPlusTelemetry();
+    emit sensorStateChanged();
 }
 
 void SensorManager::handleAntPlusOutput()
@@ -470,18 +675,19 @@ void SensorManager::handleAntPlusMessage(const QJsonObject &message)
     const QString type = message.value("type").toString();
     if (type == "device") {
         const auto id = message.value("id").toObject();
-        const auto key = QString("%1:%2:%3").arg(id.value("deviceNumber").toInt())
-                         .arg(id.value("deviceType").toInt()).arg(id.value("transmissionType").toInt());
+        const auto key = antPlusKeyForId(id);
         auto it = std::find_if(m_antPlusDevices.begin(), m_antPlusDevices.end(), [&key](const QJsonObject &item) {
-            const auto value = item.value("id").toObject();
-            return QString("%1:%2:%3").arg(value.value("deviceNumber").toInt())
-                .arg(value.value("deviceType").toInt()).arg(value.value("transmissionType").toInt()) == key;
+            return antPlusKeyForId(item.value("id").toObject()) == key;
         });
         if (it == m_antPlusDevices.end()) m_antPlusDevices.append(message);
         else *it = message;
         emit antPlusDevicesChanged(antPlusDeviceNames());
         setStatus("ANT+ found: " + message.value("name").toString());
     } else if (type == "telemetry") {
+        if (!m_activeAntPlusKey.isEmpty() && !m_antPlusConnected) {
+            m_antPlusConnected = true;
+            emit sensorStateChanged();
+        }
         const auto data = message.value("data").toObject();
         if (!data.value("power").isNull()) {
             m_antPlusTelemetry.powerWatts = data.value("power").toDouble();
@@ -497,6 +703,11 @@ void SensorManager::handleAntPlusMessage(const QJsonObject &message)
         }
         publishTelemetry();
     } else if (type == "status" || type == "error") {
-        setStatus(message.value("text").toString());
+        const QString text = message.value("text").toString();
+        if (!m_activeAntPlusKey.isEmpty() && text.contains("connected", Qt::CaseInsensitive)) {
+            m_antPlusConnected = true;
+            emit sensorStateChanged();
+        }
+        setStatus(text);
     }
 }

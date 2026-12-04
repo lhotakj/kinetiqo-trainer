@@ -2,4 +2,25 @@
   <qresource prefix="/branding">
     <file alias="kinetiqo-logo.png">packaging/kinetiqo-trainer.png</file>
   </qresource>
+  <qresource prefix="/icons">
+    <file alias="add.png">design/white/add.png</file>
+    <file alias="ant.png">design/white/ant.png</file>
+    <file alias="bluetooth.png">design/white/bluetooth.png</file>
+    <file alias="cadence.png">design/white/cadence.png</file>
+    <file alias="cancel.png">design/white/cancel.png</file>
+    <file alias="hr.png">design/white/hr.png</file>
+    <file alias="left-arrow.png">design/white/left-arrow.png</file>
+    <file alias="plug_connected.png">design/white/plug_connected.png</file>
+    <file alias="plug_off.png">design/white/plug_off.png</file>
+    <file alias="plug_on.png">design/white/plug_on.png</file>
+    <file alias="power.png">design/white/power.png</file>
+    <file alias="power2.png">design/white/power2.png</file>
+    <file alias="reload.png">design/white/reload.png</file>
+    <file alias="settings.png">design/white/settings.png</file>
+    <file alias="speed.png">design/white/speed.png</file>
+    <file alias="time.png">design/white/time.png</file>
+    <file alias="trainer.png">design/white/trainer.png</file>
+    <file alias="turnoff.png">design/white/turnoff.png</file>
+    <file alias="user.png">design/white/user.png</file>
+  </qresource>
 </RCC>

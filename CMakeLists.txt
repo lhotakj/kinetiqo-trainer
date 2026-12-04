@@ -21,6 +21,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth)
 qt_standard_project_setup()
+set(CMAKE_AUTORCC ON)
 qt_add_executable(kinetiqo-trainer
     src/main.cpp
     resources.qrc

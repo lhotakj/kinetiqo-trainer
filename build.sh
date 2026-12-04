@@ -32,7 +32,7 @@ Options:
       --jobs <n>           Parallel compile jobs (default: 2)
       --version <version>  Explicit version override (Cmdiqo-compatible)
       --clean              Remove the selected build directory first
-  -h, --help               Show this help
+  -h, --help               Show this helpwha
 
 Examples:
   ./build.sh
