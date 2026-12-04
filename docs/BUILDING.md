@@ -76,6 +76,7 @@ UID/GID on Linux to avoid root-owned build outputs.
 -b, --build-dir <path>   Override build output directory
 -c, --config <name>      CMake configuration (default: Release)
     --jobs <n>           Parallel compile jobs (default: 2)
+    --version <version>  Explicit version override (Cmdiqo-compatible)
     --clean              Remove selected build directory before configuring
 -h, --help               Show usage
 ```
@@ -172,7 +173,7 @@ Workflow: `.github/workflows/build-app.yml`
 
 It has three independent jobs:
 - `linux-amd64`: pulls the shared image and builds Linux x64.
-- `linux-arm64`: pulls the same image and builds Linux ARM64 (QEMU on hosted x64).
+- `linux-arm64`: pulls the same image and builds Linux ARM64 on a native `ubuntu-24.04-arm` runner.
 - `windows-x64`: installs native Qt/MSVC and builds the Windows GUI.
 
 Successful jobs upload:
@@ -238,9 +239,9 @@ version instead.
 Check GHCR authentication and package visibility. Use `docker login ghcr.io`
 with a token carrying `read:packages`, then retry.
 
-### ARM64 build fails on an x64 host
-Confirm QEMU/binfmt support and use Docker Buildx. ARM64 execution is emulated
-on x64 and can be slower than a native ARM64 machine.
+### Local ARM64 build fails on an x64 host
+Confirm QEMU/binfmt support and use Docker Buildx. The hosted application CI
+uses a native ARM64 runner, so QEMU is not involved in that CI build.
 
 ### Permission errors in build output
 On Linux, `build.sh` runs the container with the current UID/GID. If an old
