@@ -17,6 +17,7 @@
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QFile>
+#include <QByteArray>
 #include <QIcon>
 #include <QPixmap>
 #include <QStackedWidget>
@@ -234,7 +235,7 @@ void MainWindow::buildUi()
     sensorLayout->addWidget(scanButton);
     m_sensorDevices = new QComboBox(sensorCard);
     m_sensorDevices->setMinimumWidth(210);
-    m_sensorDevices->setPlaceholderText("Select a device");
+    m_sensorDevices->setCurrentIndex(-1);
     sensorLayout->addWidget(m_sensorDevices);
     auto *connectButton = new QPushButton("Connect", sensorCard);
     connect(connectButton, &QPushButton::clicked, this, [this] {
