@@ -331,9 +331,9 @@ void MainWindow::buildUi()
     );
     side->addWidget(m_intervalTable, 1);
 
-    auto *ftpLabel = new QLabel(QString("Your FTP   %1 W").arg(m_repository.ftp()), sidebar);
-    ftpLabel->setStyleSheet("font-size:11pt;font-weight:700;color:#344054;padding-top:10px;");
-    side->addWidget(ftpLabel);
+    m_executionFtpLabel = new QLabel(QString("Your FTP   %1 W").arg(m_repository.ftp()), sidebar);
+    m_executionFtpLabel->setStyleSheet("font-size:11pt;font-weight:700;color:#344054;padding-top:10px;");
+    side->addWidget(m_executionFtpLabel);
     root->addWidget(sidebar);
 
     auto *main = new QWidget(execution);
@@ -449,7 +449,13 @@ void MainWindow::importZwo()
 void MainWindow::editFtp()
 {
     bool accepted=false;const int value=QInputDialog::getInt(this,"Functional Threshold Power","FTP in watts:",m_repository.ftp(),50,1000,1,&accepted);if(!accepted)return;
-    QString error;if(!m_repository.setFtp(value,&error))QMessageBox::critical(this,"Could not save FTP",error);
+    QString error;
+    if(!m_repository.setFtp(value,&error)) {
+        QMessageBox::critical(this,"Could not save FTP",error);
+        return;
+    }
+    if (m_executionFtpLabel)
+        m_executionFtpLabel->setText(QString("Your FTP   %1 W").arg(m_repository.ftp()));
 }
 void MainWindow::openSelectedWorkout()
 {
