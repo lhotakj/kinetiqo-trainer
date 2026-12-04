@@ -16,8 +16,6 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <QWidget>
-#include <QFile>
-#include <QByteArray>
 #include <QIcon>
 #include <QPixmap>
 #include <QStackedWidget>
@@ -34,11 +32,8 @@ static QString clockText(int seconds)
 
 static QPixmap kinetiqoLogo(int size)
 {
-    QFile resource(":/branding/kinetiqo-logo.png.b64");
-    if (!resource.open(QIODevice::ReadOnly)) return {};
-    const QByteArray png = QByteArray::fromBase64(resource.readAll().trimmed());
-    QPixmap logo;
-    if (!logo.loadFromData(png, "PNG")) return {};
+    QPixmap logo(":/branding/kinetiqo-logo.png");
+    if (logo.isNull()) return {};
     return logo.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 
