@@ -35,6 +35,8 @@ target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt
 target_compile_definitions(kinetiqo-trainer PRIVATE KINETIQO_TRAINER_VERSION="${_trainer_version}")
 
 if(WIN32)
+    # Build as a GUI-subsystem executable: launching the app must not open a parallel console window.
+    set_target_properties(kinetiqo-trainer PROPERTIES WIN32_EXECUTABLE TRUE)
     enable_language(RC)
     if(_trainer_version MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
         set(KINETIQO_VERSION_MAJOR "${CMAKE_MATCH_1}")

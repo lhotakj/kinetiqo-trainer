@@ -44,17 +44,17 @@ public:
 protected:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        p.fillRect(rect(),QColor("#ffffff"));
+        p.fillRect(rect(),QColor("#191e26"));
         const QRectF area=QRectF(rect()).adjusted(28,18,-18,-28);
-        p.setPen(QPen(QColor("#edf1f6"),1));
+        p.setPen(QPen(QColor("#303a49"),1));
         for(int i=0;i<4;++i){qreal y=area.bottom()-i*area.height()/3.0;p.drawLine(QPointF(area.left(),y),QPointF(area.right(),y));}
-        p.setPen(QColor("#526078"));p.setFont(QFont("Sans Serif",9));
+        p.setPen(QColor("#9aa6b5"));p.setFont(QFont("Sans Serif",9));
         p.drawText(QRectF(0,area.top()-12,26,18),Qt::AlignRight|Qt::AlignVCenter,"500");
         p.drawText(QRectF(0,area.bottom()-10,26,18),Qt::AlignRight|Qt::AlignVCenter,"0");
         if(m_workout.intervals.isEmpty())return;
         int total=0;for(const auto &v:m_workout.intervals)total+=qMax(1,v.durationSeconds);
         qreal x=area.left();const qreal gap=3;
-        const QColor colors[] = {QColor("#dfe6f0"),QColor("#cfeaf2"),QColor("#d8f0e5"),QColor("#fff0cc"),QColor("#fbe1d8"),QColor("#e2e8fb")};
+        const QColor colors[] = {QColor("#344155"),QColor("#24495a"),QColor("#24483d"),QColor("#5a4827"),QColor("#59392f"),QColor("#343d60")};
         for(int i=0;i<m_workout.intervals.size();++i){
             const auto &v=m_workout.intervals.at(i);
             qreal w=area.width()*qMax(1,v.durationSeconds)/qMax(1,total);
@@ -62,7 +62,7 @@ protected:
             qreal h=area.height()*qBound(0.06,fraction,1.0);
             QRectF bar(x,area.bottom()-h,qMax(2.0,w-gap),h);
             p.setPen(Qt::NoPen);p.setBrush(colors[i%6]);p.drawRoundedRect(bar,5,5);
-            if(w>35){p.setPen(QColor("#344054"));p.setFont(QFont("Sans Serif",8,QFont::DemiBold));p.drawText(QRectF(x,area.bottom()+5,w,16),Qt::AlignHCenter,QString::number(qRound(v.endPowerFraction*m_ftp))+" W");}
+            if(w>35){p.setPen(QColor("#d2dbe8"));p.setFont(QFont("Sans Serif",8,QFont::DemiBold));p.drawText(QRectF(x,area.bottom()+5,w,16),Qt::AlignHCenter,QString::number(qRound(v.endPowerFraction*m_ftp))+" W");}
             x+=w;
         }
     }
@@ -75,6 +75,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
     connect(&m_engine,&WorkoutEngine::updated,this,&MainWindow::updateExecution);
     connect(&m_sensors,&SensorManager::telemetryChanged,&m_engine,&WorkoutEngine::setTelemetry);
+    connect(&m_sensors,&SensorManager::telemetryChanged,this,&MainWindow::updateSensorReadouts);
     connect(&m_sensors,&SensorManager::devicesChanged,this,[this](const QStringList &devices){m_sensorDevices->clear();m_sensorDevices->addItems(devices);});
     connect(&m_sensors,&SensorManager::statusChanged,this,[this](const QString &status){m_sensorStatus->setText(status);});
     connect(&m_engine,&WorkoutEngine::finished,this,[this]{
@@ -90,92 +91,66 @@ void MainWindow::buildUi()
     if (const auto logo = kinetiqoLogo(128); !logo.isNull()) setWindowIcon(QIcon(logo));
 
     setStyleSheet(R"(
-        QMainWindow {
-            background: #f5f7fb;
-        }
-        QWidget {
+        QMainWindow, QWidget {
+            background: #101318;
+            color: #e6eaf0;
             font-family: "Segoe UI", "Inter", sans-serif;
-            color: #1d2939;
-            background: transparent;
             font-size: 10pt;
         }
         QFrame#surfaceCard, QFrame#metricCard {
-            background: #ffffff;
-            border: 1px solid #e6eaf0;
+            background: #191e26;
+            border: 1px solid #2b3340;
             border-radius: 16px;
         }
-        QLabel#mutedLabel { color: #667085; }
-        QLabel#eyebrow {
-            color: #667085;
-            font-size: 9pt;
-            font-weight: 700;
-        }
+        QLabel { color: #e6eaf0; }
+        QLabel#mutedLabel { color: #9aa6b5; }
+        QLabel#eyebrow { color: #a6b1c0; font-size: 9pt; font-weight: 700; }
         QPushButton {
-            background: #f2f4f7;
-            color: #344054;
-            border: 1px solid #e4e7ec;
-            border-radius: 10px;
-            padding: 9px 14px;
-            font-weight: 600;
+            background: #252c37; color: #e6eaf0;
+            border: 1px solid #394454; border-radius: 10px;
+            padding: 9px 14px; font-weight: 600;
         }
-        QPushButton:hover { background: #e9edf4; }
-        QPushButton:pressed { background: #dfe5ee; }
+        QPushButton:hover { background: #303a49; border-color: #53647a; }
+        QPushButton:pressed { background: #202733; }
+        QPushButton:disabled { color: #687485; background: #1b2028; }
         QPushButton#primaryButton {
-            background: #3456c7;
-            color: #ffffff;
-            border: 1px solid #3456c7;
+            background: #4169e1; color: #ffffff; border: 1px solid #5278ed;
             padding: 11px 18px;
         }
-        QPushButton#primaryButton:hover { background: #2948ad; }
-        QPushButton#flatButton {
-            background: transparent;
-            border: 0;
-            color: #475467;
-            text-align: left;
-        }
-        QPushButton#flatButton:hover { background: #f2f4f7; }
+        QPushButton#primaryButton:hover { background: #5278ed; }
+        QPushButton#flatButton { background: transparent; border: 0; color: #c4cedb; text-align: left; }
+        QPushButton#flatButton:hover { background: #252c37; }
         QComboBox {
-            background: #ffffff;
-            border: 1px solid #d0d5dd;
-            border-radius: 9px;
-            padding: 8px 10px;
-            min-height: 20px;
+            background: #202733; color: #f1f5f9;
+            border: 1px solid #465366; border-radius: 9px;
+            padding: 8px 10px; min-height: 20px;
         }
-        QComboBox:hover { border-color: #98a2b3; }
+        QComboBox:hover { border-color: #71839b; }
+        QComboBox QAbstractItemView {
+            background: #202733; color: #f1f5f9;
+            border: 1px solid #465366; selection-background-color: #3456a8;
+            selection-color: #ffffff; outline: 0;
+        }
+        QComboBox QAbstractItemView::item { min-height: 28px; padding: 5px 8px; }
         QTableWidget {
-            background: #ffffff;
-            alternate-background-color: #fbfcfe;
-            border: 1px solid #e6eaf0;
-            border-radius: 14px;
-            gridline-color: transparent;
-            selection-background-color: #eaf0ff;
-            selection-color: #1d2939;
-            outline: 0;
+            background: #171c24; alternate-background-color: #1d2430;
+            color: #e6eaf0; border: 1px solid #2b3340; border-radius: 14px;
+            gridline-color: transparent; selection-background-color: #304777;
+            selection-color: #ffffff; outline: 0;
         }
-        QTableWidget::item {
-            padding: 10px 12px;
-            border: 0;
-            border-bottom: 1px solid #f0f2f5;
-        }
+        QTableWidget::item { padding: 10px 12px; border: 0; border-bottom: 1px solid #29313d; }
         QHeaderView::section {
-            background: #f8fafc;
-            color: #667085;
-            border: 0;
-            border-bottom: 1px solid #e6eaf0;
-            padding: 12px;
-            font-size: 9pt;
-            font-weight: 700;
+            background: #202733; color: #aeb9c8; border: 0;
+            border-bottom: 1px solid #303a49; padding: 12px;
+            font-size: 9pt; font-weight: 700;
         }
-        QStatusBar {
-            background: #ffffff;
-            color: #667085;
-            border-top: 1px solid #e6eaf0;
-        }
-    )");
+        QStatusBar { background: #151a21; color: #9aa6b5; border-top: 1px solid #2b3340; }
+        QToolTip { background: #252c37; color: #f1f5f9; border: 1px solid #465366; }
+    )");;
 
     m_pages = new QStackedWidget(this);
     auto *library = new QWidget(m_pages);
-    library->setStyleSheet("background:#f5f7fb;");
+    library->setStyleSheet("background:#101318;");
     auto *layout = new QVBoxLayout(library);
     layout->setContentsMargins(30, 26, 30, 22);
     layout->setSpacing(18);
@@ -192,7 +167,7 @@ void MainWindow::buildUi()
     auto *brand = new QVBoxLayout();
     brand->setSpacing(1);
     auto *brandTitle = new QLabel("Kinetiqo Trainer", library);
-    brandTitle->setStyleSheet("font-size:22px;font-weight:800;color:#182230;");
+    brandTitle->setStyleSheet("font-size:22px;font-weight:800;color:#f1f5f9;");
     auto *brandSubtitle = new QLabel("Your indoor cycling workspace", library);
     brandSubtitle->setObjectName("mutedLabel");
     brand->addWidget(brandTitle);
@@ -243,12 +218,40 @@ void MainWindow::buildUi()
     sensorLayout->addWidget(disconnectButton);
     layout->addWidget(sensorCard);
 
+    // Live sensor values remain visible in the library, not only during workouts.
+    auto *readouts = new QHBoxLayout();
+    readouts->setSpacing(10);
+    auto addReadout = [&](const QString &caption, const QString &symbol, const QString &accent, QLabel **value) {
+        auto *card = new QFrame(library);
+        card->setObjectName("metricCard");
+        auto *row = new QHBoxLayout(card);
+        row->setContentsMargins(14, 9, 14, 9);
+        row->setSpacing(10);
+        auto *glyph = new QLabel(symbol, card);
+        glyph->setStyleSheet(QString("font-size:22px;font-weight:800;color:%1;").arg(accent));
+        auto *column = new QVBoxLayout();
+        column->setSpacing(1);
+        auto *label = new QLabel(caption, card);
+        label->setObjectName("eyebrow");
+        *value = new QLabel("—", card);
+        (*value)->setStyleSheet("font-size:18px;font-weight:800;color:#f1f5f9;");
+        column->addWidget(label);
+        column->addWidget(*value);
+        row->addWidget(glyph);
+        row->addLayout(column, 1);
+        readouts->addWidget(card, 1);
+    };
+    addReadout("HEART RATE", "♥", "#ff647c", &m_libraryHeartRate);
+    addReadout("POWER", "⚡", "#f5bd4f", &m_libraryPower);
+    addReadout("CADENCE", "↻", "#62c7a5", &m_libraryCadence);
+    layout->addLayout(readouts);
+
     // Library actions
     auto *section = new QHBoxLayout();
     auto *sectionText = new QVBoxLayout();
     sectionText->setSpacing(2);
     auto *sectionTitle = new QLabel("Workout library", library);
-    sectionTitle->setStyleSheet("font-size:19px;font-weight:750;color:#182230;");
+    sectionTitle->setStyleSheet("font-size:19px;font-weight:750;color:#f1f5f9;");
     auto *sectionSubtitle = new QLabel("Choose a session or import a Zwift workout file.", library);
     sectionSubtitle->setObjectName("mutedLabel");
     sectionText->addWidget(sectionTitle);
@@ -296,7 +299,7 @@ void MainWindow::buildUi()
 
     // Workout execution
     auto *execution = new QWidget(m_pages);
-    execution->setStyleSheet("background:#f5f7fb;");
+    execution->setStyleSheet("background:#101318;");
     auto *root = new QHBoxLayout(execution);
     root->setContentsMargins(18, 18, 18, 18);
     root->setSpacing(18);
@@ -332,7 +335,7 @@ void MainWindow::buildUi()
     side->addWidget(m_intervalTable, 1);
 
     m_executionFtpLabel = new QLabel(QString("Your FTP   %1 W").arg(m_repository.ftp()), sidebar);
-    m_executionFtpLabel->setStyleSheet("font-size:11pt;font-weight:700;color:#344054;padding-top:10px;");
+    m_executionFtpLabel->setStyleSheet("font-size:11pt;font-weight:700;color:#d6deea;padding-top:10px;");
     side->addWidget(m_executionFtpLabel);
     root->addWidget(sidebar);
 
@@ -345,7 +348,7 @@ void MainWindow::buildUi()
     auto *titleBox = new QVBoxLayout();
     titleBox->setSpacing(3);
     m_intervalName = new QLabel("Workout", main);
-    m_intervalName->setStyleSheet("font-size:25px;font-weight:800;color:#182230;");
+    m_intervalName->setStyleSheet("font-size:25px;font-weight:800;color:#f1f5f9;");
     titleBox->addWidget(m_intervalName);
     m_totalCountdown = new QLabel("IF —     TSS —     Duration —", main);
     m_totalCountdown->setObjectName("mutedLabel");
@@ -354,7 +357,7 @@ void MainWindow::buildUi()
     top->addStretch();
     auto *sensorBadge = new QLabel("WORKOUT SESSION", main);
     sensorBadge->setStyleSheet(
-        "background:#eaf0ff;color:#3456c7;border-radius:12px;"
+        "background:#25385e;color:#a9c2ff;border-radius:12px;"
         "padding:9px 12px;font-size:9pt;font-weight:800;"
     );
     top->addWidget(sensorBadge);
@@ -468,11 +471,24 @@ void MainWindow::openSelectedWorkout()
     m_intervalTable->setRowCount(0);const QColor colors[]={QColor("#dfe6f0"),QColor("#cfeaf2"),QColor("#d8f0e5"),QColor("#fff0cc"),QColor("#fbe1d8"),QColor("#e2e8fb")};
     for(int i=0;i<workout.intervals.size();++i){const auto &v=workout.intervals.at(i);m_intervalTable->insertRow(i);
         auto *name=new QTableWidgetItem(v.name.isEmpty()?QString("%1 W").arg(qRound(v.endPowerFraction*m_repository.ftp())):v.name);
-        auto *duration=new QTableWidgetItem(clockText(v.durationSeconds));name->setBackground(colors[i%6]);duration->setBackground(colors[i%6]);name->setForeground(QColor("#1f2c42"));duration->setForeground(QColor("#1f2c42"));m_intervalTable->setItem(i,0,name);m_intervalTable->setItem(i,1,duration);m_intervalTable->setRowHeight(i,36);
+        auto *duration=new QTableWidgetItem(clockText(v.durationSeconds));name->setBackground(colors[i%6]);duration->setBackground(colors[i%6]);name->setForeground(QColor("#e1e8f0"));duration->setForeground(QColor("#1f2c42"));m_intervalTable->setItem(i,0,name);m_intervalTable->setItem(i,1,duration);m_intervalTable->setRowHeight(i,36);
     }
     m_startPauseButton->setText("▶  Start workout");m_startPauseButton->setEnabled(true);m_pages->setCurrentIndex(1);updateExecution(m_engine.snapshot());
 }
 void MainWindow::showLibrary(){m_engine.stop();m_pages->setCurrentIndex(0);}
+void MainWindow::updateSensorReadouts(const WorkoutTelemetry &telemetry)
+{
+    if (m_libraryHeartRate)
+        m_libraryHeartRate->setText(telemetry.heartRateAvailable
+            ? QString("%1 bpm").arg(telemetry.heartRateBpm) : QStringLiteral("—"));
+    if (m_libraryPower)
+        m_libraryPower->setText(telemetry.powerAvailable
+            ? QString("%1 W").arg(qRound(telemetry.powerWatts)) : QStringLiteral("—"));
+    if (m_libraryCadence)
+        m_libraryCadence->setText(telemetry.cadenceAvailable
+            ? QString("%1 rpm").arg(telemetry.cadenceRpm) : QStringLiteral("—"));
+}
+
 void MainWindow::updateExecution(const WorkoutSnapshot &s)
 {
     if(s.intervalIndex>=0){m_intervalName->setText(m_displayWorkout.name);m_intervalCountdown->setText(clockText(s.intervalRemainingSeconds));
