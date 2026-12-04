@@ -68,7 +68,8 @@ async fn run(key: [u8; 8]) -> Result<(), String> {
     let config = DiscoveryConfig {
         device_types: vec![DeviceType::HeartRate, DeviceType::BikePower, DeviceType::FitnessEquipment],
         ..DiscoveryConfig::new(key)
-    };\n    let mut discovery = Discovery::new(device, config);
+    };
+    let mut discovery = Discovery::new(device, config);
     discovery.start().await.map_err(|e| format!("ANT+ scan start: {e}"))?;
     emit(json!({"type":"status","text":"ANT+ scan running"}));
 
