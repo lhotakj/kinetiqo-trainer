@@ -3,40 +3,34 @@ name: Build Kinetiqo Trainer application
 on:
   push:
     branches: [main]
-    paths: ["CMakeLists.txt", "src/**", ".github/workflows/build-app.yml", "docker/Dockerfile"]
+    paths: ["CMakeLists.txt", "src/**", "build.sh", "docs/BUILDING.md", ".github/workflows/build-app.yml", ".github/workflows/build-and-publish.yml", "docker/Dockerfile"]
   pull_request:
-    paths: ["CMakeLists.txt", "src/**", ".github/workflows/build-app.yml", "docker/Dockerfile"]
+    paths: ["CMakeLists.txt", "src/**", "build.sh", "docs/BUILDING.md", ".github/workflows/build-app.yml", ".github/workflows/build-and-publish.yml", "docker/Dockerfile"]
   workflow_dispatch:
 
 permissions:
   contents: read
+  packages: read
 
 concurrency:
   group: trainer-app-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  BUILDER_IMAGE: ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6
+
 jobs:
   linux-amd64:
-    name: Linux x64
+    name: Linux x64 (shared builder image)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Build Qt builder image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: docker/Dockerfile
-          platforms: linux/amd64
-          load: true
-          push: false
-          tags: kinetiqo-qt6-builder:ci
-          cache-from: type=gha,scope=app-builder-amd64
-          cache-to: type=gha,mode=max,scope=app-builder-amd64
+      - name: Pull shared multi-architecture builder image
+        run: docker pull "$BUILDER_IMAGE"
       - name: Configure application
-        run: docker run --rm -v "$PWD:/workspace" -w /workspace kinetiqo-qt6-builder:ci cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Compile application
-        run: docker run --rm -v "$PWD:/workspace" -w /workspace kinetiqo-qt6-builder:ci cmake --build build --parallel 2
+        run: docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake --build build --parallel 2
       - name: Package Linux x64 binary
         run: tar -czf kinetiqo-trainer-linux-x64.tar.gz -C build kinetiqo-trainer
       - uses: actions/upload-artifact@v4
@@ -46,27 +40,17 @@ jobs:
           if-no-files-found: error
 
   linux-arm64:
-    name: Linux ARM64
+    name: Linux ARM64 (shared builder image)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - name: Build ARM64 Qt builder image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: docker/Dockerfile
-          platforms: linux/arm64
-          load: true
-          push: false
-          tags: kinetiqo-qt6-builder:arm64-ci
-          cache-from: type=gha,scope=app-builder-arm64
-          cache-to: type=gha,mode=max,scope=app-builder-arm64
+      - name: Pull shared multi-architecture builder image
+        run: docker pull "$BUILDER_IMAGE"
       - name: Configure ARM64 application
-        run: docker run --platform linux/arm64 --rm -v "$PWD:/workspace" -w /workspace kinetiqo-qt6-builder:arm64-ci cmake -S . -B build-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: docker run --rm --platform linux/arm64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Compile ARM64 application
-        run: docker run --platform linux/arm64 --rm -v "$PWD:/workspace" -w /workspace kinetiqo-qt6-builder:arm64-ci cmake --build build-arm64 --parallel 2
+        run: docker run --rm --platform linux/arm64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake --build build-arm64 --parallel 2
       - name: Package Linux ARM64 binary
         run: tar -czf kinetiqo-trainer-linux-arm64.tar.gz -C build-arm64 kinetiqo-trainer
       - uses: actions/upload-artifact@v4
@@ -76,7 +60,7 @@ jobs:
           if-no-files-found: error
 
   windows-x64:
-    name: Windows x64 GUI
+    name: Windows x64 GUI (native MSVC)
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
