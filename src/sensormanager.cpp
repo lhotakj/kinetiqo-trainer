@@ -276,6 +276,7 @@ void SensorManager::parseHeartRate(Peer *, const QByteArray &data)
 
 void SensorManager::disconnectAll()
 {
+    stopAntPlus();
     if (m_discovery && m_discovery->isActive()) m_discovery->stop();
 
     // Detach the list first, then disconnect every callback before releasing
@@ -417,8 +418,11 @@ void SensorManager::stopAntPlus()
     if (!m_antPlusProcess) return;
     if (m_antPlusProcess->state() != QProcess::NotRunning) {
         m_antPlusProcess->write("{\"command\":\"stop\"}\n");
-        m_antPlusProcess->terminate();
-        if (!m_antPlusProcess->waitForFinished(1000)) m_antPlusProcess->kill();
+        m_antPlusProcess->waitForBytesWritten(250);
+        if (!m_antPlusProcess->waitForFinished(1500)) {
+            m_antPlusProcess->terminate();
+            if (!m_antPlusProcess->waitForFinished(500)) m_antPlusProcess->kill();
+        }
     }
     m_antPlusProcess->deleteLater();
     m_antPlusProcess = nullptr;
