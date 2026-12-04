@@ -10,3 +10,4 @@ package/
 .ci-tools/
 AppDir/
 *.AppImage
+packaging/kinetiqo-trainer.png
