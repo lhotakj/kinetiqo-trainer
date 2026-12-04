@@ -2,18 +2,17 @@
 
 Native C++20 / Qt 6 desktop application for indoor cycling workouts.
 
-This project is under active development. The initial application slice provides
-a desktop shell, a local SQLite workout library, FTP settings, and basic Zwift
-ZWO workout import. ANT+/Bluetooth sensor integration, workout execution, live
-telemetry, and Garmin upload are planned and are not implemented yet.
+## Implemented in v0.2
 
-## Implemented
+- Qt 6 desktop workout library backed by SQLite
+- Import of basic Zwift ZWO workout structure into executable intervals
+- Persisted interval timeline with duration and FTP-relative power targets
+- Workout execution engine with start, pause, resume, stop, elapsed time and interval/overall countdowns
+- Interpolated target power for ramp intervals
+- Execution screen showing current interval, target watts, interval timeline, current power, cadence and heart rate
+- Telemetry input API for a future ANT+/Bluetooth sensor adapter
 
-- Qt 6 Widgets desktop shell
-- SQLite database in the platform application-data directory
-- Workout library ordered newest-first
-- Basic ZWO workout import and duration extraction
-- Editable FTP setting (default 200 W)
+**Sensor values are intentionally shown as unavailable until a real device adapter is connected.** The UI does not fabricate live readings. ANT+/Bluetooth pairing, trainer control, workout recording and Garmin upload are not implemented yet.
 
 ## Build with Docker
 
@@ -30,6 +29,6 @@ Requires CMake 3.21+, a C++20 compiler, and Qt 6 development packages
 
 ## Layout
 
-- src/ — application source
+- src/ — application source and workout engine
 - docker/ — multi-architecture Linux builder image
 - .github/workflows/ — builder image and application CI
