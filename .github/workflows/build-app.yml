@@ -8,6 +8,10 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+
+concurrency:
+  group: trainer-app-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   linux-amd64:
     runs-on: ubuntu-latest
