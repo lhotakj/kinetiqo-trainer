@@ -77,6 +77,17 @@ jobs:
         run: docker run --rm --platform linux/amd64 -e KINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}" -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
         run: docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake --build build --parallel 2
+      - name: Smoke test Qt application startup
+        run: |
+          docker run --rm --platform linux/amd64 -e QT_QPA_PLATFORM=offscreen -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" bash -lc '
+            set +e
+            timeout 5s ./build/kinetiqo-trainer
+            status=$?
+            if [[ "$status" -ne 124 ]]; then
+              echo "Application did not remain alive during startup smoke test (exit: $status)."
+              exit "$status"
+            fi
+          '
       - name: Package Linux x64 AppImage
         env:
           KINETIQO_TRAINER_VERSION: ${{ needs.version.outputs.version }}
@@ -149,6 +160,17 @@ jobs:
         run: docker run --rm --platform linux/arm64 -e KINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}" -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
         run: docker run --rm --platform linux/arm64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake --build build-arm64 --parallel 2
+      - name: Smoke test Qt application startup
+        run: |
+          docker run --rm --platform linux/arm64 -e QT_QPA_PLATFORM=offscreen -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" bash -lc '
+            set +e
+            timeout 5s ./build-arm64/kinetiqo-trainer
+            status=$?
+            if [[ "$status" -ne 124 ]]; then
+              echo "Application did not remain alive during startup smoke test (exit: $status)."
+              exit "$status"
+            fi
+          '
       - name: Package Linux ARM64 AppImage
         env:
           KINETIQO_TRAINER_VERSION: ${{ needs.version.outputs.version }}
