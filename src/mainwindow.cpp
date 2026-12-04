@@ -1,6 +1,8 @@
 #include "mainwindow.h"
 #include "zwoimporter.h"
 #include <QAbstractItemView>
+#include <QComboBox>
+#include <QColor>
 #include <QFileDialog>
 #include <QHeaderView>
 #include <QHBoxLayout>
@@ -25,6 +27,14 @@ static QString clockText(int seconds)
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
     connect(&m_engine,&WorkoutEngine::updated,this,&MainWindow::updateExecution);
+    connect(&m_sensors,&SensorManager::telemetryChanged,&m_engine,&WorkoutEngine::setTelemetry);
+    connect(&m_sensors,&SensorManager::devicesChanged,this,[this](const QStringList &devices){
+        m_sensorDevices->clear();
+        m_sensorDevices->addItems(devices);
+    });
+    connect(&m_sensors,&SensorManager::statusChanged,this,[this](const QString &status){
+        m_sensorStatus->setText(status);
+    });
     connect(&m_engine,&WorkoutEngine::finished,this,[this]{
         m_startPauseButton->setText("Finished");
         m_startPauseButton->setEnabled(false);
@@ -58,7 +68,24 @@ void MainWindow::buildUi()
     connect(refreshButton,&QPushButton::clicked,this,&MainWindow::refreshWorkouts);
     actions->addWidget(refreshButton);
     actions->addStretch();
+    auto *scanButton=new QPushButton("Scan Bluetooth",library);
+    connect(scanButton,&QPushButton::clicked,&m_sensors,&SensorManager::startDiscovery);
+    actions->addWidget(scanButton);
+    m_sensorDevices=new QComboBox(library);
+    m_sensorDevices->setMinimumWidth(260);
+    actions->addWidget(m_sensorDevices);
+    auto *connectButton=new QPushButton("Connect",library);
+    connect(connectButton,&QPushButton::clicked,this,[this]{
+        if(!m_sensors.connectDevice(m_sensorDevices->currentIndex()))
+            QMessageBox::information(this,"Bluetooth","Select a discovered BLE device first.");
+    });
+    actions->addWidget(connectButton);
+    auto *disconnectButton=new QPushButton("Disconnect sensors",library);
+    connect(disconnectButton,&QPushButton::clicked,&m_sensors,&SensorManager::disconnectAll);
+    actions->addWidget(disconnectButton);
     layout->addLayout(actions);
+    m_sensorStatus=new QLabel(m_sensors.statusText(),library);
+    layout->addWidget(m_sensorStatus);
     m_workoutTable=new QTableWidget(0,3,library);
     m_workoutTable->setHorizontalHeaderLabels({"Workout","Duration","Intervals"});
     m_workoutTable->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);
@@ -126,7 +153,7 @@ void MainWindow::buildUi()
     connect(stop,&QPushButton::clicked,this,[this]{m_engine.stop();m_startPauseButton->setText("Start workout");m_startPauseButton->setEnabled(true);});
     controls->addWidget(stop);
     controls->addStretch();
-    controls->addWidget(new QLabel("No sensors connected — telemetry will appear when ANT+/Bluetooth support is added.",execution));
+    controls->addWidget(new QLabel("Sensor discovery and live Bluetooth telemetry are managed from the workout library.",execution));
     execLayout->addLayout(controls);
     m_pages->addWidget(execution);
     setCentralWidget(m_pages);
