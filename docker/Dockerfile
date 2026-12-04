@@ -6,6 +6,9 @@ FROM ubuntu:${UBUNTU_VERSION}
 
 ARG DEBIAN_FRONTEND=noninteractive
 ARG VCPKG_COMMIT=2025.01.13
+ARG BUILDER_IMAGE_PURPOSE="Kinetiqo Trainer Qt 6 Linux builder"
+LABEL org.opencontainers.image.title="Kinetiqo Trainer Qt 6 Builder" \
+      org.opencontainers.image.description="${BUILDER_IMAGE_PURPOSE}"
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
