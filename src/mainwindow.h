@@ -38,6 +38,7 @@ private:
     QLabel *m_cadence = nullptr;
     QLabel *m_heartRate = nullptr;
     QLabel *m_sensorStatus = nullptr;
+    QLabel *m_executionFtpLabel = nullptr;
     QComboBox *m_sensorDevices = nullptr;
     QPushButton *m_startPauseButton = nullptr;
 };
