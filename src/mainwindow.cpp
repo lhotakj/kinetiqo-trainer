@@ -16,6 +16,9 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QFile>
+#include <QIcon>
+#include <QPixmap>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVariant>
@@ -28,6 +31,16 @@ static QString clockText(int seconds)
     return QString("%1:%2").arg(seconds/60,2,10,QChar('0')).arg(seconds%60,2,10,QChar('0'));
 }
 
+static QPixmap kinetiqoLogo(int size)
+{
+    QFile resource(":/branding/kinetiqo-logo.png.b64");
+    if (!resource.open(QIODevice::ReadOnly)) return {};
+    const QByteArray png = QByteArray::fromBase64(resource.readAll().trimmed());
+    QPixmap logo;
+    if (!logo.loadFromData(png, "PNG")) return {};
+    return logo.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+}
+
 class WorkoutProfileWidget final : public QWidget {
 public:
     explicit WorkoutProfileWidget(QWidget *parent=nullptr):QWidget(parent){setMinimumHeight(230);setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Expanding);}
@@ -35,9 +48,9 @@ public:
 protected:
     void paintEvent(QPaintEvent *) override {
         QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
-        p.fillRect(rect(),QColor("#f4f6fb"));
+        p.fillRect(rect(),QColor("#ffffff"));
         const QRectF area=QRectF(rect()).adjusted(28,18,-18,-28);
-        p.setPen(QPen(QColor("#d4dbe8"),1));
+        p.setPen(QPen(QColor("#edf1f6"),1));
         for(int i=0;i<4;++i){qreal y=area.bottom()-i*area.height()/3.0;p.drawLine(QPointF(area.left(),y),QPointF(area.right(),y));}
         p.setPen(QColor("#526078"));p.setFont(QFont("Sans Serif",9));
         p.drawText(QRectF(0,area.top()-12,26,18),Qt::AlignRight|Qt::AlignVCenter,"500");
@@ -45,7 +58,7 @@ protected:
         if(m_workout.intervals.isEmpty())return;
         int total=0;for(const auto &v:m_workout.intervals)total+=qMax(1,v.durationSeconds);
         qreal x=area.left();const qreal gap=3;
-        const QColor colors[] = {QColor("#aebdca"),QColor("#18afd7"),QColor("#35bd87"),QColor("#f4b51b"),QColor("#f16b45"),QColor("#3b66d8")};
+        const QColor colors[] = {QColor("#dfe6f0"),QColor("#cfeaf2"),QColor("#d8f0e5"),QColor("#fff0cc"),QColor("#fbe1d8"),QColor("#e2e8fb")};
         for(int i=0;i<m_workout.intervals.size();++i){
             const auto &v=m_workout.intervals.at(i);
             qreal w=area.width()*qMax(1,v.durationSeconds)/qMax(1,total);
@@ -53,7 +66,7 @@ protected:
             qreal h=area.height()*qBound(0.06,fraction,1.0);
             QRectF bar(x,area.bottom()-h,qMax(2.0,w-gap),h);
             p.setPen(Qt::NoPen);p.setBrush(colors[i%6]);p.drawRoundedRect(bar,5,5);
-            if(w>35){p.setPen(QColor("#26354e"));p.setFont(QFont("Sans Serif",8,QFont::DemiBold));p.drawText(QRectF(x,area.bottom()+5,w,16),Qt::AlignHCenter,QString::number(qRound(v.endPowerFraction*m_ftp))+" W");}
+            if(w>35){p.setPen(QColor("#344054"));p.setFont(QFont("Sans Serif",8,QFont::DemiBold));p.drawText(QRectF(x,area.bottom()+5,w,16),Qt::AlignHCenter,QString::number(qRound(v.endPowerFraction*m_ftp))+" W");}
             x+=w;
         }
     }
@@ -77,62 +90,344 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 void MainWindow::buildUi()
 {
     setWindowTitle("Kinetiqo Trainer");
-    setStyleSheet(R"(
-        QMainWindow,QWidget {font-family:'Segoe UI',sans-serif;color:#27344c;}
-        QPushButton {background:#e8edf5;border:0;border-radius:12px;padding:10px 16px;font-weight:600;}
-        QPushButton:hover {background:#d7e1f1;}
-        QTableWidget {border:0;gridline-color:transparent;selection-background-color:#294ebd;}
-    )");
-    m_pages=new QStackedWidget(this);
-    auto *library=new QWidget(m_pages);auto *layout=new QVBoxLayout(library);layout->setContentsMargins(28,24,28,24);layout->setSpacing(16);
-    auto *header=new QHBoxLayout();header->addWidget(new QLabel("<h1>Kinetiqo Trainer</h1><p>Indoor cycling workout library</p>",library));header->addStretch();
-    auto *ftpButton=new QPushButton("FTP: "+QString::number(m_repository.ftp())+" W",library);
-    connect(ftpButton,&QPushButton::clicked,this,[this,ftpButton]{editFtp();ftpButton->setText("FTP: "+QString::number(m_repository.ftp())+" W");});
-    header->addWidget(ftpButton);layout->addLayout(header);
-    auto *actions=new QHBoxLayout();
-    auto *importButton=new QPushButton("Import ZWO…",library);connect(importButton,&QPushButton::clicked,this,&MainWindow::importZwo);actions->addWidget(importButton);
-    auto *runButton=new QPushButton("Open selected workout",library);connect(runButton,&QPushButton::clicked,this,&MainWindow::openSelectedWorkout);actions->addWidget(runButton);
-    auto *refreshButton=new QPushButton("Refresh",library);connect(refreshButton,&QPushButton::clicked,this,&MainWindow::refreshWorkouts);actions->addWidget(refreshButton);actions->addStretch();
-    auto *scanButton=new QPushButton("Scan Bluetooth",library);connect(scanButton,&QPushButton::clicked,&m_sensors,&SensorManager::startDiscovery);actions->addWidget(scanButton);
-    m_sensorDevices=new QComboBox(library);m_sensorDevices->setMinimumWidth(220);actions->addWidget(m_sensorDevices);
-    auto *connectButton=new QPushButton("Connect",library);connect(connectButton,&QPushButton::clicked,this,[this]{if(!m_sensors.connectDevice(m_sensorDevices->currentIndex()))QMessageBox::information(this,"Bluetooth","Select a discovered BLE device first.");});actions->addWidget(connectButton);
-    auto *disconnectButton=new QPushButton("Disconnect",library);connect(disconnectButton,&QPushButton::clicked,&m_sensors,&SensorManager::disconnectAll);actions->addWidget(disconnectButton);
-    layout->addLayout(actions);m_sensorStatus=new QLabel(m_sensors.statusText(),library);layout->addWidget(m_sensorStatus);
-    m_workoutTable=new QTableWidget(0,3,library);m_workoutTable->setHorizontalHeaderLabels({"Workout","Duration","Intervals"});
-    m_workoutTable->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);m_workoutTable->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);m_workoutTable->horizontalHeader()->setSectionResizeMode(2,QHeaderView::ResizeToContents);
-    m_workoutTable->setSelectionBehavior(QAbstractItemView::SelectRows);m_workoutTable->setSelectionMode(QAbstractItemView::SingleSelection);m_workoutTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    connect(m_workoutTable,&QTableWidget::cellDoubleClicked,this,[this](int,int){openSelectedWorkout();});layout->addWidget(m_workoutTable);
-    m_statusLabel=new QLabel(library);layout->addWidget(m_statusLabel);m_pages->addWidget(library);
+    setMinimumSize(980, 680);
+    if (const auto logo = kinetiqoLogo(128); !logo.isNull()) setWindowIcon(QIcon(logo));
 
-    // Workout detail follows the reference's strong interval rail + wide profile canvas.
-    auto *execution=new QWidget(m_pages);execution->setStyleSheet("background:#f5f6fb;");
-    auto *root=new QHBoxLayout(execution);root->setContentsMargins(0,0,0,0);root->setSpacing(0);
-    auto *sidebar=new QWidget(execution);sidebar->setFixedWidth(330);sidebar->setStyleSheet("background:#3456c7;color:white;");
-    auto *side=new QVBoxLayout(sidebar);side->setContentsMargins(22,22,22,22);side->setSpacing(12);
-    auto *back=new QPushButton("‹  WORKOUT LIBRARY",sidebar);back->setStyleSheet("background:#2948ad;color:white;text-align:left;");connect(back,&QPushButton::clicked,this,&MainWindow::showLibrary);side->addWidget(back);
-    auto *sideTitle=new QLabel("INTERVALS",sidebar);sideTitle->setStyleSheet("color:#fff;font-size:18px;font-weight:800;font-style:italic;");side->addWidget(sideTitle);
-    m_intervalTable=new QTableWidget(0,2,sidebar);m_intervalTable->setHorizontalHeaderLabels({"Step","Time"});m_intervalTable->horizontalHeader()->hide();m_intervalTable->verticalHeader()->hide();
-    m_intervalTable->horizontalHeader()->setSectionResizeMode(0,QHeaderView::Stretch);m_intervalTable->horizontalHeader()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
-    m_intervalTable->setShowGrid(false);m_intervalTable->setFocusPolicy(Qt::NoFocus);m_intervalTable->setSelectionMode(QAbstractItemView::NoSelection);m_intervalTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_intervalTable->setStyleSheet("QTableWidget{background:transparent;color:#202b40;border:0;} QTableWidget::item{border:0;padding:5px 9px;font-size:14px;font-weight:800;}");side->addWidget(m_intervalTable,1);
-    auto *ftpLabel=new QLabel("FTP  "+QString::number(m_repository.ftp())+" W",sidebar);ftpLabel->setStyleSheet("font-size:17px;font-weight:700;color:white;");side->addWidget(ftpLabel);
+    setStyleSheet(R"(
+        QMainWindow, QWidget {
+            font-family: "Segoe UI", "Inter", sans-serif;
+            color: #1d2939;
+            background: #f5f7fb;
+            font-size: 10pt;
+        }
+        QFrame#surfaceCard, QFrame#metricCard {
+            background: #ffffff;
+            border: 1px solid #e6eaf0;
+            border-radius: 16px;
+        }
+        QLabel#mutedLabel { color: #667085; }
+        QLabel#eyebrow {
+            color: #667085;
+            font-size: 9pt;
+            font-weight: 700;
+        }
+        QPushButton {
+            background: #f2f4f7;
+            color: #344054;
+            border: 1px solid #e4e7ec;
+            border-radius: 10px;
+            padding: 9px 14px;
+            font-weight: 600;
+        }
+        QPushButton:hover { background: #e9edf4; }
+        QPushButton:pressed { background: #dfe5ee; }
+        QPushButton#primaryButton {
+            background: #3456c7;
+            color: #ffffff;
+            border: 1px solid #3456c7;
+            padding: 11px 18px;
+        }
+        QPushButton#primaryButton:hover { background: #2948ad; }
+        QPushButton#flatButton {
+            background: transparent;
+            border: 0;
+            color: #475467;
+            text-align: left;
+        }
+        QPushButton#flatButton:hover { background: #f2f4f7; }
+        QComboBox {
+            background: #ffffff;
+            border: 1px solid #d0d5dd;
+            border-radius: 9px;
+            padding: 8px 10px;
+            min-height: 20px;
+        }
+        QComboBox:hover { border-color: #98a2b3; }
+        QTableWidget {
+            background: #ffffff;
+            alternate-background-color: #fbfcfe;
+            border: 1px solid #e6eaf0;
+            border-radius: 14px;
+            gridline-color: transparent;
+            selection-background-color: #eaf0ff;
+            selection-color: #1d2939;
+            outline: 0;
+        }
+        QTableWidget::item {
+            padding: 10px 12px;
+            border: 0;
+            border-bottom: 1px solid #f0f2f5;
+        }
+        QHeaderView::section {
+            background: #f8fafc;
+            color: #667085;
+            border: 0;
+            border-bottom: 1px solid #e6eaf0;
+            padding: 12px;
+            font-size: 9pt;
+            font-weight: 700;
+        }
+        QStatusBar {
+            background: #ffffff;
+            color: #667085;
+            border-top: 1px solid #e6eaf0;
+        }
+    )");
+
+    m_pages = new QStackedWidget(this);
+    auto *library = new QWidget(m_pages);
+    auto *layout = new QVBoxLayout(library);
+    layout->setContentsMargins(30, 26, 30, 22);
+    layout->setSpacing(18);
+
+    // Brand header
+    auto *header = new QHBoxLayout();
+    header->setSpacing(12);
+    auto *logoLabel = new QLabel(library);
+    logoLabel->setFixedSize(48, 48);
+    const auto logo = kinetiqoLogo(48);
+    if (!logo.isNull()) logoLabel->setPixmap(logo);
+    header->addWidget(logoLabel);
+
+    auto *brand = new QVBoxLayout();
+    brand->setSpacing(1);
+    auto *brandTitle = new QLabel("Kinetiqo Trainer", library);
+    brandTitle->setStyleSheet("font-size:22px;font-weight:800;color:#182230;");
+    auto *brandSubtitle = new QLabel("Your indoor cycling workspace", library);
+    brandSubtitle->setObjectName("mutedLabel");
+    brand->addWidget(brandTitle);
+    brand->addWidget(brandSubtitle);
+    header->addLayout(brand);
+    header->addStretch();
+
+    auto *ftpButton = new QPushButton(QString("FTP   %1 W").arg(m_repository.ftp()), library);
+    ftpButton->setToolTip("Change your Functional Threshold Power");
+    connect(ftpButton, &QPushButton::clicked, this, [this, ftpButton] {
+        editFtp();
+        ftpButton->setText(QString("FTP   %1 W").arg(m_repository.ftp()));
+    });
+    header->addWidget(ftpButton);
+    layout->addLayout(header);
+
+    // Bluetooth is a separate, compact card instead of competing with workout actions.
+    auto *sensorCard = new QFrame(library);
+    sensorCard->setObjectName("surfaceCard");
+    auto *sensorLayout = new QHBoxLayout(sensorCard);
+    sensorLayout->setContentsMargins(18, 14, 18, 14);
+    sensorLayout->setSpacing(10);
+    auto *sensorText = new QVBoxLayout();
+    sensorText->setSpacing(3);
+    auto *sensorTitle = new QLabel("TRAINER & SENSORS", sensorCard);
+    sensorTitle->setObjectName("eyebrow");
+    m_sensorStatus = new QLabel(m_sensors.statusText(), sensorCard);
+    m_sensorStatus->setObjectName("mutedLabel");
+    sensorText->addWidget(sensorTitle);
+    sensorText->addWidget(m_sensorStatus);
+    sensorLayout->addLayout(sensorText, 1);
+
+    auto *scanButton = new QPushButton("Scan Bluetooth", sensorCard);
+    connect(scanButton, &QPushButton::clicked, &m_sensors, &SensorManager::startDiscovery);
+    sensorLayout->addWidget(scanButton);
+    m_sensorDevices = new QComboBox(sensorCard);
+    m_sensorDevices->setMinimumWidth(210);
+    m_sensorDevices->setPlaceholderText("Select a device");
+    sensorLayout->addWidget(m_sensorDevices);
+    auto *connectButton = new QPushButton("Connect", sensorCard);
+    connect(connectButton, &QPushButton::clicked, this, [this] {
+        if (!m_sensors.connectDevice(m_sensorDevices->currentIndex()))
+            QMessageBox::information(this, "Bluetooth", "Scan for devices and select one first.");
+    });
+    sensorLayout->addWidget(connectButton);
+    auto *disconnectButton = new QPushButton("Disconnect", sensorCard);
+    connect(disconnectButton, &QPushButton::clicked, &m_sensors, &SensorManager::disconnectAll);
+    sensorLayout->addWidget(disconnectButton);
+    layout->addWidget(sensorCard);
+
+    // Library actions
+    auto *section = new QHBoxLayout();
+    auto *sectionText = new QVBoxLayout();
+    sectionText->setSpacing(2);
+    auto *sectionTitle = new QLabel("Workout library", library);
+    sectionTitle->setStyleSheet("font-size:19px;font-weight:750;color:#182230;");
+    auto *sectionSubtitle = new QLabel("Choose a session or import a Zwift workout file.", library);
+    sectionSubtitle->setObjectName("mutedLabel");
+    sectionText->addWidget(sectionTitle);
+    sectionText->addWidget(sectionSubtitle);
+    section->addLayout(sectionText);
+    section->addStretch();
+
+    auto *refreshButton = new QPushButton("Refresh", library);
+    connect(refreshButton, &QPushButton::clicked, this, &MainWindow::refreshWorkouts);
+    section->addWidget(refreshButton);
+    auto *importButton = new QPushButton("Import ZWO", library);
+    importButton->setObjectName("primaryButton");
+    connect(importButton, &QPushButton::clicked, this, &MainWindow::importZwo);
+    section->addWidget(importButton);
+    layout->addLayout(section);
+
+    m_workoutTable = new QTableWidget(0, 3, library);
+    m_workoutTable->setHorizontalHeaderLabels({"Workout", "Duration", "Intervals"});
+    m_workoutTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_workoutTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_workoutTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    m_workoutTable->verticalHeader()->hide();
+    m_workoutTable->setAlternatingRowColors(true);
+    m_workoutTable->setShowGrid(false);
+    m_workoutTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_workoutTable->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_workoutTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_workoutTable->setMinimumHeight(280);
+    connect(m_workoutTable, &QTableWidget::cellDoubleClicked, this, [this](int, int) {
+        openSelectedWorkout();
+    });
+    layout->addWidget(m_workoutTable, 1);
+
+    auto *footer = new QHBoxLayout();
+    m_statusLabel = new QLabel(library);
+    m_statusLabel->setObjectName("mutedLabel");
+    footer->addWidget(m_statusLabel);
+    footer->addStretch();
+    auto *openButton = new QPushButton("Open selected workout", library);
+    openButton->setObjectName("primaryButton");
+    connect(openButton, &QPushButton::clicked, this, &MainWindow::openSelectedWorkout);
+    footer->addWidget(openButton);
+    layout->addLayout(footer);
+    m_pages->addWidget(library);
+
+    // Workout execution
+    auto *execution = new QWidget(m_pages);
+    execution->setStyleSheet("background:#f5f7fb;");
+    auto *root = new QHBoxLayout(execution);
+    root->setContentsMargins(18, 18, 18, 18);
+    root->setSpacing(18);
+
+    auto *sidebar = new QFrame(execution);
+    sidebar->setObjectName("surfaceCard");
+    sidebar->setFixedWidth(286);
+    auto *side = new QVBoxLayout(sidebar);
+    side->setContentsMargins(18, 18, 18, 18);
+    side->setSpacing(12);
+    auto *back = new QPushButton("←  Workout library", sidebar);
+    back->setObjectName("flatButton");
+    connect(back, &QPushButton::clicked, this, &MainWindow::showLibrary);
+    side->addWidget(back);
+
+    auto *sideTitle = new QLabel("WORKOUT PLAN", sidebar);
+    sideTitle->setObjectName("eyebrow");
+    side->addWidget(sideTitle);
+    m_intervalTable = new QTableWidget(0, 2, sidebar);
+    m_intervalTable->setHorizontalHeaderLabels({"Interval", "Time"});
+    m_intervalTable->horizontalHeader()->hide();
+    m_intervalTable->verticalHeader()->hide();
+    m_intervalTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_intervalTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    m_intervalTable->setShowGrid(false);
+    m_intervalTable->setFocusPolicy(Qt::NoFocus);
+    m_intervalTable->setSelectionMode(QAbstractItemView::NoSelection);
+    m_intervalTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_intervalTable->setStyleSheet(
+        "QTableWidget{background:transparent;border:0;border-radius:0;}"
+        "QTableWidget::item{border:0;padding:8px 6px;font-size:9pt;font-weight:600;}"
+    );
+    side->addWidget(m_intervalTable, 1);
+
+    auto *ftpLabel = new QLabel(QString("Your FTP   %1 W").arg(m_repository.ftp()), sidebar);
+    ftpLabel->setStyleSheet("font-size:11pt;font-weight:700;color:#344054;padding-top:10px;");
+    side->addWidget(ftpLabel);
     root->addWidget(sidebar);
 
-    auto *main=new QWidget(execution);auto *body=new QVBoxLayout(main);body->setContentsMargins(28,24,28,22);body->setSpacing(14);
-    auto *top=new QHBoxLayout();auto *titleBox=new QVBoxLayout();
-    m_intervalName=new QLabel("Workout",main);m_intervalName->setStyleSheet("font-size:30px;font-weight:900;color:#273653;");titleBox->addWidget(m_intervalName);
-    m_totalCountdown=new QLabel("IF —     TSS —     Duration —",main);m_totalCountdown->setStyleSheet("font-size:16px;color:#778196;");titleBox->addWidget(m_totalCountdown);top->addLayout(titleBox);top->addStretch();
-    auto *sensorBadge=new QLabel("● Bluetooth sensors",main);sensorBadge->setStyleSheet("background:#fff;border-radius:15px;padding:10px 14px;color:#526078;font-weight:700;");top->addWidget(sensorBadge);body->addLayout(top);
-    m_workoutChart=new WorkoutProfileWidget(main);body->addWidget(m_workoutChart,1);
-    auto *metrics=new QHBoxLayout();
-    auto addMetric=[&](const QString &name,QLabel **value){auto *box=new QVBoxLayout();auto *label=new QLabel(name,main);label->setStyleSheet("font-size:11px;font-weight:800;color:#7a8497;");*value=new QLabel("—",main);(*value)->setStyleSheet("font-size:26px;font-weight:900;color:#293752;");box->addWidget(label);box->addWidget(*value);metrics->addLayout(box);};
-    addMetric("INTERVAL LEFT",&m_intervalCountdown);addMetric("TARGET POWER",&m_targetPower);addMetric("POWER",&m_currentPower);addMetric("CADENCE",&m_cadence);addMetric("HEART RATE",&m_heartRate);body->addLayout(metrics);
-    auto *controls=new QHBoxLayout();m_startPauseButton=new QPushButton("▶  Start workout",main);m_startPauseButton->setStyleSheet("background:#3456c7;color:white;font-size:16px;padding:14px 26px;border-radius:22px;");
-    connect(m_startPauseButton,&QPushButton::clicked,this,[this]{const auto s=m_engine.snapshot();if(s.state==WorkoutSnapshot::State::Running){m_engine.pause();m_startPauseButton->setText("▶  Resume");}else if(s.state==WorkoutSnapshot::State::Paused){m_engine.resume();m_startPauseButton->setText("Ⅱ  Pause");}else{m_engine.start();m_startPauseButton->setText("Ⅱ  Pause");}});
+    auto *main = new QWidget(execution);
+    auto *body = new QVBoxLayout(main);
+    body->setContentsMargins(8, 8, 8, 8);
+    body->setSpacing(14);
+
+    auto *top = new QHBoxLayout();
+    auto *titleBox = new QVBoxLayout();
+    titleBox->setSpacing(3);
+    m_intervalName = new QLabel("Workout", main);
+    m_intervalName->setStyleSheet("font-size:25px;font-weight:800;color:#182230;");
+    titleBox->addWidget(m_intervalName);
+    m_totalCountdown = new QLabel("IF —     TSS —     Duration —", main);
+    m_totalCountdown->setObjectName("mutedLabel");
+    titleBox->addWidget(m_totalCountdown);
+    top->addLayout(titleBox);
+    top->addStretch();
+    auto *sensorBadge = new QLabel("LIVE TRAINING", main);
+    sensorBadge->setStyleSheet(
+        "background:#eaf0ff;color:#3456c7;border-radius:12px;"
+        "padding:9px 12px;font-size:9pt;font-weight:800;"
+    );
+    top->addWidget(sensorBadge);
+    body->addLayout(top);
+
+    auto *chartCard = new QFrame(main);
+    chartCard->setObjectName("surfaceCard");
+    auto *chartLayout = new QVBoxLayout(chartCard);
+    chartLayout->setContentsMargins(14, 12, 14, 12);
+    m_workoutChart = new WorkoutProfileWidget(chartCard);
+    chartLayout->addWidget(m_workoutChart);
+    body->addWidget(chartCard, 1);
+
+    auto *metrics = new QHBoxLayout();
+    metrics->setSpacing(10);
+    auto addMetric = [&](const QString &name, QLabel **value) {
+        auto *card = new QFrame(main);
+        card->setObjectName("metricCard");
+        auto *box = new QVBoxLayout(card);
+        box->setContentsMargins(14, 12, 14, 12);
+        box->setSpacing(6);
+        auto *label = new QLabel(name, card);
+        label->setObjectName("eyebrow");
+        *value = new QLabel("—", card);
+        (*value)->setStyleSheet("font-size:22px;font-weight:800;color:#182230;");
+        box->addWidget(label);
+        box->addWidget(*value);
+        metrics->addWidget(card, 1);
+    };
+    addMetric("INTERVAL LEFT", &m_intervalCountdown);
+    addMetric("TARGET POWER", &m_targetPower);
+    addMetric("POWER", &m_currentPower);
+    addMetric("CADENCE", &m_cadence);
+    addMetric("HEART RATE", &m_heartRate);
+    body->addLayout(metrics);
+
+    auto *controls = new QHBoxLayout();
+    m_startPauseButton = new QPushButton("▶  Start workout", main);
+    m_startPauseButton->setObjectName("primaryButton");
+    m_startPauseButton->setStyleSheet(
+        "QPushButton#primaryButton{font-size:11pt;padding:12px 22px;border-radius:12px;}"
+    );
+    connect(m_startPauseButton, &QPushButton::clicked, this, [this] {
+        const auto snapshot = m_engine.snapshot();
+        if (snapshot.state == WorkoutSnapshot::State::Running) {
+            m_engine.pause();
+            m_startPauseButton->setText("▶  Resume");
+        } else if (snapshot.state == WorkoutSnapshot::State::Paused) {
+            m_engine.resume();
+            m_startPauseButton->setText("Ⅱ  Pause");
+        } else {
+            m_engine.start();
+            m_startPauseButton->setText("Ⅱ  Pause");
+        }
+    });
     controls->addWidget(m_startPauseButton);
-    auto *stop=new QPushButton("Stop",main);connect(stop,&QPushButton::clicked,this,[this]{m_engine.stop();m_startPauseButton->setText("▶  Start workout");m_startPauseButton->setEnabled(true);});controls->addWidget(stop);
-    controls->addStretch();auto *status=new QLabel("Target power is based on your configured FTP.",main);status->setStyleSheet("color:#788399;");controls->addWidget(status);body->addLayout(controls);
-    root->addWidget(main,1);m_pages->addWidget(execution);setCentralWidget(m_pages);statusBar()->showMessage("Database: "+m_repository.databasePath());
+    auto *stop = new QPushButton("Stop", main);
+    connect(stop, &QPushButton::clicked, this, [this] {
+        m_engine.stop();
+        m_startPauseButton->setText("▶  Start workout");
+        m_startPauseButton->setEnabled(true);
+    });
+    controls->addWidget(stop);
+    controls->addStretch();
+    auto *status = new QLabel("Power targets are calculated from your configured FTP.", main);
+    status->setObjectName("mutedLabel");
+    controls->addWidget(status);
+    body->addLayout(controls);
+
+    root->addWidget(main, 1);
+    m_pages->addWidget(execution);
+    setCentralWidget(m_pages);
+    statusBar()->showMessage("Workout data is stored locally on this device.");
 }
 void MainWindow::refreshWorkouts()
 {
