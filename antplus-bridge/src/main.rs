@@ -128,7 +128,7 @@ async fn main() {
         println!("ANT+ bridge self-test passed");
         return;
     }
-    let key_arg = std::env::args().nth(1).unwrap_or_default();
+    let key_arg = std::env::var("KINETIQO_ANTPLUS_NETWORK_KEY").unwrap_or_default();
     let key = match parse_key(&key_arg) {
         Ok(key) => key,
         Err(error) => { emit(json!({"type":"error","text":error})); std::process::exit(2); }
