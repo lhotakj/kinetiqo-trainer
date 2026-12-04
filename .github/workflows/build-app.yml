@@ -5,7 +5,7 @@ on:
     branches: [main]
     tags: ["v*.*.*"]
   pull_request:
-    paths: [".gitignore", ".github/release.yml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", ".github/workflows/**", "docker/Dockerfile"]
+    paths: [".gitignore", ".github/release.yml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", ".github/workflows/**", "docker/Dockerfile"]
   workflow_dispatch:
 
 permissions:
@@ -57,6 +57,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install Rust toolchain and test ANT+ bridge
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test and build ANT+ USB bridge
+        run: |
+          cargo test --manifest-path antplus-bridge/Cargo.toml
+          cargo build --release --manifest-path antplus-bridge/Cargo.toml
       - name: Authenticate to GHCR
         uses: docker/login-action@v3
         with:
@@ -118,7 +124,7 @@ jobs:
               export QMAKE="$(command -v qmake6)"
               export LINUXDEPLOY_OUTPUT_VERSION="$KINETIQO_TRAINER_VERSION"
               export LDAI_OUTPUT="kinetiqo-trainer-linux-x64-$KINETIQO_TRAINER_VERSION.AppImage"
-              .ci-tools/linuxdeploy --appdir AppDir --executable build/kinetiqo-trainer --desktop-file packaging/kinetiqo-trainer.desktop --icon-file packaging/kinetiqo-trainer.png --plugin qt --output appimage
+              .ci-tools/linuxdeploy --appdir AppDir --executable build/kinetiqo-trainer --executable build/antplus-bridge --desktop-file packaging/kinetiqo-trainer.desktop --icon-file packaging/kinetiqo-trainer.png --plugin qt --output appimage
               test -s "$LDAI_OUTPUT"
             '
       - uses: actions/upload-artifact@v4
@@ -218,6 +224,12 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - name: Install Rust toolchain and test ANT+ bridge
+        uses: dtolnay/rust-toolchain@stable
+      - name: Test and build ANT+ USB bridge
+        run: |
+          cargo test --manifest-path antplus-bridge/Cargo.toml
+          cargo build --release --manifest-path antplus-bridge/Cargo.toml
       - name: Install Qt 6
         uses: jurplel/install-qt-action@v4
         with:
@@ -253,6 +265,9 @@ jobs:
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime --dir $package $exe
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
           Copy-Item -LiteralPath $exe -Destination (Join-Path $package "kinetiqo-trainer.exe") -Force
+          Copy-Item -LiteralPath "build/Release/antplus-bridge.exe" -Destination (Join-Path $package "antplus-bridge.bin") -Force
+          & (Join-Path $package "antplus-bridge.bin") --self-test
+          if ($LASTEXITCODE -ne 0) { throw "ANT+ bridge smoke test failed." }
 
           $expectedFileVersion = "$version.0"
           $fileInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $package "kinetiqo-trainer.exe"))
