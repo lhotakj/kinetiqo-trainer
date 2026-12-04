@@ -65,7 +65,10 @@ async fn run(key: [u8; 8]) -> Result<(), String> {
 
     let device = AntDevice::open().map_err(|e| format!("USB dongle: {e}"))?;
     device.reset().await.map_err(|e| format!("ANT USB reset: {e}"))?;
-    let config = DiscoveryConfig {\n        device_types: vec![DeviceType::HeartRate, DeviceType::BikePower, DeviceType::FitnessEquipment],\n        ..DiscoveryConfig::new(key)\n    };\n    let mut discovery = Discovery::new(device, config);
+    let config = DiscoveryConfig {
+        device_types: vec![DeviceType::HeartRate, DeviceType::BikePower, DeviceType::FitnessEquipment],
+        ..DiscoveryConfig::new(key)
+    };\n    let mut discovery = Discovery::new(device, config);
     discovery.start().await.map_err(|e| format!("ANT+ scan start: {e}"))?;
     emit(json!({"type":"status","text":"ANT+ scan running"}));
 
