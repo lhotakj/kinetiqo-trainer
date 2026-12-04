@@ -277,7 +277,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
           Copy-Item -LiteralPath $exe -Destination (Join-Path $package "kinetiqo-trainer.exe") -Force
           Copy-Item -LiteralPath "build/antplus-bridge.exe" -Destination (Join-Path $package "antplus-bridge.bin") -Force
-          & (Join-Path $package "antplus-bridge.bin") --self-test
+          & "build/antplus-bridge.exe" --self-test
           if ($LASTEXITCODE -ne 0) { throw "ANT+ bridge smoke test failed." }
 
           $expectedFileVersion = "$version.0"
