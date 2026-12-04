@@ -22,6 +22,9 @@ private:
     void showLibrary();
     void updateExecution(const WorkoutSnapshot &snapshot);
     void updateSensorReadouts(const WorkoutTelemetry &telemetry);
+    void openProfile();
+    void openDeviceSetup();
+    void confirmQuit();
     Workout m_displayWorkout;
     QWidget *m_workoutChart = nullptr;
     WorkoutRepository m_repository;

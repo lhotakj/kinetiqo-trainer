@@ -23,6 +23,18 @@
 #include <QTimer>
 #include <QVariant>
 #include <QFrame>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QGridLayout>
+#include <QListWidget>
+#include <QSettings>
+#include <QSpinBox>
+#include <QStyle>
+#include <QFont>
+#include <QApplication>
+#include <QScrollArea>
+#include <QGroupBox>
 #include <algorithm>
 
 static QString clockText(int seconds)
@@ -89,20 +101,20 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
         m_startPauseButton->setText("Workout complete");m_startPauseButton->setEnabled(false);
         QMessageBox::information(this,"Workout complete","Workout finished.");
     });
-    buildUi();refreshWorkouts();resize(1180,760);
+    buildUi();refreshWorkouts();
 }
 void MainWindow::buildUi()
 {
     setWindowTitle("Kinetiqo Trainer");
-    setMinimumSize(980, 680);
+    setMinimumSize(1024, 720);
     if (const auto logo = kinetiqoLogo(128); !logo.isNull()) setWindowIcon(QIcon(logo));
 
     setStyleSheet(R"(
         QMainWindow, QWidget {
             background: #101318;
             color: #e6eaf0;
-            font-family: "Segoe UI", "Inter", sans-serif;
-            font-size: 10pt;
+            font-family: Arial, "Segoe UI", sans-serif;
+            font-size: 13pt;
         }
         QFrame#surfaceCard, QFrame#metricCard {
             background: #191e26;
@@ -174,7 +186,7 @@ void MainWindow::buildUi()
     auto *brand = new QVBoxLayout();
     brand->setSpacing(1);
     auto *brandTitle = new QLabel("Kinetiqo Trainer", library);
-    brandTitle->setStyleSheet("font-size:22px;font-weight:800;color:#f1f5f9;");
+    brandTitle->setStyleSheet("font-size:30px;font-weight:800;color:#f1f5f9;");
     auto *brandSubtitle = new QLabel("Your indoor cycling workspace", library);
     brandSubtitle->setObjectName("mutedLabel");
     brand->addWidget(brandTitle);
@@ -182,92 +194,32 @@ void MainWindow::buildUi()
     header->addLayout(brand);
     header->addStretch();
 
-    auto *ftpButton = new QPushButton(QString("FTP   %1 W").arg(m_repository.ftp()), library);
-    ftpButton->setToolTip("Change your Functional Threshold Power");
-    connect(ftpButton, &QPushButton::clicked, this, [this, ftpButton] {
-        editFtp();
-        ftpButton->setText(QString("FTP   %1 W").arg(m_repository.ftp()));
-    });
-    header->addWidget(ftpButton);
+    auto makeHeaderAction = [this, library, header](const QString &glyph, const QString &tip, const std::function<void()> &action) {
+        auto *button = new QPushButton(glyph, library);
+        button->setToolTip(tip);
+        button->setFixedSize(62, 62);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setStyleSheet("QPushButton{font-family:Arial;font-size:30px;font-weight:600;background:#171c24;color:#e8f0ff;border:1px solid #354153;border-radius:18px;padding:2px;} QPushButton:hover{background:#202a38;border:1px solid #65d8ff;color:#65d8ff;}");
+        connect(button, &QPushButton::clicked, this, action);
+        header->addWidget(button);
+    };
+    makeHeaderAction("●", "User profile", [this] { openProfile(); });
+    makeHeaderAction("⌘", "Device setup", [this] { openDeviceSetup(); });
+    makeHeaderAction("⏻", "Quit Kinetiqo Trainer", [this] { confirmQuit(); });
     layout->addLayout(header);
 
-    // Bluetooth is a separate, compact card instead of competing with workout actions.
-    auto *sensorCard = new QFrame(library);
-    sensorCard->setObjectName("surfaceCard");
-    auto *sensorLayout = new QHBoxLayout(sensorCard);
-    sensorLayout->setContentsMargins(18, 14, 18, 14);
-    sensorLayout->setSpacing(10);
-    auto *sensorText = new QVBoxLayout();
-    sensorText->setSpacing(3);
-    auto *sensorTitle = new QLabel("TRAINER & SENSORS", sensorCard);
-    sensorTitle->setObjectName("eyebrow");
-    m_sensorStatus = new QLabel(m_sensors.statusText(), sensorCard);
-    m_sensorStatus->setObjectName("mutedLabel");
-    sensorText->addWidget(sensorTitle);
-    sensorText->addWidget(m_sensorStatus);
-    sensorLayout->addLayout(sensorText, 1);
+    // Hidden compatibility models are retained for SensorManager's existing discovery signals.
+    m_sensorStatus = new QLabel(m_sensors.statusText(), library);
+    m_sensorDevices = new QComboBox(library);
+    m_antPlusDevices = new QComboBox(library);
+    m_sensorStatus->hide();
+    m_sensorDevices->hide();
+    m_antPlusDevices->hide();
 
-    auto *scanButton = new QPushButton("Scan Bluetooth", sensorCard);
-    connect(scanButton, &QPushButton::clicked, &m_sensors, &SensorManager::startDiscovery);
-    sensorLayout->addWidget(scanButton);
-    m_sensorDevices = new QComboBox(sensorCard);
-    m_sensorDevices->setMinimumWidth(210);
-    m_sensorDevices->setCurrentIndex(-1);
-    sensorLayout->addWidget(m_sensorDevices);
-    auto *connectButton = new QPushButton("Connect", sensorCard);
-    connect(connectButton, &QPushButton::clicked, this, [this] {
-        if (!m_sensors.connectDevice(m_sensorDevices->currentIndex()))
-            QMessageBox::information(this, "Bluetooth", "Scan for devices and select one first.");
-    });
-    sensorLayout->addWidget(connectButton);
-    auto *disconnectButton = new QPushButton("Disconnect", sensorCard);
-    connect(disconnectButton, &QPushButton::clicked, &m_sensors, &SensorManager::disconnectAll);
-    sensorLayout->addWidget(disconnectButton);
-    layout->addWidget(sensorCard);
-
-    // ANT+ uses a USB receiver and has its own clearly branded discovery flow.
-    auto *antCard = new QFrame(library);
-    antCard->setObjectName("surfaceCard");
-    auto *antLayout = new QHBoxLayout(antCard);
-    antLayout->setContentsMargins(18, 12, 18, 12);
-    antLayout->setSpacing(10);
-    auto *antBadge = new QLabel("ANT+", antCard);
-    antBadge->setAlignment(Qt::AlignCenter);
-    antBadge->setStyleSheet("QLabel { color: #FFFFFF; background: #E87524; border-radius: 7px; padding: 6px 10px; font-weight: 800; letter-spacing: 1px; }");
-    antLayout->addWidget(antBadge);
-    auto *antDescription = new QLabel("USB receiver  ·  Power meters  ·  Heart rate  ·  FE-C", antCard);
-    antDescription->setObjectName("mutedLabel");
-    antLayout->addWidget(antDescription, 1);
-    auto *keyButton = new QPushButton("Network key", antCard);
-    connect(keyButton, &QPushButton::clicked, this, [this] {
-        bool accepted = false;
-        const QString key = QInputDialog::getText(this, "ANT+ network key",
-            "Enter the 8-byte ANT+ network key (16 hexadecimal characters). It is stored locally.",
-            QLineEdit::Password, QString(), &accepted);
-        if (accepted && !key.trimmed().isEmpty()) m_sensors.configureAntPlusNetworkKey(key);
-    });
-    antLayout->addWidget(keyButton);
-    auto *antScanButton = new QPushButton("Scan ANT+", antCard);
-    connect(antScanButton, &QPushButton::clicked, this, [this] {
-        if (!m_sensors.antPlusNetworkKeyConfigured()) {
-            QMessageBox::information(this, "ANT+", "Configure your ANT+ network key first.");
-            return;
-        }
-        m_sensors.startAntPlusDiscovery();
-    });
-    antLayout->addWidget(antScanButton);
-    m_antPlusDevices = new QComboBox(antCard);
-    m_antPlusDevices->setMinimumWidth(210);
-    m_antPlusDevices->setCurrentIndex(-1);
-    antLayout->addWidget(m_antPlusDevices);
-    auto *antConnectButton = new QPushButton("Connect", antCard);
-    connect(antConnectButton, &QPushButton::clicked, this, [this] {
-        if (!m_sensors.connectAntPlusDevice(m_antPlusDevices->currentIndex()))
-            QMessageBox::information(this, "ANT+", "Scan for ANT+ devices and select one first.");
-    });
-    antLayout->addWidget(antConnectButton);
-    layout->addWidget(antCard);
-
+    auto *deviceHint = new QLabel("Sensors are managed from Device setup  ·  automatic reconnect is enabled for remembered devices", library);
+    deviceHint->setObjectName("mutedLabel");
+    deviceHint->setStyleSheet("font-size:13pt;color:#8f9caf;padding:5px 2px;");
+    layout->addWidget(deviceHint);
 
     // Live sensor values remain visible in the library, not only during workouts.
     auto *readouts = new QHBoxLayout();
@@ -302,7 +254,7 @@ void MainWindow::buildUi()
     auto *sectionText = new QVBoxLayout();
     sectionText->setSpacing(2);
     auto *sectionTitle = new QLabel("Workout library", library);
-    sectionTitle->setStyleSheet("font-size:19px;font-weight:750;color:#f1f5f9;");
+    sectionTitle->setStyleSheet("font-size:25px;font-weight:750;color:#f1f5f9;");
     auto *sectionSubtitle = new QLabel("Choose a session or import a Zwift workout file.", library);
     sectionSubtitle->setObjectName("mutedLabel");
     sectionText->addWidget(sectionTitle);
@@ -483,6 +435,313 @@ void MainWindow::buildUi()
     setCentralWidget(m_pages);
     statusBar()->showMessage("Workout data is stored locally on this device.");
 }
+
+static QColor heartRateZoneColor(int bpm)
+{
+    QSettings settings;
+    const int maximum = qBound(100, settings.value("profile/maxHeartRate", 188).toInt(), 240);
+    const QList<int> defaults{57, 60, 70, 80, 90, 100};
+    const QVariantList stored = settings.value("profile/hrZonePercentages").toList();
+    QList<int> bounds;
+    for (int i = 0; i < 6; ++i)
+        bounds.append(i < stored.size() ? stored.at(i).toInt() : defaults.at(i));
+    const double percent = maximum > 0 ? 100.0 * bpm / maximum : 0.0;
+    if (percent < bounds.at(1)) return QColor("#38a8ff"); // Zone 1 — blue
+    if (percent < bounds.at(2)) return QColor("#35d07f"); // Zone 2 — green
+    if (percent < bounds.at(3)) return QColor("#f2d34f"); // Zone 3 — yellow
+    if (percent < bounds.at(4)) return QColor("#ff963b"); // Zone 4 — orange
+    return QColor("#ff4f5e");                            // Zone 5 — red
+}
+
+void MainWindow::confirmQuit()
+{
+    QDialog dialog(this);
+    dialog.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
+    dialog.setAttribute(Qt::WA_TranslucentBackground);
+    dialog.setModal(true);
+    dialog.setStyleSheet("QDialog{background:rgba(0,0,0,190);} QLabel{color:#f3f6fc;}");
+    auto *root = new QVBoxLayout(&dialog);
+    root->setContentsMargins(24,24,24,24);
+    root->addStretch();
+    auto *panel = new QFrame(&dialog);
+    panel->setObjectName("quitPanel");
+    panel->setStyleSheet("QFrame#quitPanel{background:#080a0f;border:1px solid #39485c;border-radius:28px;}");
+    panel->setMaximumWidth(560);
+    auto *box = new QVBoxLayout(panel);
+    box->setContentsMargins(44,38,44,38);
+    box->setSpacing(22);
+    auto *title = new QLabel("Are you sure you want to quit?", panel);
+    title->setAlignment(Qt::AlignCenter);
+    title->setStyleSheet("font-size:27px;font-weight:800;");
+    box->addWidget(title);
+    auto *actions = new QHBoxLayout();
+    auto *yes = new QPushButton("⏻\\nYES", panel);
+    auto *no = new QPushButton("✕\\nNO", panel);
+    for (auto *button : {yes,no}) {
+        button->setMinimumSize(150,112);
+        button->setStyleSheet("QPushButton{font-size:23px;font-weight:800;background:#171d27;border:1px solid #39485c;border-radius:20px;padding:15px;} QPushButton:hover{border:1px solid #65d8ff;background:#202b39;}");
+    }
+    yes->setStyleSheet(yes->styleSheet()+"QPushButton{color:#ff6878;}");
+    no->setStyleSheet(no->styleSheet()+"QPushButton{color:#66d7a4;}");
+    actions->addWidget(yes);
+    actions->addWidget(no);
+    box->addLayout(actions);
+    root->addWidget(panel,0,Qt::AlignHCenter);
+    root->addStretch();
+    connect(yes,&QPushButton::clicked,&dialog,&QDialog::accept);
+    connect(no,&QPushButton::clicked,&dialog,&QDialog::reject);
+    dialog.resize(size());
+    dialog.exec();
+    if (dialog.result()==QDialog::Accepted) QApplication::quit();
+}
+
+void MainWindow::openProfile()
+{
+    QSettings settings;
+    QDialog dialog(this);
+    dialog.setWindowTitle("User profile");
+    dialog.setMinimumWidth(760);
+    dialog.setStyleSheet("QDialog{background:#080a0f;color:#f3f6fc;} QLabel{color:#eaf0fa;} QLineEdit,QSpinBox{background:#151b25;color:#fff;border:1px solid #39485c;border-radius:10px;padding:10px;font-size:15px;min-height:24px;} QTableWidget{background:#111720;color:#f3f6fc;gridline-color:#283342;border:1px solid #344255;border-radius:12px;} QHeaderView::section{background:#202a37;color:#d9e4f2;padding:10px;border:0;font-weight:700;} QPushButton{background:#202a37;color:#f3f6fc;border:1px solid #39485c;border-radius:10px;padding:12px 20px;font-weight:700;} QPushButton#saveButton{background:#245d4a;border-color:#42c98a;}");
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(32,28,32,28);
+    layout->setSpacing(18);
+    auto *title = new QLabel("USER PROFILE", &dialog);
+    title->setStyleSheet("font-size:25px;font-weight:800;letter-spacing:2px;color:#65d8ff;");
+    layout->addWidget(title);
+    auto *form = new QFormLayout();
+    form->setHorizontalSpacing(22);
+    form->setVerticalSpacing(12);
+    auto *name = new QLineEdit(settings.value("profile/name").toString(),&dialog);
+    auto *ftp = new QSpinBox(&dialog); ftp->setRange(50,1000); ftp->setValue(m_repository.ftp()); ftp->setSuffix(" W");
+    auto *height = new QSpinBox(&dialog); height->setRange(100,230); height->setValue(settings.value("profile/heightCm",182).toInt()); height->setSuffix(" cm");
+    auto *weight = new QSpinBox(&dialog); weight->setRange(30,250); weight->setValue(settings.value("profile/weightKg",82).toInt()); weight->setSuffix(" kg");
+    auto *maxHr = new QSpinBox(&dialog); maxHr->setRange(100,240); maxHr->setValue(settings.value("profile/maxHeartRate",188).toInt()); maxHr->setSuffix(" bpm");
+    for (auto *label : {new QLabel("Name",&dialog),new QLabel("Functional threshold power",&dialog),new QLabel("Height",&dialog),new QLabel("Weight",&dialog),new QLabel("Maximum heart rate",&dialog)}) label->setStyleSheet("font-size:14px;color:#9eafc4;");
+    form->addRow("Name",name); form->addRow("FTP",ftp); form->addRow("Height",height); form->addRow("Weight",weight); form->addRow("Maximum HR",maxHr);
+    layout->addLayout(form);
+    auto *zoneTitle = new QLabel("HEART RATE ZONES",&dialog);
+    zoneTitle->setStyleSheet("font-size:19px;font-weight:800;color:#65d8ff;padding-top:8px;");
+    layout->addWidget(zoneTitle);
+    auto *zones = new QTableWidget(6,3,&dialog);
+    zones->setHorizontalHeaderLabels({"Boundary","% of max HR","Calculated BPM"});
+    zones->verticalHeader()->hide();
+    zones->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    zones->setMinimumHeight(300);
+    zones->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    const QStringList labels={"Zone 1 start","Zone 2 start","Zone 3 start","Zone 4 start","Zone 5 start","Maximum HR"};
+    const QList<int> defaults{57,60,70,80,90,100};
+    const QVariantList saved=settings.value("profile/hrZonePercentages").toList();
+    QList<QSpinBox*> percentages;
+    auto recalculate=[&] {
+        for(int row=0;row<6;++row) {
+            const int percent=percentages.at(row)->value();
+            auto *value=new QTableWidgetItem(QString::number(qRound(maxHr->value()*percent/100.0))+" bpm");
+            value->setTextAlignment(Qt::AlignCenter);
+            value->setForeground(QColor("#65d8ff"));
+            zones->setItem(row,2,value);
+        }
+    };
+    for(int row=0;row<6;++row) {
+        auto *label=new QTableWidgetItem(labels.at(row)); label->setFlags(label->flags() & ~Qt::ItemIsEditable); zones->setItem(row,0,label);
+        auto *percent=new QSpinBox(zones); percent->setRange(1,100); percent->setSuffix(" %");
+        percent->setValue(row<saved.size()?saved.at(row).toInt():defaults.at(row));
+        zones->setCellWidget(row,1,percent); percentages.append(percent);
+        connect(percent,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&]{recalculate();});
+    }
+    connect(maxHr,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&]{recalculate();});
+    recalculate();
+    layout->addWidget(zones);
+    auto *note=new QLabel("Zone boundaries follow the editable percentages. BPM values update immediately when maximum HR or a percentage changes.",&dialog);
+    note->setWordWrap(true); note->setStyleSheet("color:#92a2b7;font-size:13px;");
+    layout->addWidget(note);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Save)->setObjectName("saveButton");
+    layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
+        bool valid=percentages.last()->value()==100;
+        for(int i=1;i<6;++i) valid=valid && percentages.at(i)->value()>percentages.at(i-1)->value();
+        if(!valid) {
+            QMessageBox::warning(&dialog,"Invalid HR zones","Percentages must increase from Zone 1 to 100% maximum HR.");
+            return;
+        }
+        QString error;
+        if(!m_repository.setFtp(ftp->value(),&error)) {
+            QMessageBox::critical(&dialog,"Could not save FTP",error); return;
+        }
+        settings.setValue("profile/name",name->text().trimmed());
+        settings.setValue("profile/heightCm",height->value());
+        settings.setValue("profile/weightKg",weight->value());
+        settings.setValue("profile/maxHeartRate",maxHr->value());
+        QVariantList values; for(auto *percent:percentages) values.append(percent->value());
+        settings.setValue("profile/hrZonePercentages",values);
+        if(m_executionFtpLabel) m_executionFtpLabel->setText(QString("Your FTP   %1 W").arg(m_repository.ftp()));
+        dialog.accept();
+    });
+    dialog.exec();
+}
+
+void MainWindow::openDeviceSetup()
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle("Device setup");
+    dialog.setModal(true);
+    dialog.setStyleSheet("QDialog{background:#080a0f;color:#f3f6fc;} QLabel{color:#f3f6fc;} QPushButton{background:#151c27;color:#edf4ff;border:1px solid #354357;border-radius:16px;padding:14px;font-weight:700;} QPushButton:hover{border:1px solid #65d8ff;background:#202b39;} QListWidget{background:#111720;color:#edf4ff;border:1px solid #344255;border-radius:12px;} QListWidget::item{padding:12px;border-bottom:1px solid #273344;} QListWidget::item:selected{background:#25405a;}");
+    dialog.setWindowState(Qt::WindowFullScreen);
+    auto *root=new QVBoxLayout(&dialog); root->setContentsMargins(36,28,36,28); root->setSpacing(20);
+    auto *header=new QHBoxLayout();
+    auto *heading=new QLabel("DEVICE SETUP",&dialog); heading->setStyleSheet("font-size:30px;font-weight:800;color:#65d8ff;letter-spacing:2px;");
+    header->addWidget(heading); header->addStretch();
+    auto *scan=new QPushButton("↻   Scan devices",&dialog);
+    auto *key=new QPushButton("ANT+ network key",&dialog);
+    auto *close=new QPushButton("←   Back",&dialog);
+    header->addWidget(scan); header->addWidget(key); header->addWidget(close); root->addLayout(header);
+    auto *status=new QLabel("Remembered sensors will be reconnected automatically when found.",&dialog);
+    status->setStyleSheet("font-size:16px;color:#9babc0;"); root->addWidget(status);
+    auto *grid=new QGridLayout(); grid->setSpacing(18);
+    const QString roles[]={"Heart rate","Cadence","Power meter","Trainer"};
+    const QString glyphs[]={"♥","↻","ϟ","🚴"};
+    const QString keys[]={"heartRate","cadence","power","trainer"};
+    const QString accents[]={"#ff647c","#65d8ff","#f5c451","#7ee0aa"};
+    QLabel *valueLabels[4]{};
+    QLabel *stateLabels[4]{};
+    QPushButton *cards[4]{};
+    for(int i=0;i<4;++i) {
+        auto *card=new QPushButton(&dialog); card->setMinimumHeight(210);
+        card->setStyleSheet(QString("QPushButton{background:#111720;border:2px solid #354357;border-radius:24px;text-align:left;padding:22px;} QPushButton:hover{border:2px solid %1;}").arg(accents[i]));
+        auto *cardLayout=new QVBoxLayout(card); cardLayout->setSpacing(8);
+        auto *glyphLabel=new QLabel(glyphs[i],card); glyphLabel->setStyleSheet(QString("font-size:42px;color:%1;").arg(accents[i]));
+        auto *nameLabel=new QLabel(roles[i].toUpper(),card); nameLabel->setStyleSheet("font-size:18px;font-weight:800;letter-spacing:1px;");
+        valueLabels[i]=new QLabel("Not connected",card); valueLabels[i]->setStyleSheet("font-size:24px;font-weight:800;color:#718096;");
+        stateLabels[i]=new QLabel("Tap to choose a device",card); stateLabels[i]->setStyleSheet("font-size:14px;color:#91a0b5;");
+        cardLayout->addWidget(glyphLabel); cardLayout->addWidget(nameLabel); cardLayout->addWidget(valueLabels[i]); cardLayout->addWidget(stateLabels[i]); cardLayout->addStretch();
+        grid->addWidget(card,i/2,i%2); cards[i]=card;
+    }
+    root->addLayout(grid,1);
+    auto *connecting=new QHBoxLayout();
+    auto *spinner=new QLabel("K",&dialog); spinner->setStyleSheet("font-size:28px;font-weight:900;color:#65d8ff;");
+    auto *connectingText=new QLabel("",&dialog); connectingText->setStyleSheet("font-size:17px;color:#d9e6f5;");
+    auto *cancel=new QPushButton("Cancel connection",&dialog); cancel->hide();
+    connecting->addWidget(spinner); connecting->addWidget(connectingText,1); connecting->addWidget(cancel); root->addLayout(connecting);
+    auto *timer=new QTimer(&dialog); timer->setInterval(160);
+    const QString frames[]={"K","К","Ҡ","Ҝ"};
+    int frame=0;
+    connect(timer,&QTimer::timeout,&dialog,[&]{spinner->setText(frames[(frame++)%4]);});
+    QTimer *connectionTimeout=new QTimer(&dialog); connectionTimeout->setSingleShot(true);
+    QString pendingRole;
+    QSet<QString> autoTried;
+    bool connected=false;
+    auto setPending=[&](const QString &role,const QString &device){
+        pendingRole=role; connected=false;
+        connectingText->setText("Connecting to "+device+"…");
+        cancel->show(); timer->start(); connectionTimeout->start(20000);
+    };
+    auto clearPending=[&]{
+        timer->stop(); connectionTimeout->stop(); cancel->hide(); connectingText->clear(); pendingRole.clear();
+    };
+    auto refreshValues=[&](const WorkoutTelemetry &t){
+        const bool available[]={t.heartRateAvailable,t.cadenceAvailable,t.powerAvailable,t.powerAvailable};
+        const QString values[]={t.heartRateAvailable?QString::number(t.heartRateBpm)+" bpm":"Not connected",
+                                t.cadenceAvailable?QString::number(t.cadenceRpm)+" rpm":"Not connected",
+                                t.powerAvailable?QString::number(qRound(t.powerWatts))+" W":"Not connected",
+                                t.powerAvailable?QString::number(qRound(t.powerWatts))+" W":"Not connected"};
+        for(int i=0;i<4;++i){
+            valueLabels[i]->setText(values[i]);
+            valueLabels[i]->setStyleSheet(QString("font-size:24px;font-weight:800;color:%1;").arg(available[i]?accents[i]:"#718096"));
+            cards[i]->setStyleSheet(QString("QPushButton{background:#111720;border:2px solid %1;border-radius:24px;text-align:left;padding:22px;}").arg(available[i]?accents[i]:"#354357"));
+            stateLabels[i]->setText(available[i]?"CONNECTED  ·  live data":"Tap to choose a device");
+        }
+        if(!pendingRole.isEmpty()) {
+            int roleIndex=QStringList{"heartRate","cadence","power","trainer"}.indexOf(pendingRole);
+            if(roleIndex>=0 && available[roleIndex]) { connected=true; clearPending(); }
+        }
+    };
+    connect(&m_sensors,&SensorManager::telemetryChanged,&dialog,refreshValues);
+    connect(&m_sensors,&SensorManager::statusChanged,&dialog,[&](const QString &s){
+        status->setText(s);
+        if(s.contains("disconnected",Qt::CaseInsensitive)) {
+            for(int i=0;i<4;++i) {
+                const QString remembered=QSettings().value("devices/"+keys[i]).toString();
+                if(!remembered.isEmpty()) stateLabels[i]->setText("Reconnecting to "+remembered+"…");
+            }
+            QTimer::singleShot(1200,&dialog,[&]{m_sensors.startDiscovery();});
+        }
+        if(!pendingRole.isEmpty() && (s.contains("error",Qt::CaseInsensitive) || s.contains("no supported",Qt::CaseInsensitive))) {
+            stateLabels[QStringList{"heartRate","cadence","power","trainer"}.indexOf(pendingRole)]->setText("Connection failed");
+            clearPending();
+        }
+        if(!pendingRole.isEmpty() && (s.contains("Subscribed to",Qt::CaseInsensitive) || s.contains("ANT+ sensor connected",Qt::CaseInsensitive))) {
+            connected=true; clearPending();
+        }
+    });
+    connect(&m_sensors,&SensorManager::devicesChanged,&dialog,[&](const QStringList &devices){
+        for(int i=0;i<4;++i) {
+            const QString saved=QSettings().value("devices/"+keys[i]).toString();
+            if(saved.isEmpty() || autoTried.contains(keys[i])) continue;
+            for(int index=0;index<devices.size();++index) if(devices.at(index).contains(saved,Qt::CaseInsensitive)) {
+                autoTried.insert(keys[i]); setPending(keys[i],saved); m_sensors.connectDevice(index); break;
+            }
+        }
+    });
+    connect(&m_sensors,&SensorManager::antPlusDevicesChanged,&dialog,[&](const QStringList &devices){
+        for(int i=0;i<4;++i) {
+            const QString saved=QSettings().value("devices/"+keys[i]).toString();
+            if(saved.isEmpty() || autoTried.contains(keys[i])) continue;
+            for(int index=0;index<devices.size();++index) if(devices.at(index).contains(saved,Qt::CaseInsensitive)) {
+                autoTried.insert(keys[i]); setPending(keys[i],saved); m_sensors.connectAntPlusDevice(index); break;
+            }
+        }
+    });
+    connect(connectionTimeout,&QTimer::timeout,&dialog,[&]{
+        if(!pendingRole.isEmpty()) {
+            const int i=QStringList{"heartRate","cadence","power","trainer"}.indexOf(pendingRole);
+            if(i>=0) stateLabels[i]->setText("Connection timed out");
+            m_sensors.disconnectAll(); clearPending();
+        }
+    });
+    connect(cancel,&QPushButton::clicked,&dialog,[&]{m_sensors.disconnectAll();clearPending();status->setText("Connection cancelled");});
+    connect(scan,&QPushButton::clicked,&dialog,[&]{
+        autoTried.clear(); status->setText("Scanning for BLE and ANT+ devices…");
+        m_sensors.startDiscovery();
+        if(m_sensors.antPlusNetworkKeyConfigured()) m_sensors.startAntPlusDiscovery();
+    });
+    connect(key,&QPushButton::clicked,&dialog,[&]{
+        bool ok=false;
+        const QString value=QInputDialog::getText(&dialog,"ANT+ network key","8-byte key (16 hexadecimal characters):",QLineEdit::Password,{},&ok);
+        if(ok && !value.trimmed().isEmpty()) m_sensors.configureAntPlusNetworkKey(value);
+    });
+    connect(close,&QPushButton::clicked,&dialog,&QDialog::accept);
+    for(int i=0;i<4;++i) connect(cards[i],&QPushButton::clicked,&dialog,[&,i]{
+        QDialog picker(&dialog); picker.setWindowTitle("Choose "+roles[i]); picker.setMinimumSize(620,560);
+        picker.setStyleSheet("QDialog{background:#080a0f;color:#f3f6fc;} QListWidget{background:#111720;color:#edf4ff;border:1px solid #344255;border-radius:12px;} QListWidget::item{padding:13px;border-bottom:1px solid #273344;} QListWidget::item:selected{background:#25405a;} QPushButton{background:#202a37;color:#fff;border:1px solid #39485c;border-radius:10px;padding:12px;}");
+        auto *pbox=new QVBoxLayout(&picker);
+        auto *ptitle=new QLabel("Select a device for "+roles[i],&picker); ptitle->setStyleSheet("font-size:21px;font-weight:800;color:#65d8ff;");
+        auto *list=new QListWidget(&picker); pbox->addWidget(ptitle); pbox->addWidget(list,1);
+        auto append=[&](const QStringList &items,const QString &protocol){for(int j=0;j<items.size();++j){auto *item=new QListWidgetItem((protocol=="BLE"?"◉  ":"ANT+  ")+items.at(j),list);item->setData(Qt::UserRole,protocol);item->setData(Qt::UserRole+1,j);}};
+        append(m_sensors.discoveredDeviceNames(),"BLE"); append(m_sensors.antPlusDeviceNames(),"ANT+");
+        auto *scanAgain=new QPushButton("↻  Refresh scan",&picker); auto *connectDevice=new QPushButton("Connect selected",&picker); auto *cancelPick=new QPushButton("Cancel",&picker);
+        auto *row=new QHBoxLayout();row->addWidget(scanAgain);row->addStretch();row->addWidget(cancelPick);row->addWidget(connectDevice);pbox->addLayout(row);
+        connect(scanAgain,&QPushButton::clicked,&picker,[&]{list->clear();m_sensors.startDiscovery();if(m_sensors.antPlusNetworkKeyConfigured())m_sensors.startAntPlusDiscovery();QTimer::singleShot(700,&picker,[&]{list->clear();append(m_sensors.discoveredDeviceNames(),"BLE");append(m_sensors.antPlusDeviceNames(),"ANT+");});});
+        connect(cancelPick,&QPushButton::clicked,&picker,&QDialog::reject);
+        connect(connectDevice,&QPushButton::clicked,&picker,[&]{
+            auto *item=list->currentItem();if(!item){QMessageBox::information(&picker,"Choose device","Select a discovered device first.");return;}
+            const QString protocol=item->data(Qt::UserRole).toString();const int index=item->data(Qt::UserRole+1).toInt();
+            const QString label=item->text().mid(protocol=="BLE"?3:6);
+            QSettings().setValue("devices/"+keys[i],label);
+            setPending(keys[i],label);
+            const bool started=protocol=="BLE"?m_sensors.connectDevice(index):m_sensors.connectAntPlusDevice(index);
+            if(!started){stateLabels[i]->setText("Could not start connection");clearPending();return;}
+            stateLabels[i]->setText("Reconnecting to "+label+"…"); picker.accept();
+        });
+        picker.exec();
+    });
+    refreshValues(m_engine.snapshot().telemetry);
+    m_sensors.startDiscovery();
+    if(m_sensors.antPlusNetworkKeyConfigured()) m_sensors.startAntPlusDiscovery();
+    dialog.exec();
+    m_sensors.stopDiscovery();
+}
+
 void MainWindow::refreshWorkouts()
 {
     m_workoutTable->setRowCount(0);QString error;const auto items=m_repository.workouts(&error);
@@ -529,9 +788,12 @@ void MainWindow::openSelectedWorkout()
 void MainWindow::showLibrary(){m_engine.stop();m_pages->setCurrentIndex(0);}
 void MainWindow::updateSensorReadouts(const WorkoutTelemetry &telemetry)
 {
-    if (m_libraryHeartRate)
+    if (m_libraryHeartRate) {
         m_libraryHeartRate->setText(telemetry.heartRateAvailable
             ? QString("%1 bpm").arg(telemetry.heartRateBpm) : QStringLiteral("—"));
+        const QColor zone = telemetry.heartRateAvailable ? heartRateZoneColor(telemetry.heartRateBpm) : QColor("#788496");
+        m_libraryHeartRate->setStyleSheet(QString("font-size:24px;font-weight:800;color:%1;").arg(zone.name()));
+    }
     if (m_libraryPower)
         m_libraryPower->setText(telemetry.powerAvailable
             ? QString("%1 W").arg(qRound(telemetry.powerWatts)) : QStringLiteral("—"));
@@ -550,4 +812,10 @@ void MainWindow::updateExecution(const WorkoutSnapshot &s)
     m_currentPower->setText(s.telemetry.powerAvailable?QString::number(qRound(s.telemetry.powerWatts))+" W":"—");
     m_cadence->setText(s.telemetry.cadenceAvailable?QString::number(s.telemetry.cadenceRpm)+" rpm":"—");
     m_heartRate->setText(s.telemetry.heartRateAvailable?QString::number(s.telemetry.heartRateBpm)+" bpm":"—");
+    if (s.telemetry.heartRateAvailable) {
+        const QColor zone = heartRateZoneColor(s.telemetry.heartRateBpm);
+        m_heartRate->setStyleSheet(QString("font-size:30px;font-weight:800;color:%1;").arg(zone.name()));
+    } else {
+        m_heartRate->setStyleSheet("font-size:30px;font-weight:800;color:#788496;");
+    }
 }

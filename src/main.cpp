@@ -11,6 +11,6 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationVersion(KINETIQO_TRAINER_VERSION);
     app.setWindowIcon(QIcon(":/branding/kinetiqo-logo.png"));
     MainWindow window;
-    window.show();
+    window.showFullScreen();
     return app.exec();
 }
