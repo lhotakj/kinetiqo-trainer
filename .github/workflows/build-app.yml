@@ -59,8 +59,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
+      - name: Authenticate to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Pull shared multi-architecture builder image
-        run: docker pull "$BUILDER_IMAGE"
+        shell: bash
+        run: |
+          for attempt in {1..12}; do
+            if docker pull --platform linux/arm64 "$BUILDER_IMAGE"; then exit 0; fi
+            echo "ARM64 builder image not published yet (attempt $attempt/12); waiting 30 seconds."
+            sleep 30
+          done
+          echo "Unable to pull ARM64 builder image after 6 minutes." >&2
+          exit 1
       - name: Configure ARM64 application
         run: docker run --rm --platform linux/arm64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Compile ARM64 application
