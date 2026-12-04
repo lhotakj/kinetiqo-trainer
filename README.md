@@ -10,9 +10,9 @@ Native C++20 / Qt 6 desktop application for indoor cycling workouts.
 - Workout execution engine with start, pause, resume, stop, elapsed time and interval/overall countdowns
 - Interpolated target power for ramp intervals
 - Execution screen showing current interval, target watts, interval timeline, current power, cadence and heart rate
-- Telemetry input API for a future ANT+/Bluetooth sensor adapter
+- Bluetooth Low Energy discovery and connection UI\n- Bluetooth FTMS Indoor Bike Data parsing for trainer power/cadence/heart rate\n- Bluetooth CSC cadence sensor support with crank-event cadence calculation\n- Bluetooth Heart Rate Service support, including 8-bit and 16-bit heart-rate values\n- Live telemetry wired into the workout execution engine
 
-**Sensor values are intentionally shown as unavailable until a real device adapter is connected.** The UI does not fabricate live readings. ANT+/Bluetooth pairing, trainer control, workout recording and Garmin upload are not implemented yet.
+**Bluetooth sensor integration is implemented for standard BLE FTMS, CSC and Heart Rate Service devices.** Actual compatibility depends on which services your devices advertise. ANT+ support, trainer resistance control, workout recording and Garmin upload are not implemented yet.
 
 ## Build with Docker
 
@@ -22,7 +22,7 @@ Native C++20 / Qt 6 desktop application for indoor cycling workouts.
 ## Local build
 
 Requires CMake 3.21+, a C++20 compiler, and Qt 6 development packages
-(Qt Widgets, Qt SQL with SQLite driver, and Qt XML).
+(Qt Widgets, Qt SQL with SQLite driver, Qt XML, and Qt Bluetooth).
 
     cmake -S . -B build -G Ninja
     cmake --build build --parallel
