@@ -1,0 +1,15 @@
+# Initial Ubuntu 24.04 package set.
+# For byte-for-byte reproducibility, replace package names with exact package
+# versions after the first successful build and validate availability for both
+# amd64 and arm64. Base image digest must also be pinned before release.
+build-essential
+gcc
+g++
+cmake
+ninja-build
+qt6-base-dev
+qt6-connectivity-dev
+qt6-tools-dev
+libqt6charts6-dev
+libsqlite3-dev
+libxml2-dev
