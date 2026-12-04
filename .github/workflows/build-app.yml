@@ -100,9 +100,9 @@ jobs:
               echo "31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098  .ci-tools/linuxdeploy-plugin-appimage" | sha256sum -c -
               chmod +x .ci-tools/*
               for tool in .ci-tools/*; do
-                marker="$(od -An -tx1 -j8 -N3 "$tool" | tr -d ' \\n')"
+                marker="$(od -An -tx1 -j8 -N3 "$tool" | tr -d " \\n")"
                 if [[ "$marker" == "414902" ]]; then
-                  printf '\\0\\0\\0' | dd of="$tool" bs=1 seek=8 conv=notrunc status=none
+                  printf "\\0\\0\\0" | dd of="$tool" bs=1 seek=8 conv=notrunc status=none
                 fi
               done
               export PATH="$PWD/.ci-tools:$PATH"
@@ -172,9 +172,9 @@ jobs:
               echo "158b3310cc30fbebd934accc0d14a4975125882ad45a52623b7d8bccb0be7d7d  .ci-tools/linuxdeploy-plugin-appimage" | sha256sum -c -
               chmod +x .ci-tools/*
               for tool in .ci-tools/*; do
-                marker="$(od -An -tx1 -j8 -N3 "$tool" | tr -d ' \\n')"
+                marker="$(od -An -tx1 -j8 -N3 "$tool" | tr -d " \\n")"
                 if [[ "$marker" == "414902" ]]; then
-                  printf '\\0\\0\\0' | dd of="$tool" bs=1 seek=8 conv=notrunc status=none
+                  printf "\\0\\0\\0" | dd of="$tool" bs=1 seek=8 conv=notrunc status=none
                 fi
               done
               export PATH="$PWD/.ci-tools:$PATH"
