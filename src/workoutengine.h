@@ -1,0 +1,55 @@
+#pragma once
+#include "workout.h"
+#include <QObject>
+#include <QElapsedTimer>
+#include <QTimer>
+
+struct WorkoutTelemetry {
+    double powerWatts = 0.0;
+    int cadenceRpm = 0;
+    int heartRateBpm = 0;
+    bool powerAvailable = false;
+    bool cadenceAvailable = false;
+    bool heartRateAvailable = false;
+};
+
+struct WorkoutSnapshot {
+    enum class State { Idle, Running, Paused, Finished };
+    State state = State::Idle;
+    int elapsedSeconds = 0;
+    int remainingSeconds = 0;
+    int intervalIndex = -1;
+    int intervalElapsedSeconds = 0;
+    int intervalRemainingSeconds = 0;
+    double targetPowerWatts = 0.0;
+    double targetPowerFraction = 0.0;
+    WorkoutInterval interval;
+    WorkoutTelemetry telemetry;
+};
+
+class WorkoutEngine : public QObject {
+    Q_OBJECT
+public:
+    explicit WorkoutEngine(QObject *parent = nullptr);
+    void loadWorkout(const Workout &workout, int ftpWatts);
+    void start();
+    void pause();
+    void resume();
+    void stop();
+    void setTelemetry(const WorkoutTelemetry &telemetry);
+    WorkoutSnapshot snapshot() const;
+signals:
+    void updated(const WorkoutSnapshot &snapshot);
+    void finished();
+private slots:
+    void tick();
+private:
+    void publish();
+    Workout m_workout;
+    WorkoutTelemetry m_telemetry;
+    QTimer m_timer;
+    QElapsedTimer m_clock;
+    WorkoutSnapshot::State m_state = WorkoutSnapshot::State::Idle;
+    int m_ftpWatts = 200;
+    int m_elapsedBeforeStart = 0;
+};
