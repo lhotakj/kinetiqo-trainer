@@ -360,7 +360,7 @@ void SensorManager::startAntPlusDiscovery()
 
     QString program = QCoreApplication::applicationDirPath() + "/antplus-bridge";
 #ifdef Q_OS_WIN
-    program += ".exe";
+    program += ".bin";
 #endif
     if (!QFileInfo::exists(program)) {
         setStatus("ANT+ bridge is missing from this installation");
@@ -415,17 +415,19 @@ bool SensorManager::connectAntPlusDevice(int index)
 
 void SensorManager::stopAntPlus()
 {
-    if (!m_antPlusProcess) return;
-    if (m_antPlusProcess->state() != QProcess::NotRunning) {
-        m_antPlusProcess->write("{\"command\":\"stop\"}\n");
-        m_antPlusProcess->waitForBytesWritten(250);
-        if (!m_antPlusProcess->waitForFinished(1500)) {
-            m_antPlusProcess->terminate();
-            if (!m_antPlusProcess->waitForFinished(500)) m_antPlusProcess->kill();
+    auto *process = m_antPlusProcess;
+    if (!process) return;
+    m_antPlusProcess = nullptr;
+    QObject::disconnect(process, nullptr, this, nullptr);
+    if (process->state() != QProcess::NotRunning) {
+        process->write("{\"command\":\"stop\"}\n");
+        process->waitForBytesWritten(250);
+        if (!process->waitForFinished(1500)) {
+            process->terminate();
+            if (!process->waitForFinished(500)) process->kill();
         }
     }
-    m_antPlusProcess->deleteLater();
-    m_antPlusProcess = nullptr;
+    process->deleteLater();
 }
 
 void SensorManager::handleAntPlusOutput()
