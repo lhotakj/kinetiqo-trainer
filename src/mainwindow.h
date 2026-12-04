@@ -8,6 +8,7 @@ class QLabel;
 class QPushButton;
 class QStackedWidget;
 class QComboBox;
+class QWidget;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -20,6 +21,8 @@ private:
     void openSelectedWorkout();
     void showLibrary();
     void updateExecution(const WorkoutSnapshot &snapshot);
+    Workout m_displayWorkout;
+    QWidget *m_workoutChart = nullptr;
     WorkoutRepository m_repository;
     WorkoutEngine m_engine;
     SensorManager m_sensors;
