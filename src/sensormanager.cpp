@@ -3,6 +3,13 @@
 #include <QBluetoothLocalDevice>
 #include <QDebug>
 #include <QMetaType>
+#include <QCoreApplication>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSettings>
+#include <QProcessEnvironment>
+#include <QRegularExpression>
 #include <QtEndian>
 #include <algorithm>
 
@@ -269,6 +276,7 @@ void SensorManager::parseHeartRate(Peer *, const QByteArray &data)
 
 void SensorManager::disconnectAll()
 {
+    stopAntPlus();
     if (m_discovery && m_discovery->isActive()) m_discovery->stop();
 
     // Detach the list first, then disconnect every callback before releasing
@@ -311,3 +319,164 @@ void SensorManager::setStatus(const QString &status)
 }
 
 QString SensorManager::statusText() const { return m_status; }
+
+
+QStringList SensorManager::antPlusDeviceNames() const
+{
+    QStringList names;
+    for (const auto &device : m_antPlusDevices) {
+        names.append(QString("%1  ·  %2  ·  ANT+")
+                     .arg(device.value("name").toString(), device.value("profile").toString()));
+    }
+    return names;
+}
+
+bool SensorManager::antPlusNetworkKeyConfigured() const
+{
+    return !QSettings().value("antplus/networkKey").toString().isEmpty();
+}
+
+void SensorManager::configureAntPlusNetworkKey(const QString &key)
+{
+    const QString compact = QString(key).remove(QRegularExpression("[\\s:-]"));
+    if (compact.size() != 16 || !QRegularExpression("^[0-9A-Fa-f]{16}$").match(compact).hasMatch()) {
+        setStatus("ANT+ key must be 8 bytes (16 hexadecimal characters)");
+        return;
+    }
+    QSettings().setValue("antplus/networkKey", compact.toUpper());
+    setStatus("ANT+ network key saved locally");
+}
+
+void SensorManager::startAntPlusDiscovery()
+{
+    if (m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning)
+        stopAntPlus();
+
+    const QString key = QSettings().value("antplus/networkKey").toString();
+    if (key.isEmpty()) {
+        setStatus("Configure your ANT+ network key first");
+        return;
+    }
+
+    QString program = QCoreApplication::applicationDirPath() + "/antplus-bridge";
+#ifdef Q_OS_WIN
+    program += ".bin";
+#endif
+    if (!QFileInfo::exists(program)) {
+        setStatus("ANT+ bridge is missing from this installation");
+        return;
+    }
+
+    m_antPlusDevices.clear();
+    m_antPlusBuffer.clear();
+    emit antPlusDevicesChanged({});
+    m_antPlusProcess = new QProcess(this);
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert("KINETIQO_ANTPLUS_NETWORK_KEY", key);
+    m_antPlusProcess->setProcessEnvironment(environment);
+    connect(m_antPlusProcess, &QProcess::readyReadStandardOutput,
+            this, &SensorManager::handleAntPlusOutput);
+    connect(m_antPlusProcess, &QProcess::readyReadStandardError, this, [this] {
+        if (m_antPlusProcess) m_antPlusProcess->readAllStandardError();
+    });
+    connect(m_antPlusProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
+        setStatus("ANT+ bridge error: " + m_antPlusProcess->errorString());
+    });
+    connect(m_antPlusProcess, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
+            this, [this](int, QProcess::ExitStatus) {
+        handleAntPlusOutput();
+        if (m_antPlusProcess) m_antPlusProcess->deleteLater();
+        m_antPlusProcess = nullptr;
+    });
+    m_antPlusProcess->start(program);
+    if (!m_antPlusProcess->waitForStarted(3000)) {
+        setStatus("Could not start ANT+ USB bridge: " + m_antPlusProcess->errorString());
+        m_antPlusProcess->deleteLater();
+        m_antPlusProcess = nullptr;
+        return;
+    }
+    setStatus("Starting ANT+ USB scan…");
+}
+
+bool SensorManager::connectAntPlusDevice(int index)
+{
+    if (!m_antPlusProcess || m_antPlusProcess->state() == QProcess::NotRunning ||
+        index < 0 || index >= m_antPlusDevices.size()) return false;
+    const auto id = m_antPlusDevices.at(index).value("id").toObject();
+    const QJsonObject command{
+        {"command", "connect"},
+        {"deviceNumber", id.value("deviceNumber")},
+        {"deviceType", id.value("deviceType")},
+        {"transmissionType", id.value("transmissionType")}
+    };
+    m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + "\n");
+    return true;
+}
+
+void SensorManager::stopAntPlus()
+{
+    auto *process = m_antPlusProcess;
+    if (!process) return;
+    m_antPlusProcess = nullptr;
+    QObject::disconnect(process, nullptr, this, nullptr);
+    if (process->state() != QProcess::NotRunning) {
+        process->write("{\"command\":\"stop\"}\n");
+        process->waitForBytesWritten(250);
+        if (!process->waitForFinished(1500)) {
+            process->terminate();
+            if (!process->waitForFinished(500)) process->kill();
+        }
+    }
+    process->deleteLater();
+}
+
+void SensorManager::handleAntPlusOutput()
+{
+    if (!m_antPlusProcess) return;
+    m_antPlusBuffer += m_antPlusProcess->readAllStandardOutput();
+    while (true) {
+        const qsizetype newline = m_antPlusBuffer.indexOf('\n');
+        if (newline < 0) break;
+        const QByteArray line = m_antPlusBuffer.left(newline).trimmed();
+        m_antPlusBuffer.remove(0, newline + 1);
+        const auto document = QJsonDocument::fromJson(line);
+        if (document.isObject()) handleAntPlusMessage(document.object());
+    }
+}
+
+void SensorManager::handleAntPlusMessage(const QJsonObject &message)
+{
+    const QString type = message.value("type").toString();
+    if (type == "device") {
+        const auto id = message.value("id").toObject();
+        const auto key = QString("%1:%2:%3").arg(id.value("deviceNumber").toInt())
+                         .arg(id.value("deviceType").toInt()).arg(id.value("transmissionType").toInt());
+        auto it = std::find_if(m_antPlusDevices.begin(), m_antPlusDevices.end(), [&key](const QJsonObject &item) {
+            const auto value = item.value("id").toObject();
+            return QString("%1:%2:%3").arg(value.value("deviceNumber").toInt())
+                .arg(value.value("deviceType").toInt()).arg(value.value("transmissionType").toInt()) == key;
+        });
+        if (it == m_antPlusDevices.end()) m_antPlusDevices.append(message);
+        else *it = message;
+        emit antPlusDevicesChanged(antPlusDeviceNames());
+        setStatus("ANT+ found: " + message.value("name").toString());
+    } else if (type == "telemetry") {
+        const auto data = message.value("data").toObject();
+        if (!data.value("power").isNull()) {
+            m_telemetry.powerWatts = data.value("power").toDouble();
+            m_telemetry.powerAvailable = true;
+        }
+        if (!data.value("cadence").isNull()) {
+            m_telemetry.cadenceRpm = data.value("cadence").toInt();
+            m_telemetry.cadenceAvailable = true;
+        }
+        if (!data.value("heartRate").isNull()) {
+            m_telemetry.heartRateBpm = data.value("heartRate").toInt();
+            m_telemetry.heartRateAvailable = true;
+        }
+        publishTelemetry();
+    } else if (type == "status" || type == "error") {
+        setStatus(message.value("text").toString());
+    }
+}
+

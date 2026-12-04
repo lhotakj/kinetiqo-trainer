@@ -12,6 +12,8 @@
 #include <QHash>
 #include <QList>
 #include <QPointer>
+#include <QProcess>
+#include <QJsonObject>
 
 class SensorManager : public QObject {
     Q_OBJECT
@@ -26,11 +28,18 @@ public:
     void disconnectAll();
 
     QString statusText() const;
+    QStringList antPlusDeviceNames() const;
+    bool antPlusNetworkKeyConfigured() const;
+    void configureAntPlusNetworkKey(const QString &key);
+    void startAntPlusDiscovery();
+    bool connectAntPlusDevice(int index);
+    void stopAntPlus();
 
 signals:
     void devicesChanged(const QStringList &devices);
     void statusChanged(const QString &status);
     void telemetryChanged(const WorkoutTelemetry &telemetry);
+    void antPlusDevicesChanged(const QStringList &devices);
 
 private:
     struct Peer {
@@ -53,10 +62,15 @@ private:
     void parseHeartRate(Peer *peer, const QByteArray &data);
     void publishTelemetry();
     void setStatus(const QString &status);
+    void handleAntPlusOutput();
+    void handleAntPlusMessage(const QJsonObject &message);
 
     QBluetoothDeviceDiscoveryAgent *m_discovery = nullptr;
     QList<QBluetoothDeviceInfo> m_devices;
     QList<Peer *> m_peers;
     WorkoutTelemetry m_telemetry;
     QString m_status = QStringLiteral("No sensors connected");
+    QProcess *m_antPlusProcess = nullptr;
+    QList<QJsonObject> m_antPlusDevices;
+    QByteArray m_antPlusBuffer;
 };

@@ -10,3 +10,5 @@ package/
 .ci-tools/
 AppDir/
 *.AppImage
+
+antplus-bridge/target/

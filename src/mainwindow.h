@@ -44,5 +44,6 @@ private:
     QLabel *m_libraryCadence = nullptr;
     QLabel *m_executionFtpLabel = nullptr;
     QComboBox *m_sensorDevices = nullptr;
+    QComboBox *m_antPlusDevices = nullptr;
     QPushButton *m_startPauseButton = nullptr;
 };

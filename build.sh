@@ -115,6 +115,15 @@ if command -v cygpath >/dev/null 2>&1; then
   export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 fi
 
+
+echo "[INFO] Testing and building the ANT+ bridge for $PLATFORM"
+docker run --rm --platform "$PLATFORM" \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
+  -v "$HOST_PATH:/workspace" \
+  -w /workspace "$IMAGE" \
+  bash -lc 'set -euo pipefail; if ! command -v cargo >/dev/null 2>&1; then curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; fi; source "$HOME/.cargo/env"; cargo test --manifest-path antplus-bridge/Cargo.toml; cargo build --release --manifest-path antplus-bridge/Cargo.toml'
+
 echo "[INFO] Configuring $PLATFORM using $IMAGE"
 docker run --rm --platform "$PLATFORM" \
   --user "$(id -u):$(id -g)" \
