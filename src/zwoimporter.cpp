@@ -2,47 +2,50 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QXmlStreamReader>
+#include <algorithm>
 bool ZwoImporter::readFile(const QString &path, Workout *workout, QString *error)
 {
-    if (!workout) {
-        if (error) *error = "No workout output was provided.";
-        return false;
-    }
+    if (!workout) { if(error)*error="No workout output was provided."; return false; }
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        if (error) *error = file.errorString();
-        return false;
-    }
+    if (!file.open(QIODevice::ReadOnly|QIODevice::Text)) { if(error)*error=file.errorString(); return false; }
     QXmlStreamReader xml(&file);
     Workout parsed;
-    parsed.sourcePath = QFileInfo(path).absoluteFilePath();
-    int totalSeconds = 0;
-    while (!xml.atEnd()) {
+    parsed.sourcePath=QFileInfo(path).absoluteFilePath();
+    while(!xml.atEnd()) {
         xml.readNext();
-        if (!xml.isStartElement()) continue;
-        const auto attributes = xml.attributes();
-        if (xml.name() == u"name" && parsed.name.isEmpty())
-            parsed.name = xml.readElementText().trimmed();
-        else if (xml.name() == u"description")
-            parsed.description = xml.readElementText().trimmed();
-        else if (xml.name() == u"SteadyState" || xml.name() == u"Warmup" ||
-                 xml.name() == u"Cooldown" || xml.name() == u"Ramp" ||
-                 xml.name() == u"IntervalsT") {
-            bool ok = false;
-            const int duration = attributes.value("Duration").toInt(&ok);
-            if (ok && duration > 0) totalSeconds += duration;
+        if(!xml.isStartElement()) continue;
+        const auto a=xml.attributes();
+        const QStringRef tag=xml.name();
+        if(tag==u"name" && parsed.name.isEmpty()) parsed.name=xml.readElementText().trimmed();
+        else if(tag==u"description") parsed.description=xml.readElementText().trimmed();
+        else if(tag==u"SteadyState" || tag==u"Warmup" || tag==u"Cooldown" || tag==u"Ramp") {
+            bool dOk=false,pOk=false,eOk=false;
+            const int duration=a.value("Duration").toInt(&dOk);
+            const double start=a.value(tag==u"Warmup"?"PowerLow":"Power").toDouble(&pOk);
+            const double end=a.value(tag==u"Warmup"?"PowerHigh":tag==u"Cooldown"?"PowerLow":"Power").toDouble(&eOk);
+            if(dOk && duration>0) {
+                const double s=pOk?start:(tag==u"Cooldown"?0.5:0.0);
+                const double e=eOk?end:s;
+                parsed.intervals.append({tag.toString(),duration,s,e,0});
+            }
+        } else if(tag==u"IntervalsT") {
+            bool rOk=false,onOk=false,offOk=false;
+            const int repeats=a.value("Repeat").toInt(&rOk);
+            const int on=a.value("OnDuration").toInt(&onOk);
+            const int off=a.value("OffDuration").toInt(&offOk);
+            const double onPower=a.value("OnPower").toDouble();
+            const double offPower=a.value("OffPower").toDouble();
+            if(rOk&&onOk&&offOk&&repeats>0&&on>0&&off>0&&repeats<100) {
+                for(int i=0;i<repeats;++i) {
+                    parsed.intervals.append({"Interval "+QString::number(i+1),on,onPower,onPower,0});
+                    parsed.intervals.append({"Recovery",off,offPower,offPower,0});
+                }
+            }
         }
     }
-    if (xml.hasError()) {
-        if (error) *error = QString("Invalid ZWO XML: %1").arg(xml.errorString());
-        return false;
-    }
-    if (parsed.name.isEmpty()) parsed.name = QFileInfo(path).completeBaseName();
-    if (totalSeconds <= 0) {
-        if (error) *error = "The ZWO file contains no supported workout duration.";
-        return false;
-    }
-    parsed.durationSeconds = totalSeconds;
-    *workout = parsed;
-    return true;
+    if(xml.hasError()) { if(error)*error="Invalid ZWO XML: "+xml.errorString(); return false; }
+    if(parsed.name.isEmpty()) parsed.name=QFileInfo(path).completeBaseName();
+    for(const auto &interval:parsed.intervals) parsed.durationSeconds+=interval.durationSeconds;
+    if(parsed.durationSeconds<=0) { if(error)*error="No supported workout intervals were found in this ZWO file."; return false; }
+    *workout=parsed; return true;
 }
