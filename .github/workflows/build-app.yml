@@ -299,9 +299,8 @@ jobs:
           make_latest: true
 
   summary:
-    if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
     name: Build deliverables summary
-    if: always()
+    if: always() && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
     needs: [version, linux-amd64, linux-arm64, windows-x64]
     runs-on: ubuntu-latest
     permissions:
