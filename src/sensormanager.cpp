@@ -29,6 +29,23 @@ SensorManager::SensorManager(QObject *parent) : QObject(parent)
     connect(m_discovery, &QBluetoothDeviceDiscoveryAgent::deviceDiscovered, this,
             [this](const QBluetoothDeviceInfo &info) {
         if (info.coreConfigurations() & QBluetoothDeviceInfo::LowEnergyCoreConfiguration) {
+            // Keep the picker focused on devices that are likely to provide
+            // cycling telemetry. Service UUIDs are best when advertised; many
+            // watches (including some Garmin models) only expose their name.
+            const QString deviceName = info.name().toLower();
+            const QStringList relevantNames = {
+                "garmin", "fenix", "hr", "heart", "polar", "wahoo",
+                "tacx", "thinkrider", "kickr", "elite", "saris",
+                "cadence", "power", "trainer", "cycling"
+            };
+            const bool nameLooksRelevant = std::any_of(
+                relevantNames.cbegin(), relevantNames.cend(),
+                [&deviceName](const QString &token) { return deviceName.contains(token); });
+            const bool advertisesRelevantService =
+                info.serviceUuids().contains(ftmsService) ||
+                info.serviceUuids().contains(cscService) ||
+                info.serviceUuids().contains(heartRateService);
+            if (!nameLooksRelevant && !advertisesRelevantService) return;
             auto it = std::find_if(m_devices.begin(), m_devices.end(), [&info](const auto &item) {
                 return item.address() == info.address();
             });
