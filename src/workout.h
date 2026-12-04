@@ -1,9 +1,9 @@
 #pragma once
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
-
 struct WorkoutInterval {
     QString name;
     int durationSeconds = 0;
@@ -11,9 +11,8 @@ struct WorkoutInterval {
     double endPowerFraction = 0.0;
     int cadenceTargetRpm = 0;
     QJsonObject toJson() const {
-        return {{ "name", name }, { "duration", durationSeconds },
-                { "startPower", startPowerFraction }, { "endPower", endPowerFraction },
-                { "cadence", cadenceTargetRpm }};
+        return {{"name", name}, {"duration", durationSeconds}, {"startPower", startPowerFraction},
+                {"endPower", endPowerFraction}, {"cadence", cadenceTargetRpm}};
     }
     static WorkoutInterval fromJson(const QJsonObject &o) {
         return {o.value("name").toString(), o.value("duration").toInt(),
@@ -21,15 +20,11 @@ struct WorkoutInterval {
                 o.value("cadence").toInt()};
     }
 };
-
 struct Workout {
     qint64 id = 0;
-    QString name;
-    QString description;
-    QString sourcePath;
+    QString name, description, sourcePath;
     int durationSeconds = 0;
     QList<WorkoutInterval> intervals;
-
     QJsonArray intervalsToJson() const {
         QJsonArray result;
         for (const auto &interval : intervals) result.append(interval.toJson());
