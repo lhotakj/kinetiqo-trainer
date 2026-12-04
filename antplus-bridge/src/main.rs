@@ -152,4 +152,36 @@ mod tests {
     #[test] fn accepts_separators() { assert!(parse_key("A1:B2:C3:D4:E5:F6:07:18").is_ok()); }
     #[test] fn rejects_wrong_length() { assert!(parse_key("A1B2").is_err()); }
     #[test] fn rejects_non_hex() { assert!(parse_key("A1B2C3D4E5F6071Z").is_err()); }
+    #[test] fn maps_power_meter_telemetry() {
+        let data = DeviceData::Power(antplus::PowerData {
+            instantaneous_power: 245,
+            cadence: Some(91),
+            ..Default::default()
+        });
+        let value = telemetry_json(data);
+        assert_eq!(value["power"], 245);
+        assert_eq!(value["cadence"], 91);
+        assert!(value["heartRate"].is_null());
+    }
+    #[test] fn maps_heart_rate_telemetry() {
+        let data = DeviceData::HeartRate(antplus::HeartRateData {
+            heart_rate: 142,
+            ..Default::default()
+        });
+        let value = telemetry_json(data);
+        assert_eq!(value["heartRate"], 142);
+        assert!(value["power"].is_null());
+    }
+    #[test] fn maps_fe_trainer_telemetry() {
+        let data = DeviceData::FitnessEquipment(antplus::FitnessEquipmentData {
+            instantaneous_power: Some(210),
+            cadence: Some(86),
+            heart_rate: Some(138),
+            ..Default::default()
+        });
+        let value = telemetry_json(data);
+        assert_eq!(value["power"], 210);
+        assert_eq!(value["cadence"], 86);
+        assert_eq!(value["heartRate"], 138);
+    }
 }
