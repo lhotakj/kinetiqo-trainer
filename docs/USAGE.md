@@ -79,7 +79,22 @@ If a device is not discovered, check that it is awake, not exclusively
 connected to another application, and within Bluetooth range. On Linux, also
 check that the desktop session and Bluetooth service permit BLE discovery.
 
-## 5. Run a workout
+## 5. Connect ANT+ sensors
+
+ANT+ uses a compatible USB receiver; it does not use the computer's Bluetooth radio.
+
+1. Obtain the ANT+ network key through the [ANT+ Adopter programme](https://www.thisisant.com/my-ant/join-adopter). Kinetiqo Trainer does not include or redistribute the licensed key.
+2. Select **Network key** in the ANT+ card and enter the 16-character hexadecimal key. It is stored in the current user's local application settings.
+3. Plug in a supported USB ANT+ receiver.
+4. Select **Scan ANT+**, then choose a discovered sensor and select **Connect**.
+
+The first integration supports ANT+ heart-rate monitors, bicycle power meters and FE-C fitness equipment (including compatible smart trainers) for telemetry. Power, cadence and heart-rate values are forwarded to the same live workout readouts used by BLE.
+
+The bridge currently targets the common Dynastream USB Stick 2 identifier (VID `0x0FCF`, PID `0x1008`). Linux may require a USB permission rule; Windows may require a WinUSB-compatible driver for the receiver. The bridge and scan workflow can be built and tested without a receiver, but discovery and live telemetry need physical ANT+ hardware and a valid network key.
+
+The network key is stored locally in the application's user settings and is passed to the bridge through its process environment rather than a command-line argument. Do not share the settings file or key.
+
+## 6. Run a workout
 
 1. Open a workout from the library.
 2. Review the interval plan and power profile.
@@ -91,7 +106,7 @@ The execution screen shows the interval countdown, target power, current power,
 cadence and heart rate when those measurements are available. Power targets
 are calculated from the FTP configured in the library.
 
-## 6. Local data
+## 7. Local data
 
 Workout definitions and the FTP setting are stored in a local SQLite database
 under the application data directory for the current operating-system user.
@@ -103,7 +118,7 @@ library when migrating to another computer.
 
 ## Current limitations
 
-- ANT+ is not implemented.
+- ANT+ standalone speed/cadence profiles are not yet parsed; the initial integration supports heart rate, bicycle power and FE-C fitness equipment.
 - Smart-trainer resistance control is not implemented.
 - Workout recording/export and Garmin upload are not implemented.
 - Compatibility depends on the BLE services and characteristics exposed by
