@@ -88,6 +88,8 @@ jobs:
         run: docker run --rm --platform linux/amd64 -e KINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}" -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
         run: docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake --build build --parallel 2
+      - name: Smoke test ANT+ bridge without USB hardware
+        run: ./build/antplus-bridge --self-test
       - name: Smoke test Qt application startup
         run: |
           docker run --rm --platform linux/amd64 -e QT_QPA_PLATFORM=offscreen -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" bash -lc '
