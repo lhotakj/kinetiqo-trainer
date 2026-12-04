@@ -102,10 +102,29 @@ void SensorManager::connectPeer(const QBluetoothDeviceInfo &info)
         setStatus("Connected to " + peer->info.name() + " — discovering sensor services…");
         controller->discoverServices();
     });
-    connect(controller, &QLowEnergyController::disconnected, this, [this, peer] {
+    connect(controller, &QLowEnergyController::disconnected, this, [this, peer, controller] {
+        const QString deviceName = peer->info.name();
+
+        // A disconnected peer must be removed so the same sensor can be
+        // connected again. Disconnect service callbacks before freeing Peer:
+        // each callback captures the Peer pointer.
+        m_peers.removeOne(peer);
+        for (const auto &servicePointer : peer->services) {
+            if (servicePointer) {
+                auto *service = servicePointer.data();
+                QObject::disconnect(service, nullptr, this, nullptr);
+                service->deleteLater();
+            }
+        }
         peer->services.clear();
-        peer->trainer = peer->cadenceSensor = peer->heartRateSensor = false;
-        setStatus(peer->info.name() + " disconnected");
+
+        // Prevent any queued controller callbacks from dereferencing Peer
+        // after it is released.
+        QObject::disconnect(controller, nullptr, this, nullptr);
+        controller->deleteLater();
+        delete peer;
+
+        setStatus(deviceName + " disconnected");
         publishTelemetry();
     });
     connect(controller, &QLowEnergyController::serviceDiscovered, this,
@@ -234,11 +253,30 @@ void SensorManager::parseHeartRate(Peer *, const QByteArray &data)
 void SensorManager::disconnectAll()
 {
     if (m_discovery && m_discovery->isActive()) m_discovery->stop();
-    for (auto *peer : m_peers) {
-        if (peer->controller) peer->controller->disconnectFromDevice();
+
+    // Detach the list first, then disconnect every callback before releasing
+    // Peer objects. Controller/service lambdas capture raw Peer pointers.
+    const auto peers = m_peers;
+    m_peers.clear();
+    for (auto *peer : peers) {
+        for (const auto &servicePointer : peer->services) {
+            if (servicePointer) {
+                auto *service = servicePointer.data();
+                QObject::disconnect(service, nullptr, this, nullptr);
+                service->deleteLater();
+            }
+        }
+        peer->services.clear();
+
+        if (peer->controller) {
+            auto *controller = peer->controller.data();
+            QObject::disconnect(controller, nullptr, this, nullptr);
+            controller->disconnectFromDevice();
+            controller->deleteLater();
+        }
         delete peer;
     }
-    m_peers.clear();
+
     m_telemetry = {};
     publishTelemetry();
     setStatus("No sensors connected");
