@@ -1,4 +1,5 @@
 name: Build Kinetiqo Trainer application
+
 on:
   push:
     branches: [main]
@@ -6,14 +7,17 @@ on:
   pull_request:
     paths: ["CMakeLists.txt", "src/**", ".github/workflows/build-app.yml", "docker/Dockerfile"]
   workflow_dispatch:
+
 permissions:
   contents: read
 
 concurrency:
   group: trainer-app-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
   linux-amd64:
+    name: Linux x64
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,9 +31,81 @@ jobs:
           load: true
           push: false
           tags: kinetiqo-qt6-builder:ci
-          cache-from: type=gha,scope=app-builder
-          cache-to: type=gha,mode=max,scope=app-builder
+          cache-from: type=gha,scope=app-builder-amd64
+          cache-to: type=gha,mode=max,scope=app-builder-amd64
       - name: Configure application
         run: docker run --rm -v "$PWD:/workspace" -w /workspace kinetiqo-qt6-builder:ci cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
       - name: Compile application
         run: docker run --rm -v "$PWD:/workspace" -w /workspace kinetiqo-qt6-builder:ci cmake --build build --parallel 2
+      - name: Package Linux x64 binary
+        run: tar -czf kinetiqo-trainer-linux-x64.tar.gz -C build kinetiqo-trainer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinetiqo-trainer-linux-x64
+          path: kinetiqo-trainer-linux-x64.tar.gz
+          if-no-files-found: error
+
+  linux-arm64:
+    name: Linux ARM64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build ARM64 Qt builder image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/arm64
+          load: true
+          push: false
+          tags: kinetiqo-qt6-builder:arm64-ci
+          cache-from: type=gha,scope=app-builder-arm64
+          cache-to: type=gha,mode=max,scope=app-builder-arm64
+      - name: Configure ARM64 application
+        run: docker run --platform linux/arm64 --rm -v "$PWD:/workspace" -w /workspace kinetiqo-qt6-builder:arm64-ci cmake -S . -B build-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Compile ARM64 application
+        run: docker run --platform linux/arm64 --rm -v "$PWD:/workspace" -w /workspace kinetiqo-qt6-builder:arm64-ci cmake --build build-arm64 --parallel 2
+      - name: Package Linux ARM64 binary
+        run: tar -czf kinetiqo-trainer-linux-arm64.tar.gz -C build-arm64 kinetiqo-trainer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinetiqo-trainer-linux-arm64
+          path: kinetiqo-trainer-linux-arm64.tar.gz
+          if-no-files-found: error
+
+  windows-x64:
+    name: Windows x64 GUI
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt 6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.8.3
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtconnectivity
+          cache: true
+      - name: Configure application
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
+      - name: Compile application
+        run: cmake --build build --config Release --parallel
+      - name: Package Windows GUI and Qt runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "build/Release/kinetiqo-trainer.exe"
+          if (!(Test-Path $exe)) { throw "Expected application executable not found: $exe" }
+          $package = "package/kinetiqo-trainer"
+          New-Item -ItemType Directory -Force -Path $package | Out-Null
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime --dir $package $exe
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed with exit code $LASTEXITCODE" }
+          Compress-Archive -Path "$package/*" -DestinationPath "kinetiqo-trainer-windows-x64.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinetiqo-trainer-windows-x64
+          path: kinetiqo-trainer-windows-x64.zip
+          if-no-files-found: error
