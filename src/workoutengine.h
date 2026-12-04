@@ -12,6 +12,7 @@ struct WorkoutTelemetry {
     bool cadenceAvailable = false;
     bool heartRateAvailable = false;
 };
+Q_DECLARE_METATYPE(WorkoutTelemetry)
 
 struct WorkoutSnapshot {
     enum class State { Idle, Running, Paused, Finished };
