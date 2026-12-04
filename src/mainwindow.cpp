@@ -366,6 +366,17 @@ void MainWindow::buildUi()
         "padding:9px 12px;font-size:9pt;font-weight:800;"
     );
     top->addWidget(sensorBadge);
+    auto addExecutionAction = [this, main, top](const QString &glyph, const QString &tip, const std::function<void()> &action) {
+        auto *button = new QPushButton(glyph, main);
+        button->setToolTip(tip);
+        button->setFixedSize(54,54);
+        button->setStyleSheet("QPushButton{font-family:Arial;font-size:26px;background:#171c24;color:#e8f0ff;border:1px solid #354153;border-radius:16px;padding:2px;} QPushButton:hover{border:1px solid #65d8ff;color:#65d8ff;}");
+        connect(button,&QPushButton::clicked,this,action);
+        top->addWidget(button);
+    };
+    addExecutionAction("●","User profile",[this]{openProfile();});
+    addExecutionAction("⌘","Device setup",[this]{openDeviceSetup();});
+    addExecutionAction("⏻","Quit Kinetiqo Trainer",[this]{confirmQuit();});
     body->addLayout(top);
 
     auto *chartCard = new QFrame(main);
@@ -387,7 +398,7 @@ void MainWindow::buildUi()
         auto *label = new QLabel(name, card);
         label->setObjectName("eyebrow");
         *value = new QLabel("—", card);
-        (*value)->setStyleSheet("font-size:22px;font-weight:800;color:#182230;");
+        (*value)->setStyleSheet("font-size:30px;font-weight:800;color:#f1f5f9;");
         box->addWidget(label);
         box->addWidget(*value);
         metrics->addWidget(card, 1);
