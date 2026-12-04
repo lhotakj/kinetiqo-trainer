@@ -7,3 +7,6 @@ build/
 build-arm64/
 package/
 *.tar.gz
+.ci-tools/
+AppDir/
+*.AppImage
