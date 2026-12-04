@@ -63,9 +63,8 @@ The deployment retains the core Qt libraries, Bluetooth and Network runtime,
 Windows platform plugin, SQLite driver, network-information and TLS plugins,
 Windows style plugin, compiler runtime, application executable and
 `antplus-bridge.bin` sidecar. The CI package check verifies both required and
-excluded files in the final ZIP. The curated Windows package measured 13.8 MB
-compressed in the first validation build, compared with 25.7 MB for the
-previous package (approximately 46% smaller).
+excluded files in the final ZIP. The final v0.7.0 Windows package measures 13.6 MB compressed, compared with
+25.7 MB for v0.6.0 (approximately 47% smaller).
 
 AppImages still rely on system glibc and graphics drivers. They bundle Qt and
 application dependencies, not a complete Linux operating system.

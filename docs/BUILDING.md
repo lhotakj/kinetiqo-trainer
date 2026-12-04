@@ -390,7 +390,7 @@ filenames. If CMake is run directly without the build script or CI, it reads
 the baseline from `version.txt`.
 
 To bump the application baseline, edit **only** `version.txt`, for example
-from `0.7.0` to `0.6.0`. Do not edit the CMake project version separately.
+from `0.6.0` to `0.7.0`. Do not edit the CMake project version separately.
 
 ## Build summary and downloads
 
