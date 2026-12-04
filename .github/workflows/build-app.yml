@@ -23,6 +23,7 @@ env:
 
 jobs:
   version:
+    if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
     name: Resolve build version
     runs-on: ubuntu-latest
     outputs:
@@ -50,6 +51,7 @@ jobs:
           echo "Build version: $VERSION"
 
   linux-amd64:
+    if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
     name: Linux x64
     needs: version
     runs-on: ubuntu-latest
@@ -127,6 +129,7 @@ jobs:
           retention-days: 90
 
   linux-arm64:
+    if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
     name: Linux ARM64
     needs: version
     runs-on: ubuntu-latest
@@ -209,6 +212,7 @@ jobs:
           retention-days: 90
 
   windows-x64:
+    if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
     name: Windows x64 GUI
     needs: version
     runs-on: windows-2022
@@ -295,6 +299,7 @@ jobs:
           make_latest: true
 
   summary:
+    if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
     name: Build deliverables summary
     if: always()
     needs: [version, linux-amd64, linux-arm64, windows-x64]
