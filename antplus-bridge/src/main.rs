@@ -63,7 +63,7 @@ async fn run(key: [u8; 8]) -> Result<(), String> {
     let (commands_tx, mut commands_rx) = mpsc::unbounded_channel();
     input_thread(commands_tx);
 
-    let device = AntDevice::open().map_err(|e| format!("USB dongle: {e}"))?;
+    let mut device = AntDevice::open().map_err(|e| format!("USB dongle: {e}"))?;
     device.reset().await.map_err(|e| format!("ANT USB reset: {e}"))?;
     let config = DiscoveryConfig {
         device_types: vec![DeviceType::HeartRate, DeviceType::BikePower, DeviceType::FitnessEquipment],
