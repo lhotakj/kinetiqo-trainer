@@ -438,8 +438,12 @@ void MainWindow::refreshWorkouts()
 {
     m_workoutTable->setRowCount(0);QString error;const auto items=m_repository.workouts(&error);
     if(!error.isEmpty()){QMessageBox::critical(this,"Database error",error);return;}
-    for(const auto &w:items){const int row=m_workoutTable->rowCount();m_workoutTable->insertRow(row);auto *name=new QTableWidgetItem(w.name);name->setData(Qt::UserRole,w.id);m_workoutTable->setItem(row,0,name);m_workoutTable->setItem(row,1,new QTableWidgetItem(clockText(w.durationSeconds)));m_workoutTable->setItem(row,2,new QTableWidgetItem(QString::number(w.intervals.size())));}
-    m_statusLabel->setText(QString("%1 workout(s) in your library").arg(items.size()));
+    for(const auto &w:items){const int row=m_workoutTable->rowCount();m_workoutTable->insertRow(row);auto *name=new QTableWidgetItem(w.name);name->setData(Qt::UserRole,w.id);m_workoutTable->setItem(row,0,name);m_workoutTable->setItem(row,1,new QTableWidgetItem(clockText(w.durationSeconds)));m_workoutTable->setItem(row,2,new QTableWidgetItem(QString::number(w.intervals.size())));m_workoutTable->setRowHeight(row,50);}
+    if (items.isEmpty())
+        m_statusLabel->setText("No workouts yet — import a .zwo file to get started.");
+    else
+        m_statusLabel->setText(QString("%1 workout%2 in your library")
+            .arg(items.size()).arg(items.size() == 1 ? "" : "s"));
 }
 void MainWindow::importZwo()
 {
