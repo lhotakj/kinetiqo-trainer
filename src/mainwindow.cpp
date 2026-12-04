@@ -79,7 +79,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     connect(&m_sensors,&SensorManager::telemetryChanged,this,&MainWindow::updateSensorReadouts);
     connect(&m_sensors,&SensorManager::devicesChanged,this,[this](const QStringList &devices){m_sensorDevices->clear();m_sensorDevices->addItems(devices);});
     connect(&m_sensors,&SensorManager::statusChanged,this,[this](const QString &status){m_sensorStatus->setText(status);});
-    connect(&m_sensors, &SensorManager::antPlusDevicesChanged, this, [this](const QStringList &devices) { m_antPlusDevices->clear(); m_antPlusDevices->addItems(devices); });
+    connect(&m_sensors, &SensorManager::antPlusDevicesChanged, this, [this](const QStringList &devices) {
+        const int selected = m_antPlusDevices->currentIndex();
+        m_antPlusDevices->clear();
+        m_antPlusDevices->addItems(devices);
+        if (selected >= 0 && selected < devices.size()) m_antPlusDevices->setCurrentIndex(selected);
+    });
     connect(&m_engine,&WorkoutEngine::finished,this,[this]{
         m_startPauseButton->setText("Workout complete");m_startPauseButton->setEnabled(false);
         QMessageBox::information(this,"Workout complete","Workout finished.");
