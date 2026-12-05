@@ -1144,16 +1144,37 @@ void MainWindow::openDeviceSetup()
 
     auto *btBtn = makeFullscreenIconButton(QStringLiteral(":/icons/bluetooth.png"), m.buttonIconSize, QString(), chrome.bottomZone);
     auto *antBtn = makeFullscreenIconButton(QStringLiteral(":/icons/ant.png"), m.buttonIconSize, QString(), chrome.bottomZone);
+    auto *adaptersBtn = makeFullscreenIconButton(QStringLiteral(":/icons/settings.png"), m.buttonIconSize, QStringLiteral("Show Bluetooth & ANT+ adapters"), chrome.bottomZone);
+    auto *helpBtn = new QPushButton(QStringLiteral("?"), chrome.bottomZone);
+    {
+        const int box = m.buttonIconSize + 12;
+        const int glyphPx = qMax(20, qRound(m.buttonIconSize * 0.58));
+        helpBtn->setFixedSize(box, box);
+        helpBtn->setCursor(Qt::PointingHandCursor);
+        helpBtn->setFocusPolicy(Qt::NoFocus);
+        helpBtn->setAttribute(Qt::WA_AlwaysShowToolTips);
+        helpBtn->setToolTip(QStringLiteral("Connectivity help & troubleshooting"));
+        helpBtn->setStyleSheet(QString(
+            "QPushButton{background:transparent;color:#ffffff;border:2px solid rgba(255,255,255,140);"
+            "border-radius:%1px;font-size:%2px;font-weight:800;padding:0;}"
+            "QPushButton:hover{background:rgba(255,255,255,0.14);border-color:#ffffff;}")
+            .arg(box / 2).arg(glyphPx));
+    }
 
     auto refreshProtocolButtons = [&] {
         applyProtocolButtonState(
             btBtn, QStringLiteral(":/icons/bluetooth.png"), m.buttonIconSize,
             m_sensors.bluetoothState(), QStringLiteral("Bluetooth"),
             QStringLiteral("Bluetooth is not supported or turned off on this system"));
+        const QString antUnavailableReason = m_sensors.antPlusUnsupportedReason().isEmpty()
+            ? QStringLiteral("ANT+ is not supported (no ANT+ USB receiver detected)")
+            : m_sensors.antPlusUnsupportedReason();
         applyProtocolButtonState(
             antBtn, QStringLiteral(":/icons/ant.png"), m.buttonIconSize,
             m_sensors.antPlusState(), QStringLiteral("ANT+"),
-            QStringLiteral("ANT+ is not supported (no ANT+ USB receiver detected)"));
+            antUnavailableReason);
+        adaptersBtn->setIcon(QIcon(tintedIconPixmap(
+            QStringLiteral(":/icons/settings.png"), QSize(m.buttonIconSize, m.buttonIconSize), QColor("#ffffff"))));
     };
 
     chrome.bottomBar->setSpacing(18);
@@ -1161,6 +1182,8 @@ void MainWindow::openDeviceSetup()
     chrome.bottomBar->addWidget(cancel);
     chrome.bottomBar->addWidget(btBtn);
     chrome.bottomBar->addWidget(antBtn);
+    chrome.bottomBar->addWidget(adaptersBtn);
+    chrome.bottomBar->addWidget(helpBtn);
 
     // Heartbeat pulse animation on the HR card icon synchronized to live BPM.
     int currentHrBpm = 0;
@@ -1195,26 +1218,11 @@ void MainWindow::openDeviceSetup()
         hrPulseOffTimer->start(qMin(180, qMax(80, hrBeatTimer->interval() / 3)));
     });
 
-    QTimer *connectionTimeout = new QTimer(&dialog);
-    connectionTimeout->setSingleShot(true);
-    QString pendingRole;
-    QSet<QString> autoTried;
-    auto setPending = [&](const QString &role, const QString &device) {
-        pendingRole = role;
-        status->setText("Connecting to " + device + "…");
-        cancel->show();
-        connectionTimeout->start(20000);
-    };
-    auto clearPending = [&] {
-        connectionTimeout->stop();
-        cancel->hide();
-        pendingRole.clear();
-    };
     auto refreshValues = [&](const WorkoutTelemetry &t) {
         const bool connected[] = {
             m_sensors.hasConnectedRole(keys[0]) || t.heartRateAvailable,
             m_sensors.hasConnectedRole(keys[1]) || t.cadenceAvailable,
-            m_sensors.hasConnectedRole(keys[2]),
+            m_sensors.hasConnectedRole(keys[2]) || t.powerAvailable,
             m_sensors.hasConnectedRole(keys[3])
         };
         const QString numbers[] = {
@@ -1224,7 +1232,9 @@ void MainWindow::openDeviceSetup()
             t.powerAvailable ? QString::number(qRound(t.powerWatts)) : (connected[3] ? QStringLiteral("0") : QString())
         };
         const QString units[] = {"bpm", "rpm", "W", "W"};
+        bool anyConnecting = false;
         for (int i = 0; i < 4; ++i) {
+            if (m_sensors.isConnectingRole(keys[i])) anyConnecting = true;
             if (connected[i]) {
                 valueLabels[i]->setText(
                     QString("<span style='font-size:%1px;font-weight:800;color:%2;'>%3</span>"
@@ -1235,13 +1245,15 @@ void MainWindow::openDeviceSetup()
             } else {
                 valueLabels[i]->setText(
                     QString("<span style='font-size:%1px;font-weight:700;color:#5f6b7d;'>—</span>").arg(disconnectedValuePx));
-                stateLabels[i]->setText("Not connected\nTap to choose a device");
+                const QString hint = m_sensors.roleStateHint(keys[i]);
+                stateLabels[i]->setText(hint.isEmpty() ? QStringLiteral("Not connected\nTap to choose a device") : hint);
                 stateLabels[i]->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#9ea9ba;background:transparent;border:0;").arg(stateFontPx));
             }
             cards[i]->setStyleSheet(cardStyle(
                 connected[i] ? QString("2px solid %1").arg(accents[i]) : QStringLiteral("1px solid rgba(255,255,255,38)"),
                 accents[i]));
         }
+        cancel->setVisible(anyConnecting);
 
         if (t.heartRateAvailable && t.heartRateBpm > 0) {
             currentHrBpm = qBound(30, t.heartRateBpm, 220);
@@ -1259,11 +1271,6 @@ void MainWindow::openDeviceSetup()
             hrPulseOffTimer->stop();
             setHeartBeatVisual(false);
         }
-
-        if (!pendingRole.isEmpty()) {
-            const int roleIndex = QStringList{"heartRate", "cadence", "power", "trainer"}.indexOf(pendingRole);
-            if (roleIndex >= 0 && connected[roleIndex]) clearPending();
-        }
     };
     connect(&m_sensors, &SensorManager::telemetryChanged, &dialog, refreshValues);
     connect(&m_sensors, &SensorManager::sensorStateChanged, &dialog, [&] {
@@ -1272,62 +1279,9 @@ void MainWindow::openDeviceSetup()
     });
     connect(&m_sensors, &SensorManager::statusChanged, &dialog, [&](const QString &s) {
         status->setText(s);
-        if (s.contains("disconnected", Qt::CaseInsensitive)) {
-            for (int i = 0; i < 4; ++i) {
-                if (m_sensors.hasConnectedRole(keys[i])) continue;
-                autoTried.remove(keys[i]);
-                const QString remembered = QSettings().value("devices/" + keys[i]).toString();
-                if (!remembered.isEmpty()) stateLabels[i]->setText("Reconnecting to " + remembered + "…");
-            }
-            QTimer::singleShot(1200, &dialog, [&] { m_sensors.startDiscovery(); });
-        }
-        if (!pendingRole.isEmpty() && (s.contains("error", Qt::CaseInsensitive) || s.contains("no supported", Qt::CaseInsensitive))) {
-            stateLabels[QStringList{"heartRate", "cadence", "power", "trainer"}.indexOf(pendingRole)]->setText("Connection failed");
-            clearPending();
-        }
-        if (!pendingRole.isEmpty() && (s.contains("Subscribed to", Qt::CaseInsensitive) || s.contains("ANT+ sensor connected", Qt::CaseInsensitive))) {
-            clearPending();
-        }
-    });
-    connect(&m_sensors, &SensorManager::devicesChanged, &dialog, [&](const QStringList &devices) {
-        for (int i = 0; i < 4; ++i) {
-            if (m_sensors.hasConnectedRole(keys[i])) continue;
-            const QString saved = QSettings().value("devices/" + keys[i]).toString();
-            if (saved.isEmpty() || autoTried.contains(keys[i])) continue;
-            for (int index = 0; index < devices.size(); ++index) {
-                if (devices.at(index).contains(saved, Qt::CaseInsensitive)) {
-                    autoTried.insert(keys[i]);
-                    setPending(keys[i], saved);
-                    m_sensors.connectDevice(index);
-                    break;
-                }
-            }
-        }
-    });
-    connect(&m_sensors, &SensorManager::antPlusDevicesChanged, &dialog, [&](const QStringList &devices) {
-        for (int i = 0; i < 4; ++i) {
-            const QString saved = QSettings().value("devices/" + keys[i]).toString();
-            if (saved.isEmpty() || autoTried.contains(keys[i])) continue;
-            for (int index = 0; index < devices.size(); ++index) {
-                if (devices.at(index).contains(saved, Qt::CaseInsensitive)) {
-                    autoTried.insert(keys[i]);
-                    setPending(keys[i], saved);
-                    m_sensors.connectAntPlusDevice(index);
-                    break;
-                }
-            }
-        }
-    });
-    connect(connectionTimeout, &QTimer::timeout, &dialog, [&] {
-        if (!pendingRole.isEmpty()) {
-            const int i = QStringList{"heartRate", "cadence", "power", "trainer"}.indexOf(pendingRole);
-            if (i >= 0) stateLabels[i]->setText("Connection timed out");
-            clearPending();
-        }
     });
     connect(cancel, &QPushButton::clicked, &dialog, [&] {
         m_sensors.disconnectAll();
-        clearPending();
         status->setText("Connection cancelled");
     });
     connect(btBtn, &QPushButton::clicked, &dialog, [&] {
@@ -1338,7 +1292,6 @@ void MainWindow::openDeviceSetup()
             return;
         }
         if (state == ProtocolState::Disabled) {
-            autoTried.clear();
             m_sensors.setBluetoothEnabled(true);
         } else {
             m_sensors.setBluetoothEnabled(false);
@@ -1349,7 +1302,9 @@ void MainWindow::openDeviceSetup()
         const ProtocolState state = m_sensors.antPlusState();
         if (state == ProtocolState::Unsupported) {
             m_sensors.refreshProtocolSupport();
-            status->setText("ANT+ is not supported (no ANT+ USB receiver detected)");
+            status->setText(m_sensors.antPlusUnsupportedReason().isEmpty()
+                ? QStringLiteral("ANT+ is not supported (no ANT+ USB receiver detected)")
+                : m_sensors.antPlusUnsupportedReason());
             return;
         }
         if (state == ProtocolState::Disabled) {
@@ -1360,11 +1315,220 @@ void MainWindow::openDeviceSetup()
                 m_sensors.configureAntPlusNetworkKey(value);
                 if (!m_sensors.antPlusNetworkKeyConfigured()) return;
             }
-            autoTried.clear();
             m_sensors.setAntPlusEnabled(true);
         } else {
             m_sensors.setAntPlusEnabled(false);
         }
+    });
+
+    connect(adaptersBtn, &QPushButton::clicked, &dialog, [&] {
+        const FullscreenMetrics am = computeFullscreenMetrics(&dialog);
+        constexpr qreal kBoxCornerRatio = 0.20;
+        constexpr int kScrollbarThreshold = 10;
+        const int rowHeight = qMax(64, qRound(am.regularTextPx * 1.85));
+        const int rowSpacing = qMax(10, qRound(am.screenH * 0.012));
+        const int rowRadius = qRound(rowHeight * kBoxCornerRatio);
+        const int protoIconSize = qMax(24, qRound(am.regularTextPx * 0.90));
+        const int detailTextPx = qMax(14, qRound(am.regularTextPx * 0.56));
+
+        AmbientDialog adaptersDlg(&dialog);
+        FullscreenChrome aChrome = buildFullscreenChrome(
+            adaptersDlg, am, QStringLiteral(":/icons/settings.png"), QStringLiteral("Adapters"),
+            [&adaptersDlg] { adaptersDlg.accept(); });
+
+        auto *scroll = new QScrollArea(aChrome.middleZone);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setAttribute(Qt::WA_TranslucentBackground);
+        scroll->viewport()->setAutoFillBackground(false);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setFixedWidth(am.contentWidth);
+        scroll->setMaximumHeight(am.maxMiddleHeight);
+
+        auto *rowsHost = new QWidget(scroll);
+        rowsHost->setAttribute(Qt::WA_TranslucentBackground);
+        rowsHost->setStyleSheet("background:transparent;");
+        auto *rowsLayout = new QVBoxLayout(rowsHost);
+        rowsLayout->setContentsMargins(0, 0, 0, 0);
+        rowsLayout->setSpacing(rowSpacing);
+        scroll->setWidget(rowsHost);
+        aChrome.middleLayout->addWidget(scroll, 0, Qt::AlignHCenter);
+        aChrome.middleLayout->addStretch(1);
+
+        auto *refreshBtn = makeFullscreenIconButton(QStringLiteral(":/icons/reload.png"), am.buttonIconSize, QStringLiteral("Refresh adapters"), aChrome.bottomZone);
+        aChrome.bottomBar->addStretch(1);
+        aChrome.bottomBar->addWidget(refreshBtn);
+
+        auto rebuildAdapterRows = [&] {
+            while (QLayoutItem *item = rowsLayout->takeAt(0)) {
+                if (QWidget *w = item->widget()) {
+                    w->hide();
+                    w->setParent(nullptr);
+                    w->deleteLater();
+                }
+                delete item;
+            }
+            const auto adapters = m_sensors.hardwareAdapters();
+            if (adapters.isEmpty()) {
+                scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+                const int emptyHeight = qMin(am.maxMiddleHeight, qMax(rowHeight + 24, qRound(am.headerFontPx * 1.7)));
+                auto *empty = new ShimmerLabel(QStringLiteral("No Bluetooth or ANT+ adapters detected"), am.headerFontPx, rowsHost);
+                empty->setFixedHeight(emptyHeight);
+                rowsLayout->addWidget(empty);
+                scroll->setFixedHeight(emptyHeight);
+                return;
+            }
+            for (const auto &adapter : adapters) {
+                auto *row = new QFrame(rowsHost);
+                row->setFixedHeight(rowHeight);
+                row->setStyleSheet(QString("QFrame{background:rgba(16,16,16,195);border:1px solid rgba(255,255,255,38);border-radius:%1px;}").arg(rowRadius));
+
+                auto *rowLayout = new QHBoxLayout(row);
+                rowLayout->setContentsMargins(24, 10, 24, 10);
+                rowLayout->setSpacing(18);
+
+                auto *protoIcon = new QLabel(row);
+                protoIcon->setFixedSize(protoIconSize + 4, protoIconSize + 4);
+                protoIcon->setAlignment(Qt::AlignCenter);
+                protoIcon->setStyleSheet("background:transparent;border:0;");
+                const QString iconPath = adapter.protocol == QStringLiteral("ANT+") ? QStringLiteral(":/icons/ant.png") : QStringLiteral(":/icons/bluetooth.png");
+                protoIcon->setPixmap(tintedIconPixmap(iconPath, QSize(protoIconSize, protoIconSize)));
+                rowLayout->addWidget(protoIcon);
+
+                auto *textCol = new QVBoxLayout();
+                textCol->setContentsMargins(0, 0, 0, 0);
+                textCol->setSpacing(2);
+                auto *nameLabel = new QLabel(QString("%1  ·  %2").arg(adapter.protocol, adapter.name), row);
+                nameLabel->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#f5f5f5;background:transparent;border:0;").arg(am.regularTextPx));
+                auto *idLabel = new QLabel(adapter.identifier, row);
+                idLabel->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#9ea9ba;background:transparent;border:0;").arg(detailTextPx));
+                textCol->addWidget(nameLabel);
+                textCol->addWidget(idLabel);
+                rowLayout->addLayout(textCol, 1);
+
+                const QString statusColor = adapter.active ? QStringLiteral("#69ff94")
+                    : (adapter.available ? QStringLiteral("#f5c451") : QStringLiteral("#ff647c"));
+                auto *statusLabel = new QLabel(adapter.statusText, row);
+                statusLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+                statusLabel->setStyleSheet(QString("font-size:%1px;font-weight:700;color:%2;background:transparent;border:0;").arg(detailTextPx).arg(statusColor));
+                rowLayout->addWidget(statusLabel);
+
+                rowsLayout->addWidget(row);
+            }
+            const bool forceScrollbar = adapters.size() >= kScrollbarThreshold;
+            scroll->setVerticalScrollBarPolicy(forceScrollbar ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAsNeeded);
+            const int contentHeight = static_cast<int>(adapters.size()) * (rowHeight + rowSpacing) - rowSpacing;
+            scroll->setFixedHeight(qBound(rowHeight, contentHeight, am.maxMiddleHeight));
+        };
+
+        connect(refreshBtn, &QPushButton::clicked, &adaptersDlg, [&] {
+            m_sensors.refreshProtocolSupport();
+            rebuildAdapterRows();
+        });
+        connect(&m_sensors, &SensorManager::sensorStateChanged, &adaptersDlg, rebuildAdapterRows);
+
+        m_sensors.refreshProtocolSupport();
+        rebuildAdapterRows();
+        adaptersDlg.showFullScreen();
+        adaptersDlg.exec();
+    });
+
+    connect(helpBtn, &QPushButton::clicked, &dialog, [&] {
+        const FullscreenMetrics hm = computeFullscreenMetrics(&dialog);
+        const int cardSpacing = qMax(12, qRound(hm.screenH * 0.015));
+        const int titlePx = qMax(18, qRound(hm.regularTextPx * 0.62));
+        const int bodyPx = qMax(14, qRound(hm.regularTextPx * 0.44));
+        const int cardRadius = qMax(16, qRound(titlePx * 0.70));
+
+        AmbientDialog helpDlg(&dialog);
+        FullscreenChrome hChrome = buildFullscreenChrome(
+            helpDlg, hm, QStringLiteral(":/icons/settings.png"), QStringLiteral("Connectivity help"),
+            [&helpDlg] { helpDlg.accept(); });
+
+        auto *scroll = new QScrollArea(hChrome.middleZone);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setAttribute(Qt::WA_TranslucentBackground);
+        scroll->viewport()->setAutoFillBackground(false);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        scroll->setFixedWidth(hm.contentWidth);
+        scroll->setFixedHeight(hm.maxMiddleHeight);
+
+        auto *host = new QWidget(scroll);
+        host->setAttribute(Qt::WA_TranslucentBackground);
+        host->setStyleSheet("background:transparent;");
+        auto *layout = new QVBoxLayout(host);
+        layout->setContentsMargins(0, 0, 10, 0);
+        layout->setSpacing(cardSpacing);
+
+        struct HelpEntry {
+            QString accent;
+            QString title;
+            QString body;
+        };
+        const QList<HelpEntry> entries = {
+            {
+                QStringLiteral("#65d8ff"),
+                QStringLiteral("Do not pair BLE fitness sensors in Windows Settings"),
+                QStringLiteral("Heart-rate straps, Garmin watches in HR Broadcast mode, power meters, and smart trainers should NOT be paired in Windows Settings -> Bluetooth & devices. Windows-paired BLE devices stay cached when asleep or busy and frequently fail with connection timeouts. Remove them from Windows Bluetooth settings and connect directly inside Kinetiqo Trainer.")
+            },
+            {
+                QStringLiteral("#ff647c"),
+                QStringLiteral("Sensor already connected elsewhere or asleep"),
+                QStringLiteral("Most BLE heart-rate straps and power meters allow only 1 or 2 concurrent BLE connections. Disconnect the sensor from your phone, bike computer, or watch before connecting here. Spin cranks to wake power/cadence meters, and moisten strap electrodes.")
+            },
+            {
+                QStringLiteral("#f5c451"),
+                QStringLiteral("Weak BLE signal or Garmin watch HR drops"),
+                QStringLiteral("Keep your watch on the Broadcast Heart Rate screen and close to the PC's Bluetooth antenna. Plug a USB Bluetooth dongle into a USB 2.0 extension cable away from USB 3.0 ports, and disable USB/Bluetooth power-saving in Windows Device Manager if connections drop unexpectedly.")
+            },
+            {
+                QStringLiteral("#7ee0aa"),
+                QStringLiteral("ANT+ USB stick shows \"Blocked by driver\" / \"Access denied\" on Windows"),
+                QStringLiteral("This happens either because another app is holding the stick or because Windows is using the older Garmin/Dynastream (libusb0) driver instead of WinUSB.\n\n1. First, close Garmin Express (check the system tray), Zwift, TrainerRoad, or Rouvy and refresh Adapters.\n2. If it is still blocked, switch the stick driver to WinUSB once using Zadig (zadig.akeo.ie):\n   • Plug in the ANT+ stick and open Zadig.\n   • Click Options -> List All Devices.\n   • Choose \"ANT USB Stick 2\" (USB ID 0FCF : 1008).\n   • Set the target driver (right of the arrow) to WinUSB and click \"Replace Driver\".\n   • Unplug and replug the stick, then click Refresh.\n\nNote: Older apps that require the Garmin libusb0 driver (like Garmin Express) will not see a stick while it uses WinUSB; you can revert it anytime in Windows Device Manager.")
+            },
+            {
+                QStringLiteral("#b8c5d6"),
+                QStringLiteral("ANT+ on Linux & network key"),
+                QStringLiteral("On Linux, ensure a udev rule grants user read/write access to USB 0FCF:1008. Enter your 16-character ANT+ network key by clicking the ANT+ icon in Device setup. A single ANT+ USB Stick 2 supports up to 8 simultaneous ANT+ sensors.")
+            },
+            {
+                QStringLiteral("#9ea9ba"),
+                QStringLiteral("Diagnostics & log file"),
+                QStringLiteral("Run 'kinetiqo-trainer --info' from a terminal to print the exact SQLite database and log file paths, or '--log-level INFO' / 'WARN' to adjust log verbosity (default is DEBUG).")
+            }
+        };
+
+        for (const auto &entry : entries) {
+            auto *card = new QFrame(host);
+            card->setStyleSheet(QString(
+                "QFrame{background:rgba(16,16,16,195);border:1px solid rgba(255,255,255,38);border-radius:%1px;}")
+                .arg(cardRadius));
+            auto *cardLayout = new QVBoxLayout(card);
+            cardLayout->setContentsMargins(24, 16, 24, 16);
+            cardLayout->setSpacing(6);
+
+            auto *titleLbl = new QLabel(entry.title, card);
+            titleLbl->setWordWrap(true);
+            titleLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:%2;background:transparent;border:0;")
+                .arg(titlePx).arg(entry.accent));
+            auto *bodyLbl = new QLabel(entry.body, card);
+            bodyLbl->setWordWrap(true);
+            bodyLbl->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#d6deeb;background:transparent;border:0;")
+                .arg(bodyPx));
+            cardLayout->addWidget(titleLbl);
+            cardLayout->addWidget(bodyLbl);
+            layout->addWidget(card);
+        }
+        layout->addStretch(1);
+
+        scroll->setWidget(host);
+        hChrome.middleLayout->addWidget(scroll, 0, Qt::AlignHCenter);
+        hChrome.middleLayout->addStretch(1);
+
+        helpDlg.showFullScreen();
+        helpDlg.exec();
     });
 
     for (int i = 0; i < 4; ++i) connect(cards[i], &QPushButton::clicked, &dialog, [&, i] {
@@ -1529,19 +1693,14 @@ void MainWindow::openDeviceSetup()
 
                 connect(pairBtn,&QPushButton::clicked,&picker,[&,sensor,i]{
                     if(sensor.connected) {
-                        m_sensors.disconnectSensor(sensor.protocol,sensor.index);
-                        if(QSettings().value("devices/"+keys[i]).toString()==sensor.identifier) {
-                            QSettings().remove("devices/"+keys[i]);
-                        }
+                        m_sensors.disconnectSensorById(sensor.protocol,sensor.id);
+                        m_sensors.clearRememberedRole(keys[i]);
                         stateLabels[i]->setText("Not connected\nTap to choose a device");
                         return;
                     }
-                    QSettings().setValue("devices/"+keys[i],sensor.identifier);
-                    setPending(keys[i],sensor.identifier);
-                    const bool started=sensor.protocol=="BLE"?m_sensors.connectDevice(sensor.index):m_sensors.connectAntPlusDevice(sensor.index);
+                    const bool started=m_sensors.connectSensor(sensor.protocol,sensor.id,keys[i]);
                     if(!started) {
                         stateLabels[i]->setText("Could not start connection");
-                        clearPending();
                         return;
                     }
                     stateLabels[i]->setText("Connecting to "+sensor.displayName+"…");
@@ -1558,7 +1717,7 @@ void MainWindow::openDeviceSetup()
         };
 
         connect(rescanBtn,&QPushButton::clicked,&picker,[&]{
-            m_sensors.startDiscovery();
+            m_sensors.startDiscovery(true);
             if(m_sensors.antPlusNetworkKeyConfigured()) {
                 m_sensors.startAntPlusDiscovery();
             }
@@ -1579,9 +1738,10 @@ void MainWindow::openDeviceSetup()
         picker.exec();
     });
     m_sensors.refreshProtocolSupport();
+    m_sensors.resetAutoConnectHistory();
     refreshProtocolButtons();
     refreshValues(m_engine.snapshot().telemetry);
-    m_sensors.startDiscovery();
+    m_sensors.startDiscovery(false);
     if(m_sensors.antPlusNetworkKeyConfigured()) m_sensors.startAntPlusDiscovery();
     dialog.showFullScreen();
     dialog.exec();

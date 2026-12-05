@@ -2,27 +2,42 @@
 
 #include "workoutengine.h"
 
-#include <QObject>
-#include <QBluetoothDeviceInfo>
-#include <QBluetoothDeviceDiscoveryAgent>
 #include <QBluetoothAddress>
+#include <QBluetoothDeviceDiscoveryAgent>
+#include <QBluetoothDeviceInfo>
+#include <QBluetoothLocalDevice>
 #include <QBluetoothUuid>
+#include <QHash>
+#include <QJsonObject>
+#include <QList>
 #include <QLowEnergyController>
 #include <QLowEnergyService>
-#include <QHash>
-#include <QList>
+#include <QObject>
 #include <QPointer>
 #include <QProcess>
-#include <QJsonObject>
+#include <QSet>
+#include <QTimer>
 
 struct DiscoveredSensor {
     QString displayName;
     QString identifier;
     QString protocol;
+    QString id;
     int index = -1;
     int signalBars = 4;
     bool connected = false;
     bool connecting = false;
+    bool liveAdvertisement = true;
+    bool pairedInOs = false;
+};
+
+struct HardwareAdapter {
+    QString protocol;
+    QString name;
+    QString identifier;
+    QString statusText;
+    bool available = false;
+    bool active = false;
 };
 
 enum class ProtocolState {
@@ -40,11 +55,17 @@ public:
     QStringList discoveredDeviceNames() const;
     QList<DiscoveredSensor> discoveredSensors(const QString &roleKey = QString()) const;
     bool isDiscovering() const;
-    void startDiscovery();
+    void startDiscovery(bool rescan = false);
     void stopDiscovery();
     bool connectDevice(int index);
+    bool connectSensor(const QString &protocol, const QString &id, const QString &preferredRole = QString());
     void disconnectSensor(const QString &protocol, int index);
+    void disconnectSensorById(const QString &protocol, const QString &id);
     bool hasConnectedRole(const QString &roleKey) const;
+    bool isConnectingRole(const QString &roleKey) const;
+    QString roleStateHint(const QString &roleKey) const;
+    void clearRememberedRole(const QString &roleKey);
+    void resetAutoConnectHistory();
     void disconnectAllBluetooth();
     void disconnectAll();
 
@@ -59,6 +80,8 @@ public:
     void refreshProtocolSupport();
 
     QString statusText() const;
+    QString antPlusUnsupportedReason() const;
+    QList<HardwareAdapter> hardwareAdapters() const;
     QStringList antPlusDeviceNames() const;
     bool antPlusNetworkKeyConfigured() const;
     bool isAntPlusRunning() const;
@@ -75,17 +98,39 @@ signals:
     void sensorStateChanged();
 
 private:
+    struct BleDeviceEntry {
+        QBluetoothDeviceInfo info;
+        qint64 lastSeenMs = 0;
+        bool liveAdvertisement = false;
+        QBluetoothLocalDevice::Pairing pairingStatus = QBluetoothLocalDevice::Unpaired;
+    };
+
     struct Peer {
+        enum class Phase {
+            WaitingForScanStop,
+            Connecting,
+            DiscoveringServices,
+            Subscribing,
+            Connected,
+            Closing
+        };
+
         QBluetoothDeviceInfo info;
         QPointer<QLowEnergyController> controller;
         QHash<QBluetoothUuid, QPointer<QLowEnergyService>> services;
+        Phase phase = Phase::WaitingForScanStop;
+        QBluetoothLocalDevice::Pairing pairingStatus = QBluetoothLocalDevice::Unpaired;
+        bool liveAdvertisement = false;
+        bool hadConnected = false;
+        bool userInitiatedDisconnect = false;
         bool trainer = false;
         bool powerSensor = false;
         bool cadenceSensor = false;
         bool heartRateSensor = false;
-        bool connectingRequested = false;
         bool telemetryLogged = false;
+        QString preferredRole;
         QList<QBluetoothUuid> pendingServices;
+        QPointer<QTimer> handshakeTimer;
         quint16 lastCrankRevolutions = 0;
         quint16 lastCrankEventTime = 0;
         bool haveCrankSample = false;
@@ -93,9 +138,32 @@ private:
         qint64 lastLivePowerLogMs = 0;
     };
 
-    void connectPeer(const QBluetoothDeviceInfo &info);
-    void discoverServices(Peer *peer);
-    void subscribeService(Peer *peer, const QBluetoothUuid &uuid);
+    struct ReconnectState {
+        QString protocol;
+        QString id;
+        QString displayName;
+        QString preferredRole;
+        QBluetoothDeviceInfo bleInfo;
+        int attempts = 0;
+        QPointer<QTimer> timer;
+    };
+
+    void upsertBleDevice(const QBluetoothDeviceInfo &info, bool isUpdate);
+    void connectPeer(const QBluetoothDeviceInfo &info, const QString &preferredRole = QString(), bool isRetry = false);
+    void beginConnectToDevice(Peer *peer);
+    void subscribeNextService(Peer *peer);
+    void cleanupPeer(Peer *peer, const QString &reason, bool allowRetry);
+    void scheduleDiscoveryResume(int delayMs);
+    void resumeDiscoveryIfWanted();
+    bool hasImminentReconnect(int windowMs) const;
+    void tryAutoConnectRemembered(bool allowCachedPaired = false);
+    void scheduleReconnect(const QString &protocol, const QString &id, const QString &displayName,
+                           const QString &preferredRole, const QBluetoothDeviceInfo &bleInfo = QBluetoothDeviceInfo());
+    void cancelReconnect(const QString &protocol, const QString &id);
+    void cancelAllReconnects();
+    void saveRememberedRoles(const Peer *peer);
+    void saveRememberedAntPlusRoles(const QString &antKey);
+    bool peerMatchesRole(const Peer *peer, const QString &roleKey) const;
     void updateCrankCadence(Peer *peer, quint16 revolutions, quint16 eventTime);
     void reconcileDisconnectedTelemetry();
     bool hasPendingConnection() const;
@@ -107,20 +175,33 @@ private:
     void clearAntPlusTelemetry();
     void setStatus(const QString &status);
     void handleAntPlusOutput();
+    void handleAntPlusErrorOutput();
     void handleAntPlusMessage(const QJsonObject &message);
+    bool sendAntPlusConnect(const QString &antKey, const QString &preferredRole = QString());
 
     QBluetoothDeviceDiscoveryAgent *m_discovery = nullptr;
-    QList<QBluetoothDeviceInfo> m_devices;
+    QTimer *m_discoveryRestartTimer = nullptr;
+    QTimer *m_cachedAutoConnectTimer = nullptr;
+    QList<BleDeviceEntry> m_bleDevices;
     QList<Peer *> m_peers;
+    QHash<QString, ReconnectState> m_reconnects;
+    QHash<QString, QString> m_roleHints;
+    QSet<QString> m_autoConnectTriedIds;
+    QSet<QString> m_userDisconnectedIds;
     WorkoutTelemetry m_telemetry;
     WorkoutTelemetry m_antPlusTelemetry;
     QString m_status = QStringLiteral("No sensors connected");
     QProcess *m_antPlusProcess = nullptr;
     QProcess *m_antPlusProbe = nullptr;
     QList<QJsonObject> m_antPlusDevices;
+    QList<HardwareAdapter> m_antPlusAdapters;
     QByteArray m_antPlusBuffer;
+    QByteArray m_antPlusErrBuffer;
     QString m_activeAntPlusKey;
+    QString m_activeAntPlusRole;
+    QString m_antPlusUnsupportedReason;
     bool m_antPlusConnected = false;
+    bool m_discoveryWanted = false;
     bool m_bluetoothSupported = true;
     bool m_antPlusSupported = false;
     bool m_bluetoothEnabled = true;

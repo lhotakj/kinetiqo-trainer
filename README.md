@@ -67,7 +67,7 @@ For systems without FUSE support, try launching with
 5. Scan for your Bluetooth trainer or sensors and connect the devices that you use.
 6. Open a workout and start your session.
 
-See the **[User guide](docs/USAGE.md)** for the full walkthrough and compatibility notes.
+See the **[User guide](docs/USAGE.md)** for the full walkthrough, logging options (`--log-level` / `--loglevel`), and compatibility notes.
 
 ## Bluetooth compatibility and scope
 

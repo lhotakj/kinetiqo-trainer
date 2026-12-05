@@ -82,6 +82,14 @@ If a device is not discovered, check that it is awake, not exclusively
 connected to another application, and within Bluetooth range. On Linux, also
 check that the desktop session and Bluetooth service permit BLE discovery.
 
+On Windows, **do not pair BLE fitness sensors (heart-rate straps, Garmin watches
+in Broadcast Heart Rate mode, power meters, or trainers) in Windows Settings**.
+Windows-paired BLE devices can remain cached in discovery even while asleep or
+connected to another device, and Windows OS bonding often causes connection
+timeouts on standard GATT heart-rate/cycling sensors. If a sensor was previously
+paired in Windows Settings and fails to connect, remove it from **Windows
+Settings → Bluetooth & devices** and connect directly inside Kinetiqo Trainer.
+
 ## 5. Connect ANT+ sensors
 
 ANT+ uses a compatible USB receiver; it does not use the computer's Bluetooth radio.
@@ -93,7 +101,17 @@ ANT+ uses a compatible USB receiver; it does not use the computer's Bluetooth ra
 
 The first integration supports ANT+ heart-rate monitors, bicycle power meters and FE-C fitness equipment (including compatible smart trainers) for telemetry. Power, cadence and heart-rate values are forwarded to the same live workout readouts used by BLE.
 
-The bridge currently targets the common Dynastream USB Stick 2 identifier (VID `0x0FCF`, PID `0x1008`). Linux may require a USB permission rule; Windows may require a WinUSB-compatible driver for the receiver. The bridge and scan workflow can be built and tested without a receiver, but discovery and live telemetry need physical ANT+ hardware and a valid network key.
+The bridge currently targets the Dynastream ANT USB Stick 2 (`VID 0x0FCF`, `PID 0x1008`).
+
+- **Linux:** May require a `udev` permission rule granting user read/write access to `0fcf:1008`.
+- **Windows (`Access denied` / `Blocked by driver`):** Close other apps that lock the stick (such as Garmin Express in the system tray, Zwift, or TrainerRoad). If it is still blocked, Windows is using the legacy Garmin `libusb0` driver; switch the stick to Microsoft's **WinUSB** driver using [Zadig](https://zadig.akeo.ie/):
+  1. Plug in the ANT+ stick and open Zadig.
+  2. Open **Options → List All Devices**.
+  3. Select **ANT USB Stick 2** (`0FCF:1008`).
+  4. Choose **WinUSB** as the target driver and click **Replace Driver**.
+  5. Unplug and replug the stick, then refresh **Adapters** in **Device setup**.
+
+  *(Legacy apps that depend on the old `libusb0` driver, such as Garmin Express, will not see the stick while it uses `WinUSB`; you can uninstall/roll back the driver in Device Manager at any time.)*
 
 The network key is stored locally in the application's user settings and is passed to the bridge through its process environment rather than a command-line argument. Do not share the settings file or key.
 
@@ -118,6 +136,40 @@ service.
 
 Back up the application data directory if you want to preserve your workout
 library when migrating to another computer.
+
+## 8. Logging and diagnostics
+
+Kinetiqo Trainer writes diagnostic logs to the standard per-platform log location
+(rotating automatically when the log exceeds 2 MB):
+
+- **Windows:** `%LOCALAPPDATA%\Kinetiqo\Kinetiqo Trainer\logs\kinetiqo-trainer.log`
+- **Linux:** `$XDG_STATE_HOME/kinetiqo-trainer/kinetiqo-trainer.log` (default `~/.local/state/kinetiqo-trainer/kinetiqo-trainer.log`, or `/var/log/kinetiqo-trainer/kinetiqo-trainer.log` if that directory exists and is writable)
+
+Run `kinetiqo-trainer --info` to print the exact database and log file paths for your system.
+
+Control log verbosity from the command line using `--log-level` (alias
+`--loglevel`) or the `KINETIQO_LOG_LEVEL` environment variable:
+
+| Level | Included messages |
+|---|---|
+| `DEBUG` *(current default)* | Detailed BLE/Qt backend and ANT+ diagnostics plus all higher levels |
+| `INFO` | Connection lifecycle, discovery milestones, warnings, and errors |
+| `WARN` | Disconnections, timeouts, retries, and recoverable warnings/errors |
+| `ERROR` | Critical failures only |
+| `OFF` | Disables non-fatal log output |
+
+Examples:
+
+```bash
+kinetiqo-trainer --help
+kinetiqo-trainer --info
+kinetiqo-trainer --log-level INFO
+kinetiqo-trainer --loglevel=WARN
+```
+
+Use `--help` (`-h`), `--version` (`-v`), or `--info` to print command-line
+usage, version information, or database and log file locations to the terminal
+without starting the GUI.
 
 ## Current limitations
 
