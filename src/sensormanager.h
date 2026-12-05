@@ -25,6 +25,12 @@ struct DiscoveredSensor {
     bool connecting = false;
 };
 
+enum class ProtocolState {
+    Unsupported,
+    Disabled,
+    Active
+};
+
 class SensorManager : public QObject {
     Q_OBJECT
 public:
@@ -38,7 +44,19 @@ public:
     void stopDiscovery();
     bool connectDevice(int index);
     void disconnectSensor(const QString &protocol, int index);
+    bool hasConnectedRole(const QString &roleKey) const;
+    void disconnectAllBluetooth();
     void disconnectAll();
+
+    ProtocolState bluetoothState() const;
+    ProtocolState antPlusState() const;
+    bool isBluetoothSupported() const;
+    bool isAntPlusSupported() const;
+    bool isBluetoothEnabled() const;
+    bool isAntPlusEnabled() const;
+    void setBluetoothEnabled(bool enabled);
+    void setAntPlusEnabled(bool enabled);
+    void refreshProtocolSupport();
 
     QString statusText() const;
     QStringList antPlusDeviceNames() const;
@@ -65,14 +83,22 @@ private:
         bool powerSensor = false;
         bool cadenceSensor = false;
         bool heartRateSensor = false;
+        bool connectingRequested = false;
+        bool telemetryLogged = false;
+        QList<QBluetoothUuid> pendingServices;
         quint16 lastCrankRevolutions = 0;
         quint16 lastCrankEventTime = 0;
         bool haveCrankSample = false;
+        qint64 lastCrankMotionMs = 0;
+        qint64 lastLivePowerLogMs = 0;
     };
 
     void connectPeer(const QBluetoothDeviceInfo &info);
     void discoverServices(Peer *peer);
     void subscribeService(Peer *peer, const QBluetoothUuid &uuid);
+    void updateCrankCadence(Peer *peer, quint16 revolutions, quint16 eventTime);
+    void reconcileDisconnectedTelemetry();
+    bool hasPendingConnection() const;
     void parseIndoorBikeData(Peer *peer, const QByteArray &data);
     void parseCyclingPowerMeasurement(Peer *peer, const QByteArray &data);
     void parseCscMeasurement(Peer *peer, const QByteArray &data);
@@ -90,8 +116,13 @@ private:
     WorkoutTelemetry m_antPlusTelemetry;
     QString m_status = QStringLiteral("No sensors connected");
     QProcess *m_antPlusProcess = nullptr;
+    QProcess *m_antPlusProbe = nullptr;
     QList<QJsonObject> m_antPlusDevices;
     QByteArray m_antPlusBuffer;
     QString m_activeAntPlusKey;
     bool m_antPlusConnected = false;
+    bool m_bluetoothSupported = true;
+    bool m_antPlusSupported = false;
+    bool m_bluetoothEnabled = true;
+    bool m_antPlusEnabled = true;
 };

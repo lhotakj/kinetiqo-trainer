@@ -132,6 +132,18 @@ async fn main() {
         println!("ANT+ bridge self-test passed");
         return;
     }
+    if std::env::args().any(|a| a == "--check-usb") {
+        match AntDevice::open() {
+            Ok(_) => {
+                println!("ANT+ USB dongle available");
+                return;
+            }
+            Err(error) => {
+                eprintln!("ANT+ USB dongle unavailable: {error}");
+                std::process::exit(1);
+            }
+        }
+    }
     let key_arg = std::env::var("KINETIQO_ANTPLUS_NETWORK_KEY").unwrap_or_default();
     let key = match parse_key(&key_arg) {
         Ok(key) => key,

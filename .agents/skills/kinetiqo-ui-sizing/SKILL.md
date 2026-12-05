@@ -19,16 +19,23 @@ All sizes below are expressed relative to the active screen height
 | Page header font size | `7%` of screen height | `qRound(screenHeight * 0.07)` px |
 | Page header icon size | `7%` of screen height | `qRound(screenHeight * 0.07)` px |
 | Action / navigation button icon size | `7%` of screen height | `qRound(screenHeight * 0.07)` px |
-| Regular text font size (e.g. device list items) | `5%` of screen height | `qRound(screenHeight * 0.05)` px |
+| Centered scanning/empty-state text | `7%` of screen height | `qRound(screenHeight * 0.07)` px |
+| Regular text font size (device names / card titles) | `5%` of screen height | `qRound(screenHeight * 0.05)` px |
 
-## Box & List Layout Rules
+## Shared Fullscreen Layout Skeleton
 
-- **Background:** Pure black (`#000000`) for fullscreen modal setup/picker views.
-- **Icons:** Use white icons from `design/white/` embedded in `resources.qrc` under `:/icons/` (remember `set(CMAKE_AUTORCC ON)` in `CMakeLists.txt`).
-- **List item boxes:** Rounded rectangle with `20%` corner radius (`qRound(boxHeight * 0.20)`), sized vertically to comfortably fit `regularTextPx` (5% text) and horizontally spacious enough to avoid truncation.
-- **Centered list & safe zones:**
-  - Always keep **20% of screen height free at the top** and **20% of screen height free at the bottom**.
-  - Center the list vertically and horizontally within the remaining **60%** middle band.
-  - Display vertical scrollbars when item count reaches **10** (or when items exceed the 60% middle band height).
-- **Top-right navigation:** Leave/back icon (`:/icons/left-arrow.png`) at `7%` of screen height with no extra clutter icons.
-- **Bottom-right rescan:** Rescan button (`:/icons/reload.png`) at `7%` of screen height inside the bottom safe zone.
+Use the same consistent chrome across both overview screens (`Device setup`)
+and detail/picker screens (`Heart rate`, `Cadence`, `Power meter`, `Trainer`):
+
+- **Background:** `AmbientDialog` (`#000000` base with slow, ultra-dark, Bayer-dithered multi-color ambient clouds) and `rgba(16, 16, 16, 195)` translucent boxes (`border: 1px solid rgba(255, 255, 255, 38)`).
+- **Icons:** White icons from `design/white/` embedded in `resources.qrc` under `:/icons/` (`set(CMAKE_AUTORCC ON)` in `CMakeLists.txt`).
+- **Top 20% safe zone:**
+  - Top-left: `7%` category/cog icon + `7%` bold white page title.
+  - Top-right: **only** the `7%` leave/back icon (`:/icons/left-arrow.png`). No refresh icon in the header.
+- **Middle 60% centered zone:**
+  - Always keep **20% top** and **20% bottom** free.
+  - Center the primary content horizontally (`~72%` of screen width) and vertically within the `60%` middle band.
+  - Item boxes/cards use **20% rounded corners** (`qRound(boxHeight * 0.20)`).
+  - Lists show vertical scrollbars when item count reaches **10** (or exceeds the `60%` band).
+- **Bottom 20% safe zone:**
+  - Keep clear below the centered content; place optional secondary bottom-right `7%` icon buttons (such as `:/icons/reload.png` rescan on picker pages or `:/icons/ant.png` key config on Device setup) in the bottom-right corner.

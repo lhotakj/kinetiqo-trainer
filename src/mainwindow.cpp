@@ -10,12 +10,14 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QMessageBox>
+#include <QFontMetricsF>
 #include <QImage>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QRadialGradient>
 #include <QShowEvent>
 #include <QHideEvent>
+#include <QtMath>
 #include <QPushButton>
 #include <QStatusBar>
 #include <QTableWidget>
@@ -44,6 +46,7 @@
 #include <QScrollArea>
 #include <QGroupBox>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <QSet>
@@ -114,12 +117,26 @@ private:
 class AmbientDialog : public QDialog {
 public:
     explicit AmbientDialog(QWidget *parent = nullptr)
-        : QDialog(parent), m_buffer(240, 135, QImage::Format_RGB32)
+        : QDialog(parent), m_buffer(kOutW, kOutH, QImage::Format_RGB32)
     {
         setAttribute(Qt::WA_OpaquePaintEvent);
-        m_timer.setInterval(66); // ~15 FPS calm drift for minimal CPU/GPU usage
+        for (int x = 0; x < kOutW; ++x) {
+            const float u = (static_cast<float>(x) / static_cast<float>(kOutW - 1)) * (kGridW - 1);
+            const int i = qMin(static_cast<int>(u), kGridW - 2);
+            m_x0[x] = i;
+            m_fx[x] = u - static_cast<float>(i);
+        }
+        for (int y = 0; y < kOutH; ++y) {
+            const float v = (static_cast<float>(y) / static_cast<float>(kOutH - 1)) * (kGridH - 1);
+            const int j = qMin(static_cast<int>(v), kGridH - 2);
+            m_y0[y] = j;
+            m_fy[y] = v - static_cast<float>(j);
+        }
+        m_timer.setInterval(75); // ~13 FPS calm drift with negligible CPU load
         connect(&m_timer, &QTimer::timeout, this, [this] {
-            m_phase += 0.012;
+            m_phase += 0.009;
+            m_colorPhase += 0.0012;
+            if (m_colorPhase >= 1000.0) m_colorPhase -= 1000.0;
             renderFrame();
             update();
         });
@@ -148,44 +165,182 @@ protected:
     }
 
 private:
+    static constexpr int kGridW = 96;
+    static constexpr int kGridH = 54;
+    static constexpr int kOutW = 960;
+    static constexpr int kOutH = 540;
+
     void renderFrame()
     {
-        m_buffer.fill(QColor(0, 0, 0));
-        QPainter painter(&m_buffer);
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        const qreal w = m_buffer.width();
-        const qreal h = m_buffer.height();
-
         struct BlobSpec {
-            qreal cxBase, cyBase, ax, ay, fx, fy, phaseOffset, radiusScale;
-            QColor color;
+            float cxBase, cyBase, ax, ay, fx, fy, phaseOffset, invRx2, invRy2;
+            float baseHue, hueSpeed, saturation, lightness, intensity;
         };
-        const BlobSpec blobs[3] = {
-            {0.28, 0.34, 0.22, 0.18, 0.70, 0.50, 0.0, 0.72, QColor(32, 92, 196, 96)},
-            {0.72, 0.42, 0.20, 0.22, 0.55, 0.80, 2.1, 0.68, QColor(18, 138, 150, 84)},
-            {0.48, 0.74, 0.24, 0.16, 0.45, 0.65, 4.2, 0.66, QColor(42, 132, 102, 74)}
+        const BlobSpec blobs[5] = {
+            {0.25f, 0.30f, 0.24f, 0.20f, 0.65f, 0.45f, 0.0f, 1.45f, 1.70f, 0.60f, 0.90f, 0.80f, 0.36f, 15.0f},
+            {0.76f, 0.34f, 0.22f, 0.24f, 0.50f, 0.75f, 1.7f, 1.55f, 1.55f, 0.74f, 1.15f, 0.76f, 0.34f, 13.5f},
+            {0.52f, 0.72f, 0.26f, 0.18f, 0.42f, 0.62f, 3.1f, 1.35f, 1.75f, 0.50f, 0.80f, 0.78f, 0.32f, 14.0f},
+            {0.22f, 0.76f, 0.20f, 0.18f, 0.58f, 0.48f, 4.5f, 1.60f, 1.65f, 0.88f, 1.05f, 0.72f, 0.32f, 11.0f},
+            {0.72f, 0.76f, 0.22f, 0.20f, 0.48f, 0.55f, 5.4f, 1.50f, 1.60f, 0.40f, 0.95f, 0.74f, 0.30f, 12.0f}
         };
-        for (const auto &b : blobs) {
-            const qreal cx = w * (b.cxBase + b.ax * std::sin(m_phase * b.fx + b.phaseOffset));
-            const qreal cy = h * (b.cyBase + b.ay * std::cos(m_phase * b.fy + b.phaseOffset));
-            const qreal r = qMax(w, h) * b.radiusScale;
-            QRadialGradient grad(cx, cy, r);
-            QColor mid = b.color;
-            mid.setAlpha(qRound(b.color.alpha() * 0.42));
-            QColor edge = b.color;
-            edge.setAlpha(0);
-            grad.setColorAt(0.0, b.color);
-            grad.setColorAt(0.45, mid);
-            grad.setColorAt(1.0, edge);
-            painter.setPen(Qt::NoPen);
-            painter.setBrush(grad);
-            painter.drawEllipse(QPointF(cx, cy), r, r);
+
+        struct ActiveBlob {
+            float cx, cy, invRx2, invRy2, r, g, b;
+        } active[5];
+        for (int k = 0; k < 5; ++k) {
+            const auto &b = blobs[k];
+            const float hue = std::fmod(b.baseHue + static_cast<float>(m_colorPhase) * b.hueSpeed, 1.0f);
+            const QColor c = QColor::fromHslF(hue, b.saturation, b.lightness);
+            active[k].cx = b.cxBase + b.ax * std::sin(static_cast<float>(m_phase) * b.fx + b.phaseOffset);
+            active[k].cy = b.cyBase + b.ay * std::cos(static_cast<float>(m_phase) * b.fy + b.phaseOffset);
+            active[k].invRx2 = b.invRx2;
+            active[k].invRy2 = b.invRy2;
+            active[k].r = static_cast<float>(c.redF()) * b.intensity;
+            active[k].g = static_cast<float>(c.greenF()) * b.intensity;
+            active[k].b = static_cast<float>(c.blueF()) * b.intensity;
+        }
+
+        for (int gy = 0; gy < kGridH; ++gy) {
+            const float ny = static_cast<float>(gy) / static_cast<float>(kGridH - 1);
+            for (int gx = 0; gx < kGridW; ++gx) {
+                const float nx = static_cast<float>(gx) / static_cast<float>(kGridW - 1);
+                float rSum = 0.0f;
+                float gSum = 0.0f;
+                float bSum = 0.0f;
+                for (const auto &ab : active) {
+                    const float dx = nx - ab.cx;
+                    const float dy = ny - ab.cy;
+                    const float d2 = dx * dx * ab.invRx2 + dy * dy * ab.invRy2;
+                    if (d2 < 1.0f) {
+                        const float t = 1.0f - d2;
+                        const float w = t * t * t; // C2-smooth cubic falloff
+                        rSum += ab.r * w;
+                        gSum += ab.g * w;
+                        bSum += ab.b * w;
+                    }
+                }
+                const int idx = gy * kGridW + gx;
+                m_gridR[idx] = rSum;
+                m_gridG[idx] = gSum;
+                m_gridB[idx] = bSum;
+            }
+        }
+
+        static constexpr float kBayer4[4][4] = {
+            { 0.5f / 16.0f,  8.5f / 16.0f,  2.5f / 16.0f, 10.5f / 16.0f},
+            {12.5f / 16.0f,  4.5f / 16.0f, 14.5f / 16.0f,  6.5f / 16.0f},
+            { 3.5f / 16.0f, 11.5f / 16.0f,  1.5f / 16.0f,  9.5f / 16.0f},
+            {15.5f / 16.0f,  7.5f / 16.0f, 13.5f / 16.0f,  5.5f / 16.0f}
+        };
+
+        for (int y = 0; y < kOutH; ++y) {
+            const int y0 = m_y0[y];
+            const float fy = m_fy[y];
+            const float invFy = 1.0f - fy;
+            const int row0 = y0 * kGridW;
+            const int row1 = (y0 + 1) * kGridW;
+            const float *bayerRow = kBayer4[y & 3];
+            auto *dst = reinterpret_cast<QRgb *>(m_buffer.scanLine(y));
+
+            for (int x = 0; x < kOutW; ++x) {
+                const int x0 = m_x0[x];
+                const float fx = m_fx[x];
+                const float invFx = 1.0f - fx;
+                const float w00 = invFx * invFy;
+                const float w10 = fx * invFy;
+                const float w01 = invFx * fy;
+                const float w11 = fx * fy;
+
+                const int i00 = row0 + x0;
+                const int i10 = i00 + 1;
+                const int i01 = row1 + x0;
+                const int i11 = i01 + 1;
+
+                const float dither = bayerRow[x & 3];
+                const int r = qBound(0, static_cast<int>(m_gridR[i00] * w00 + m_gridR[i10] * w10 + m_gridR[i01] * w01 + m_gridR[i11] * w11 + dither), 255);
+                const int g = qBound(0, static_cast<int>(m_gridG[i00] * w00 + m_gridG[i10] * w10 + m_gridG[i01] * w01 + m_gridG[i11] * w11 + dither), 255);
+                const int b = qBound(0, static_cast<int>(m_gridB[i00] * w00 + m_gridB[i10] * w10 + m_gridB[i01] * w01 + m_gridB[i11] * w11 + dither), 255);
+                dst[x] = qRgb(r, g, b);
+            }
         }
     }
 
     QImage m_buffer;
     QTimer m_timer;
     qreal m_phase = 0.0;
+    qreal m_colorPhase = 0.0;
+    std::array<float, kGridW * kGridH> m_gridR{};
+    std::array<float, kGridW * kGridH> m_gridG{};
+    std::array<float, kGridW * kGridH> m_gridB{};
+    std::array<int, kOutW> m_x0{};
+    std::array<float, kOutW> m_fx{};
+    std::array<int, kOutH> m_y0{};
+    std::array<float, kOutH> m_fy{};
+};
+
+class ShimmerLabel final : public QWidget {
+public:
+    explicit ShimmerLabel(const QString &text, int pixelSize, QWidget *parent = nullptr)
+        : QWidget(parent), m_text(text)
+    {
+        setAttribute(Qt::WA_TranslucentBackground);
+        // Keep an explicit QFont so MainWindow's global QSS ("font-size: 13pt") cannot shrink it.
+        m_font.setFamily(QStringLiteral("Arial"));
+        m_font.setPixelSize(pixelSize);
+        m_font.setWeight(QFont::Bold);
+
+        m_timer.setParent(this);
+        m_timer.setInterval(85);
+        connect(&m_timer, &QTimer::timeout, this, [this] {
+            if (m_text.isEmpty()) return;
+            for (int step = 0; step < m_text.size(); ++step) {
+                m_activeIndex = (m_activeIndex + 1) % m_text.size();
+                if (!m_text.at(m_activeIndex).isSpace()) break;
+            }
+            update();
+        });
+        m_timer.start();
+    }
+
+    QSize sizeHint() const override
+    {
+        const QFontMetricsF fm(m_font);
+        return QSize(qCeil(fm.horizontalAdvance(m_text)) + 24, qCeil(fm.height()) + 24);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::TextAntialiasing, true);
+        painter.setFont(m_font);
+
+        const QFontMetricsF fm(m_font);
+        const qreal totalW = fm.horizontalAdvance(m_text);
+        const qreal startX = (width() - totalW) * 0.5;
+        const qreal baselineY = (height() + fm.ascent() - fm.descent()) * 0.5;
+
+        for (int i = 0; i < m_text.size(); ++i) {
+            const QChar ch = m_text.at(i);
+            if (ch.isSpace()) continue;
+            const qreal charX = startX + fm.horizontalAdvance(m_text.left(i));
+            const int dist = qAbs(i - m_activeIndex);
+            if (dist == 0) {
+                painter.setPen(QColor("#ffffff"));
+            } else if (dist == 1) {
+                painter.setPen(QColor("#d0dae8"));
+            } else {
+                painter.setPen(QColor("#8f9bb0"));
+            }
+            painter.drawText(QPointF(charX, baselineY), QString(ch));
+        }
+    }
+
+private:
+    QString m_text;
+    QFont m_font;
+    QTimer m_timer;
+    int m_activeIndex = 0;
 };
 
 class WorkoutProfileWidget final : public QWidget {
@@ -729,262 +884,527 @@ void MainWindow::openProfile()
     dialog.exec();
 }
 
+struct FullscreenMetrics {
+    QRect screenGeom;
+    int screenH = 1080;
+    int screenW = 1920;
+    int headerFontPx = 76;     // 7% of screen height
+    int buttonIconSize = 76;   // 7% of screen height
+    int regularTextPx = 54;    // 5% of screen height
+    int topSafeHeight = 216;   // 20% of screen height
+    int bottomSafeHeight = 216;// 20% of screen height
+    int maxMiddleHeight = 648; // 60% of screen height
+    int contentWidth = 1382;
+};
+
+static FullscreenMetrics computeFullscreenMetrics(QWidget *reference)
+{
+    QScreen *activeScreen = (reference && reference->screen()) ? reference->screen() : QGuiApplication::primaryScreen();
+    FullscreenMetrics m;
+    m.screenGeom = activeScreen ? activeScreen->geometry() : QRect(0, 0, 1920, 1080);
+    m.screenH = qMax(480, m.screenGeom.height());
+    m.screenW = qMax(800, m.screenGeom.width());
+    m.headerFontPx = qMax(24, qRound(m.screenH * 0.07));
+    m.buttonIconSize = m.headerFontPx;
+    m.regularTextPx = qMax(18, qRound(m.screenH * 0.05));
+    m.topSafeHeight = qRound(m.screenH * 0.20);
+    m.bottomSafeHeight = qRound(m.screenH * 0.20);
+    m.maxMiddleHeight = qMax(180, m.screenH - m.topSafeHeight - m.bottomSafeHeight);
+    m.contentWidth = qMin(m.screenW - 84, qMax(640, qRound(m.screenW * 0.72)));
+    return m;
+}
+
+static QPushButton *makeFullscreenIconButton(const QString &iconPath, int iconSize, const QString &tip, QWidget *parent)
+{
+    auto *btn = new QPushButton(parent);
+    if (!iconPath.isEmpty()) btn->setIcon(QIcon(iconPath));
+    btn->setIconSize(QSize(iconSize, iconSize));
+    const int box = iconSize + 12;
+    btn->setFixedSize(box, box);
+    btn->setCursor(Qt::PointingHandCursor);
+    btn->setFocusPolicy(Qt::NoFocus);
+    btn->setAttribute(Qt::WA_AlwaysShowToolTips);
+    btn->setToolTip(tip);
+    btn->setStyleSheet(QString("QPushButton{background:transparent;border:0;padding:0;border-radius:%1px;} QPushButton:hover{background:rgba(255,255,255,0.12);}").arg(box / 2));
+    return btn;
+}
+
+static void applyProtocolButtonState(QPushButton *btn, const QString &iconPath, int iconSize,
+                                     ProtocolState state, const QString &protocolLabel,
+                                     const QString &unsupportedHint)
+{
+    if (!btn) return;
+    if (state == ProtocolState::Unsupported) {
+        btn->setIcon(QIcon(tintedIconPixmap(iconPath, QSize(iconSize, iconSize), QColor("#5a5a5a"))));
+        btn->setGraphicsEffect(nullptr);
+        btn->setCursor(Qt::ArrowCursor);
+        btn->setToolTip(unsupportedHint);
+    } else if (state == ProtocolState::Disabled) {
+        btn->setIcon(QIcon(tintedIconPixmap(iconPath, QSize(iconSize, iconSize), QColor("#ffffff"))));
+        btn->setGraphicsEffect(nullptr);
+        btn->setCursor(Qt::PointingHandCursor);
+        btn->setToolTip(QString("%1 is disabled — click to enable and scan").arg(protocolLabel));
+    } else {
+        btn->setIcon(QIcon(tintedIconPixmap(iconPath, QSize(iconSize, iconSize), QColor("#69ff94"))));
+        auto *glow = new QGraphicsDropShadowEffect(btn);
+        glow->setBlurRadius(28);
+        glow->setOffset(0, 0);
+        glow->setColor(QColor(105, 255, 148, 235));
+        btn->setGraphicsEffect(glow);
+        btn->setCursor(Qt::PointingHandCursor);
+        btn->setToolTip(QString("%1 is active — click to disable and disconnect %1 sensors").arg(protocolLabel));
+    }
+}
+
+struct FullscreenChrome {
+    QWidget *middleZone = nullptr;
+    QVBoxLayout *middleLayout = nullptr;
+    QWidget *bottomZone = nullptr;
+    QHBoxLayout *bottomBar = nullptr;
+};
+
+static FullscreenChrome buildFullscreenChrome(AmbientDialog &dlg, const FullscreenMetrics &m,
+                                              const QString &headerIconPath, const QString &titleText,
+                                              const std::function<void()> &onBack)
+{
+    dlg.setWindowTitle(titleText);
+    dlg.setModal(true);
+    dlg.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+    dlg.setGeometry(m.screenGeom);
+    dlg.setStyleSheet("QScrollArea{background:transparent;border:0;} QScrollArea > QWidget > QWidget{background:transparent;} QScrollBar:vertical{width:8px;background:rgba(255,255,255,15);border-radius:4px;} QScrollBar::handle:vertical{background:rgba(255,255,255,75);border-radius:4px;min-height:28px;} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");
+
+    auto *pbox = new QVBoxLayout(&dlg);
+    pbox->setContentsMargins(0, 0, 0, 0);
+    pbox->setSpacing(0);
+
+    // Top 20% safe zone: 7% header on the left, 7% back icon on the right.
+    auto *topZone = new QWidget(&dlg);
+    topZone->setFixedHeight(m.topSafeHeight);
+    topZone->setAttribute(Qt::WA_TranslucentBackground);
+    topZone->setStyleSheet("background:transparent;");
+    auto *topZoneLayout = new QVBoxLayout(topZone);
+    topZoneLayout->setContentsMargins(42, 24, 42, 0);
+    topZoneLayout->setSpacing(0);
+
+    auto *topBar = new QHBoxLayout();
+    topBar->setSpacing(18);
+    auto *roleIcon = new QLabel(topZone);
+    roleIcon->setFixedSize(m.headerFontPx, m.headerFontPx);
+    roleIcon->setAlignment(Qt::AlignCenter);
+    roleIcon->setStyleSheet("background:transparent;");
+    roleIcon->setPixmap(tintedIconPixmap(headerIconPath, QSize(m.headerFontPx, m.headerFontPx)));
+    auto *title = new QLabel(titleText, topZone);
+    title->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;").arg(m.headerFontPx));
+    topBar->addWidget(roleIcon);
+    topBar->addWidget(title);
+    topBar->addStretch(1);
+
+    auto *leaveBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), m.buttonIconSize, QStringLiteral("Back"), topZone);
+    QObject::connect(leaveBtn, &QPushButton::clicked, &dlg, onBack);
+    topBar->addWidget(leaveBtn);
+    topZoneLayout->addLayout(topBar);
+    topZoneLayout->addStretch(1);
+    pbox->addWidget(topZone);
+
+    // Middle 60% centered zone.
+    auto *middleZone = new QWidget(&dlg);
+    middleZone->setAttribute(Qt::WA_TranslucentBackground);
+    middleZone->setStyleSheet("background:transparent;");
+    auto *middleLayout = new QVBoxLayout(middleZone);
+    middleLayout->setContentsMargins(42, 0, 42, 0);
+    middleLayout->setSpacing(0);
+    middleLayout->addStretch(1);
+    pbox->addWidget(middleZone, 1);
+
+    // Bottom 20% safe zone.
+    auto *bottomZone = new QWidget(&dlg);
+    bottomZone->setFixedHeight(m.bottomSafeHeight);
+    bottomZone->setAttribute(Qt::WA_TranslucentBackground);
+    bottomZone->setStyleSheet("background:transparent;");
+    auto *bottomZoneLayout = new QVBoxLayout(bottomZone);
+    bottomZoneLayout->setContentsMargins(42, 0, 42, 24);
+    bottomZoneLayout->setSpacing(0);
+    bottomZoneLayout->addStretch(1);
+    auto *bottomBar = new QHBoxLayout();
+    bottomZoneLayout->addLayout(bottomBar);
+    pbox->addWidget(bottomZone);
+
+    return {middleZone, middleLayout, bottomZone, bottomBar};
+}
+
 void MainWindow::openDeviceSetup()
 {
+    const FullscreenMetrics m = computeFullscreenMetrics(this);
     AmbientDialog dialog(this);
-    dialog.setWindowTitle("Device setup");
-    dialog.setModal(true);
-    dialog.setStyleSheet("QLabel{color:#f3f6fc;background:transparent;} QPushButton{background:rgba(21,28,39,215);color:#edf4ff;border:1px solid #354357;border-radius:16px;padding:14px;font-weight:700;} QPushButton:hover{border:1px solid #65d8ff;background:rgba(32,43,57,230);} QListWidget{background:#111720;color:#edf4ff;border:1px solid #344255;border-radius:12px;} QListWidget::item{padding:12px;border-bottom:1px solid #273344;} QListWidget::item:selected{background:#25405a;}");
-    dialog.setWindowState(Qt::WindowFullScreen);
-    auto *root=new QVBoxLayout(&dialog); root->setContentsMargins(36,28,36,28); root->setSpacing(20);
-    auto *header=new QHBoxLayout();
-    auto *heading=new QLabel("DEVICE SETUP",&dialog); heading->setStyleSheet("font-size:30px;font-weight:800;color:#65d8ff;letter-spacing:2px;");
-    header->addWidget(heading); header->addStretch();
-    auto *scan=new QPushButton("↻   Scan devices",&dialog);
-    auto *key=new QPushButton("ANT+ network key",&dialog);
-    auto *close=new QPushButton("←   Back",&dialog);
-    header->addWidget(scan); header->addWidget(key); header->addWidget(close); root->addLayout(header);
-    auto *status=new QLabel("Remembered sensors will be reconnected automatically when found.",&dialog);
-    status->setStyleSheet("font-size:16px;color:#9babc0;"); root->addWidget(status);
-    auto *grid=new QGridLayout(); grid->setSpacing(18);
-    const QString roles[]={"Heart rate","Cadence","Power meter","Trainer"};
-    const QString glyphs[]={"♥","↻","ϟ","🚴"};
-    const QString keys[]={"heartRate","cadence","power","trainer"};
-    const QString accents[]={"#ff647c","#65d8ff","#f5c451","#7ee0aa"};
+    FullscreenChrome chrome = buildFullscreenChrome(
+        dialog, m, QStringLiteral(":/icons/settings.png"), QStringLiteral("Device setup"),
+        [&dialog] { dialog.accept(); });
+
+    const QString roles[] = {"Heart rate", "Cadence", "Power meter", "Trainer"};
+    const QString roleIcons[] = {":/icons/hr.png", ":/icons/cadence.png", ":/icons/power.png", ":/icons/trainer.png"};
+    const QString keys[] = {"heartRate", "cadence", "power", "trainer"};
+    const QString accents[] = {"#ff647c", "#65d8ff", "#f5c451", "#7ee0aa"};
+
+    const int gridSpacing = qMax(14, qRound(m.screenH * 0.018));
+    const int cardHeight = qBound(144, (m.maxMiddleHeight - gridSpacing) / 2, qRound(m.screenH * 0.295));
+    const int cardRadius = qRound(cardHeight * 0.20);
+    const int cardPadX = qMax(36, qRound(m.screenH * 0.042));
+    const int cardPadY = qMax(24, qRound(m.screenH * 0.026));
+    const int cardIconSize = qMax(26, qRound(m.regularTextPx * 0.95));
+    const int liveValuePx = qMax(36, qRound(m.screenH * 0.13));
+    const int liveUnitPx = qMax(16, qRound(m.screenH * 0.042));
+    const int disconnectedValuePx = qMax(18, qRound(m.screenH * 0.032));
+    const int stateFontPx = qMax(18, qRound(m.screenH * 0.032));
+    const int statusFontPx = qMax(18, qRound(m.screenH * 0.028));
+
+    auto *gridHost = new QWidget(chrome.middleZone);
+    gridHost->setAttribute(Qt::WA_TranslucentBackground);
+    gridHost->setStyleSheet("background:transparent;");
+    gridHost->setFixedWidth(m.contentWidth);
+    auto *grid = new QGridLayout(gridHost);
+    grid->setContentsMargins(0, 0, 0, 0);
+    grid->setSpacing(gridSpacing);
+
+    QLabel *cardIconLabels[4]{};
     QLabel *valueLabels[4]{};
     QLabel *stateLabels[4]{};
     QPushButton *cards[4]{};
-    for(int i=0;i<4;++i) {
-        auto *card=new QPushButton(&dialog); card->setMinimumHeight(210);
-        card->setStyleSheet(QString("QPushButton{background:#111720;border:2px solid #354357;border-radius:24px;text-align:left;padding:22px;} QPushButton:hover{border:2px solid %1;}").arg(accents[i]));
-        auto *cardLayout=new QVBoxLayout(card); cardLayout->setSpacing(8);
-        auto *glyphLabel=new QLabel(glyphs[i],card); glyphLabel->setStyleSheet(QString("font-size:42px;color:%1;").arg(accents[i]));
-        auto *nameLabel=new QLabel(roles[i].toUpper(),card); nameLabel->setStyleSheet("font-size:18px;font-weight:800;letter-spacing:1px;");
-        valueLabels[i]=new QLabel("Not connected",card); valueLabels[i]->setStyleSheet("font-size:24px;font-weight:800;color:#718096;");
-        stateLabels[i]=new QLabel("Tap to choose a device",card); stateLabels[i]->setStyleSheet("font-size:14px;color:#91a0b5;");
-        cardLayout->addWidget(glyphLabel); cardLayout->addWidget(nameLabel); cardLayout->addWidget(valueLabels[i]); cardLayout->addWidget(stateLabels[i]); cardLayout->addStretch();
-        grid->addWidget(card,i/2,i%2); cards[i]=card;
+
+    auto cardStyle = [cardRadius](const QString &borderCss, const QString &hoverColor) {
+        return QString(
+            "QPushButton{background:rgba(16,16,16,195);border:%1;border-radius:%2px;padding:0;}"
+            "QPushButton:hover{background:rgba(24,24,24,215);border:2px solid %3;}")
+            .arg(borderCss).arg(cardRadius).arg(hoverColor);
+    };
+
+    for (int i = 0; i < 4; ++i) {
+        auto *card = new QPushButton(gridHost);
+        card->setFixedHeight(cardHeight);
+        card->setCursor(Qt::PointingHandCursor);
+        card->setFocusPolicy(Qt::NoFocus);
+        card->setStyleSheet(cardStyle(QStringLiteral("1px solid rgba(255,255,255,38)"), accents[i]));
+
+        auto *cardLayout = new QVBoxLayout(card);
+        cardLayout->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
+        cardLayout->setSpacing(10);
+
+        auto *cardHeader = new QHBoxLayout();
+        cardHeader->setContentsMargins(0, 0, 0, 0);
+        cardHeader->setSpacing(16);
+        auto *iconLabel = new QLabel(card);
+        iconLabel->setFixedSize(cardIconSize, cardIconSize);
+        iconLabel->setAlignment(Qt::AlignCenter);
+        iconLabel->setStyleSheet("background:transparent;border:0;");
+        iconLabel->setPixmap(tintedIconPixmap(roleIcons[i], QSize(cardIconSize, cardIconSize)));
+        cardIconLabels[i] = iconLabel;
+        auto *nameLabel = new QLabel(roles[i], card);
+        nameLabel->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        nameLabel->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#f5f5f5;background:transparent;border:0;").arg(m.regularTextPx));
+        cardHeader->addWidget(iconLabel, 0, Qt::AlignVCenter);
+        cardHeader->addWidget(nameLabel, 1, Qt::AlignVCenter);
+
+        auto *cardFooter = new QHBoxLayout();
+        cardFooter->setContentsMargins(0, 0, 0, 0);
+        cardFooter->setSpacing(16);
+
+        auto *leftInfo = new QVBoxLayout();
+        leftInfo->setContentsMargins(0, 0, 0, 0);
+        leftInfo->setSpacing(4);
+        leftInfo->addStretch(1);
+        stateLabels[i] = new QLabel("Not connected\nTap to choose a device", card);
+        stateLabels[i]->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
+        stateLabels[i]->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#9ea9ba;background:transparent;border:0;").arg(stateFontPx));
+        leftInfo->addWidget(stateLabels[i]);
+
+        valueLabels[i] = new QLabel(card);
+        valueLabels[i]->setTextFormat(Qt::RichText);
+        valueLabels[i]->setAlignment(Qt::AlignRight | Qt::AlignBottom);
+        valueLabels[i]->setStyleSheet("background:transparent;border:0;");
+        valueLabels[i]->setText(QString("<span style='font-size:%1px;font-weight:700;color:#5f6b7d;'>—</span>").arg(disconnectedValuePx));
+
+        cardFooter->addLayout(leftInfo, 1);
+        cardFooter->addWidget(valueLabels[i], 0, Qt::AlignRight | Qt::AlignBottom);
+
+        cardLayout->addLayout(cardHeader);
+        cardLayout->addStretch(1);
+        cardLayout->addLayout(cardFooter);
+
+        grid->addWidget(card, i / 2, i % 2);
+        cards[i] = card;
     }
-    root->addLayout(grid,1);
-    auto *connecting=new QHBoxLayout();
-    auto *spinner=new QLabel("K",&dialog); spinner->setStyleSheet("font-size:28px;font-weight:900;color:#65d8ff;");
-    auto *connectingText=new QLabel("",&dialog); connectingText->setStyleSheet("font-size:17px;color:#d9e6f5;");
-    auto *cancel=new QPushButton("Cancel connection",&dialog); cancel->hide();
-    connecting->addWidget(spinner); connecting->addWidget(connectingText,1); connecting->addWidget(cancel); root->addLayout(connecting);
-    auto *timer=new QTimer(&dialog); timer->setInterval(160);
-    const QString frames[]={"K","К","Ҡ","Ҝ"};
-    int frame=0;
-    connect(timer,&QTimer::timeout,&dialog,[&]{spinner->setText(frames[(frame++)%4]);});
-    QTimer *connectionTimeout=new QTimer(&dialog); connectionTimeout->setSingleShot(true);
+    chrome.middleLayout->addWidget(gridHost, 0, Qt::AlignHCenter);
+    chrome.middleLayout->addStretch(1);
+
+    auto *status = new QLabel("Remembered sensors will be reconnected automatically when found.", chrome.bottomZone);
+    status->setWordWrap(true);
+    status->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#dce5f2;background:transparent;").arg(statusFontPx));
+    auto *cancel = new QPushButton("Cancel connection", chrome.bottomZone);
+    cancel->setStyleSheet("QPushButton{background:rgba(28,28,28,210);color:#f3f6fc;border:1px solid rgba(255,255,255,50);border-radius:14px;padding:10px 18px;font-weight:700;} QPushButton:hover{border-color:#ff647c;}");
+    cancel->hide();
+
+    auto *btBtn = makeFullscreenIconButton(QStringLiteral(":/icons/bluetooth.png"), m.buttonIconSize, QString(), chrome.bottomZone);
+    auto *antBtn = makeFullscreenIconButton(QStringLiteral(":/icons/ant.png"), m.buttonIconSize, QString(), chrome.bottomZone);
+
+    auto refreshProtocolButtons = [&] {
+        applyProtocolButtonState(
+            btBtn, QStringLiteral(":/icons/bluetooth.png"), m.buttonIconSize,
+            m_sensors.bluetoothState(), QStringLiteral("Bluetooth"),
+            QStringLiteral("Bluetooth is not supported or turned off on this system"));
+        applyProtocolButtonState(
+            antBtn, QStringLiteral(":/icons/ant.png"), m.buttonIconSize,
+            m_sensors.antPlusState(), QStringLiteral("ANT+"),
+            QStringLiteral("ANT+ is not supported (no ANT+ USB receiver detected)"));
+    };
+
+    chrome.bottomBar->setSpacing(18);
+    chrome.bottomBar->addWidget(status, 1);
+    chrome.bottomBar->addWidget(cancel);
+    chrome.bottomBar->addWidget(btBtn);
+    chrome.bottomBar->addWidget(antBtn);
+
+    // Heartbeat pulse animation on the HR card icon synchronized to live BPM.
+    int currentHrBpm = 0;
+    auto *hrBeatTimer = new QTimer(&dialog);
+    auto *hrPulseOffTimer = new QTimer(&dialog);
+    hrPulseOffTimer->setSingleShot(true);
+    auto setHeartBeatVisual = [&, cardIconSize](bool beat) {
+        if (!cardIconLabels[0]) return;
+        if (beat) {
+            cardIconLabels[0]->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(cardIconSize, cardIconSize), QColor("#ff4f6d")));
+            auto *glow = new QGraphicsDropShadowEffect(cardIconLabels[0]);
+            glow->setBlurRadius(24);
+            glow->setOffset(0, 0);
+            glow->setColor(QColor(255, 79, 109, 230));
+            cardIconLabels[0]->setGraphicsEffect(glow);
+        } else {
+            const QColor restColor = (currentHrBpm > 0) ? QColor("#8f4452") : QColor("#ffffff");
+            cardIconLabels[0]->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(cardIconSize, cardIconSize), restColor));
+            cardIconLabels[0]->setGraphicsEffect(nullptr);
+        }
+    };
+    connect(hrPulseOffTimer, &QTimer::timeout, &dialog, [&] {
+        setHeartBeatVisual(false);
+    });
+    connect(hrBeatTimer, &QTimer::timeout, &dialog, [&] {
+        if (currentHrBpm <= 0) {
+            hrBeatTimer->stop();
+            setHeartBeatVisual(false);
+            return;
+        }
+        setHeartBeatVisual(true);
+        hrPulseOffTimer->start(qMin(180, qMax(80, hrBeatTimer->interval() / 3)));
+    });
+
+    QTimer *connectionTimeout = new QTimer(&dialog);
+    connectionTimeout->setSingleShot(true);
     QString pendingRole;
     QSet<QString> autoTried;
-    bool connected=false;
-    auto setPending=[&](const QString &role,const QString &device){
-        pendingRole=role; connected=false;
-        connectingText->setText("Connecting to "+device+"…");
-        cancel->show(); timer->start(); connectionTimeout->start(20000);
+    auto setPending = [&](const QString &role, const QString &device) {
+        pendingRole = role;
+        status->setText("Connecting to " + device + "…");
+        cancel->show();
+        connectionTimeout->start(20000);
     };
-    auto clearPending=[&]{
-        timer->stop(); connectionTimeout->stop(); cancel->hide(); connectingText->clear(); pendingRole.clear();
+    auto clearPending = [&] {
+        connectionTimeout->stop();
+        cancel->hide();
+        pendingRole.clear();
     };
-    auto refreshValues=[&](const WorkoutTelemetry &t){
-        const bool available[]={t.heartRateAvailable,t.cadenceAvailable,t.powerAvailable,t.powerAvailable};
-        const QString values[]={t.heartRateAvailable?QString::number(t.heartRateBpm)+" bpm":"Not connected",
-                                t.cadenceAvailable?QString::number(t.cadenceRpm)+" rpm":"Not connected",
-                                t.powerAvailable?QString::number(qRound(t.powerWatts))+" W":"Not connected",
-                                t.powerAvailable?QString::number(qRound(t.powerWatts))+" W":"Not connected"};
-        for(int i=0;i<4;++i){
-            valueLabels[i]->setText(values[i]);
-            valueLabels[i]->setStyleSheet(QString("font-size:24px;font-weight:800;color:%1;").arg(available[i]?accents[i]:"#718096"));
-            cards[i]->setStyleSheet(QString("QPushButton{background:#111720;border:2px solid %1;border-radius:24px;text-align:left;padding:22px;}").arg(available[i]?accents[i]:"#354357"));
-            stateLabels[i]->setText(available[i]?"CONNECTED  ·  live data":"Tap to choose a device");
-        }
-        if(!pendingRole.isEmpty()) {
-            int roleIndex=QStringList{"heartRate","cadence","power","trainer"}.indexOf(pendingRole);
-            if(roleIndex>=0 && available[roleIndex]) { connected=true; clearPending(); }
-        }
-    };
-    connect(&m_sensors,&SensorManager::telemetryChanged,&dialog,refreshValues);
-    connect(&m_sensors,&SensorManager::statusChanged,&dialog,[&](const QString &s){
-        status->setText(s);
-        if(s.contains("disconnected",Qt::CaseInsensitive)) {
-            for(int i=0;i<4;++i) {
-                const QString remembered=QSettings().value("devices/"+keys[i]).toString();
-                if(!remembered.isEmpty()) stateLabels[i]->setText("Reconnecting to "+remembered+"…");
+    auto refreshValues = [&](const WorkoutTelemetry &t) {
+        const bool connected[] = {
+            m_sensors.hasConnectedRole(keys[0]) || t.heartRateAvailable,
+            m_sensors.hasConnectedRole(keys[1]) || t.cadenceAvailable,
+            m_sensors.hasConnectedRole(keys[2]),
+            m_sensors.hasConnectedRole(keys[3])
+        };
+        const QString numbers[] = {
+            t.heartRateAvailable ? QString::number(t.heartRateBpm) : (connected[0] ? QStringLiteral("0") : QString()),
+            t.cadenceAvailable ? QString::number(t.cadenceRpm) : (connected[1] ? QStringLiteral("0") : QString()),
+            t.powerAvailable ? QString::number(qRound(t.powerWatts)) : (connected[2] ? QStringLiteral("0") : QString()),
+            t.powerAvailable ? QString::number(qRound(t.powerWatts)) : (connected[3] ? QStringLiteral("0") : QString())
+        };
+        const QString units[] = {"bpm", "rpm", "W", "W"};
+        for (int i = 0; i < 4; ++i) {
+            if (connected[i]) {
+                valueLabels[i]->setText(
+                    QString("<span style='font-size:%1px;font-weight:800;color:%2;'>%3</span>"
+                            "<span style='font-size:%4px;font-weight:700;color:#b0bac9;'> %5</span>")
+                        .arg(liveValuePx).arg(accents[i], numbers[i]).arg(liveUnitPx).arg(units[i]));
+                stateLabels[i]->setText("CONNECTED\nlive data");
+                stateLabels[i]->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#b8c5d6;background:transparent;border:0;").arg(stateFontPx));
+            } else {
+                valueLabels[i]->setText(
+                    QString("<span style='font-size:%1px;font-weight:700;color:#5f6b7d;'>—</span>").arg(disconnectedValuePx));
+                stateLabels[i]->setText("Not connected\nTap to choose a device");
+                stateLabels[i]->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#9ea9ba;background:transparent;border:0;").arg(stateFontPx));
             }
-            QTimer::singleShot(1200,&dialog,[&]{m_sensors.startDiscovery();});
+            cards[i]->setStyleSheet(cardStyle(
+                connected[i] ? QString("2px solid %1").arg(accents[i]) : QStringLiteral("1px solid rgba(255,255,255,38)"),
+                accents[i]));
         }
-        if(!pendingRole.isEmpty() && (s.contains("error",Qt::CaseInsensitive) || s.contains("no supported",Qt::CaseInsensitive))) {
-            stateLabels[QStringList{"heartRate","cadence","power","trainer"}.indexOf(pendingRole)]->setText("Connection failed");
+
+        if (t.heartRateAvailable && t.heartRateBpm > 0) {
+            currentHrBpm = qBound(30, t.heartRateBpm, 220);
+            const int intervalMs = qRound(60000.0 / currentHrBpm);
+            const bool wasActive = hrBeatTimer->isActive();
+            hrBeatTimer->setInterval(intervalMs);
+            if (!wasActive) {
+                setHeartBeatVisual(true);
+                hrPulseOffTimer->start(qMin(180, qMax(80, intervalMs / 3)));
+                hrBeatTimer->start();
+            }
+        } else {
+            currentHrBpm = 0;
+            hrBeatTimer->stop();
+            hrPulseOffTimer->stop();
+            setHeartBeatVisual(false);
+        }
+
+        if (!pendingRole.isEmpty()) {
+            const int roleIndex = QStringList{"heartRate", "cadence", "power", "trainer"}.indexOf(pendingRole);
+            if (roleIndex >= 0 && connected[roleIndex]) clearPending();
+        }
+    };
+    connect(&m_sensors, &SensorManager::telemetryChanged, &dialog, refreshValues);
+    connect(&m_sensors, &SensorManager::sensorStateChanged, &dialog, [&] {
+        refreshProtocolButtons();
+        refreshValues(m_engine.snapshot().telemetry);
+    });
+    connect(&m_sensors, &SensorManager::statusChanged, &dialog, [&](const QString &s) {
+        status->setText(s);
+        if (s.contains("disconnected", Qt::CaseInsensitive)) {
+            for (int i = 0; i < 4; ++i) {
+                if (m_sensors.hasConnectedRole(keys[i])) continue;
+                autoTried.remove(keys[i]);
+                const QString remembered = QSettings().value("devices/" + keys[i]).toString();
+                if (!remembered.isEmpty()) stateLabels[i]->setText("Reconnecting to " + remembered + "…");
+            }
+            QTimer::singleShot(1200, &dialog, [&] { m_sensors.startDiscovery(); });
+        }
+        if (!pendingRole.isEmpty() && (s.contains("error", Qt::CaseInsensitive) || s.contains("no supported", Qt::CaseInsensitive))) {
+            stateLabels[QStringList{"heartRate", "cadence", "power", "trainer"}.indexOf(pendingRole)]->setText("Connection failed");
             clearPending();
         }
-        if(!pendingRole.isEmpty() && (s.contains("Subscribed to",Qt::CaseInsensitive) || s.contains("ANT+ sensor connected",Qt::CaseInsensitive))) {
-            connected=true; clearPending();
+        if (!pendingRole.isEmpty() && (s.contains("Subscribed to", Qt::CaseInsensitive) || s.contains("ANT+ sensor connected", Qt::CaseInsensitive))) {
+            clearPending();
         }
     });
-    connect(&m_sensors,&SensorManager::devicesChanged,&dialog,[&](const QStringList &devices){
-        for(int i=0;i<4;++i) {
-            const QString saved=QSettings().value("devices/"+keys[i]).toString();
-            if(saved.isEmpty() || autoTried.contains(keys[i])) continue;
-            for(int index=0;index<devices.size();++index) if(devices.at(index).contains(saved,Qt::CaseInsensitive)) {
-                autoTried.insert(keys[i]); setPending(keys[i],saved); m_sensors.connectDevice(index); break;
+    connect(&m_sensors, &SensorManager::devicesChanged, &dialog, [&](const QStringList &devices) {
+        for (int i = 0; i < 4; ++i) {
+            if (m_sensors.hasConnectedRole(keys[i])) continue;
+            const QString saved = QSettings().value("devices/" + keys[i]).toString();
+            if (saved.isEmpty() || autoTried.contains(keys[i])) continue;
+            for (int index = 0; index < devices.size(); ++index) {
+                if (devices.at(index).contains(saved, Qt::CaseInsensitive)) {
+                    autoTried.insert(keys[i]);
+                    setPending(keys[i], saved);
+                    m_sensors.connectDevice(index);
+                    break;
+                }
             }
         }
     });
-    connect(&m_sensors,&SensorManager::antPlusDevicesChanged,&dialog,[&](const QStringList &devices){
-        for(int i=0;i<4;++i) {
-            const QString saved=QSettings().value("devices/"+keys[i]).toString();
-            if(saved.isEmpty() || autoTried.contains(keys[i])) continue;
-            for(int index=0;index<devices.size();++index) if(devices.at(index).contains(saved,Qt::CaseInsensitive)) {
-                autoTried.insert(keys[i]); setPending(keys[i],saved); m_sensors.connectAntPlusDevice(index); break;
+    connect(&m_sensors, &SensorManager::antPlusDevicesChanged, &dialog, [&](const QStringList &devices) {
+        for (int i = 0; i < 4; ++i) {
+            const QString saved = QSettings().value("devices/" + keys[i]).toString();
+            if (saved.isEmpty() || autoTried.contains(keys[i])) continue;
+            for (int index = 0; index < devices.size(); ++index) {
+                if (devices.at(index).contains(saved, Qt::CaseInsensitive)) {
+                    autoTried.insert(keys[i]);
+                    setPending(keys[i], saved);
+                    m_sensors.connectAntPlusDevice(index);
+                    break;
+                }
             }
         }
     });
-    connect(connectionTimeout,&QTimer::timeout,&dialog,[&]{
-        if(!pendingRole.isEmpty()) {
-            const int i=QStringList{"heartRate","cadence","power","trainer"}.indexOf(pendingRole);
-            if(i>=0) stateLabels[i]->setText("Connection timed out");
-            m_sensors.disconnectAll(); clearPending();
+    connect(connectionTimeout, &QTimer::timeout, &dialog, [&] {
+        if (!pendingRole.isEmpty()) {
+            const int i = QStringList{"heartRate", "cadence", "power", "trainer"}.indexOf(pendingRole);
+            if (i >= 0) stateLabels[i]->setText("Connection timed out");
+            clearPending();
         }
     });
-    connect(cancel,&QPushButton::clicked,&dialog,[&]{m_sensors.disconnectAll();clearPending();status->setText("Connection cancelled");});
-    connect(scan,&QPushButton::clicked,&dialog,[&]{
-        autoTried.clear(); status->setText("Scanning for BLE and ANT+ devices…");
-        m_sensors.startDiscovery();
-        if(m_sensors.antPlusNetworkKeyConfigured()) m_sensors.startAntPlusDiscovery();
+    connect(cancel, &QPushButton::clicked, &dialog, [&] {
+        m_sensors.disconnectAll();
+        clearPending();
+        status->setText("Connection cancelled");
     });
-    connect(key,&QPushButton::clicked,&dialog,[&]{
-        bool ok=false;
-        const QString value=QInputDialog::getText(&dialog,"ANT+ network key","8-byte key (16 hexadecimal characters):",QLineEdit::Password,{},&ok);
-        if(ok && !value.trimmed().isEmpty()) m_sensors.configureAntPlusNetworkKey(value);
+    connect(btBtn, &QPushButton::clicked, &dialog, [&] {
+        const ProtocolState state = m_sensors.bluetoothState();
+        if (state == ProtocolState::Unsupported) {
+            m_sensors.refreshProtocolSupport();
+            status->setText("Bluetooth is not supported or turned off on this system");
+            return;
+        }
+        if (state == ProtocolState::Disabled) {
+            autoTried.clear();
+            m_sensors.setBluetoothEnabled(true);
+        } else {
+            m_sensors.setBluetoothEnabled(false);
+        }
     });
-    connect(close,&QPushButton::clicked,&dialog,&QDialog::accept);
-    const QString roleIcons[]={":/icons/hr.png",":/icons/cadence.png",":/icons/power.png",":/icons/trainer.png"};
-    for(int i=0;i<4;++i) connect(cards[i],&QPushButton::clicked,&dialog,[&,i]{
-        QScreen *activeScreen=dialog.screen()?dialog.screen():QGuiApplication::primaryScreen();
-        const QRect screenGeom=activeScreen?activeScreen->geometry():QRect(0,0,1920,1080);
-        const int screenH=qMax(480,screenGeom.height());
-        const int screenW=qMax(800,screenGeom.width());
 
-        constexpr qreal kHeaderScale=0.07;
-        constexpr qreal kButtonScale=0.07;
-        constexpr qreal kRegularTextScale=0.05;
-        constexpr qreal kEdgeSafeZone=0.20;
-        constexpr qreal kBoxCornerRatio=0.20;
-        constexpr int kScrollbarThreshold=10;
+    connect(antBtn, &QPushButton::clicked, &dialog, [&] {
+        const ProtocolState state = m_sensors.antPlusState();
+        if (state == ProtocolState::Unsupported) {
+            m_sensors.refreshProtocolSupport();
+            status->setText("ANT+ is not supported (no ANT+ USB receiver detected)");
+            return;
+        }
+        if (state == ProtocolState::Disabled) {
+            if (!m_sensors.antPlusNetworkKeyConfigured()) {
+                bool ok = false;
+                const QString value = QInputDialog::getText(&dialog, "ANT+ network key", "8-byte key (16 hexadecimal characters):", QLineEdit::Password, {}, &ok);
+                if (!ok || value.trimmed().isEmpty()) return;
+                m_sensors.configureAntPlusNetworkKey(value);
+                if (!m_sensors.antPlusNetworkKeyConfigured()) return;
+            }
+            autoTried.clear();
+            m_sensors.setAntPlusEnabled(true);
+        } else {
+            m_sensors.setAntPlusEnabled(false);
+        }
+    });
 
-        const int headerFontPx=qMax(24,qRound(screenH*kHeaderScale));
-        const int buttonIconSize=qMax(24,qRound(screenH*kButtonScale));
-        const int regularTextPx=qMax(18,qRound(screenH*kRegularTextScale));
-        const int topSafeHeight=qRound(screenH*kEdgeSafeZone);
-        const int bottomSafeHeight=qRound(screenH*kEdgeSafeZone);
-        const int maxListHeight=qMax(180,screenH-topSafeHeight-bottomSafeHeight);
-        const int rowHeight=qMax(48,qRound(regularTextPx*1.55));
-        const int rowSpacing=qMax(10,qRound(screenH*0.012));
-        const int rowRadius=qRound(rowHeight*kBoxCornerRatio);
-        const int protoIconSize=qMax(24,qRound(regularTextPx*0.90));
-        const int actionIconSize=qMax(28,qRound(regularTextPx*1.00));
-        const int signalBarHeight=qMax(18,qRound(regularTextPx*0.65));
-        const int liveTextPx=qMax(14,qRound(regularTextPx*0.65));
+    for (int i = 0; i < 4; ++i) connect(cards[i], &QPushButton::clicked, &dialog, [&, i] {
+        const FullscreenMetrics pm = computeFullscreenMetrics(&dialog);
+        constexpr qreal kBoxCornerRatio = 0.20;
+        constexpr int kScrollbarThreshold = 10;
+        const int rowHeight = qMax(48, qRound(pm.regularTextPx * 1.55));
+        const int rowSpacing = qMax(10, qRound(pm.screenH * 0.012));
+        const int rowRadius = qRound(rowHeight * kBoxCornerRatio);
+        const int protoIconSize = qMax(24, qRound(pm.regularTextPx * 0.90));
+        const int actionIconSize = qMax(28, qRound(pm.regularTextPx * 1.00));
+        const int signalBarHeight = qMax(18, qRound(pm.regularTextPx * 0.65));
+        const int liveTextPx = qMax(14, qRound(pm.regularTextPx * 0.65));
 
         AmbientDialog picker(&dialog);
-        picker.setWindowTitle(roles[i]);
-        picker.setModal(true);
-        picker.setWindowFlags(Qt::Window|Qt::FramelessWindowHint);
-        picker.setGeometry(screenGeom);
-        picker.setStyleSheet("QScrollArea{background:transparent;border:0;} QScrollArea > QWidget > QWidget{background:transparent;} QScrollBar:vertical{width:8px;background:rgba(255,255,255,15);border-radius:4px;} QScrollBar::handle:vertical{background:rgba(255,255,255,75);border-radius:4px;min-height:28px;} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");
+        FullscreenChrome pickerChrome = buildFullscreenChrome(
+            picker, pm, roleIcons[i], roles[i], [&picker] { picker.accept(); });
 
-        auto *pbox=new QVBoxLayout(&picker);
-        pbox->setContentsMargins(0,0,0,0);
-        pbox->setSpacing(0);
-
-        // Top 20% safe zone: holds header (7%) and leave button (7%) while keeping top 20% clear above the list.
-        auto *topZone=new QWidget(&picker);
-        topZone->setFixedHeight(topSafeHeight);
-        topZone->setAttribute(Qt::WA_TranslucentBackground);
-        topZone->setStyleSheet("background:transparent;");
-        auto *topZoneLayout=new QVBoxLayout(topZone);
-        topZoneLayout->setContentsMargins(42,24,42,0);
-        topZoneLayout->setSpacing(0);
-
-        auto *topBar=new QHBoxLayout();
-        topBar->setSpacing(18);
-        auto *roleIcon=new QLabel(topZone);
-        roleIcon->setFixedSize(headerFontPx,headerFontPx);
-        roleIcon->setAlignment(Qt::AlignCenter);
-        roleIcon->setStyleSheet("background:transparent;");
-        roleIcon->setPixmap(tintedIconPixmap(roleIcons[i],QSize(headerFontPx,headerFontPx)));
-        auto *ptitle=new QLabel(roles[i],topZone);
-        ptitle->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;").arg(headerFontPx));
-        topBar->addWidget(roleIcon);
-        topBar->addWidget(ptitle);
-        topBar->addStretch(1);
-
-        auto *leaveBtn=new QPushButton(topZone);
-        leaveBtn->setIcon(QIcon(":/icons/left-arrow.png"));
-        leaveBtn->setIconSize(QSize(buttonIconSize,buttonIconSize));
-        leaveBtn->setFixedSize(buttonIconSize+12,buttonIconSize+12);
-        leaveBtn->setCursor(Qt::PointingHandCursor);
-        leaveBtn->setFocusPolicy(Qt::NoFocus);
-        leaveBtn->setToolTip("Back");
-        leaveBtn->setStyleSheet(QString("QPushButton{background:transparent;border:0;padding:0;border-radius:%1px;} QPushButton:hover{background:rgba(255,255,255,0.12);}").arg((buttonIconSize+12)/2));
-        connect(leaveBtn,&QPushButton::clicked,&picker,&QDialog::accept);
-        topBar->addWidget(leaveBtn);
-        topZoneLayout->addLayout(topBar);
-        topZoneLayout->addStretch(1);
-        pbox->addWidget(topZone);
-
-        // Middle 60% zone: centered device list, bounded so 20% top & 20% bottom always stay free.
-        auto *middleZone=new QWidget(&picker);
-        middleZone->setAttribute(Qt::WA_TranslucentBackground);
-        middleZone->setStyleSheet("background:transparent;");
-        auto *middleLayout=new QVBoxLayout(middleZone);
-        middleLayout->setContentsMargins(42,0,42,0);
-        middleLayout->setSpacing(0);
-        middleLayout->addStretch(1);
-
-        auto *scroll=new QScrollArea(middleZone);
+        auto *scroll = new QScrollArea(pickerChrome.middleZone);
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setAttribute(Qt::WA_TranslucentBackground);
         scroll->viewport()->setAutoFillBackground(false);
         scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        scroll->setFixedWidth(qMin(screenW-84,qMax(640,qRound(screenW*0.72))));
-        scroll->setMaximumHeight(maxListHeight);
+        scroll->setFixedWidth(pm.contentWidth);
+        scroll->setMaximumHeight(pm.maxMiddleHeight);
 
-        auto *rowsHost=new QWidget(scroll);
+        auto *rowsHost = new QWidget(scroll);
         rowsHost->setAttribute(Qt::WA_TranslucentBackground);
         rowsHost->setStyleSheet("background:transparent;");
-        auto *rowsLayout=new QVBoxLayout(rowsHost);
-        rowsLayout->setContentsMargins(0,0,0,0);
+        auto *rowsLayout = new QVBoxLayout(rowsHost);
+        rowsLayout->setContentsMargins(0, 0, 0, 0);
         rowsLayout->setSpacing(rowSpacing);
         scroll->setWidget(rowsHost);
-        middleLayout->addWidget(scroll,0,Qt::AlignHCenter);
-        middleLayout->addStretch(1);
-        pbox->addWidget(middleZone,1);
+        pickerChrome.middleLayout->addWidget(scroll, 0, Qt::AlignHCenter);
+        pickerChrome.middleLayout->addStretch(1);
 
-        // Bottom 20% safe zone: kept clear below the list, with bottom-right Rescan button (7% screen height).
-        auto *bottomZone=new QWidget(&picker);
-        bottomZone->setFixedHeight(bottomSafeHeight);
-        bottomZone->setAttribute(Qt::WA_TranslucentBackground);
-        bottomZone->setStyleSheet("background:transparent;");
-        auto *bottomZoneLayout=new QVBoxLayout(bottomZone);
-        bottomZoneLayout->setContentsMargins(42,0,42,24);
-        bottomZoneLayout->setSpacing(0);
-        bottomZoneLayout->addStretch(1);
-        auto *bottomBar=new QHBoxLayout();
-        bottomBar->addStretch(1);
-        auto *rescanBtn=new QPushButton(bottomZone);
-        rescanBtn->setIcon(QIcon(":/icons/reload.png"));
-        rescanBtn->setIconSize(QSize(buttonIconSize,buttonIconSize));
-        rescanBtn->setFixedSize(buttonIconSize+12,buttonIconSize+12);
-        rescanBtn->setCursor(Qt::PointingHandCursor);
-        rescanBtn->setFocusPolicy(Qt::NoFocus);
-        rescanBtn->setToolTip("Rescan");
-        rescanBtn->setStyleSheet(QString("QPushButton{background:transparent;border:0;padding:0;border-radius:%1px;} QPushButton:hover{background:rgba(255,255,255,0.12);}").arg((buttonIconSize+12)/2));
-        bottomBar->addWidget(rescanBtn);
-        bottomZoneLayout->addLayout(bottomBar);
-        pbox->addWidget(bottomZone);
+        auto *rescanBtn = makeFullscreenIconButton(QStringLiteral(":/icons/reload.png"), pm.buttonIconSize, QStringLiteral("Rescan"), pickerChrome.bottomZone);
+        pickerChrome.bottomBar->addStretch(1);
+        pickerChrome.bottomBar->addWidget(rescanBtn);
 
         QList<QLabel*> liveValueLabels;
         QList<QPointer<QPushButton>> connectingButtons;
@@ -1024,17 +1444,26 @@ void MainWindow::openDeviceSetup()
             connectingButtons.clear();
             blinkTimer->stop();
             while(QLayoutItem *item=rowsLayout->takeAt(0)) {
-                if(QWidget *w=item->widget()) w->deleteLater();
+                if(QWidget *w=item->widget()) {
+                    w->hide();
+                    w->setParent(nullptr);
+                    w->deleteLater();
+                }
                 delete item;
             }
             const auto sensors=m_sensors.discoveredSensors(keys[i]);
             if(sensors.isEmpty()) {
                 scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-                auto *empty=new QLabel("Scanning for devices…",rowsHost);
-                empty->setAlignment(Qt::AlignCenter);
-                empty->setStyleSheet(QString("color:#7a7a7a;font-size:%1px;font-weight:600;padding:16px;background:transparent;").arg(regularTextPx));
+                const int emptyHeight = qMin(pm.maxMiddleHeight, qMax(rowHeight + 24, qRound(pm.headerFontPx * 1.7)));
+                const bool anyProtocolActive = (m_sensors.bluetoothState() == ProtocolState::Active) ||
+                                               (m_sensors.antPlusState() == ProtocolState::Active);
+                const QString emptyText = anyProtocolActive
+                    ? QStringLiteral("Scanning for devices…")
+                    : QStringLiteral("No active scan protocol");
+                auto *empty=new ShimmerLabel(emptyText, pm.headerFontPx, rowsHost);
+                empty->setFixedHeight(emptyHeight);
                 rowsLayout->addWidget(empty);
-                scroll->setFixedHeight(qMin(maxListHeight,rowHeight+24));
+                scroll->setFixedHeight(emptyHeight);
                 return;
             }
 
@@ -1046,7 +1475,7 @@ void MainWindow::openDeviceSetup()
                 row->setStyleSheet(QString("QFrame{background:rgba(16,16,16,195);border:1px solid rgba(255,255,255,38);border-radius:%1px;}").arg(rowRadius));
 
                 auto *rowLayout=new QHBoxLayout(row);
-                rowLayout->setContentsMargins(20,0,16,0);
+                rowLayout->setContentsMargins(24,8,18,8);
                 rowLayout->setSpacing(18);
 
                 auto *protoIconLabel=new QLabel(row);
@@ -1059,7 +1488,7 @@ void MainWindow::openDeviceSetup()
 
                 auto *nameLabel=new QLabel(sensor.displayName,row);
                 nameLabel->setStyleSheet(QString("font-size:%1px;font-weight:700;color:%2;background:transparent;border:0;")
-                                         .arg(regularTextPx)
+                                         .arg(pm.regularTextPx)
                                          .arg(sensor.connected||!sensor.connecting?"#f5f5f5":"#8d8d8d"));
                 rowLayout->addWidget(nameLabel,1);
 
@@ -1079,13 +1508,7 @@ void MainWindow::openDeviceSetup()
                     liveValueLabels.append(valLabel);
                 }
 
-                auto *pairBtn=new QPushButton(row);
-                const int btnBox=actionIconSize+12;
-                pairBtn->setFixedSize(btnBox,btnBox);
-                pairBtn->setIconSize(QSize(actionIconSize,actionIconSize));
-                pairBtn->setCursor(Qt::PointingHandCursor);
-                pairBtn->setFocusPolicy(Qt::NoFocus);
-                pairBtn->setStyleSheet(QString("QPushButton{background:transparent;border:0;padding:0;border-radius:%1px;} QPushButton:hover{background:rgba(255,255,255,0.12);}").arg(btnBox/2));
+                auto *pairBtn = makeFullscreenIconButton(QString(), actionIconSize, QString(), row);
                 if(sensor.connected) {
                     pairBtn->setIcon(QIcon(tintedIconPixmap(":/icons/plug_connected.png",QSize(actionIconSize,actionIconSize),QColor("#69ff94"))));
                     auto *glow=new QGraphicsDropShadowEffect(pairBtn);
@@ -1110,7 +1533,7 @@ void MainWindow::openDeviceSetup()
                         if(QSettings().value("devices/"+keys[i]).toString()==sensor.identifier) {
                             QSettings().remove("devices/"+keys[i]);
                         }
-                        stateLabels[i]->setText("Tap to choose a device");
+                        stateLabels[i]->setText("Not connected\nTap to choose a device");
                         return;
                     }
                     QSettings().setValue("devices/"+keys[i],sensor.identifier);
@@ -1131,7 +1554,7 @@ void MainWindow::openDeviceSetup()
             const bool forceScrollbar=sensors.size()>=kScrollbarThreshold;
             scroll->setVerticalScrollBarPolicy(forceScrollbar?Qt::ScrollBarAlwaysOn:Qt::ScrollBarAsNeeded);
             const int contentHeight=static_cast<int>(sensors.size())*(rowHeight+rowSpacing)-rowSpacing;
-            scroll->setFixedHeight(qBound(rowHeight,contentHeight,maxListHeight));
+            scroll->setFixedHeight(qBound(rowHeight,contentHeight,pm.maxMiddleHeight));
         };
 
         connect(rescanBtn,&QPushButton::clicked,&picker,[&]{
@@ -1155,9 +1578,12 @@ void MainWindow::openDeviceSetup()
         picker.showFullScreen();
         picker.exec();
     });
+    m_sensors.refreshProtocolSupport();
+    refreshProtocolButtons();
     refreshValues(m_engine.snapshot().telemetry);
     m_sensors.startDiscovery();
     if(m_sensors.antPlusNetworkKeyConfigured()) m_sensors.startAntPlusDiscovery();
+    dialog.showFullScreen();
     dialog.exec();
     m_sensors.stopDiscovery();
 }
