@@ -1,4 +1,6 @@
 #include "workoutrepository.h"
+#include "garminsecretstore.h"
+#include <QJsonDocument>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -536,4 +538,49 @@ bool WorkoutRepository::garminUploadState(qint64 activityId, ActivityUploadState
     state->isPrivate=q.value(2).toInt()!=0; state->attemptCount=q.value(3).toInt();
     state->lastError=q.value(4).toString(); state->lastAttemptAt=q.value(5).toLongLong();
     state->uploadedAt=q.value(6).toLongLong(); return true;
+}
+
+
+namespace {
+const QByteArray kGarminSecretsAad("kinetiqo-trainer:garmin:account:primary:v1");
+}
+bool WorkoutRepository::saveGarminSecrets(const QJsonObject &secrets, QString *error)
+{
+    if (!m_db.isOpen()) { if (error) *error = m_db.lastError().text(); return false; }
+    const QByteArray plain = QJsonDocument(secrets).toJson(QJsonDocument::Compact);
+    const QByteArray encrypted = GarminSecretStore::encrypt(plain, kGarminSecretsAad, error);
+    if (encrypted.isEmpty()) return false;
+    QSqlQuery q(m_db);
+    q.prepare("INSERT INTO settings(key,value) VALUES('garmin/credentials_v1',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+    q.addBindValue(QString::fromLatin1(encrypted.toBase64()));
+    if (q.exec()) return true;
+    if (error) *error = q.lastError().text();
+    return false;
+}
+bool WorkoutRepository::loadGarminSecrets(QJsonObject *secrets, QString *error) const
+{
+    if (!secrets || !m_db.isOpen()) { if (error) *error = QStringLiteral("Invalid output or database is not open."); return false; }
+    QSqlQuery q(m_db);
+    q.prepare("SELECT value FROM settings WHERE key='garmin/credentials_v1'");
+    if (!q.exec()) { if (error) *error = q.lastError().text(); return false; }
+    if (!q.next()) { *secrets = QJsonObject{}; return true; }
+    const QByteArray envelope = QByteArray::fromBase64(q.value(0).toString().toLatin1());
+    const QByteArray plain = GarminSecretStore::decrypt(envelope, kGarminSecretsAad, error);
+    if (plain.isEmpty()) return false;
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(plain, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+        if (error) *error = QStringLiteral("Stored Garmin credentials are not valid JSON.");
+        return false;
+    }
+    *secrets = doc.object();
+    return true;
+}
+bool WorkoutRepository::clearGarminSecrets(QString *error)
+{
+    if (!m_db.isOpen()) { if (error) *error = m_db.lastError().text(); return false; }
+    QSqlQuery q(m_db);
+    if (q.exec("DELETE FROM settings WHERE key='garmin/credentials_v1'")) return true;
+    if (error) *error = q.lastError().text();
+    return false;
 }
