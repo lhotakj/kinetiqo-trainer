@@ -6,12 +6,14 @@
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QUrl>
+#include <QVariant>
 namespace {
 const QUrl kImportUrl(QStringLiteral("https://connectapi.garmin.com/upload-service/upload/fit"));
 const QByteArray kGarminMobileUserAgent("GCM-iOS-5.7.2.1");
 }
 GarminConnectUploader::GarminConnectUploader(QObject *parent)
-    : QObject(parent), m_network(this) {}
+    : QObject(parent), m_network() {}
 bool GarminConnectUploader::looksLikeFitFile(const QByteArray &payload) {
     if (payload.size() < 14) return false;
     const auto headerSize = static_cast<unsigned char>(payload.at(0));
