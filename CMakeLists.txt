@@ -124,3 +124,19 @@ if(WIN32)
 else()
     install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge)
 endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(test-garmin-secret-store
+        tests/test_garminsecretstore.cpp
+        src/garminsecretstore.cpp
+        src/garminsecretstore.h
+    )
+    target_link_libraries(test-garmin-secret-store PRIVATE Qt6::Core)
+    if(WIN32)
+        target_link_libraries(test-garmin-secret-store PRIVATE bcrypt)
+    else()
+        target_link_libraries(test-garmin-secret-store PRIVATE OpenSSL::Crypto)
+    endif()
+    add_test(NAME garmin-secret-store COMMAND test-garmin-secret-store)
+endif()
