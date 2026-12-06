@@ -8,6 +8,7 @@
 #include <QUrlQuery>
 #include <QRegularExpression>
 #include <QRandomGenerator>
+#include <QProcessEnvironment>
 #include <QByteArray>
 #include <algorithm>
 
@@ -69,7 +70,16 @@ void GarminConnectAuth::beginLogin(const QString &email, const QString &password
     if (m_busy) { fail("A Garmin authentication request is already running."); return; }
     if (email.trimmed().isEmpty() || password.isEmpty()) { fail("Enter your Garmin Connect email and password."); return; }
     m_email=email.trimmed(); m_password=password; m_busy=true;
-    QNetworkRequest req(QUrl("https://thegarth.s3.amazonaws.com/oauth_consumer.json"));
+    const QString envKey = qEnvironmentVariable("GARMIN_OAUTH_CONSUMER_KEY").trimmed();
+    const QString envSecret = qEnvironmentVariable("GARMIN_OAUTH_CONSUMER_SECRET").trimmed();
+    if (!envKey.isEmpty() && !envSecret.isEmpty()) {
+        m_oauthConsumerKey = envKey;
+        m_oauthConsumerSecret = envSecret;
+        fetchSignInPage();
+        return;
+    }
+    QNetworkRequest req(QUrl(kConsumerUrl));
+    req.setTransferTimeout(10000);
     req.setRawHeader("User-Agent", kUserAgent);
     auto *r=m_network.get(req);
     connect(r,&QNetworkReply::finished,this,[this,r]{
@@ -186,8 +196,22 @@ void GarminConnectAuth::exchangeOAuth2() {
     QNetworkRequest req(url);req.setRawHeader("User-Agent",kUserAgent);
     const QString auth=oauth1Header("POST",url,m_oauth1.value("oauth_token").toString(),m_oauth1.value("oauth_token_secret").toString(),mfa.isEmpty()?QMap<QString,QString>{}:QMap<QString,QString>{{"mfa_token",mfa}});
     if(!auth.isEmpty())req.setRawHeader("Authorization",auth.toUtf8());
-    if(!mfa.isEmpty())req.setHeader(QNetworkRequest::ContentTypeHeader,"application/x-www-form-urlencoded");
-    auto *r=m_network.post(req,form.query(QUrl::FullyEncoded).toUtf8());
+    if(!mfa.isEmpty()) {
+        req.setHeader(QNetworkRequest::ContentTypeHeader,"application/x-www-form-urlencoded");
+        auto *r=m_network.post(req,form.query(QUrl::FullyEncoded).toUtf8());
+        connect(r,&QNetworkReply::finished,this,[this,r]{
+            const QByteArray body=r->readAll(); const int status=r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(); r->deleteLater();
+            if(status==429){fail("Garmin rate limited the token exchange.");return;}
+            if(status==401||status==403){fail("Garmin OAuth1 -> OAuth2 exchange unauthorized. Reconnect your Garmin account.");return;}
+            if(status<200||status>=300){fail(QString("Garmin OAuth1-to-OAuth2 exchange failed (HTTP %1).").arg(status));return;}
+            m_oauth2=QJsonDocument::fromJson(body).object();
+            if(m_oauth2.value("expires_at").isUndefined()&&!m_oauth2.value("expires_in").isUndefined())
+                m_oauth2.insert("expires_at",QDateTime::currentSecsSinceEpoch()+m_oauth2.value("expires_in").toInt());
+            emit tokensUpdated(tokens()); verifySession();
+        });
+        return;
+    }
+    auto *r=m_network.sendCustomRequest(req, "POST");
     connect(r,&QNetworkReply::finished,this,[this,r]{
         const QByteArray body=r->readAll();const int status=r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();r->deleteLater();
         if(status==429){fail("Garmin rate limited the token exchange.");return;}
