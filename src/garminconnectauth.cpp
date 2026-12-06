@@ -30,7 +30,7 @@ QString randomNonce() {
 QString formValue(const QString &v) { return QString::fromLatin1(QUrl::toPercentEncoding(v, QByteArray("-._~"))); }
 }
 
-GarminConnectAuth::GarminConnectAuth(QObject *parent) : QObject(parent), m_network(this) {}
+GarminConnectAuth::GarminConnectAuth(QObject *parent) : QObject(parent), m_network() {}
 
 QString GarminConnectAuth::encodeOAuth(const QString &v) { return formValue(v); }
 
