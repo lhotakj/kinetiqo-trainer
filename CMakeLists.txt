@@ -30,6 +30,7 @@ qt_add_executable(kinetiqo-trainer
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h
     src/garminconnectuploader.cpp src/garminconnectuploader.h
+    src/garminconnectauth.cpp src/garminconnectauth.h
     src/fitimporter.cpp src/fitimporter.h
     src/zwoimporter.cpp src/zwoimporter.h
     src/workoutengine.cpp src/workoutengine.h
