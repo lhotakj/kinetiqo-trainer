@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <QRandomGenerator>
 #include <QByteArray>
+#include <QDebug>
 #include <algorithm>
 
 namespace {
@@ -50,6 +51,66 @@ QString formatHttpFailure(const QString &prefix, int status, const QNetworkReply
         return QStringLiteral("%1: %2").arg(prefix, reply->errorString());
     }
     return QStringLiteral("%1 (HTTP %2).").arg(prefix).arg(status);
+}
+
+QString unescapeHtml(const QString &raw)
+{
+    if (!raw.contains(QLatin1Char('&'))) {
+        return raw;
+    }
+    QString out = raw;
+    out.replace(QStringLiteral("&amp;"), QStringLiteral("&"));
+    out.replace(QStringLiteral("&quot;"), QStringLiteral("\""));
+    out.replace(QStringLiteral("&#39;"), QStringLiteral("'"));
+    out.replace(QStringLiteral("&apos;"), QStringLiteral("'"));
+    out.replace(QStringLiteral("&lt;"), QStringLiteral("<"));
+    out.replace(QStringLiteral("&gt;"), QStringLiteral(">"));
+    return out;
+}
+
+QString htmlAttrValue(const QString &attrs, const QString &attrName)
+{
+    const QRegularExpression re(
+        QStringLiteral(R"re((?:^|\s)%1\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))re")
+            .arg(QRegularExpression::escape(attrName)),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto m = re.match(attrs);
+    if (!m.hasMatch()) return {};
+    if (!m.captured(1).isNull()) return unescapeHtml(m.captured(1));
+    if (!m.captured(2).isNull()) return unescapeHtml(m.captured(2));
+    return unescapeHtml(m.captured(3));
+}
+
+QString extractHtmlTitle(const QString &html)
+{
+    static const QRegularExpression re(
+        QStringLiteral(R"(<title[^>]*>\s*([^<]*?)\s*</title>)"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    const auto m = re.match(html);
+    return m.hasMatch() ? unescapeHtml(m.captured(1)).simplified() : QString();
+}
+
+QString extractHtmlStatusSnippet(const QString &html)
+{
+    static const QRegularExpression alertRe(
+        QStringLiteral(R"(<(?:div|p|span)[^>]*class=["'][^"']*(?:alert|error|status|message|warning)[^"']*["'][^>]*>(.*?)</(?:div|p|span)>)"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    auto it = alertRe.globalMatch(html);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        QString text = m.captured(1);
+        text.remove(QRegularExpression(QStringLiteral("<[^>]+>")));
+        text = unescapeHtml(text).simplified();
+        if (!text.isEmpty() && text.size() <= 200) {
+            return text;
+        }
+    }
+    return {};
+}
+
+QString safeUrlForLog(const QUrl &url)
+{
+    return url.isValid() ? (url.host() + url.path()) : QStringLiteral("<invalid>");
 }
 } // namespace
 
@@ -114,6 +175,7 @@ void GarminConnectAuth::ensureConsumerCredentials(const std::function<void()> &o
         if (onReady) onReady();
         return;
     }
+    qInfo() << "[GarminAuth] Fetching OAuth consumer credentials";
     QNetworkRequest req{QUrl(QString::fromLatin1(kConsumerUrl))};
     req.setTransferTimeout(10000);
     req.setRawHeader("User-Agent", kUserAgent);
@@ -127,6 +189,8 @@ void GarminConnectAuth::ensureConsumerCredentials(const std::function<void()> &o
         const auto doc = QJsonDocument::fromJson(body);
         m_oauthConsumerKey = doc.object().value(QStringLiteral("consumer_key")).toString();
         m_oauthConsumerSecret = doc.object().value(QStringLiteral("consumer_secret")).toString();
+        qInfo() << "[GarminAuth] Consumer credentials response status=" << status
+                << "netErr=" << netErr << "hasKey=" << !m_oauthConsumerKey.isEmpty();
         if (status < 200 || status >= 300 || m_oauthConsumerKey.isEmpty() || m_oauthConsumerSecret.isEmpty()) {
             const QString msg = (status <= 0 && netErr != QNetworkReply::NoError)
                 ? QStringLiteral("Could not retrieve Garmin OAuth consumer credentials: %1").arg(errStr)
@@ -155,72 +219,172 @@ void GarminConnectAuth::beginLogin(const QString &email, const QString &password
     m_password = password;
     m_busy = true;
     m_retryRefreshOnVerify401 = false;
+    qInfo() << "[GarminAuth] Starting SSO login domain=" << m_domain;
     ensureConsumerCredentials([this] { fetchSignInPage(); });
 }
 
 void GarminConnectAuth::fetchSignInPage()
 {
-    const QString sso = QStringLiteral("https://sso.") + m_domain + QStringLiteral("/sso");
-    QUrl url(sso + QStringLiteral("/signin"));
-    QUrlQuery q;
-    const QString embed = sso + QStringLiteral("/embed");
-    q.addQueryItem(QStringLiteral("id"), QStringLiteral("gauth-widget"));
-    q.addQueryItem(QStringLiteral("embedWidget"), QStringLiteral("true"));
-    q.addQueryItem(QStringLiteral("gauthHost"), sso);
-    q.addQueryItem(QStringLiteral("service"), embed);
-    q.addQueryItem(QStringLiteral("source"), embed);
-    q.addQueryItem(QStringLiteral("redirectAfterAccountLoginUrl"), embed);
-    q.addQueryItem(QStringLiteral("redirectAfterAccountCreationUrl"), embed);
-    url.setQuery(q);
+    const QUrl url = buildSsoEmbedUrl(
+        QUrl(QStringLiteral("https://sso.") + m_domain + QStringLiteral("/sso/signin")),
+        m_domain);
+    qInfo() << "[GarminAuth] GET" << safeUrlForLog(url);
     QNetworkRequest req(url);
     req.setTransferTimeout(15000);
     req.setRawHeader("User-Agent", kUserAgent);
     auto *r = m_network.get(req);
     connect(r, &QNetworkReply::finished, this, [this, r] {
         const QByteArray body = r->readAll();
+        const QUrl finalUrl = r->url();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto netErr = r->error();
         r->deleteLater();
+        m_csrf = csrfFromHtml(body);
+        m_referer = finalUrl.toString();
+        qInfo() << "[GarminAuth] Sign-in page status=" << status << "netErr=" << netErr
+                << "final=" << safeUrlForLog(finalUrl)
+                << "bytes=" << body.size() << "csrfLen=" << m_csrf.size()
+                << "title=" << extractHtmlTitle(QString::fromUtf8(body));
         if (status < 200 || status >= 300) {
             fail(formatHttpFailure(QStringLiteral("Garmin sign-in page failed"), status, r));
             return;
         }
-        m_csrf = csrfFromHtml(body);
         postCredentials();
     });
 }
 
+QUrl GarminConnectAuth::buildSsoEmbedUrl(const QUrl &baseUrl, const QString &domain)
+{
+    const QString cleanDomain = sanitizeDomain(domain);
+    const QString sso = QStringLiteral("https://sso.") + cleanDomain + QStringLiteral("/sso");
+    const QString embed = sso + QStringLiteral("/embed");
+    QUrl url(baseUrl);
+    QUrlQuery q(url);
+    const QList<QPair<QString, QString>> params = {
+        {QStringLiteral("id"), QStringLiteral("gauth-widget")},
+        {QStringLiteral("embedWidget"), QStringLiteral("true")},
+        {QStringLiteral("gauthHost"), sso},
+        {QStringLiteral("service"), embed},
+        {QStringLiteral("source"), embed},
+        {QStringLiteral("redirectAfterAccountLoginUrl"), embed},
+        {QStringLiteral("redirectAfterAccountCreationUrl"), embed}
+    };
+    for (const auto &item : params) {
+        if (!q.hasQueryItem(item.first)) {
+            q.addQueryItem(item.first, item.second);
+        }
+    }
+    url.setQuery(q);
+    return url;
+}
+
 QString GarminConnectAuth::csrfFromHtml(const QByteArray &html)
 {
-    QRegularExpression re(R"(name=["']_csrf["']\s+value=["']([^"']*)["'])", QRegularExpression::CaseInsensitiveOption);
-    const auto m = re.match(QString::fromUtf8(html));
-    return m.hasMatch() ? m.captured(1) : QString();
+    const QString text = QString::fromUtf8(html);
+    static const QRegularExpression inputRe(
+        QStringLiteral(R"(<input\b([^>]*)>)"),
+        QRegularExpression::CaseInsensitiveOption);
+    auto it = inputRe.globalMatch(text);
+    while (it.hasNext()) {
+        const QString attrs = it.next().captured(1);
+        if (htmlAttrValue(attrs, QStringLiteral("name")).compare(QStringLiteral("_csrf"), Qt::CaseInsensitive) == 0) {
+            const QString val = htmlAttrValue(attrs, QStringLiteral("value"));
+            if (!val.isEmpty()) return val;
+        }
+    }
+    static const QRegularExpression metaRe(
+        QStringLiteral(R"(<meta\b([^>]*)>)"),
+        QRegularExpression::CaseInsensitiveOption);
+    auto mit = metaRe.globalMatch(text);
+    while (mit.hasNext()) {
+        const QString attrs = mit.next().captured(1);
+        if (htmlAttrValue(attrs, QStringLiteral("name")).compare(QStringLiteral("_csrf"), Qt::CaseInsensitive) == 0) {
+            const QString val = htmlAttrValue(attrs, QStringLiteral("content"));
+            if (!val.isEmpty()) return val;
+        }
+    }
+    return QString();
+}
+
+bool GarminConnectAuth::parseMfaChallenge(const QUrl &baseUrl, const QByteArray &html, const QString &domain,
+                                          QString *outActionUrl, QMap<QString, QString> *outHiddenFields,
+                                          QString *outCsrf)
+{
+    const QString text = QString::fromUtf8(html);
+    const QString cleanDomain = sanitizeDomain(domain);
+    const QString fallbackUrl = QStringLiteral("https://sso.") + cleanDomain + QStringLiteral("/sso/verifyMFA/loginEnterMfaCode");
+
+    static const QRegularExpression formRe(
+        QStringLiteral(R"(<form\b([^>]*)>(.*?)</form>)"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::DotMatchesEverythingOption);
+    QString formAttrs;
+    QString formBody = text;
+    auto fit = formRe.globalMatch(text);
+    while (fit.hasNext()) {
+        const auto m = fit.next();
+        const QString attrs = m.captured(1);
+        const QString body = m.captured(2);
+        const QString action = htmlAttrValue(attrs, QStringLiteral("action"));
+        if (action.contains(QStringLiteral("verifyMFA"), Qt::CaseInsensitive)
+            || body.contains(QStringLiteral("mfa-code"), Qt::CaseInsensitive)) {
+            formAttrs = attrs;
+            formBody = body;
+            break;
+        }
+        if (formAttrs.isEmpty()) {
+            formAttrs = attrs;
+            formBody = body;
+        }
+    }
+
+    QString actionRaw = htmlAttrValue(formAttrs, QStringLiteral("action"));
+    QString resolvedUrl = actionRaw.isEmpty()
+        ? fallbackUrl
+        : baseUrl.resolved(QUrl(actionRaw)).toString();
+    if (outActionUrl) *outActionUrl = resolvedUrl;
+
+    QMap<QString, QString> hidden;
+    static const QRegularExpression inputRe(
+        QStringLiteral(R"(<input\b([^>]*)>)"),
+        QRegularExpression::CaseInsensitiveOption);
+    auto iit = inputRe.globalMatch(formBody);
+    while (iit.hasNext()) {
+        const QString attrs = iit.next().captured(1);
+        const QString type = htmlAttrValue(attrs, QStringLiteral("type"));
+        const QString name = htmlAttrValue(attrs, QStringLiteral("name"));
+        if (name.isEmpty()) continue;
+        if (type.compare(QStringLiteral("hidden"), Qt::CaseInsensitive) == 0
+            || name.compare(QStringLiteral("_csrf"), Qt::CaseInsensitive) == 0) {
+            hidden.insert(name, htmlAttrValue(attrs, QStringLiteral("value")));
+        }
+    }
+    const QString parsedCsrf = hidden.value(QStringLiteral("_csrf"), csrfFromHtml(html));
+    if (!parsedCsrf.isEmpty()) {
+        hidden.insert(QStringLiteral("_csrf"), parsedCsrf);
+    }
+    if (outHiddenFields) *outHiddenFields = hidden;
+    if (outCsrf && !parsedCsrf.isEmpty()) *outCsrf = parsedCsrf;
+    return !resolvedUrl.isEmpty();
 }
 
 void GarminConnectAuth::postCredentials()
 {
-    const QString sso = QStringLiteral("https://sso.") + m_domain + QStringLiteral("/sso");
-    QUrl url(sso + QStringLiteral("/signin"));
-    QUrlQuery q;
-    const QString embed = sso + QStringLiteral("/embed");
-    q.addQueryItem(QStringLiteral("id"), QStringLiteral("gauth-widget"));
-    q.addQueryItem(QStringLiteral("embedWidget"), QStringLiteral("true"));
-    q.addQueryItem(QStringLiteral("gauthHost"), sso);
-    q.addQueryItem(QStringLiteral("service"), embed);
-    q.addQueryItem(QStringLiteral("source"), embed);
-    q.addQueryItem(QStringLiteral("redirectAfterAccountLoginUrl"), embed);
-    q.addQueryItem(QStringLiteral("redirectAfterAccountCreationUrl"), embed);
-    url.setQuery(q);
+    const QUrl url = buildSsoEmbedUrl(
+        QUrl(QStringLiteral("https://sso.") + m_domain + QStringLiteral("/sso/signin")),
+        m_domain);
     QUrlQuery form;
     form.addQueryItem(QStringLiteral("username"), m_email);
     form.addQueryItem(QStringLiteral("password"), m_password);
     form.addQueryItem(QStringLiteral("embed"), QStringLiteral("true"));
     form.addQueryItem(QStringLiteral("_csrf"), m_csrf);
+    const QString referer = m_referer.isEmpty() ? url.toString() : m_referer;
+    qInfo() << "[GarminAuth] POST" << safeUrlForLog(url) << "csrfPresent=" << !m_csrf.isEmpty();
     QNetworkRequest req(url);
     req.setTransferTimeout(15000);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
     req.setRawHeader("User-Agent", kUserAgent);
     req.setRawHeader("Origin", (QStringLiteral("https://sso.") + m_domain).toUtf8());
-    req.setRawHeader("Referer", url.toString().toUtf8());
+    req.setRawHeader("Referer", referer.toUtf8());
     auto *r = m_network.post(req, form.query(QUrl::FullyEncoded).toUtf8());
     connect(r, &QNetworkReply::finished, this, [this, r] {
         const QByteArray body = r->readAll();
@@ -230,6 +394,10 @@ void GarminConnectAuth::postCredentials()
         const QString errStr = r->errorString();
         r->deleteLater();
         m_password.clear();
+        const QString html = QString::fromUtf8(body);
+        const QString title = extractHtmlTitle(html);
+        qInfo() << "[GarminAuth] Sign-in POST status=" << status << "netErr=" << netErr
+                << "final=" << safeUrlForLog(finalUrl) << "bytes=" << body.size() << "title=" << title;
         if (status == 429) {
             fail(QStringLiteral("Garmin login rate limited. Try again later or import an existing token."));
             return;
@@ -242,27 +410,32 @@ void GarminConnectAuth::postCredentials()
             }
             return;
         }
-        const QString html = QString::fromUtf8(body);
         if (html.contains(QStringLiteral("<title>MFA"), Qt::CaseInsensitive)
-            || html.contains(QStringLiteral("verifyMFA"), Qt::CaseInsensitive)) {
-            m_csrf = csrfFromHtml(body);
-            QRegularExpression action(R"(action=["']([^"']*verifyMFA[^"']*))", QRegularExpression::CaseInsensitiveOption);
-            const auto m = action.match(html);
-            m_mfaUrl = m.hasMatch()
-                ? QUrl(finalUrl).resolved(QUrl(m.captured(1))).toString()
-                : QStringLiteral("https://sso.") + m_domain + QStringLiteral("/sso/verifyMFA/loginEnterMfaCode");
+            || html.contains(QStringLiteral("verifyMFA"), Qt::CaseInsensitive)
+            || html.contains(QStringLiteral("mfa-code"), Qt::CaseInsensitive)) {
+            parseMfaChallenge(finalUrl, body, m_domain, &m_mfaUrl, &m_mfaHiddenFields, &m_csrf);
             m_referer = finalUrl.toString();
+            qInfo() << "[GarminAuth] MFA required action=" << safeUrlForLog(QUrl(m_mfaUrl))
+                    << "csrfLen=" << m_csrf.size()
+                    << "hiddenKeys=" << m_mfaHiddenFields.keys();
             m_busy = false;
             emit mfaRequired();
             return;
         }
         const QString ticket = extractTicket(finalUrl, body);
+        qInfo() << "[GarminAuth] Direct sign-in ticketFound=" << !ticket.isEmpty();
         if (ticket.isEmpty()) {
+            const QString snippet = extractHtmlStatusSnippet(html);
+            if (!snippet.isEmpty()) {
+                qWarning() << "[GarminAuth] Sign-in page message:" << snippet;
+            }
             if (html.contains(QStringLiteral("captcha"), Qt::CaseInsensitive)
                 || html.contains(QStringLiteral("cloudflare"), Qt::CaseInsensitive)) {
                 fail(QStringLiteral("Garmin SSO requested anti-bot verification. Import an OAuth token instead or try again later."));
             } else if (html.contains(QStringLiteral("locked"), Qt::CaseInsensitive)) {
                 fail(QStringLiteral("Garmin account appears locked or requires web verification on connect.garmin.com."));
+            } else if (!snippet.isEmpty()) {
+                fail(QStringLiteral("Garmin SSO rejected sign-in: %1").arg(snippet));
             } else {
                 fail(QStringLiteral("Garmin SSO did not return a service ticket. Check credentials or account status."));
             }
@@ -283,23 +456,28 @@ void GarminConnectAuth::submitMfa(const QString &code)
         return;
     }
     m_busy = true;
-    QUrl url(m_mfaUrl);
-    QUrlQuery q(url);
-    const QString sso = QStringLiteral("https://sso.") + m_domain + QStringLiteral("/sso");
-    const QString embed = sso + QStringLiteral("/embed");
-    q.addQueryItem(QStringLiteral("id"), QStringLiteral("gauth-widget"));
-    q.addQueryItem(QStringLiteral("embedWidget"), QStringLiteral("true"));
-    q.addQueryItem(QStringLiteral("gauthHost"), sso);
-    q.addQueryItem(QStringLiteral("service"), embed);
-    q.addQueryItem(QStringLiteral("source"), embed);
-    q.addQueryItem(QStringLiteral("redirectAfterAccountLoginUrl"), embed);
-    q.addQueryItem(QStringLiteral("redirectAfterAccountCreationUrl"), embed);
-    url.setQuery(q);
+    const QUrl url = buildSsoEmbedUrl(QUrl(m_mfaUrl), m_domain);
+    QMap<QString, QString> fields = m_mfaHiddenFields;
+    if (!fields.contains(QStringLiteral("embed"))) {
+        fields.insert(QStringLiteral("embed"), QStringLiteral("true"));
+    }
+    if (!fields.contains(QStringLiteral("fromPage"))) {
+        fields.insert(QStringLiteral("fromPage"), QStringLiteral("setupEnterMfaCode"));
+    }
+    if (!m_csrf.isEmpty() && fields.value(QStringLiteral("_csrf")).isEmpty()) {
+        fields.insert(QStringLiteral("_csrf"), m_csrf);
+    }
+    fields.insert(QStringLiteral("mfa-code"), code.trimmed());
+
     QUrlQuery form;
-    form.addQueryItem(QStringLiteral("mfa-code"), code.trimmed());
-    form.addQueryItem(QStringLiteral("embed"), QStringLiteral("true"));
-    form.addQueryItem(QStringLiteral("_csrf"), m_csrf);
-    form.addQueryItem(QStringLiteral("fromPage"), QStringLiteral("setupEnterMfaCode"));
+    for (auto it = fields.cbegin(); it != fields.cend(); ++it) {
+        form.addQueryItem(it.key(), it.value());
+    }
+    qInfo() << "[GarminAuth] POST MFA" << safeUrlForLog(url)
+            << "queryKeys=" << QUrlQuery(url).queryItems().size()
+            << "formKeys=" << fields.keys()
+            << "csrfPresent=" << !fields.value(QStringLiteral("_csrf")).isEmpty();
+
     QNetworkRequest req(url);
     req.setTransferTimeout(15000);
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
@@ -314,21 +492,55 @@ void GarminConnectAuth::submitMfa(const QString &code)
         const auto netErr = r->error();
         const QString errStr = r->errorString();
         r->deleteLater();
+        const QString html = QString::fromUtf8(body);
+        const QString title = extractHtmlTitle(html);
+        qInfo() << "[GarminAuth] MFA POST response status=" << status << "netErr=" << netErr
+                << "final=" << safeUrlForLog(finalUrl) << "bytes=" << body.size() << "title=" << title;
         if (status == 429) {
+            m_mfaUrl.clear();
+            m_mfaHiddenFields.clear();
             fail(QStringLiteral("Garmin MFA rate limited. Try again later."));
             return;
         }
         if (status < 200 || status >= 400) {
+            const QString snippet = extractHtmlStatusSnippet(html);
+            if (!snippet.isEmpty()) {
+                qWarning() << "[GarminAuth] MFA HTTP error snippet:" << snippet;
+            }
             if (status <= 0 && netErr != QNetworkReply::NoError) {
                 fail(QStringLiteral("Garmin MFA network error: %1").arg(errStr));
+            } else if (!snippet.isEmpty()) {
+                fail(QStringLiteral("Garmin MFA verification failed (HTTP %1): %2").arg(status).arg(snippet));
             } else {
                 fail(QStringLiteral("Garmin MFA verification failed (HTTP %1).").arg(status));
             }
             return;
         }
         const QString ticket = extractTicket(finalUrl, body);
+        qInfo() << "[GarminAuth] MFA ticketFound=" << !ticket.isEmpty();
         if (ticket.isEmpty()) {
-            fail(QStringLiteral("Garmin MFA verification did not return a service ticket. Check the MFA code."));
+            const QString snippet = extractHtmlStatusSnippet(html);
+            if (!snippet.isEmpty()) {
+                qWarning() << "[GarminAuth] MFA page message:" << snippet;
+            }
+            if (html.contains(QStringLiteral("verifyMFA"), Qt::CaseInsensitive)
+                || html.contains(QStringLiteral("mfa-code"), Qt::CaseInsensitive)) {
+                parseMfaChallenge(finalUrl, body, m_domain, &m_mfaUrl, &m_mfaHiddenFields, &m_csrf);
+                m_referer = finalUrl.toString();
+            } else {
+                m_mfaUrl.clear();
+                m_mfaHiddenFields.clear();
+            }
+            if (html.contains(QStringLiteral("captcha"), Qt::CaseInsensitive)
+                || html.contains(QStringLiteral("cloudflare"), Qt::CaseInsensitive)) {
+                fail(QStringLiteral("Garmin SSO requested anti-bot verification after MFA. Import an OAuth token instead or try again later."));
+            } else if (html.contains(QStringLiteral("locked"), Qt::CaseInsensitive)) {
+                fail(QStringLiteral("Garmin account appears locked or requires web verification on connect.garmin.com."));
+            } else if (!snippet.isEmpty()) {
+                fail(QStringLiteral("Garmin MFA rejected: %1").arg(snippet));
+            } else {
+                fail(QStringLiteral("Garmin MFA verification did not return a service ticket. Check the MFA code."));
+            }
             return;
         }
         completeTicket(ticket);
@@ -377,6 +589,8 @@ void GarminConnectAuth::completeTicket(const QString &ticket)
         const auto netErr = r->error();
         const QString errStr = r->errorString();
         r->deleteLater();
+        qInfo() << "[GarminAuth] preauthorized status=" << status << "netErr=" << netErr
+                << "ct=" << ct << "bytes=" << body.size();
         if (status < 200 || status >= 300) {
             if (status <= 0 && netErr != QNetworkReply::NoError) {
                 fail(QStringLiteral("Garmin service-ticket exchange network error: %1").arg(errStr));
@@ -389,11 +603,13 @@ void GarminConnectAuth::completeTicket(const QString &ticket)
             m_oauth1 = QJsonDocument::fromJson(body).object();
         } else {
             const QUrlQuery parsed(QString::fromUtf8(body));
-            m_oauth1 = {
-                {QStringLiteral("oauth_token"), parsed.queryItemValue(QStringLiteral("oauth_token"))},
-                {QStringLiteral("oauth_token_secret"), parsed.queryItemValue(QStringLiteral("oauth_token_secret"))}
-            };
+            QJsonObject obj;
+            for (const auto &item : parsed.queryItems(QUrl::FullyDecoded)) {
+                obj.insert(item.first, item.second);
+            }
+            m_oauth1 = obj;
         }
+        qInfo() << "[GarminAuth] OAuth1 keys=" << m_oauth1.keys();
         if (m_oauth1.value(QStringLiteral("oauth_token")).toString().isEmpty()
             || m_oauth1.value(QStringLiteral("oauth_token_secret")).toString().isEmpty()) {
             fail(QStringLiteral("Garmin did not return OAuth1 credentials."));
@@ -435,6 +651,9 @@ void GarminConnectAuth::exchangeOAuth2()
             const auto netErr = r->error();
             const QString errStr = r->errorString();
             r->deleteLater();
+            qInfo() << "[GarminAuth] OAuth2 exchange status=" << status << "netErr=" << netErr
+                    << "usedMfa=" << !m_oauth1.value(QStringLiteral("mfa_token")).toString().isEmpty()
+                    << "bytes=" << body.size();
             if (status == 429) {
                 fail(QStringLiteral("Garmin rate limited the token exchange."));
                 return;
@@ -480,6 +699,7 @@ void GarminConnectAuth::verifySession()
         const auto netErr = r->error();
         const QString errStr = r->errorString();
         r->deleteLater();
+        qInfo() << "[GarminAuth] verifySession status=" << status << "netErr=" << netErr << "bytes=" << body.size();
         if ((status == 401 || status == 403) && m_retryRefreshOnVerify401 && hasRefreshCredentials()) {
             m_retryRefreshOnVerify401 = false;
             m_verifyAfterExchange = true;
@@ -504,6 +724,8 @@ void GarminConnectAuth::verifySession()
         m_userId = o.value(QStringLiteral("profileId")).toVariant().toString();
         m_busy = false;
         m_mfaUrl.clear();
+        m_mfaHiddenFields.clear();
+        qInfo() << "[GarminAuth] Authenticated profileIdPresent=" << !m_userId.isEmpty();
         emit tokensUpdated(tokens());
         emit authenticated(m_displayName, m_userId);
     });
@@ -660,6 +882,7 @@ void GarminConnectAuth::clearSession()
     m_password.clear();
     m_csrf.clear();
     m_mfaUrl.clear();
+    m_mfaHiddenFields.clear();
     m_referer.clear();
     m_displayName.clear();
     m_userId.clear();
@@ -732,6 +955,7 @@ void GarminConnectAuth::refresh()
 
 void GarminConnectAuth::fail(const QString &message)
 {
+    qWarning() << "[GarminAuth] Authentication failed:" << message;
     m_busy = false;
     m_password.clear();
     m_retryRefreshOnVerify401 = false;

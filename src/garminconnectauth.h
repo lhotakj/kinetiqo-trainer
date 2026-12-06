@@ -40,6 +40,11 @@ public:
     bool hasPendingMfa() const;
 
     static bool parseTokenInput(const QString &rawTokenText, QJsonObject *outBundle, QString *error = nullptr);
+    static QString csrfFromHtml(const QByteArray &html);
+    static QUrl buildSsoEmbedUrl(const QUrl &baseUrl, const QString &domain);
+    static bool parseMfaChallenge(const QUrl &baseUrl, const QByteArray &html, const QString &domain,
+                                  QString *outActionUrl, QMap<QString, QString> *outHiddenFields,
+                                  QString *outCsrf = nullptr);
 
 signals:
     void mfaRequired();
@@ -59,13 +64,13 @@ private:
                          const QString &token = {}, const QString &tokenSecret = {},
                          const QMap<QString, QString> &extra = {}) const;
     static QString extractTicket(const QUrl &url, const QByteArray &body);
-    static QString csrfFromHtml(const QByteArray &html);
     static QString encodeOAuth(const QString &value);
     static QString sanitizeDomain(const QString &domain);
 
     QNetworkAccessManager m_network;
     QString m_domain = QStringLiteral("garmin.com");
     QString m_email, m_password, m_csrf, m_mfaUrl, m_referer;
+    QMap<QString, QString> m_mfaHiddenFields;
     QString m_displayName, m_userId;
     QString m_oauthConsumerKey, m_oauthConsumerSecret;
     QJsonObject m_oauth1, m_oauth2;

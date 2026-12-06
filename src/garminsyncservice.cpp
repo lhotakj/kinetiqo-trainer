@@ -40,7 +40,9 @@ GarminSyncService::GarminSyncService(WorkoutRepository &repository, QObject *par
     connect(&m_auth, &GarminConnectAuth::authenticationFailed, this, [this](const QString &message) {
         const bool wasWaitingForUpload = m_waitingForRefreshToUpload;
         m_waitingForRefreshToUpload = false;
-        const AuthState nextState = m_auth.hasAnyToken() ? AuthState::ReauthRequired : AuthState::Error;
+        const AuthState nextState = m_auth.hasPendingMfa()
+            ? AuthState::MfaRequired
+            : (m_auth.hasAnyToken() ? AuthState::ReauthRequired : AuthState::Error);
         setAuthState(nextState, message, true);
         if (wasWaitingForUpload && m_activeUploadId > 0) {
             const qint64 failedId = m_activeUploadId;
@@ -256,6 +258,11 @@ void GarminSyncService::setAuthState(AuthState state, const QString &statusMsg, 
     if (!statusMsg.isEmpty()) {
         m_statusText = statusMsg;
     }
+    if (isError) {
+        qWarning() << "[Garmin] State=" << static_cast<int>(state) << "error=" << statusMsg;
+    } else if (!statusMsg.isEmpty()) {
+        qInfo() << "[Garmin] State=" << static_cast<int>(state) << "status=" << statusMsg;
+    }
     emit authStateChanged();
     if (!statusMsg.isEmpty()) {
         emit statusMessageChanged(statusMsg, isError);
@@ -313,7 +320,8 @@ void GarminSyncService::dispatchUpload(qint64 activityId)
         return;
     }
 
-    m_uploader.uploadFit(activityId, fitPayload, m_auth.accessToken(), uploadPrivate(), m_auth.domain());
+    m_uploader.uploadFit(activityId, fitPayload, m_auth.accessToken(), uploadPrivate(),
+                         m_auth.domain(), activity.startedAtSec);
 }
 
 void GarminSyncService::failQueuedUpload(qint64 activityId, const QString &message)

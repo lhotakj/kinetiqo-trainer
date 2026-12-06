@@ -10,6 +10,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QTimeZone>
+#include <QUrlQuery>
 
 #define CHECK(cond, msg)                                                                           \
     do {                                                                                           \
@@ -131,6 +133,16 @@ int main(int argc, char **argv)
         const QByteArray garminErr = R"({"detailedImportResult":{"failures":[{"messages":[{"content":"Duplicate Activity"}]}]}})";
         CHECK(GarminConnectUploader::importFailureMessage(garminErr) == QStringLiteral("Duplicate Activity"),
               "import failure message parsed");
+
+        const QByteArray searchJson = R"([
+            {"activityId": 111111, "startTimeGMT": "2026-12-06 18:00:00"},
+            {"activityId": 222222, "startTimeGMT": "2026-12-06 20:24:10"}
+        ])";
+        const qint64 expectedStart = QDateTime(QDate(2026, 12, 6), QTime(20, 24, 0), QTimeZone::utc()).toSecsSinceEpoch();
+        CHECK(GarminConnectUploader::findMatchingActivityId(searchJson, expectedStart) == QStringLiteral("222222"),
+              "findMatchingActivityId matches async uploaded activity within tolerance");
+        CHECK(GarminConnectUploader::findMatchingActivityId(searchJson, expectedStart + 600).isEmpty(),
+              "findMatchingActivityId rejects distant activities");
     }
 
     // 4. Repository preferences, encrypted secrets & upload states
@@ -230,6 +242,49 @@ int main(int argc, char **argv)
             CHECK(!sync.isConnected() && !sync.hasCredentials(), "disconnect clears credentials and state");
         }
         if (!dbPath.isEmpty()) QFile::remove(dbPath);
+    }
+
+    // 6. Garmin SSO HTML CSRF & MFA form parsing + embed URL merging
+    {
+        const QByteArray reorderedCsrfHtml = R"(
+            <form id="login-form" method="post">
+              <input value="tok-abc-123" id="csrf" name="_csrf" type="hidden" />
+            </form>
+        )";
+        CHECK(GarminConnectAuth::csrfFromHtml(reorderedCsrfHtml) == QStringLiteral("tok-abc-123"),
+              "csrfFromHtml handles reordered attributes");
+
+        const QByteArray mfaHtml = R"(
+            <html><head><title>MFA Verification</title></head><body>
+            <form action="/sso/verifyMFA/loginEnterMfaCode?id=gauth-widget&amp;embedWidget=true" method="post">
+              <input type="hidden" name="embed" value="true" />
+              <input type="hidden" value="emailEnterMfaCode" name="fromPage" />
+              <input id="csrf" type="hidden" name="_csrf" value="mfa-csrf-999" />
+              <input type="text" name="mfa-code" />
+            </form>
+            </body></html>
+        )";
+        QString actionUrl;
+        QMap<QString, QString> hidden;
+        QString csrf;
+        CHECK(GarminConnectAuth::parseMfaChallenge(
+                  QUrl(QStringLiteral("https://sso.garmin.com/sso/signin")),
+                  mfaHtml, QStringLiteral("garmin.com"), &actionUrl, &hidden, &csrf),
+              "parseMfaChallenge parses form");
+        CHECK(csrf == QStringLiteral("mfa-csrf-999"), "parseMfaChallenge extracts MFA csrf");
+        CHECK(hidden.value(QStringLiteral("fromPage")) == QStringLiteral("emailEnterMfaCode"),
+              "parseMfaChallenge preserves hidden fromPage");
+        CHECK(actionUrl == QStringLiteral("https://sso.garmin.com/sso/verifyMFA/loginEnterMfaCode?id=gauth-widget&embedWidget=true"),
+              "parseMfaChallenge unescapes &amp; in action URL");
+
+        const QUrl mergedUrl = GarminConnectAuth::buildSsoEmbedUrl(QUrl(actionUrl), QStringLiteral("garmin.com"));
+        const QUrlQuery mergedQuery(mergedUrl);
+        CHECK(mergedQuery.allQueryItemValues(QStringLiteral("id")).size() == 1,
+              "buildSsoEmbedUrl does not duplicate existing id query item");
+        CHECK(mergedQuery.allQueryItemValues(QStringLiteral("embedWidget")).size() == 1,
+              "buildSsoEmbedUrl does not duplicate existing embedWidget query item");
+        CHECK(mergedQuery.hasQueryItem(QStringLiteral("gauthHost")),
+              "buildSsoEmbedUrl fills missing SSO query items");
     }
 
     qInfo() << "Garmin integration tests passed";
