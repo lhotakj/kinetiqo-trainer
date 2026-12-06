@@ -88,6 +88,8 @@ jobs:
         run: docker run --rm --platform linux/amd64 -e KINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}" -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
         run: docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake --build build --parallel 2
+      - name: Run Garmin encryption tests
+        run: docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" ctest --test-dir build --output-on-failure
       - name: Smoke test ANT+ bridge without USB hardware
         run: ./build/antplus-bridge --self-test
       - name: Smoke test Qt application startup
@@ -173,6 +175,8 @@ jobs:
         run: docker run --rm --platform linux/arm64 -e KINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}" -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
         run: docker run --rm --platform linux/arm64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake --build build-arm64 --parallel 2
+      - name: Run Garmin encryption tests
+        run: docker run --rm --platform linux/arm64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" ctest --test-dir build-arm64 --output-on-failure
       - name: Smoke test Qt application startup
         run: |
           docker run --rm --platform linux/arm64 -e QT_QPA_PLATFORM=offscreen -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" bash -lc '
@@ -261,6 +265,8 @@ jobs:
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR" -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
         run: cmake --build build --config Release --parallel
+      - name: Run Garmin encryption tests
+        run: ctest --test-dir build -C Release --output-on-failure
       - name: Package and verify Windows GUI
         shell: pwsh
         run: |
