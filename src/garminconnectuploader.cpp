@@ -15,6 +15,23 @@ const QByteArray kGarminMobileUserAgent("GCM-iOS-5.7.2.1");
 }
 GarminConnectUploader::GarminConnectUploader(QObject *parent)
     : QObject(parent), m_network() {}
+static quint16 fitCrc(const QByteArray &data, qsizetype length) {
+    static constexpr quint16 table[16] = {
+        0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401,
+        0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400
+    };
+    quint16 crc = 0;
+    for (qsizetype i = 0; i < length; ++i) {
+        const auto byte = static_cast<unsigned char>(data.at(i));
+        quint16 tmp = table[crc & 0x0F];
+        crc = static_cast<quint16>((crc >> 4) & 0x0FFF);
+        crc = static_cast<quint16>(crc ^ tmp ^ table[byte & 0x0F]);
+        tmp = table[crc & 0x0F];
+        crc = static_cast<quint16>((crc >> 4) & 0x0FFF);
+        crc = static_cast<quint16>(crc ^ tmp ^ table[(byte >> 4) & 0x0F]);
+    }
+    return crc;
+}
 bool GarminConnectUploader::looksLikeFitFile(const QByteArray &payload) {
     if (payload.size() < 14) return false;
     const auto headerSize = static_cast<unsigned char>(payload.at(0));
@@ -24,8 +41,16 @@ bool GarminConnectUploader::looksLikeFitFile(const QByteArray &payload) {
         | (static_cast<quint32>(static_cast<unsigned char>(payload.at(5))) << 8)
         | (static_cast<quint32>(static_cast<unsigned char>(payload.at(6))) << 16)
         | (static_cast<quint32>(static_cast<unsigned char>(payload.at(7))) << 24);
-    return static_cast<quint64>(headerSize) + dataSize + 2u <= static_cast<quint64>(payload.size());
+    const quint64 expectedSize = static_cast<quint64>(headerSize) + dataSize + 2u;
+    if (expectedSize != static_cast<quint64>(payload.size())) return false;
+    const quint16 headerCrc = static_cast<unsigned char>(payload.at(headerSize - 2))
+        | (static_cast<quint16>(static_cast<unsigned char>(payload.at(headerSize - 1))) << 8);
+    const quint16 fileCrc = static_cast<unsigned char>(payload.at(payload.size() - 2))
+        | (static_cast<quint16>(static_cast<unsigned char>(payload.at(payload.size() - 1))) << 8);
+    return headerCrc == fitCrc(payload, headerSize - 2)
+        && fileCrc == fitCrc(payload, payload.size() - 2);
 }
+
 QString GarminConnectUploader::importFailureMessage(const QByteArray &body) {
     const QJsonDocument doc = QJsonDocument::fromJson(body);
     if (!doc.isObject()) return QString::fromUtf8(body.left(500)).trimmed();
