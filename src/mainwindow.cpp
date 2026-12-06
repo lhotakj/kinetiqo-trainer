@@ -37,6 +37,7 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QStyle>
+#include <QStyleOptionSpinBox>
 #include <QFont>
 #include <QApplication>
 #include <QGraphicsDropShadowEffect>
@@ -799,91 +800,6 @@ void MainWindow::confirmQuit()
     if (dialog.result()==QDialog::Accepted) QApplication::quit();
 }
 
-void MainWindow::openProfile()
-{
-    QSettings settings;
-    QDialog dialog(this);
-    dialog.setWindowTitle("User profile");
-    dialog.setMinimumWidth(760);
-    dialog.setStyleSheet("QDialog{background:#080a0f;color:#f3f6fc;} QLabel{color:#eaf0fa;} QLineEdit,QSpinBox{background:#151b25;color:#fff;border:1px solid #39485c;border-radius:10px;padding:10px;font-size:15px;min-height:24px;} QTableWidget{background:#111720;color:#f3f6fc;gridline-color:#283342;border:1px solid #344255;border-radius:12px;} QHeaderView::section{background:#202a37;color:#d9e4f2;padding:10px;border:0;font-weight:700;} QPushButton{background:#202a37;color:#f3f6fc;border:1px solid #39485c;border-radius:10px;padding:12px 20px;font-weight:700;} QPushButton#saveButton{background:#245d4a;border-color:#42c98a;}");
-    auto *layout = new QVBoxLayout(&dialog);
-    layout->setContentsMargins(32,28,32,28);
-    layout->setSpacing(18);
-    auto *title = new QLabel("USER PROFILE", &dialog);
-    title->setStyleSheet("font-size:25px;font-weight:800;letter-spacing:2px;color:#65d8ff;");
-    layout->addWidget(title);
-    auto *form = new QFormLayout();
-    form->setHorizontalSpacing(22);
-    form->setVerticalSpacing(12);
-    auto *name = new QLineEdit(settings.value("profile/name").toString(),&dialog);
-    auto *ftp = new QSpinBox(&dialog); ftp->setRange(50,1000); ftp->setValue(m_repository.ftp()); ftp->setSuffix(" W");
-    auto *height = new QSpinBox(&dialog); height->setRange(100,230); height->setValue(settings.value("profile/heightCm",182).toInt()); height->setSuffix(" cm");
-    auto *weight = new QSpinBox(&dialog); weight->setRange(30,250); weight->setValue(settings.value("profile/weightKg",82).toInt()); weight->setSuffix(" kg");
-    auto *maxHr = new QSpinBox(&dialog); maxHr->setRange(100,240); maxHr->setValue(settings.value("profile/maxHeartRate",188).toInt()); maxHr->setSuffix(" bpm");
-    form->addRow("Name",name); form->addRow("FTP",ftp); form->addRow("Height",height); form->addRow("Weight",weight); form->addRow("Maximum HR",maxHr);
-    layout->addLayout(form);
-    auto *zoneTitle = new QLabel("HEART RATE ZONES",&dialog);
-    zoneTitle->setStyleSheet("font-size:19px;font-weight:800;color:#65d8ff;padding-top:8px;");
-    layout->addWidget(zoneTitle);
-    auto *zones = new QTableWidget(6,3,&dialog);
-    zones->setHorizontalHeaderLabels({"Boundary","% of max HR","Calculated BPM"});
-    zones->verticalHeader()->hide();
-    zones->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
-    zones->setMinimumHeight(300);
-    zones->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    const QStringList labels={"Zone 1 start","Zone 2 start","Zone 3 start","Zone 4 start","Zone 5 start","Maximum HR"};
-    const QList<int> defaults{57,60,70,80,90,100};
-    const QVariantList saved=settings.value("profile/hrZonePercentages").toList();
-    QList<QSpinBox*> percentages;
-    auto recalculate=[&] {
-        for(int row=0;row<6;++row) {
-            const int percent=percentages.at(row)->value();
-            auto *value=new QTableWidgetItem(QString::number(qRound(maxHr->value()*percent/100.0))+" bpm");
-            value->setTextAlignment(Qt::AlignCenter);
-            value->setForeground(QColor("#65d8ff"));
-            zones->setItem(row,2,value);
-        }
-    };
-    for(int row=0;row<6;++row) {
-        auto *label=new QTableWidgetItem(labels.at(row)); label->setFlags(label->flags() & ~Qt::ItemIsEditable); zones->setItem(row,0,label);
-        auto *percent=new QSpinBox(zones); percent->setRange(1,100); percent->setSuffix(" %");
-        percent->setValue(row<saved.size()?saved.at(row).toInt():defaults.at(row));
-        zones->setCellWidget(row,1,percent); percentages.append(percent);
-        connect(percent,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&]{recalculate();});
-    }
-    connect(maxHr,qOverload<int>(&QSpinBox::valueChanged),&dialog,[&]{recalculate();});
-    recalculate();
-    layout->addWidget(zones);
-    auto *note=new QLabel("Zone boundaries follow the editable percentages. BPM values update immediately when maximum HR or a percentage changes.",&dialog);
-    note->setWordWrap(true); note->setStyleSheet("color:#92a2b7;font-size:13px;");
-    layout->addWidget(note);
-    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Save|QDialogButtonBox::Cancel,&dialog);
-    buttons->button(QDialogButtonBox::Save)->setObjectName("saveButton");
-    layout->addWidget(buttons);
-    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
-    connect(buttons,&QDialogButtonBox::accepted,&dialog,[&]{
-        bool valid=percentages.last()->value()==100;
-        for(int i=1;i<6;++i) valid=valid && percentages.at(i)->value()>percentages.at(i-1)->value();
-        if(!valid) {
-            QMessageBox::warning(&dialog,"Invalid HR zones","Percentages must increase from Zone 1 to 100% maximum HR.");
-            return;
-        }
-        QString error;
-        if(!m_repository.setFtp(ftp->value(),&error)) {
-            QMessageBox::critical(&dialog,"Could not save FTP",error); return;
-        }
-        settings.setValue("profile/name",name->text().trimmed());
-        settings.setValue("profile/heightCm",height->value());
-        settings.setValue("profile/weightKg",weight->value());
-        settings.setValue("profile/maxHeartRate",maxHr->value());
-        QVariantList values; for(auto *percent:percentages) values.append(percent->value());
-        settings.setValue("profile/hrZonePercentages",values);
-        if(m_executionFtpLabel) m_executionFtpLabel->setText(QString("Your FTP   %1 W").arg(m_repository.ftp()));
-        dialog.accept();
-    });
-    dialog.exec();
-}
-
 struct FullscreenMetrics {
     QRect screenGeom;
     int screenH = 1080;
@@ -956,89 +872,481 @@ static void applyProtocolButtonState(QPushButton *btn, const QString &iconPath, 
     }
 }
 
-struct FullscreenChrome {
-    QWidget *middleZone = nullptr;
-    QVBoxLayout *middleLayout = nullptr;
-    QWidget *bottomZone = nullptr;
-    QHBoxLayout *bottomBar = nullptr;
+class FullscreenAmbientPage final : public AmbientDialog {
+public:
+    FullscreenAmbientPage(QWidget *parent,
+                          const QString &headerIconPath,
+                          const QString &titleText,
+                          const std::function<void()> &onBack = {})
+        : AmbientDialog(parent), m_metrics(computeFullscreenMetrics(parent))
+    {
+        setWindowTitle(titleText);
+        setModal(true);
+        setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+        setGeometry(m_metrics.screenGeom);
+        setStyleSheet(
+            "QScrollArea{background:transparent;border:0;}"
+            "QScrollArea > QWidget > QWidget{background:transparent;}"
+            "QScrollBar:vertical{width:8px;background:rgba(255,255,255,15);border-radius:4px;}"
+            "QScrollBar::handle:vertical{background:rgba(255,255,255,75);border-radius:4px;min-height:28px;}"
+            "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");
+
+        auto *pbox = new QVBoxLayout(this);
+        pbox->setContentsMargins(0, 0, 0, 0);
+        pbox->setSpacing(0);
+
+        // Top 20% safe zone: 7% header on the left, 7% back icon on the right.
+        auto *topZone = new QWidget(this);
+        topZone->setFixedHeight(m_metrics.topSafeHeight);
+        topZone->setAttribute(Qt::WA_TranslucentBackground);
+        topZone->setStyleSheet("background:transparent;");
+        auto *topZoneLayout = new QVBoxLayout(topZone);
+        topZoneLayout->setContentsMargins(42, 24, 42, 0);
+        topZoneLayout->setSpacing(0);
+
+        auto *topBar = new QHBoxLayout();
+        topBar->setSpacing(18);
+        auto *roleIcon = new QLabel(topZone);
+        roleIcon->setFixedSize(m_metrics.headerFontPx, m_metrics.headerFontPx);
+        roleIcon->setAlignment(Qt::AlignCenter);
+        roleIcon->setStyleSheet("background:transparent;");
+        roleIcon->setPixmap(tintedIconPixmap(headerIconPath, QSize(m_metrics.headerFontPx, m_metrics.headerFontPx)));
+        auto *title = new QLabel(titleText, topZone);
+        title->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;").arg(m_metrics.headerFontPx));
+        topBar->addWidget(roleIcon);
+        topBar->addWidget(title);
+        topBar->addStretch(1);
+
+        auto *leaveBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), m_metrics.buttonIconSize, QStringLiteral("Back"), topZone);
+        if (onBack) {
+            QObject::connect(leaveBtn, &QPushButton::clicked, this, onBack);
+        } else {
+            QObject::connect(leaveBtn, &QPushButton::clicked, this, &QDialog::reject);
+        }
+        topBar->addWidget(leaveBtn);
+        topZoneLayout->addLayout(topBar);
+        topZoneLayout->addStretch(1);
+        pbox->addWidget(topZone);
+
+        // Middle 60% centered zone.
+        m_middleZone = new QWidget(this);
+        m_middleZone->setAttribute(Qt::WA_TranslucentBackground);
+        m_middleZone->setStyleSheet("background:transparent;");
+        m_middleLayout = new QVBoxLayout(m_middleZone);
+        m_middleLayout->setContentsMargins(42, 0, 42, 0);
+        m_middleLayout->setSpacing(0);
+        m_middleLayout->addStretch(1);
+        pbox->addWidget(m_middleZone, 1);
+
+        // Bottom 20% safe zone.
+        m_bottomZone = new QWidget(this);
+        m_bottomZone->setFixedHeight(m_metrics.bottomSafeHeight);
+        m_bottomZone->setAttribute(Qt::WA_TranslucentBackground);
+        m_bottomZone->setStyleSheet("background:transparent;");
+        auto *bottomZoneLayout = new QVBoxLayout(m_bottomZone);
+        bottomZoneLayout->setContentsMargins(42, 0, 42, 24);
+        bottomZoneLayout->setSpacing(0);
+        bottomZoneLayout->addStretch(1);
+        m_bottomBar = new QHBoxLayout();
+        bottomZoneLayout->addLayout(m_bottomBar);
+        pbox->addWidget(m_bottomZone);
+    }
+
+    const FullscreenMetrics &metrics() const { return m_metrics; }
+    QWidget *middleZone() const { return m_middleZone; }
+    QVBoxLayout *middleLayout() const { return m_middleLayout; }
+    QWidget *bottomZone() const { return m_bottomZone; }
+    QHBoxLayout *bottomBar() const { return m_bottomBar; }
+
+    int execFullscreen()
+    {
+        showFullScreen();
+        return exec();
+    }
+
+private:
+    FullscreenMetrics m_metrics;
+    QWidget *m_middleZone = nullptr;
+    QVBoxLayout *m_middleLayout = nullptr;
+    QWidget *m_bottomZone = nullptr;
+    QHBoxLayout *m_bottomBar = nullptr;
 };
 
-static FullscreenChrome buildFullscreenChrome(AmbientDialog &dlg, const FullscreenMetrics &m,
-                                              const QString &headerIconPath, const QString &titleText,
-                                              const std::function<void()> &onBack)
+class ProfileSpinBox final : public QSpinBox {
+public:
+    using QSpinBox::QSpinBox;
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QSpinBox::paintEvent(event);
+        QStyleOptionSpinBox opt;
+        initStyleOption(&opt);
+        const QRect upRect = style()->subControlRect(QStyle::CC_SpinBox, &opt, QStyle::SC_SpinBoxUp, this);
+        const QRect downRect = style()->subControlRect(QStyle::CC_SpinBox, &opt, QStyle::SC_SpinBoxDown, this);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(isEnabled() ? QColor(242, 246, 255, 235) : QColor(140, 150, 165, 140));
+        auto drawArrow = [&painter](const QRect &rect, bool pointUp) {
+            if (!rect.isValid() || rect.width() < 8 || rect.height() < 6) return;
+            const qreal cx = rect.center().x() + 0.5;
+            const qreal cy = rect.center().y() + 0.5;
+            const qreal halfW = qMin(4.5, rect.width() * 0.22);
+            const qreal halfH = qMin(3.0, rect.height() * 0.24);
+            QPolygonF triangle;
+            if (pointUp) {
+                triangle << QPointF(cx, cy - halfH)
+                         << QPointF(cx + halfW, cy + halfH)
+                         << QPointF(cx - halfW, cy + halfH);
+            } else {
+                triangle << QPointF(cx - halfW, cy - halfH)
+                         << QPointF(cx + halfW, cy - halfH)
+                         << QPointF(cx, cy + halfH);
+            }
+            painter.drawPolygon(triangle);
+        };
+        drawArrow(upRect, true);
+        drawArrow(downRect, false);
+    }
+};
+
+void MainWindow::openProfile()
 {
-    dlg.setWindowTitle(titleText);
-    dlg.setModal(true);
-    dlg.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
-    dlg.setGeometry(m.screenGeom);
-    dlg.setStyleSheet("QScrollArea{background:transparent;border:0;} QScrollArea > QWidget > QWidget{background:transparent;} QScrollBar:vertical{width:8px;background:rgba(255,255,255,15);border-radius:4px;} QScrollBar::handle:vertical{background:rgba(255,255,255,75);border-radius:4px;min-height:28px;} QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");
+    QSettings settings;
+    FullscreenAmbientPage page(this, QStringLiteral(":/icons/user.png"), QStringLiteral("User profile"));
+    const FullscreenMetrics &m = page.metrics();
 
-    auto *pbox = new QVBoxLayout(&dlg);
-    pbox->setContentsMargins(0, 0, 0, 0);
-    pbox->setSpacing(0);
+    const int colGap = qMax(16, qRound(m.screenH * 0.020));
+    const int cardHeight = m.maxMiddleHeight;
+    const int cardRadius = qBound(24, qRound(cardHeight * 0.075), 44);
+    const int cardPadX = qMax(22, qRound(m.screenH * 0.028));
+    const int cardPadY = qMax(18, qRound(m.screenH * 0.022));
+    const int sectionIconSize = qMax(26, qRound(m.regularTextPx * 0.68));
+    const int sectionTitlePx = qMax(22, qRound(m.regularTextPx * 0.65));
+    const int fieldLabelPx = qMax(17, qRound(m.screenH * 0.028));
+    const int inputFontPx = qMax(17, qRound(m.screenH * 0.027));
+    const int inputHeight = qBound(40, qRound((cardHeight - cardPadY * 2 - sectionTitlePx - 48) / 5.3), 66);
+    const int inputRadius = qMax(10, qRound(inputHeight * 0.24));
+    const int zoneRowH = qBound(40, qRound((cardHeight - cardPadY * 2 - sectionTitlePx - 44) / 6.2), 64);
+    const int zoneRowRadius = qMax(10, qRound(zoneRowH * 0.22));
+    const int zoneInputH = qMax(32, zoneRowH - 12);
+    const int zoneInputRadius = qMax(8, qRound(zoneInputH * 0.24));
+    const int statusFontPx = qMax(15, qRound(m.screenH * 0.025));
 
-    // Top 20% safe zone: 7% header on the left, 7% back icon on the right.
-    auto *topZone = new QWidget(&dlg);
-    topZone->setFixedHeight(m.topSafeHeight);
-    topZone->setAttribute(Qt::WA_TranslucentBackground);
-    topZone->setStyleSheet("background:transparent;");
-    auto *topZoneLayout = new QVBoxLayout(topZone);
-    topZoneLayout->setContentsMargins(42, 24, 42, 0);
-    topZoneLayout->setSpacing(0);
+    auto *columnsHost = new QWidget(page.middleZone());
+    columnsHost->setAttribute(Qt::WA_TranslucentBackground);
+    columnsHost->setStyleSheet("background:transparent;");
+    columnsHost->setFixedWidth(m.contentWidth);
+    auto *columnsLayout = new QHBoxLayout(columnsHost);
+    columnsLayout->setContentsMargins(0, 0, 0, 0);
+    columnsLayout->setSpacing(colGap);
 
-    auto *topBar = new QHBoxLayout();
-    topBar->setSpacing(18);
-    auto *roleIcon = new QLabel(topZone);
-    roleIcon->setFixedSize(m.headerFontPx, m.headerFontPx);
-    roleIcon->setAlignment(Qt::AlignCenter);
-    roleIcon->setStyleSheet("background:transparent;");
-    roleIcon->setPixmap(tintedIconPixmap(headerIconPath, QSize(m.headerFontPx, m.headerFontPx)));
-    auto *title = new QLabel(titleText, topZone);
-    title->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;").arg(m.headerFontPx));
-    topBar->addWidget(roleIcon);
-    topBar->addWidget(title);
-    topBar->addStretch(1);
+    const QString cardBoxStyle = QString(
+        "QFrame#profileCard{background:rgba(16,16,16,195);border:1px solid rgba(255,255,255,38);border-radius:%1px;}")
+        .arg(cardRadius);
 
-    auto *leaveBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), m.buttonIconSize, QStringLiteral("Back"), topZone);
-    QObject::connect(leaveBtn, &QPushButton::clicked, &dlg, onBack);
-    topBar->addWidget(leaveBtn);
-    topZoneLayout->addLayout(topBar);
-    topZoneLayout->addStretch(1);
-    pbox->addWidget(topZone);
+    auto makeLineEditStyle = [inputRadius, inputFontPx](const QString &accentColor) {
+        return QString(
+            "QLineEdit{background:rgba(255,255,255,14);color:#ffffff;"
+            "border:1px solid rgba(255,255,255,45);border-radius:%1px;"
+            "padding:0 14px;font-size:%2px;font-weight:700;}"
+            "QLineEdit:hover{background:rgba(255,255,255,22);border:2px solid %3;}"
+            "QLineEdit:focus{background:rgba(255,255,255,26);border:2px solid %3;}")
+            .arg(inputRadius).arg(inputFontPx).arg(accentColor);
+    };
+    auto makeSpinBoxStyle = [inputFontPx](const QString &accentColor, int heightPx, int radiusPx,
+                                         int btnWidthPx, int leftPadPx, const QString &bgCss,
+                                         const QString &borderCss, const QString &hoverBgCss) {
+        const int halfBtnH = qMax(12, (heightPx - 2) / 2);
+        return QString(
+            "QSpinBox{background:%1;color:#ffffff;border:1px solid %2;border-radius:%3px;"
+            "padding:0 %4px 0 %5px;font-size:%6px;font-weight:700;}"
+            "QSpinBox:hover,QSpinBox:focus{background:%7;border:2px solid %8;}"
+            "QSpinBox::up-button{subcontrol-origin:border;subcontrol-position:top right;"
+            "top:1px;right:1px;width:%9px;height:%10px;background:rgba(255,255,255,12);"
+            "border-left:1px solid rgba(255,255,255,26);border-top-right-radius:%3px;}"
+            "QSpinBox::down-button{subcontrol-origin:border;subcontrol-position:bottom right;"
+            "bottom:1px;right:1px;width:%9px;height:%10px;background:rgba(255,255,255,12);"
+            "border-left:1px solid rgba(255,255,255,26);border-top:1px solid rgba(255,255,255,18);"
+            "border-bottom-right-radius:%3px;}"
+            "QSpinBox::up-button:hover,QSpinBox::down-button:hover{background:rgba(255,255,255,34);}"
+            "QSpinBox::up-arrow,QSpinBox::down-arrow{image:none;width:0;height:0;}")
+            .arg(bgCss, borderCss)
+            .arg(radiusPx)
+            .arg(btnWidthPx + 6)
+            .arg(leftPadPx)
+            .arg(inputFontPx)
+            .arg(hoverBgCss, accentColor)
+            .arg(btnWidthPx)
+            .arg(halfBtnH);
+    };
 
-    // Middle 60% centered zone.
-    auto *middleZone = new QWidget(&dlg);
-    middleZone->setAttribute(Qt::WA_TranslucentBackground);
-    middleZone->setStyleSheet("background:transparent;");
-    auto *middleLayout = new QVBoxLayout(middleZone);
-    middleLayout->setContentsMargins(42, 0, 42, 0);
-    middleLayout->setSpacing(0);
-    middleLayout->addStretch(1);
-    pbox->addWidget(middleZone, 1);
+    // Left column: Athlete text and numeric fields.
+    auto *athleteCard = new QFrame(columnsHost);
+    athleteCard->setObjectName(QStringLiteral("profileCard"));
+    athleteCard->setFixedHeight(cardHeight);
+    athleteCard->setStyleSheet(cardBoxStyle);
+    auto *athleteLayout = new QVBoxLayout(athleteCard);
+    athleteLayout->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
+    athleteLayout->setSpacing(qMax(10, qRound(m.screenH * 0.014)));
 
-    // Bottom 20% safe zone.
-    auto *bottomZone = new QWidget(&dlg);
-    bottomZone->setFixedHeight(m.bottomSafeHeight);
-    bottomZone->setAttribute(Qt::WA_TranslucentBackground);
-    bottomZone->setStyleSheet("background:transparent;");
-    auto *bottomZoneLayout = new QVBoxLayout(bottomZone);
-    bottomZoneLayout->setContentsMargins(42, 0, 42, 24);
-    bottomZoneLayout->setSpacing(0);
-    bottomZoneLayout->addStretch(1);
-    auto *bottomBar = new QHBoxLayout();
-    bottomZoneLayout->addLayout(bottomBar);
-    pbox->addWidget(bottomZone);
+    auto *athleteHeader = new QHBoxLayout();
+    athleteHeader->setSpacing(12);
+    auto *athleteIcon = new QLabel(athleteCard);
+    athleteIcon->setFixedSize(sectionIconSize, sectionIconSize);
+    athleteIcon->setAlignment(Qt::AlignCenter);
+    athleteIcon->setStyleSheet("background:transparent;border:0;");
+    athleteIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/user.png"), QSize(sectionIconSize, sectionIconSize)));
+    auto *athleteTitle = new QLabel(QStringLiteral("Rider"), athleteCard);
+    athleteTitle->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(sectionTitlePx));
+    athleteHeader->addWidget(athleteIcon);
+    athleteHeader->addWidget(athleteTitle, 1);
+    athleteLayout->addLayout(athleteHeader);
 
-    return {middleZone, middleLayout, bottomZone, bottomBar};
+    auto *name = new QLineEdit(settings.value("profile/name").toString(), athleteCard);
+    name->setPlaceholderText(QStringLiteral("Your name"));
+    auto *ftp = new ProfileSpinBox(athleteCard);
+    ftp->setRange(50, 1000);
+    ftp->setValue(m_repository.ftp());
+    ftp->setSuffix(QStringLiteral(" W"));
+    auto *height = new ProfileSpinBox(athleteCard);
+    height->setRange(100, 230);
+    height->setValue(settings.value("profile/heightCm", 182).toInt());
+    height->setSuffix(QStringLiteral(" cm"));
+    auto *weight = new ProfileSpinBox(athleteCard);
+    weight->setRange(30, 250);
+    weight->setValue(settings.value("profile/weightKg", 82).toInt());
+    weight->setSuffix(QStringLiteral(" kg"));
+    auto *maxHr = new ProfileSpinBox(athleteCard);
+    maxHr->setRange(100, 240);
+    maxHr->setValue(settings.value("profile/maxHeartRate", 188).toInt());
+    maxHr->setSuffix(QStringLiteral(" bpm"));
+
+    struct FieldRowSpec {
+        QString label;
+        QString icon;
+        QString accent;
+        QWidget *editor;
+    };
+    const QList<FieldRowSpec> fieldRows = {
+        {QStringLiteral("Name"),       QStringLiteral(":/icons/name.png"),   QStringLiteral("#65d8ff"), name},
+        {QStringLiteral("FTP"),        QStringLiteral(":/icons/power.png"),  QStringLiteral("#f5c451"), ftp},
+        {QStringLiteral("Height"),     QStringLiteral(":/icons/height.png"), QStringLiteral("#65d8ff"), height},
+        {QStringLiteral("Weight"),     QStringLiteral(":/icons/weight.png"), QStringLiteral("#7ee0aa"), weight},
+        {QStringLiteral("Maximum HR"), QStringLiteral(":/icons/hr.png"),     QStringLiteral("#ff647c"), maxHr}
+    };
+
+    const int fieldIconSize = qMax(18, qRound(fieldLabelPx * 0.90));
+    athleteLayout->addStretch(1);
+    for (const auto &spec : fieldRows) {
+        auto *rowLayout = new QHBoxLayout();
+        rowLayout->setContentsMargins(4, 2, 0, 2);
+        rowLayout->setSpacing(14);
+
+        auto *iconLbl = new QLabel(athleteCard);
+        iconLbl->setFixedSize(fieldIconSize, fieldIconSize);
+        iconLbl->setAlignment(Qt::AlignCenter);
+        iconLbl->setStyleSheet("background:transparent;border:0;");
+        iconLbl->setPixmap(tintedIconPixmap(spec.icon, QSize(fieldIconSize, fieldIconSize)));
+
+        auto *lbl = new QLabel(spec.label, athleteCard);
+        lbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#dce5f2;background:transparent;border:0;").arg(fieldLabelPx));
+
+        spec.editor->setFixedHeight(inputHeight);
+        spec.editor->setMinimumWidth(qMax(170, qRound(m.contentWidth * 0.175)));
+        spec.editor->setStyleSheet(spec.editor == name
+            ? makeLineEditStyle(spec.accent)
+            : makeSpinBoxStyle(spec.accent, inputHeight, inputRadius, 28, 14,
+                               QStringLiteral("rgba(255,255,255,14)"),
+                               QStringLiteral("rgba(255,255,255,45)"),
+                               QStringLiteral("rgba(255,255,255,24)")));
+
+        rowLayout->addWidget(iconLbl);
+        rowLayout->addWidget(lbl, 1);
+        rowLayout->addWidget(spec.editor);
+        athleteLayout->addLayout(rowLayout);
+    }
+    athleteLayout->addStretch(1);
+
+    // Right column: Color-coded Heart Rate Zones.
+    auto *zonesCard = new QFrame(columnsHost);
+    zonesCard->setObjectName(QStringLiteral("profileCard"));
+    zonesCard->setFixedHeight(cardHeight);
+    zonesCard->setStyleSheet(cardBoxStyle);
+    auto *zonesLayout = new QVBoxLayout(zonesCard);
+    zonesLayout->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
+    zonesLayout->setSpacing(qMax(8, qRound(m.screenH * 0.011)));
+
+    auto *zonesHeader = new QHBoxLayout();
+    zonesHeader->setSpacing(12);
+    auto *zonesIcon = new QLabel(zonesCard);
+    zonesIcon->setFixedSize(sectionIconSize, sectionIconSize);
+    zonesIcon->setAlignment(Qt::AlignCenter);
+    zonesIcon->setStyleSheet("background:transparent;border:0;");
+    zonesIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(sectionIconSize, sectionIconSize), QColor("#ff647c")));
+    auto *zonesTitle = new QLabel(QStringLiteral("Heart rate zones"), zonesCard);
+    zonesTitle->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(sectionTitlePx));
+    auto *maxHrBadge = new QLabel(zonesCard);
+    maxHrBadge->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#ff8fa3;background:transparent;border:0;").arg(fieldLabelPx));
+    zonesHeader->addWidget(zonesIcon);
+    zonesHeader->addWidget(zonesTitle, 1);
+    zonesHeader->addWidget(maxHrBadge);
+    zonesLayout->addLayout(zonesHeader);
+
+    struct ZoneRowMeta {
+        QString label;
+        QString tag;
+        QColor color;
+        int defaultPct;
+    };
+    const QList<ZoneRowMeta> zoneMetas = {
+        {QStringLiteral("Zone 1 start"), QStringLiteral("Recovery"),  QColor("#38a8ff"), 57},
+        {QStringLiteral("Zone 2 start"), QStringLiteral("Endurance"), QColor("#35d07f"), 60},
+        {QStringLiteral("Zone 3 start"), QStringLiteral("Tempo"),     QColor("#f2d34f"), 70},
+        {QStringLiteral("Zone 4 start"), QStringLiteral("Threshold"), QColor("#ff963b"), 80},
+        {QStringLiteral("Zone 5 start"), QStringLiteral("VO2 Max"),   QColor("#ff4f5e"), 90},
+        {QStringLiteral("Maximum HR"),   QStringLiteral("Ceiling"),   QColor("#e879f9"), 100}
+    };
+
+    const QVariantList saved = settings.value("profile/hrZonePercentages").toList();
+    QList<QSpinBox *> percentages;
+    QList<QLabel *> bpmLabels;
+    const int tagFontPx = qMax(14, qRound(fieldLabelPx * 0.80));
+
+    zonesLayout->addStretch(1);
+    for (int row = 0; row < 6; ++row) {
+        const auto &zm = zoneMetas.at(row);
+        auto *zoneRow = new QFrame(zonesCard);
+        zoneRow->setFixedHeight(zoneRowH);
+        zoneRow->setStyleSheet(QString(
+            "QFrame{background:rgba(%1,%2,%3,24);border:1px solid rgba(%1,%2,%3,88);border-radius:%4px;}"
+            "QFrame:hover{background:rgba(%1,%2,%3,40);border:1px solid rgba(%1,%2,%3,195);}")
+            .arg(zm.color.red()).arg(zm.color.green()).arg(zm.color.blue()).arg(zoneRowRadius));
+
+        auto *zl = new QHBoxLayout(zoneRow);
+        zl->setContentsMargins(12, 4, 14, 4);
+        zl->setSpacing(12);
+
+        auto *stripe = new QFrame(zoneRow);
+        stripe->setFixedSize(6, qMax(18, zoneRowH - 16));
+        stripe->setStyleSheet(QString("background:%1;border-radius:3px;border:0;").arg(zm.color.name()));
+
+        auto *nameLbl = new QLabel(zm.label, zoneRow);
+        nameLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#f3f6fc;background:transparent;border:0;").arg(fieldLabelPx));
+
+        auto *tagLbl = new QLabel(zm.tag, zoneRow);
+        tagLbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:%2;background:transparent;border:0;").arg(tagFontPx).arg(zm.color.name()));
+
+        auto *percent = new ProfileSpinBox(zoneRow);
+        percent->setRange(1, 100);
+        percent->setSuffix(QStringLiteral(" %"));
+        percent->setValue(row < saved.size() ? saved.at(row).toInt() : zm.defaultPct);
+        percent->setFixedSize(qMax(112, qRound(m.contentWidth * 0.098)), zoneInputH);
+        percent->setStyleSheet(makeSpinBoxStyle(
+            zm.color.name(), zoneInputH, zoneInputRadius, 24, 10,
+            QStringLiteral("rgba(12,15,20,190)"),
+            QString("rgba(%1,%2,%3,115)").arg(zm.color.red()).arg(zm.color.green()).arg(zm.color.blue()),
+            QStringLiteral("rgba(18,22,30,220)")));
+
+        auto *bpmLbl = new QLabel(zoneRow);
+        bpmLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        bpmLbl->setMinimumWidth(qMax(96, qRound(m.contentWidth * 0.088)));
+        bpmLbl->setStyleSheet(QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;")
+                                  .arg(fieldLabelPx).arg(zm.color.name()));
+
+        zl->addWidget(stripe);
+        zl->addWidget(nameLbl);
+        zl->addWidget(tagLbl, 1);
+        zl->addWidget(percent);
+        zl->addWidget(bpmLbl);
+        zonesLayout->addWidget(zoneRow);
+
+        percentages.append(percent);
+        bpmLabels.append(bpmLbl);
+    }
+    zonesLayout->addStretch(1);
+
+    columnsLayout->addWidget(athleteCard, 9);
+    columnsLayout->addWidget(zonesCard, 11);
+    page.middleLayout()->addWidget(columnsHost, 0, Qt::AlignHCenter);
+    page.middleLayout()->addStretch(1);
+
+    auto *statusLabel = new QLabel(
+        QStringLiteral("BPM values update live when maximum HR or a zone percentage changes."),
+        page.bottomZone());
+    statusLabel->setWordWrap(true);
+    statusLabel->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#dce5f2;background:transparent;").arg(statusFontPx));
+
+    auto *cancelBtn = makeFullscreenIconButton(QStringLiteral(":/icons/cancel.png"), m.buttonIconSize, QStringLiteral("Cancel"), page.bottomZone());
+    auto *saveBtn = makeFullscreenIconButton(QStringLiteral(":/icons/ok.png"), m.buttonIconSize, QStringLiteral("Save"), page.bottomZone());
+
+    page.bottomBar()->setSpacing(18);
+    page.bottomBar()->addWidget(statusLabel, 1);
+    page.bottomBar()->addWidget(cancelBtn);
+    page.bottomBar()->addWidget(saveBtn);
+
+    auto isZonesValid = [&] {
+        bool valid = percentages.last()->value() == 100;
+        for (int i = 1; i < 6; ++i) {
+            valid = valid && percentages.at(i)->value() > percentages.at(i - 1)->value();
+        }
+        return valid;
+    };
+
+    auto recalculate = [&] {
+        maxHrBadge->setText(QString("Max %1 bpm").arg(maxHr->value()));
+        for (int row = 0; row < 6; ++row) {
+            const int pct = percentages.at(row)->value();
+            const int bpm = qRound(maxHr->value() * pct / 100.0);
+            bpmLabels.at(row)->setText(QString("%1 bpm").arg(bpm));
+        }
+        if (isZonesValid()) {
+            statusLabel->setText(QStringLiteral("BPM values update live when maximum HR or a zone percentage changes."));
+            statusLabel->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#dce5f2;background:transparent;").arg(statusFontPx));
+        } else {
+            statusLabel->setText(QStringLiteral("Percentages must increase strictly from Zone 1 up to 100% Maximum HR."));
+            statusLabel->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#ff647c;background:transparent;").arg(statusFontPx));
+        }
+    };
+
+    for (auto *percent : percentages) {
+        connect(percent, qOverload<int>(&QSpinBox::valueChanged), &page, [&] { recalculate(); });
+    }
+    connect(maxHr, qOverload<int>(&QSpinBox::valueChanged), &page, [&] { recalculate(); });
+    recalculate();
+
+    connect(cancelBtn, &QPushButton::clicked, &page, &QDialog::reject);
+    connect(saveBtn, &QPushButton::clicked, &page, [&] {
+        if (!isZonesValid()) {
+            QMessageBox::warning(&page, QStringLiteral("Invalid HR zones"),
+                                 QStringLiteral("Percentages must increase from Zone 1 to 100% maximum HR."));
+            return;
+        }
+        QString error;
+        if (!m_repository.setFtp(ftp->value(), &error)) {
+            QMessageBox::critical(&page, QStringLiteral("Could not save FTP"), error);
+            return;
+        }
+        settings.setValue("profile/name", name->text().trimmed());
+        settings.setValue("profile/heightCm", height->value());
+        settings.setValue("profile/weightKg", weight->value());
+        settings.setValue("profile/maxHeartRate", maxHr->value());
+        QVariantList values;
+        for (auto *percent : percentages) values.append(percent->value());
+        settings.setValue("profile/hrZonePercentages", values);
+        if (m_executionFtpLabel) m_executionFtpLabel->setText(QString("Your FTP   %1 W").arg(m_repository.ftp()));
+        page.accept();
+    });
+
+    page.execFullscreen();
 }
 
 void MainWindow::openDeviceSetup()
 {
-    const FullscreenMetrics m = computeFullscreenMetrics(this);
-    AmbientDialog dialog(this);
-    FullscreenChrome chrome = buildFullscreenChrome(
-        dialog, m, QStringLiteral(":/icons/settings.png"), QStringLiteral("Device setup"),
-        [&dialog] { dialog.accept(); });
+    FullscreenAmbientPage dialog(this, QStringLiteral(":/icons/settings.png"), QStringLiteral("Device setup"),
+                                 [&dialog] { dialog.accept(); });
+    const FullscreenMetrics &m = dialog.metrics();
 
     const QString roles[] = {"Heart rate", "Cadence", "Power meter", "Trainer"};
     const QString roleIcons[] = {":/icons/hr.png", ":/icons/cadence.png", ":/icons/power.png", ":/icons/trainer.png"};
@@ -1057,7 +1365,7 @@ void MainWindow::openDeviceSetup()
     const int stateFontPx = qMax(18, qRound(m.screenH * 0.032));
     const int statusFontPx = qMax(18, qRound(m.screenH * 0.028));
 
-    auto *gridHost = new QWidget(chrome.middleZone);
+    auto *gridHost = new QWidget(dialog.middleZone());
     gridHost->setAttribute(Qt::WA_TranslucentBackground);
     gridHost->setStyleSheet("background:transparent;");
     gridHost->setFixedWidth(m.contentWidth);
@@ -1132,20 +1440,20 @@ void MainWindow::openDeviceSetup()
         grid->addWidget(card, i / 2, i % 2);
         cards[i] = card;
     }
-    chrome.middleLayout->addWidget(gridHost, 0, Qt::AlignHCenter);
-    chrome.middleLayout->addStretch(1);
+    dialog.middleLayout()->addWidget(gridHost, 0, Qt::AlignHCenter);
+    dialog.middleLayout()->addStretch(1);
 
-    auto *status = new QLabel("Remembered sensors will be reconnected automatically when found.", chrome.bottomZone);
+    auto *status = new QLabel("Remembered sensors will be reconnected automatically when found.", dialog.bottomZone());
     status->setWordWrap(true);
     status->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#dce5f2;background:transparent;").arg(statusFontPx));
-    auto *cancel = new QPushButton("Cancel connection", chrome.bottomZone);
+    auto *cancel = new QPushButton("Cancel connection", dialog.bottomZone());
     cancel->setStyleSheet("QPushButton{background:rgba(28,28,28,210);color:#f3f6fc;border:1px solid rgba(255,255,255,50);border-radius:14px;padding:10px 18px;font-weight:700;} QPushButton:hover{border-color:#ff647c;}");
     cancel->hide();
 
-    auto *btBtn = makeFullscreenIconButton(QStringLiteral(":/icons/bluetooth.png"), m.buttonIconSize, QString(), chrome.bottomZone);
-    auto *antBtn = makeFullscreenIconButton(QStringLiteral(":/icons/ant.png"), m.buttonIconSize, QString(), chrome.bottomZone);
-    auto *adaptersBtn = makeFullscreenIconButton(QStringLiteral(":/icons/settings.png"), m.buttonIconSize, QStringLiteral("Show Bluetooth & ANT+ adapters"), chrome.bottomZone);
-    auto *helpBtn = new QPushButton(QStringLiteral("?"), chrome.bottomZone);
+    auto *btBtn = makeFullscreenIconButton(QStringLiteral(":/icons/bluetooth.png"), m.buttonIconSize, QString(), dialog.bottomZone());
+    auto *antBtn = makeFullscreenIconButton(QStringLiteral(":/icons/ant.png"), m.buttonIconSize, QString(), dialog.bottomZone());
+    auto *adaptersBtn = makeFullscreenIconButton(QStringLiteral(":/icons/settings.png"), m.buttonIconSize, QStringLiteral("Show Bluetooth & ANT+ adapters"), dialog.bottomZone());
+    auto *helpBtn = new QPushButton(QStringLiteral("?"), dialog.bottomZone());
     {
         const int box = m.buttonIconSize + 12;
         const int glyphPx = qMax(20, qRound(m.buttonIconSize * 0.58));
@@ -1177,13 +1485,13 @@ void MainWindow::openDeviceSetup()
             QStringLiteral(":/icons/settings.png"), QSize(m.buttonIconSize, m.buttonIconSize), QColor("#ffffff"))));
     };
 
-    chrome.bottomBar->setSpacing(18);
-    chrome.bottomBar->addWidget(status, 1);
-    chrome.bottomBar->addWidget(cancel);
-    chrome.bottomBar->addWidget(btBtn);
-    chrome.bottomBar->addWidget(antBtn);
-    chrome.bottomBar->addWidget(adaptersBtn);
-    chrome.bottomBar->addWidget(helpBtn);
+    dialog.bottomBar()->setSpacing(18);
+    dialog.bottomBar()->addWidget(status, 1);
+    dialog.bottomBar()->addWidget(cancel);
+    dialog.bottomBar()->addWidget(btBtn);
+    dialog.bottomBar()->addWidget(antBtn);
+    dialog.bottomBar()->addWidget(adaptersBtn);
+    dialog.bottomBar()->addWidget(helpBtn);
 
     // Heartbeat pulse animation on the HR card icon synchronized to live BPM.
     int currentHrBpm = 0;
@@ -1322,7 +1630,9 @@ void MainWindow::openDeviceSetup()
     });
 
     connect(adaptersBtn, &QPushButton::clicked, &dialog, [&] {
-        const FullscreenMetrics am = computeFullscreenMetrics(&dialog);
+        FullscreenAmbientPage adaptersDlg(&dialog, QStringLiteral(":/icons/settings.png"), QStringLiteral("Adapters"),
+                                          [&adaptersDlg] { adaptersDlg.accept(); });
+        const FullscreenMetrics &am = adaptersDlg.metrics();
         constexpr qreal kBoxCornerRatio = 0.20;
         constexpr int kScrollbarThreshold = 10;
         const int rowHeight = qMax(64, qRound(am.regularTextPx * 1.85));
@@ -1331,12 +1641,7 @@ void MainWindow::openDeviceSetup()
         const int protoIconSize = qMax(24, qRound(am.regularTextPx * 0.90));
         const int detailTextPx = qMax(14, qRound(am.regularTextPx * 0.56));
 
-        AmbientDialog adaptersDlg(&dialog);
-        FullscreenChrome aChrome = buildFullscreenChrome(
-            adaptersDlg, am, QStringLiteral(":/icons/settings.png"), QStringLiteral("Adapters"),
-            [&adaptersDlg] { adaptersDlg.accept(); });
-
-        auto *scroll = new QScrollArea(aChrome.middleZone);
+        auto *scroll = new QScrollArea(adaptersDlg.middleZone());
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setAttribute(Qt::WA_TranslucentBackground);
@@ -1352,12 +1657,12 @@ void MainWindow::openDeviceSetup()
         rowsLayout->setContentsMargins(0, 0, 0, 0);
         rowsLayout->setSpacing(rowSpacing);
         scroll->setWidget(rowsHost);
-        aChrome.middleLayout->addWidget(scroll, 0, Qt::AlignHCenter);
-        aChrome.middleLayout->addStretch(1);
+        adaptersDlg.middleLayout()->addWidget(scroll, 0, Qt::AlignHCenter);
+        adaptersDlg.middleLayout()->addStretch(1);
 
-        auto *refreshBtn = makeFullscreenIconButton(QStringLiteral(":/icons/reload.png"), am.buttonIconSize, QStringLiteral("Refresh adapters"), aChrome.bottomZone);
-        aChrome.bottomBar->addStretch(1);
-        aChrome.bottomBar->addWidget(refreshBtn);
+        auto *refreshBtn = makeFullscreenIconButton(QStringLiteral(":/icons/reload.png"), am.buttonIconSize, QStringLiteral("Refresh adapters"), adaptersDlg.bottomZone());
+        adaptersDlg.bottomBar()->addStretch(1);
+        adaptersDlg.bottomBar()->addWidget(refreshBtn);
 
         auto rebuildAdapterRows = [&] {
             while (QLayoutItem *item = rowsLayout->takeAt(0)) {
@@ -1429,23 +1734,19 @@ void MainWindow::openDeviceSetup()
 
         m_sensors.refreshProtocolSupport();
         rebuildAdapterRows();
-        adaptersDlg.showFullScreen();
-        adaptersDlg.exec();
+        adaptersDlg.execFullscreen();
     });
 
     connect(helpBtn, &QPushButton::clicked, &dialog, [&] {
-        const FullscreenMetrics hm = computeFullscreenMetrics(&dialog);
+        FullscreenAmbientPage helpDlg(&dialog, QStringLiteral(":/icons/settings.png"), QStringLiteral("Connectivity help"),
+                                      [&helpDlg] { helpDlg.accept(); });
+        const FullscreenMetrics &hm = helpDlg.metrics();
         const int cardSpacing = qMax(12, qRound(hm.screenH * 0.015));
         const int titlePx = qMax(18, qRound(hm.regularTextPx * 0.62));
         const int bodyPx = qMax(14, qRound(hm.regularTextPx * 0.44));
         const int cardRadius = qMax(16, qRound(titlePx * 0.70));
 
-        AmbientDialog helpDlg(&dialog);
-        FullscreenChrome hChrome = buildFullscreenChrome(
-            helpDlg, hm, QStringLiteral(":/icons/settings.png"), QStringLiteral("Connectivity help"),
-            [&helpDlg] { helpDlg.accept(); });
-
-        auto *scroll = new QScrollArea(hChrome.middleZone);
+        auto *scroll = new QScrollArea(helpDlg.middleZone());
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setAttribute(Qt::WA_TranslucentBackground);
@@ -1524,15 +1825,15 @@ void MainWindow::openDeviceSetup()
         layout->addStretch(1);
 
         scroll->setWidget(host);
-        hChrome.middleLayout->addWidget(scroll, 0, Qt::AlignHCenter);
-        hChrome.middleLayout->addStretch(1);
+        helpDlg.middleLayout()->addWidget(scroll, 0, Qt::AlignHCenter);
+        helpDlg.middleLayout()->addStretch(1);
 
-        helpDlg.showFullScreen();
-        helpDlg.exec();
+        helpDlg.execFullscreen();
     });
 
     for (int i = 0; i < 4; ++i) connect(cards[i], &QPushButton::clicked, &dialog, [&, i] {
-        const FullscreenMetrics pm = computeFullscreenMetrics(&dialog);
+        FullscreenAmbientPage picker(&dialog, roleIcons[i], roles[i], [&picker] { picker.accept(); });
+        const FullscreenMetrics &pm = picker.metrics();
         constexpr qreal kBoxCornerRatio = 0.20;
         constexpr int kScrollbarThreshold = 10;
         const int rowHeight = qMax(48, qRound(pm.regularTextPx * 1.55));
@@ -1543,11 +1844,7 @@ void MainWindow::openDeviceSetup()
         const int signalBarHeight = qMax(18, qRound(pm.regularTextPx * 0.65));
         const int liveTextPx = qMax(14, qRound(pm.regularTextPx * 0.65));
 
-        AmbientDialog picker(&dialog);
-        FullscreenChrome pickerChrome = buildFullscreenChrome(
-            picker, pm, roleIcons[i], roles[i], [&picker] { picker.accept(); });
-
-        auto *scroll = new QScrollArea(pickerChrome.middleZone);
+        auto *scroll = new QScrollArea(picker.middleZone());
         scroll->setWidgetResizable(true);
         scroll->setFrameShape(QFrame::NoFrame);
         scroll->setAttribute(Qt::WA_TranslucentBackground);
@@ -1563,12 +1860,12 @@ void MainWindow::openDeviceSetup()
         rowsLayout->setContentsMargins(0, 0, 0, 0);
         rowsLayout->setSpacing(rowSpacing);
         scroll->setWidget(rowsHost);
-        pickerChrome.middleLayout->addWidget(scroll, 0, Qt::AlignHCenter);
-        pickerChrome.middleLayout->addStretch(1);
+        picker.middleLayout()->addWidget(scroll, 0, Qt::AlignHCenter);
+        picker.middleLayout()->addStretch(1);
 
-        auto *rescanBtn = makeFullscreenIconButton(QStringLiteral(":/icons/reload.png"), pm.buttonIconSize, QStringLiteral("Rescan"), pickerChrome.bottomZone);
-        pickerChrome.bottomBar->addStretch(1);
-        pickerChrome.bottomBar->addWidget(rescanBtn);
+        auto *rescanBtn = makeFullscreenIconButton(QStringLiteral(":/icons/reload.png"), pm.buttonIconSize, QStringLiteral("Rescan"), picker.bottomZone());
+        picker.bottomBar()->addStretch(1);
+        picker.bottomBar()->addWidget(rescanBtn);
 
         QList<QLabel*> liveValueLabels;
         QList<QPointer<QPushButton>> connectingButtons;
@@ -1730,12 +2027,12 @@ void MainWindow::openDeviceSetup()
         connect(&m_sensors,&SensorManager::telemetryChanged,&picker,updateLiveReadouts);
 
         rebuildRows();
-        if(!m_sensors.isDiscovering()) m_sensors.startDiscovery();
+        m_sensors.setSensorPickerOpen(true);
         if(m_sensors.antPlusNetworkKeyConfigured() && !m_sensors.isAntPlusRunning()) {
             m_sensors.startAntPlusDiscovery();
         }
-        picker.showFullScreen();
-        picker.exec();
+        picker.execFullscreen();
+        m_sensors.setSensorPickerOpen(false);
     });
     m_sensors.refreshProtocolSupport();
     m_sensors.resetAutoConnectHistory();
@@ -1743,8 +2040,7 @@ void MainWindow::openDeviceSetup()
     refreshValues(m_engine.snapshot().telemetry);
     m_sensors.startDiscovery(false);
     if(m_sensors.antPlusNetworkKeyConfigured()) m_sensors.startAntPlusDiscovery();
-    dialog.showFullScreen();
-    dialog.exec();
+    dialog.execFullscreen();
     m_sensors.stopDiscovery();
 }
 

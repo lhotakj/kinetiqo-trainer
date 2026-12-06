@@ -8,8 +8,11 @@
     <file alias="bluetooth.png">design/white/bluetooth.png</file>
     <file alias="cadence.png">design/white/cadence.png</file>
     <file alias="cancel.png">design/white/cancel.png</file>
+    <file alias="height.png">design/white/height.png</file>
     <file alias="hr.png">design/white/hr.png</file>
     <file alias="left-arrow.png">design/white/left-arrow.png</file>
+    <file alias="name.png">design/white/name.png</file>
+    <file alias="ok.png">design/white/ok.png</file>
     <file alias="plug_connected.png">design/white/plug_connected.png</file>
     <file alias="plug_off.png">design/white/plug_off.png</file>
     <file alias="plug_on.png">design/white/plug_on.png</file>
@@ -22,5 +25,6 @@
     <file alias="trainer.png">design/white/trainer.png</file>
     <file alias="turnoff.png">design/white/turnoff.png</file>
     <file alias="user.png">design/white/user.png</file>
+    <file alias="weight.png">design/white/weight.png</file>
   </qresource>
 </RCC>

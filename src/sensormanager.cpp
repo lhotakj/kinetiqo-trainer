@@ -38,6 +38,8 @@ constexpr int kBleHandshakeTimeoutMs = 25000;
 constexpr int kCachedAutoConnectDelayMs = 1800;
 constexpr int kMaxReconnectAttempts = 6;
 constexpr int kReconnectDelaysMs[kMaxReconnectAttempts] = {2000, 4000, 8000, 15000, 30000, 30000};
+constexpr int kBleBlindFallbackIntervalMs = 45000;
+constexpr int kBleFreshAdvSettleMs = 150;
 
 const QStringList kRoleKeys = {
     QStringLiteral("heartRate"),
@@ -211,10 +213,12 @@ SensorManager::SensorManager(QObject *parent) : QObject(parent)
         upsertBleDevice(info, true);
     });
     connect(m_discovery, &QBluetoothDeviceDiscoveryAgent::finished, this, [this] {
+        m_idleSetupScanPending = false;
         qInfo() << "[BLE-SCAN] Discovery window finished; devices=" << m_bleDevices.size()
-                << "wanted=" << m_discoveryWanted;
+                << "wanted=" << m_discoveryWanted
+                << "continue=" << shouldContinueBleDiscovery();
         setStatus(QString("Discovery finished — %1 BLE device(s) found").arg(m_bleDevices.size()));
-        if (m_discoveryWanted && m_bluetoothSupported && m_bluetoothEnabled && !hasPendingConnection()) {
+        if (shouldContinueBleDiscovery() && !hasPendingConnection()) {
             m_discoveryRestartTimer->start(kBleDiscoveryRestartDelayMs);
         }
     });
@@ -263,6 +267,7 @@ void SensorManager::upsertBleDevice(const QBluetoothDeviceInfo &info, bool isUpd
         return item.info.address() == info.address();
     });
 
+    QBluetoothDeviceInfo latestInfo = info;
     if (it == m_bleDevices.end()) {
         QBluetoothLocalDevice::Pairing pairing = QBluetoothLocalDevice::Unpaired;
         const auto adapters = QBluetoothLocalDevice::allDevices();
@@ -292,6 +297,7 @@ void SensorManager::upsertBleDevice(const QBluetoothDeviceInfo &info, bool isUpd
         it->info = mergedInfo;
         it->lastSeenMs = nowMs;
         it->liveAdvertisement = it->liveAdvertisement || liveAdv;
+        latestInfo = mergedInfo;
         if (becameLive || uuidsChanged || nameChanged) {
             qInfo() << "[BLE-UPDATED]" << mergedInfo.name() << addr
                     << "rssi=" << mergedInfo.rssi() << "live=" << it->liveAdvertisement
@@ -302,6 +308,25 @@ void SensorManager::upsertBleDevice(const QBluetoothDeviceInfo &info, bool isUpd
     }
 
     emit devicesChanged(discoveredDeviceNames());
+
+    const QString reconnectKey = reconnectMapKey(QStringLiteral("BLE"), addr);
+    if (liveAdv && m_reconnects.contains(reconnectKey)) {
+        ReconnectState &rc = m_reconnects[reconnectKey];
+        rc.bleInfo = latestInfo;
+        if (!rc.sawFreshAdvertisement) {
+            rc.sawFreshAdvertisement = true;
+            const qint64 remainingMs = rc.nextAttemptEarliestMs - nowMs;
+            const int triggerMs = remainingMs > kBleFreshAdvSettleMs
+                ? static_cast<int>(remainingMs)
+                : kBleFreshAdvSettleMs;
+            qInfo() << "[BLE-RETRY] Live advertisement seen for" << rc.displayName << addr
+                    << "rssi=" << latestInfo.rssi() << "-> scheduling connect in" << triggerMs << "ms";
+            if (rc.timer && (!rc.timer->isActive() || rc.timer->remainingTime() > triggerMs)) {
+                rc.timer->start(triggerMs);
+            }
+        }
+    }
+
     tryAutoConnectRemembered(false);
 }
 
@@ -422,6 +447,13 @@ void SensorManager::disconnectSensorById(const QString &protocol, const QString 
             return;
         }
     }
+    if (!shouldContinueBleDiscovery()) {
+        m_discoveryRestartTimer->stop();
+        if (isDiscovering() && !hasPendingConnection()) {
+            m_discovery->stop();
+        }
+    }
+    emit sensorStateChanged();
 }
 
 bool SensorManager::peerMatchesRole(const Peer *peer, const QString &roleKey) const
@@ -500,10 +532,19 @@ void SensorManager::clearRememberedRole(const QString &roleKey)
     m_roleHints.remove(roleKey);
     for (auto it = m_reconnects.begin(); it != m_reconnects.end();) {
         if (it->preferredRole == roleKey) {
-            if (it->timer) it->timer->stop();
+            if (it->timer) {
+                it->timer->stop();
+                it->timer->deleteLater();
+            }
             it = m_reconnects.erase(it);
         } else {
             ++it;
+        }
+    }
+    if (!shouldContinueBleDiscovery()) {
+        m_discoveryRestartTimer->stop();
+        if (isDiscovering() && !hasPendingConnection()) {
+            m_discovery->stop();
         }
     }
     emit sensorStateChanged();
@@ -556,9 +597,10 @@ void SensorManager::setBluetoothEnabled(bool enabled)
     QSettings().setValue("protocols/bluetoothEnabled", enabled);
     if (!enabled) {
         m_discoveryWanted = false;
+        m_pickerOpen = false;
+        m_idleSetupScanPending = false;
         m_discoveryRestartTimer->stop();
         m_cachedAutoConnectTimer->stop();
-        stopDiscovery();
         disconnectAllBluetooth();
         m_bleDevices.clear();
         emit devicesChanged({});
@@ -699,6 +741,7 @@ void SensorManager::refreshProtocolSupport()
 void SensorManager::startDiscovery(bool rescan)
 {
     m_discoveryWanted = true;
+    m_idleSetupScanPending = true;
     if (!m_bluetoothSupported || !m_bluetoothEnabled) return;
 
     m_discoveryRestartTimer->stop();
@@ -743,6 +786,11 @@ void SensorManager::startDiscovery(bool rescan)
 void SensorManager::stopDiscovery()
 {
     m_discoveryWanted = false;
+    m_idleSetupScanPending = false;
+    if (shouldContinueBleDiscovery()) {
+        qDebug() << "[BLE-SCAN] Keeping discovery available for active BLE reconnect/picker";
+        return;
+    }
     m_discoveryRestartTimer->stop();
     m_cachedAutoConnectTimer->stop();
     if (m_discovery && m_discovery->isActive()) {
@@ -751,9 +799,69 @@ void SensorManager::stopDiscovery()
     }
 }
 
+void SensorManager::setSensorPickerOpen(bool open)
+{
+    m_pickerOpen = open;
+    if (open) {
+        if (!m_bluetoothSupported || !m_bluetoothEnabled) return;
+        if (!isDiscovering() && !hasPendingConnection()) {
+            startDiscovery(false);
+        } else if (!isDiscovering()) {
+            scheduleDiscoveryResume(250);
+        }
+        return;
+    }
+    if (!shouldContinueBleDiscovery()) {
+        m_discoveryRestartTimer->stop();
+        m_cachedAutoConnectTimer->stop();
+        if (isDiscovering() && !hasPendingConnection()) {
+            qInfo() << "[BLE-SCAN] Stopping BLE discovery after picker closed";
+            m_discovery->stop();
+        }
+    }
+}
+
+bool SensorManager::hasPendingBleReconnect() const
+{
+    for (const auto &rc : m_reconnects) {
+        if (rc.protocol == QStringLiteral("BLE")) return true;
+    }
+    return false;
+}
+
+bool SensorManager::hasMissingRememberedBleRole() const
+{
+    const QSettings settings;
+    for (const auto &roleKey : kRoleKeys) {
+        if (hasConnectedRole(roleKey)) continue;
+        const QString saved = settings.value("devices/" + roleKey).toString();
+        if (saved.isEmpty() || saved.endsWith(QStringLiteral("ANT+"))) continue;
+
+        bool userDisconnected = false;
+        for (const auto &uKey : m_userDisconnectedIds) {
+            if (uKey.startsWith(QStringLiteral("BLE:"))) {
+                const QString addr = uKey.mid(4);
+                if (!addr.isEmpty() && saved.contains(addr, Qt::CaseInsensitive)) {
+                    userDisconnected = true;
+                    break;
+                }
+            }
+        }
+        if (!userDisconnected) return true;
+    }
+    return false;
+}
+
+bool SensorManager::shouldContinueBleDiscovery() const
+{
+    if (!m_bluetoothSupported || !m_bluetoothEnabled) return false;
+    if (m_pickerOpen || hasPendingBleReconnect()) return true;
+    return m_discoveryWanted && (m_idleSetupScanPending || hasMissingRememberedBleRole());
+}
+
 void SensorManager::scheduleDiscoveryResume(int delayMs)
 {
-    if (!m_discoveryWanted || !m_bluetoothSupported || !m_bluetoothEnabled) return;
+    if (!shouldContinueBleDiscovery()) return;
     if (!m_discoveryRestartTimer->isActive() || m_discoveryRestartTimer->remainingTime() > delayMs) {
         m_discoveryRestartTimer->start(delayMs);
     }
@@ -762,8 +870,8 @@ void SensorManager::scheduleDiscoveryResume(int delayMs)
 bool SensorManager::hasImminentReconnect(int windowMs) const
 {
     for (const auto &rc : m_reconnects) {
-        if (rc.protocol == QStringLiteral("BLE") && rc.timer && rc.timer->isActive() &&
-            rc.timer->remainingTime() <= windowMs) {
+        if (rc.protocol == QStringLiteral("BLE") && rc.sawFreshAdvertisement &&
+            rc.timer && rc.timer->isActive() && rc.timer->remainingTime() <= windowMs) {
             return true;
         }
     }
@@ -772,7 +880,7 @@ bool SensorManager::hasImminentReconnect(int windowMs) const
 
 void SensorManager::resumeDiscoveryIfWanted()
 {
-    if (!m_discoveryWanted || !m_bluetoothSupported || !m_bluetoothEnabled) return;
+    if (!shouldContinueBleDiscovery()) return;
     if (hasPendingConnection()) return;
     if (hasImminentReconnect(2500)) {
         qDebug() << "[BLE-SCAN] Deferring discovery resume while BLE retry is imminent";
@@ -1144,8 +1252,13 @@ void SensorManager::subscribeNextService(Peer *peer)
             << "hr=" << peer->heartRateSensor << "cadence=" << peer->cadenceSensor
             << "power=" << peer->powerSensor << "trainer=" << peer->trainer;
     setStatus("Subscribed to " + peer->info.name() + " sensor data");
+    m_idleSetupScanPending = false;
     emit sensorStateChanged();
-    scheduleDiscoveryResume(800);
+    if (shouldContinueBleDiscovery()) {
+        scheduleDiscoveryResume(800);
+    } else {
+        m_discoveryRestartTimer->stop();
+    }
 }
 
 void SensorManager::cleanupPeer(Peer *peer, const QString &reason, bool allowRetry)
@@ -1194,7 +1307,9 @@ void SensorManager::cleanupPeer(Peer *peer, const QString &reason, bool allowRet
     }
 
     emit sensorStateChanged();
-    scheduleDiscoveryResume(600);
+    if (shouldContinueBleDiscovery()) {
+        scheduleDiscoveryResume(hasPendingBleReconnect() ? 300 : 600);
+    }
 }
 
 void SensorManager::saveRememberedRoles(const Peer *peer)
@@ -1281,6 +1396,33 @@ void SensorManager::tryAutoConnectRemembered(bool allowCachedPaired)
     }
 }
 
+void SensorManager::launchBleReconnect(const QString &key)
+{
+    if (!m_reconnects.contains(key)) return;
+    const ReconnectState state = m_reconnects.value(key);
+    if (m_userDisconnectedIds.contains(key)) {
+        m_reconnects.remove(key);
+        return;
+    }
+    if (!m_bluetoothSupported || !m_bluetoothEnabled) return;
+    if (hasPendingConnection()) {
+        qDebug() << "[BLE-RETRY] Deferring retry while another handshake is active:" << state.displayName;
+        if (m_reconnects[key].timer) m_reconnects[key].timer->start(1000);
+        return;
+    }
+    QBluetoothDeviceInfo targetInfo = state.bleInfo;
+    for (const auto &entry : m_bleDevices) {
+        if (entry.info.address().toString() == state.id) {
+            targetInfo = entry.info;
+            break;
+        }
+    }
+    qInfo() << "[BLE-RETRY] Attempt" << state.attempts
+            << (state.sawFreshAdvertisement ? "(advertisement seen)" : "(fallback probe)")
+            << "for" << state.displayName << state.id;
+    connectPeer(targetInfo, state.preferredRole, true);
+}
+
 void SensorManager::scheduleReconnect(const QString &protocol, const QString &id,
                                       const QString &displayName, const QString &preferredRole,
                                       const QBluetoothDeviceInfo &bleInfo)
@@ -1295,7 +1437,7 @@ void SensorManager::scheduleReconnect(const QString &protocol, const QString &id
     if (!preferredRole.isEmpty()) rc.preferredRole = preferredRole;
     if (bleInfo.isValid()) rc.bleInfo = bleInfo;
 
-    if (rc.attempts >= kMaxReconnectAttempts) {
+    if (protocol != QStringLiteral("BLE") && rc.attempts >= kMaxReconnectAttempts) {
         qWarning() << "[RECONNECT] Exhausted" << kMaxReconnectAttempts << "retries for" << protocol << displayName << id;
         if (!rc.preferredRole.isEmpty()) {
             m_roleHints.insert(rc.preferredRole, QStringLiteral("Connection lost"));
@@ -1307,10 +1449,16 @@ void SensorManager::scheduleReconnect(const QString &protocol, const QString &id
         return;
     }
 
-    const int baseMs = kReconnectDelaysMs[rc.attempts];
+    const int delayIdx = qMin(rc.attempts, kMaxReconnectAttempts - 1);
+    const int baseMs = kReconnectDelaysMs[delayIdx];
     const int jitterMs = QRandomGenerator::global()->bounded(0, 400);
     const int delayMs = baseMs + jitterMs;
     rc.attempts += 1;
+
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    rc.waitingSinceMs = nowMs;
+    rc.nextAttemptEarliestMs = nowMs + delayMs;
+    rc.sawFreshAdvertisement = false;
 
     if (!rc.timer) {
         rc.timer = new QTimer(this);
@@ -1324,21 +1472,18 @@ void SensorManager::scheduleReconnect(const QString &protocol, const QString &id
             }
             if (state.protocol == QStringLiteral("BLE")) {
                 if (!m_bluetoothSupported || !m_bluetoothEnabled) return;
-                if (hasPendingConnection()) {
-                    qDebug() << "[BLE-RETRY] Deferring retry while another handshake is active:" << state.displayName;
-                    if (m_reconnects[key].timer) m_reconnects[key].timer->start(1000);
+                if (state.sawFreshAdvertisement) {
+                    launchBleReconnect(key);
                     return;
                 }
-                QBluetoothDeviceInfo targetInfo = state.bleInfo;
-                for (const auto &entry : m_bleDevices) {
-                    if (entry.info.address().toString() == state.id) {
-                        targetInfo = entry.info;
-                        break;
-                    }
+                const qint64 elapsedMs = QDateTime::currentMSecsSinceEpoch() - state.waitingSinceMs;
+                if (elapsedMs < kBleBlindFallbackIntervalMs) {
+                    scheduleDiscoveryResume(200);
+                    const int waitMore = static_cast<int>(kBleBlindFallbackIntervalMs - elapsedMs);
+                    if (m_reconnects[key].timer) m_reconnects[key].timer->start(qMax(1000, waitMore));
+                    return;
                 }
-                qInfo() << "[BLE-RETRY] Attempt" << state.attempts << "/" << kMaxReconnectAttempts
-                        << "for" << state.displayName << state.id;
-                connectPeer(targetInfo, state.preferredRole, true);
+                launchBleReconnect(key);
             } else if (state.protocol == QStringLiteral("ANT+")) {
                 if (!m_antPlusSupported || !m_antPlusEnabled) return;
                 if (!isAntPlusRunning()) {
@@ -1353,10 +1498,17 @@ void SensorManager::scheduleReconnect(const QString &protocol, const QString &id
         });
     }
 
-    qInfo() << "[RECONNECT] Scheduling" << protocol << displayName << id
-            << "attempt=" << rc.attempts << "/" << kMaxReconnectAttempts
-            << "in" << delayMs << "ms";
-    rc.timer->start(delayMs);
+    if (protocol == QStringLiteral("BLE")) {
+        qInfo() << "[RECONNECT] Watching BLE advertisements for" << displayName << id
+                << "attempt=" << rc.attempts << "minCooldown=" << delayMs
+                << "ms fallback=" << kBleBlindFallbackIntervalMs << "ms";
+        rc.timer->start(kBleBlindFallbackIntervalMs);
+    } else {
+        qInfo() << "[RECONNECT] Scheduling" << protocol << displayName << id
+                << "attempt=" << rc.attempts << "/" << kMaxReconnectAttempts
+                << "in" << delayMs << "ms";
+        rc.timer->start(delayMs);
+    }
 }
 
 void SensorManager::cancelReconnect(const QString &protocol, const QString &id)
@@ -1533,7 +1685,6 @@ void SensorManager::parseHeartRate(Peer *, const QByteArray &data)
 
 void SensorManager::disconnectAllBluetooth()
 {
-    stopDiscovery();
     for (auto it = m_reconnects.begin(); it != m_reconnects.end();) {
         if (it->protocol == QStringLiteral("BLE")) {
             if (it->timer) {
@@ -1545,6 +1696,7 @@ void SensorManager::disconnectAllBluetooth()
             ++it;
         }
     }
+    stopDiscovery();
 
     const auto peers = m_peers;
     m_peers.clear();

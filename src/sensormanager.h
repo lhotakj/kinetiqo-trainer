@@ -57,6 +57,7 @@ public:
     bool isDiscovering() const;
     void startDiscovery(bool rescan = false);
     void stopDiscovery();
+    void setSensorPickerOpen(bool open);
     bool connectDevice(int index);
     bool connectSensor(const QString &protocol, const QString &id, const QString &preferredRole = QString());
     void disconnectSensor(const QString &protocol, int index);
@@ -145,6 +146,9 @@ private:
         QString preferredRole;
         QBluetoothDeviceInfo bleInfo;
         int attempts = 0;
+        qint64 waitingSinceMs = 0;
+        qint64 nextAttemptEarliestMs = 0;
+        bool sawFreshAdvertisement = false;
         QPointer<QTimer> timer;
     };
 
@@ -156,6 +160,10 @@ private:
     void scheduleDiscoveryResume(int delayMs);
     void resumeDiscoveryIfWanted();
     bool hasImminentReconnect(int windowMs) const;
+    bool hasPendingBleReconnect() const;
+    bool hasMissingRememberedBleRole() const;
+    bool shouldContinueBleDiscovery() const;
+    void launchBleReconnect(const QString &key);
     void tryAutoConnectRemembered(bool allowCachedPaired = false);
     void scheduleReconnect(const QString &protocol, const QString &id, const QString &displayName,
                            const QString &preferredRole, const QBluetoothDeviceInfo &bleInfo = QBluetoothDeviceInfo());
@@ -202,6 +210,8 @@ private:
     QString m_antPlusUnsupportedReason;
     bool m_antPlusConnected = false;
     bool m_discoveryWanted = false;
+    bool m_pickerOpen = false;
+    bool m_idleSetupScanPending = false;
     bool m_bluetoothSupported = true;
     bool m_antPlusSupported = false;
     bool m_bluetoothEnabled = true;
