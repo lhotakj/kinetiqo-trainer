@@ -1,4 +1,4 @@
-#include "garminsecretstore.h"
+#include "../src/garminsecretstore.h"
 #include <QCoreApplication>
 #include <QDebug>
 
