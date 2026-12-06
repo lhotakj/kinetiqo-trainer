@@ -155,8 +155,8 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
     appendU8(payload, 0x00);
     appendU8(payload, 4);     // activity
     appendU16LE(payload, 255); // development
-    appendU16LE(payload, 1);
-    appendU32LE(payload, 1);
+    appendU16LE(payload, 0); // generic development product; do not impersonate a registered device
+    appendU32LE(payload, 1); // stable placeholder serial until an installation ID is available
     appendU32LE(payload, fitStart);
     appendStringFixed(payload, QByteArray(kDeviceProductName), kProductNameFieldSize);
 
@@ -180,9 +180,9 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
     appendU8(payload, 0x07);
     appendU32LE(payload, fitStart);
     appendU8(payload, 0);
-    appendU16LE(payload, 255);
-    appendU32LE(payload, 1);
-    appendU16LE(payload, 1);
+    appendU16LE(payload, 255); // development manufacturer
+    appendU32LE(payload, 1); // same creator serial as file_id
+    appendU16LE(payload, 0); // generic development product
     appendU16LE(payload, 100);
     appendStringFixed(payload, QByteArray(kDeviceProductName), kProductNameFieldSize);
 
