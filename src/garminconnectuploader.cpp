@@ -72,7 +72,7 @@ void GarminConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
     request.setTransferTimeout(60000);
     QNetworkReply *reply = m_network.post(request, multiPart);
     multiPart->setParent(reply);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, localActivityId] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, localActivityId, accessToken, makePrivate] {
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = reply->readAll();
         const auto networkError = reply->error();
