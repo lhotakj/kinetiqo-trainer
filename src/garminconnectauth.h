@@ -48,4 +48,5 @@ private:
     QString m_oauthConsumerKey, m_oauthConsumerSecret;
     QJsonObject m_oauth1, m_oauth2;
     bool m_busy = false;
+    bool m_verifyAfterExchange = true;
 };
