@@ -2,6 +2,7 @@
 #include "workout.h"
 #include <QHash>
 #include <QSqlDatabase>
+#include <QJsonObject>
 #include <QString>
 struct ActivityUploadState {
     QString status = QStringLiteral("none");
@@ -36,6 +37,9 @@ public:
     bool garminAutoUpload() const;
     bool garminUploadPrivate() const;
     qint64 garminLegalAcceptedAt() const;
+    bool saveGarminSecrets(const QJsonObject &secrets, QString *error = nullptr);
+    bool loadGarminSecrets(QJsonObject *secrets, QString *error = nullptr) const;
+    bool clearGarminSecrets(QString *error = nullptr);
     bool saveGarminUploadState(qint64 activityId, const ActivityUploadState &state, QString *error = nullptr);
     bool garminUploadState(qint64 activityId, ActivityUploadState *state, QString *error = nullptr) const;
 private:
