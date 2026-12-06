@@ -1,39 +1,52 @@
 # Garmin Connect unofficial activity upload
 
-Kinetiqo Trainer currently contains an unofficial Garmin Connect authentication and FIT import transport, ported from the working implementation in the `lhotakj/kinetiqo` Python project.
+Kinetiqo Trainer contains an unofficial Garmin Connect authentication client, encrypted token persistence primitives, FIT encoding, and an import transport. The implementation is based on the working Python client in `lhotakj/kinetiqo` branch `mcp`.
 
-## Authentication flow
+This is a private, reverse-engineered integration. It is not Garmin's supported Partner API, and Garmin may change or block the endpoints without notice.
 
-The Qt authentication client implements the same sequence as Kinetiqo's `GarminUnofficialClient`:
+## Authentication
 
-1. Resolve Garmin OAuth consumer credentials from `GARMIN_OAUTH_CONSUMER_KEY` / `GARMIN_OAUTH_CONSUMER_SECRET`, or fetch the public `oauth_consumer.json` document.
-2. Fetch the Garmin SSO sign-in page and its CSRF token.
-3. Submit the email/password using an in-memory `QNetworkAccessManager` session.
-4. If Garmin requests MFA, emit `mfaRequired()`; the caller supplies the code using `submitMfa()`. The same network manager retains the SSO cookies across this step.
-5. Extract the SSO service ticket, exchange it at `/oauth-service/oauth/preauthorized` for OAuth1 credentials, and exchange those credentials at `/oauth-service/oauth/exchange/user/2.0` for an OAuth2 bearer token.
-6. Verify the resulting session using `/userprofile-service/socialProfile`.
-7. Refresh expired OAuth2 credentials using the stored OAuth1 token.
+The Qt client follows the Python reference:
 
-The authentication class emits `tokensUpdated` so the application can hand token data to a secure credential store. The class itself does not write tokens or passwords to SQLite, QSettings, or logs. Tokens are currently only held in memory unless a caller explicitly persists them.
+1. Obtain the public Garmin OAuth consumer document from `https://thegarth.s3.amazonaws.com/oauth_consumer.json` (no credential environment variables).
+2. Fetch the Garmin SSO sign-in page and CSRF token.
+3. Submit the user's email and password through an in-memory `QNetworkAccessManager` session.
+4. If challenged, emit `mfaRequired()`; the caller supplies the code to `submitMfa()`. The same in-process network session retains SSO cookies.
+5. Extract the SSO service ticket, exchange it for OAuth1 credentials, then exchange those for OAuth2 tokens.
+6. Verify the session against Garmin's social profile endpoint.
+7. Refresh OAuth2 credentials using the OAuth1 token when requested by the caller.
+
+The application must never log passwords, OAuth tokens, MFA codes, or authorization headers. Passwords are not persisted.
+
+## Token persistence and security
+
+The repository exposes `saveGarminSecrets()`, `loadGarminSecrets()`, and `clearGarminSecrets()`. The secret-store implementation encrypts serialized token data with AES-256-GCM and stores the authenticated envelope in the SQLite settings table. Windows uses BCrypt CNG; other supported platforms use OpenSSL EVP.
+
+The current key is embedded in the application binary. This protects against casual inspection of the SQLite database, but it is not strong protection against an attacker who can inspect the executable or run code as the same user. Do not describe this as equivalent to DPAPI, Keychain, or libsecret. A future release should move to OS-backed secret storage if the deployment requirements change.
+
+MFA continuation is tied to the live authentication object and its cookies. An interrupted MFA challenge cannot be resumed after application restart.
 
 ## FIT upload
 
 The uploader uses Garmin Connect's undocumented import-style endpoint:
 
-- `POST https://connectapi.garmin.com/upload-service/upload/fit`
+- `POST https://connectapi.garmin.com/upload-service/upload/.fit`
 - Multipart field: `file`, filename `kinetiqo-<local activity id>.fit`
-- `Content-Type`: `application/octet-stream`
-- Import headers: `NK: NT`, `Origin: https://sso.garmin.com`, `User-Agent: GCM-iOS-5.7.2.1`
-- Authorization: Garmin Connect OAuth2 bearer token.
+- Authorization: Garmin Connect OAuth2 bearer token
+- Import headers include `NK: NT`, the Garmin SSO origin, and the mobile-client user agent used by the Python reference.
 
-Before sending, it validates the FIT header, declared data length, header CRC and file CRC. HTTP 409 and duplicate messages are surfaced distinctly; HTTP 412 is surfaced as an upload-consent requirement. When requested, the uploader attempts a follow-up activity metadata update to set visibility to Private and reports if that update cannot be confirmed.
+The FIT preflight checks the header signature, declared data length, header CRC, and file CRC. The response handler distinguishes duplicate uploads, authentication/consent failures, throttling, server errors, and successful import identifiers. When requested, the client attempts a follow-up metadata update to set activity visibility to Private.
 
-## Current limitations
+A successful HTTP upload response is not by itself proof that Garmin has completed asynchronous activity import. Import completion/polling must be handled before the UI can safely present a final imported state.
 
-- Garmin endpoints and SSO are private APIs, not a Garmin-supported public integration. Garmin can change or block them without notice.
-- Authentication and upload transport are not yet wired into the main application UI or automatic activity workflow.
-- MFA continuation currently depends on the same in-process authentication object/session; the MFA challenge is not resumable after restarting the application.
-- Secure OS credential storage and token persistence are not yet implemented.
-- CI compilation does not prove that Garmin will accept a real account login or activity upload. A live test requires an authorized Garmin account and must be performed by the user.
+## Persistence and application integration
 
-No Garmin password or token should be pasted into source code, issue trackers, or chat messages.
+The SQLite repository includes Garmin preferences, encrypted secret storage, and per-activity upload state (status, remote ID, privacy, attempts, last error, and timestamps).
+
+These building blocks are not equivalent to a complete end-user workflow. The remaining integration work is to connect login/MFA and token refresh to the UI and repository, expose manual/retry upload actions, trigger optional automatic upload after recording, and reconcile asynchronous import results with persisted upload state.
+
+## Validation boundary
+
+Automated compilation and unit tests do not prove Garmin account authentication or acceptance of an uploaded activity. A live acceptance test requires an authorized Garmin account, may require interactive MFA, and must be performed by the account owner. Never request that the user send their password or MFA code through chat.
+
+Until that test is completed, describe the feature as an unverified unofficial integration rather than claiming live Garmin upload works.
