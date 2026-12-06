@@ -243,7 +243,12 @@ void GarminConnectAuth::verifySession() {
     });
 }
 
-void GarminConnectAuth::restoreTokens(const QJsonObject &t) {m_oauth1=t.value("oauth1_token").toObject();m_oauth2=t.value("oauth2_token").toObject();}
+void GarminConnectAuth::restoreTokens(const QJsonObject &t) {
+    m_oauth1=t.value("oauth1_token").toObject();
+    m_oauth2=t.value("oauth2_token").toObject();
+    m_domain = m_oauth1.value("domain").toString() == QStringLiteral("garmin.cn")
+        ? QStringLiteral("garmin.cn") : QStringLiteral("garmin.com");
+}
 QString GarminConnectAuth::accessToken() const {return m_oauth2.value("access_token").toString();}
 QJsonObject GarminConnectAuth::tokens() const {return {{ "oauth1_token",m_oauth1 },{ "oauth2_token",m_oauth2 }};}
 bool GarminConnectAuth::isAuthenticated() const {
