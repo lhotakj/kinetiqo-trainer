@@ -4,7 +4,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonDocument>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QUrl>
@@ -69,7 +68,6 @@ QString GarminConnectUploader::importFailureMessage(const QByteArray &body) {
 }
 void GarminConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &fitPayload,
                                       const QString &accessToken, bool makePrivate) {
-    Q_UNUSED(makePrivate);
     if (localActivityId <= 0) {
         emit uploadFinished(localActivityId, false, {}, QStringLiteral("Invalid local activity ID."));
         return;
