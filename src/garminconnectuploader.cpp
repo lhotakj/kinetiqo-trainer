@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonDocument>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QUrl>
@@ -115,7 +116,41 @@ void GarminConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
                 QStringLiteral("Garmin accepted the upload but returned no activity ID."));
             return;
         }
-        emit uploadFinished(localActivityId, true, remoteId,
-            QStringLiteral("Imported to Garmin Connect. Verify visibility settings in Garmin Connect."));
+        if (!makePrivate) {
+            emit uploadFinished(localActivityId, true, remoteId,
+                                QStringLiteral("Imported to Garmin Connect."));
+            return;
+        }
+
+        // Garmin's import endpoint does not expose a documented visibility
+        // parameter. Apply privacy through the same activity metadata update
+        // used by Garmin Connect clients after the import has been processed.
+        QNetworkRequest privacyRequest(QUrl(QStringLiteral("https://connectapi.garmin.com/activity-service/activity/%1").arg(remoteId)));
+        privacyRequest.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + accessToken.toUtf8());
+        privacyRequest.setRawHeader("NK", "NT");
+        privacyRequest.setRawHeader("Origin", "https://sso.garmin.com");
+        privacyRequest.setRawHeader("User-Agent", kGarminMobileUserAgent);
+        privacyRequest.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json; charset=UTF-8"));
+        QJsonObject privacyBody;
+        privacyBody.insert(QStringLiteral("activityId"), remoteId.toLongLong());
+        privacyBody.insert(QStringLiteral("accessControlRuleDTO"),
+                           QJsonObject{{QStringLiteral("typeKey"), QStringLiteral("private")}});
+        QNetworkReply *privacyReply = m_network.put(privacyRequest,
+            QJsonDocument(privacyBody).toJson(QJsonDocument::Compact));
+        connect(privacyReply, &QNetworkReply::finished, this,
+                [this, privacyReply, localActivityId, remoteId] {
+            const int privacyStatus = privacyReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const auto privacyError = privacyReply->error();
+            const QString privacyErrorText = privacyReply->errorString();
+            privacyReply->deleteLater();
+            if (privacyError == QNetworkReply::NoError && privacyStatus >= 200 && privacyStatus < 300) {
+                emit uploadFinished(localActivityId, true, remoteId,
+                                    QStringLiteral("Imported to Garmin Connect and marked Private."));
+            } else {
+                emit uploadFinished(localActivityId, true, remoteId,
+                    QStringLiteral("Uploaded to Garmin Connect, but Private visibility could not be confirmed (HTTP %1: %2). Please verify visibility in Garmin Connect.")
+                        .arg(privacyStatus).arg(privacyErrorText));
+            }
+        });
     });
 }
