@@ -142,13 +142,14 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
     QByteArray payload;
 
     // 1. file_id (global 0)
-    // Emulate a Garmin Edge 830 recorder (manufacturer=1, product=3122) so
-    // Garmin Connect recognizes a supported Garmin device and computes Training
-    // Load/Status, while preserving Kinetiqo Trainer as product_name.
-    static constexpr quint16 kGarminManufacturerId = 1;
-    static constexpr quint16 kEdge830ProductId = 3122;
-    static constexpr quint32 kDeviceSerialNumber = 3312345678u;
-    static constexpr quint16 kSoftwareVersion = 975;
+    // Identify this file as produced by Kinetiqo Trainer. Do not impersonate a
+    // Garmin device: manufacturer 255 is the FIT "development" manufacturer
+    // namespace, and product 1 is Kinetiqo Trainer's app-local product ID.
+    // The serial is an application identifier, not a physical-device serial.
+    static constexpr quint16 kDevelopmentManufacturerId = 255;
+    static constexpr quint16 kKinetiqoProductId = 1;
+    static constexpr quint32 kKinetiqoSerialNumber = 1262838833u;
+    static constexpr quint16 kSoftwareVersion = 1;
     static constexpr char kDeviceProductName[] = "Kinetiqo Trainer";
     static constexpr quint8 kProductNameFieldSize = 20;
     appendDefinition(payload, 0, 0, {
@@ -161,9 +162,9 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
     });
     appendU8(payload, 0x00);
     appendU8(payload, 4); // activity
-    appendU16LE(payload, kGarminManufacturerId);
-    appendU16LE(payload, kEdge830ProductId);
-    appendU32LE(payload, kDeviceSerialNumber);
+    appendU16LE(payload, kDevelopmentManufacturerId);
+    appendU16LE(payload, kKinetiqoProductId);
+    appendU32LE(payload, kKinetiqoSerialNumber);
     appendU32LE(payload, fitStart);
     appendStringFixed(payload, QByteArray(kDeviceProductName), kProductNameFieldSize);
 
@@ -178,9 +179,9 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
     appendDefinition(payload, 7, 23, {
         {253, 4, 0x86},                    // timestamp
         {0, 1, 0x02},                      // device_index (0 = creator)
-        {2, 2, 0x84},                      // manufacturer (1 = garmin)
+        {2, 2, 0x84},                      // manufacturer (255 = development)
         {3, 4, 0x8C},                      // serial_number
-        {4, 2, 0x84},                      // product (3122 = edge_830)
+        {4, 2, 0x84},                      // product (1 = Kinetiqo Trainer)
         {5, 2, 0x84},                      // software_version
         {25, 1, 0x00},                     // source_type (5 = local)
         {27, kProductNameFieldSize, 0x07}  // product_name
@@ -188,9 +189,9 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
     appendU8(payload, 0x07);
     appendU32LE(payload, fitStart);
     appendU8(payload, 0);
-    appendU16LE(payload, kGarminManufacturerId);
-    appendU32LE(payload, kDeviceSerialNumber);
-    appendU16LE(payload, kEdge830ProductId);
+    appendU16LE(payload, kDevelopmentManufacturerId);
+    appendU32LE(payload, kKinetiqoSerialNumber);
+    appendU16LE(payload, kKinetiqoProductId);
     appendU16LE(payload, kSoftwareVersion);
     appendU8(payload, 5); // local
     appendStringFixed(payload, QByteArray(kDeviceProductName), kProductNameFieldSize);
