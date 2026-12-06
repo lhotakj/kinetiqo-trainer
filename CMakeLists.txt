@@ -28,11 +28,16 @@ qt_add_executable(kinetiqo-trainer
     src/mainwindow.cpp src/mainwindow.h
     src/workout.h
     src/workoutrepository.cpp src/workoutrepository.h
+    src/fitexporter.cpp src/fitexporter.h
+    src/fitimporter.cpp src/fitimporter.h
     src/zwoimporter.cpp src/zwoimporter.h
     src/workoutengine.cpp src/workoutengine.h
     src/sensormanager.cpp src/sensormanager.h
 )
 target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth)
+if(WIN32)
+    target_link_libraries(kinetiqo-trainer PRIVATE winmm)
+endif()
 target_compile_definitions(kinetiqo-trainer PRIVATE KINETIQO_TRAINER_VERSION="${_trainer_version}")
 
 if(WIN32)

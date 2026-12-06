@@ -2,12 +2,35 @@
   <qresource prefix="/branding">
     <file alias="kinetiqo-logo.png">packaging/kinetiqo-trainer.png</file>
   </qresource>
+  <qresource prefix="/fonts">
+    <file alias="Inter-Regular.ttf">fonts/Inter-Regular.ttf</file>
+    <file alias="Inter-Medium.ttf">fonts/Inter-Medium.ttf</file>
+    <file alias="Inter-SemiBold.ttf">fonts/Inter-SemiBold.ttf</file>
+    <file alias="Inter-Bold.ttf">fonts/Inter-Bold.ttf</file>
+    <file alias="Inter-ExtraBold.ttf">fonts/Inter-ExtraBold.ttf</file>
+  </qresource>
   <qresource prefix="/icons">
+    <file alias="activity.png">design/white/activity.png</file>
     <file alias="add.png">design/white/add.png</file>
     <file alias="ant.png">design/white/ant.png</file>
     <file alias="bluetooth.png">design/white/bluetooth.png</file>
+    <file alias="button_ant.png">design/white/button_ant.png</file>
+    <file alias="button_bluetooth.png">design/white/button_bluetooth.png</file>
+    <file alias="button_pause.png">design/white/button_pause.png</file>
+    <file alias="button_play.png">design/white/button_play.png</file>
+    <file alias="button_question.png">design/white/button_question.png</file>
+    <file alias="button_quit.png">design/white/button_quit.png</file>
+    <file alias="button_reload.png">design/white/button_reload.png</file>
+    <file alias="button_settings.png">design/white/button_settings.png</file>
+    <file alias="button_stop.png">design/white/button_stop.png</file>
+    <file alias="button_upload.png">design/white/button_upload.png</file>
+    <file alias="button_user.png">design/white/button_user.png</file>
     <file alias="cadence.png">design/white/cadence.png</file>
     <file alias="cancel.png">design/white/cancel.png</file>
+    <file alias="delete.png">design/white/delete.png</file>
+    <file alias="distance.png">design/white/distance.png</file>
+    <file alias="empty_button.png">design/white/empty_button.png</file>
+    <file alias="flame.png">design/white/flame.png</file>
     <file alias="height.png">design/white/height.png</file>
     <file alias="hr.png">design/white/hr.png</file>
     <file alias="left-arrow.png">design/white/left-arrow.png</file>
@@ -26,5 +49,12 @@
     <file alias="turnoff.png">design/white/turnoff.png</file>
     <file alias="user.png">design/white/user.png</file>
     <file alias="weight.png">design/white/weight.png</file>
+  </qresource>
+  <qresource prefix="/sounds">
+    <file alias="click.wav">sounds/click.wav</file>
+    <file alias="countdown_3.wav">sounds/countdown_3.wav</file>
+    <file alias="countdown_2.wav">sounds/countdown_2.wav</file>
+    <file alias="countdown_1.wav">sounds/countdown_1.wav</file>
+    <file alias="countdown_go.wav">sounds/countdown_go.wav</file>
   </qresource>
 </RCC>

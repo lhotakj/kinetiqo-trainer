@@ -7,6 +7,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFont>
+#include <QFontDatabase>
 #include <QIcon>
 #include <QLoggingCategory>
 #include <QMutex>
@@ -281,6 +283,15 @@ int main(int argc, char *argv[])
         : qEnvironmentVariable("KINETIQO_LOG_LEVEL", QStringLiteral("DEBUG"));
 
     initFileLogger(requestedLevel);
+    for (const QString &fontRes : {
+             QStringLiteral(":/fonts/Inter-Regular.ttf"),
+             QStringLiteral(":/fonts/Inter-Medium.ttf"),
+             QStringLiteral(":/fonts/Inter-SemiBold.ttf"),
+             QStringLiteral(":/fonts/Inter-Bold.ttf"),
+             QStringLiteral(":/fonts/Inter-ExtraBold.ttf")}) {
+        QFontDatabase::addApplicationFont(fontRes);
+    }
+    app.setFont(QFont(QStringLiteral("Inter")));
     app.setWindowIcon(QIcon(":/branding/kinetiqo-logo.png"));
     MainWindow window;
     window.showFullScreen();
