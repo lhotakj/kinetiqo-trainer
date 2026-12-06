@@ -1091,7 +1091,7 @@ void SensorManager::connectPeer(const QBluetoothDeviceInfo &info, const QString 
     connect(controller, &QLowEnergyController::errorOccurred, this,
             [this, peer, controller, isRetry](QLowEnergyController::Error error) {
         if (!m_peers.contains(peer)) return;
-        qWarning() << "[BLE-ERROR]" << peer->info.name() << peer->info.address().toString()
+        qCritical() << "[BLE-ERROR]" << peer->info.name() << peer->info.address().toString()
                    << "error=" << error << controller->errorString()
                    << "state=" << controller->state()
                    << "pairing=" << peer->pairingStatus
@@ -1259,7 +1259,7 @@ void SensorManager::subscribeNextService(Peer *peer)
 
         connect(service, &QLowEnergyService::errorOccurred, this,
                 [this, peer, uuid, advance](QLowEnergyService::ServiceError err) {
-            qWarning() << "[BLE-SVC-ERROR]" << peer->info.name() << uuid.toString() << "err=" << err;
+            qCritical() << "[BLE-SVC-ERROR]" << peer->info.name() << uuid.toString() << "err=" << err;
             setStatus("Sensor service error on " + peer->info.name());
             advance();
         });
@@ -1961,7 +1961,7 @@ void SensorManager::startAntPlusDiscovery(bool restartIfRunning)
     connect(m_antPlusProcess, &QProcess::readyReadStandardError,
             this, &SensorManager::handleAntPlusErrorOutput);
     connect(m_antPlusProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
-        qWarning() << "[ANT+-PROC] Bridge process error:" << m_antPlusProcess->errorString();
+        qCritical() << "[ANT+-PROC] Bridge process error:" << m_antPlusProcess->errorString();
         setStatus("ANT+ bridge error: " + m_antPlusProcess->errorString());
     });
     connect(m_antPlusProcess, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
@@ -1979,7 +1979,7 @@ void SensorManager::startAntPlusDiscovery(bool restartIfRunning)
     });
     m_antPlusProcess->start(program);
     if (!m_antPlusProcess->waitForStarted(3000)) {
-        qWarning() << "[ANT+-PROC] Failed to start bridge:" << m_antPlusProcess->errorString();
+        qCritical() << "[ANT+-PROC] Failed to start bridge:" << m_antPlusProcess->errorString();
         setStatus("Could not start ANT+ USB bridge: " + m_antPlusProcess->errorString());
         m_antPlusProcess->deleteLater();
         m_antPlusProcess = nullptr;
@@ -2080,7 +2080,9 @@ void SensorManager::handleAntPlusErrorOutput()
         const QString line = QString::fromUtf8(m_antPlusErrBuffer.left(newline)).trimmed();
         m_antPlusErrBuffer.remove(0, newline + 1);
         if (line.isEmpty()) continue;
-        if (line.startsWith(QStringLiteral("[ERROR]")) || line.startsWith(QStringLiteral("[WARN]"))) {
+        if (line.startsWith(QStringLiteral("[ERROR]"))) {
+            qCritical() << "[ANT+]" << line;
+        } else if (line.startsWith(QStringLiteral("[WARN]"))) {
             qWarning() << "[ANT+]" << line;
         } else if (line.startsWith(QStringLiteral("[DEBUG]"))) {
             qDebug() << "[ANT+]" << line;
@@ -2160,7 +2162,7 @@ void SensorManager::handleAntPlusMessage(const QJsonObject &message)
         emit sensorStateChanged();
     } else if (type == "status" || type == "error") {
         const QString text = message.value("text").toString();
-        if (type == "error") qWarning() << "[ANT+-ERROR]" << text;
+        if (type == "error") qCritical() << "[ANT+-ERROR]" << text;
         else qInfo() << "[ANT+-STATUS]" << text;
 
         if (type == "error" && text.contains("USB dongle", Qt::CaseInsensitive)) {

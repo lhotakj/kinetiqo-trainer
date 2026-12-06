@@ -89,7 +89,7 @@ void logMessageHandler(QtMsgType type, const QMessageLogContext &context, const 
     case QtDebugMsg: level = "DBG "; break;
     case QtInfoMsg: level = "INFO"; break;
     case QtWarningMsg: level = "WARN"; break;
-    case QtCriticalMsg: level = "CRIT"; break;
+    case QtCriticalMsg: level = "ERROR"; break;
     case QtFatalMsg: level = "FATAL"; break;
     }
     const QString line = QString("%1 [%2] %3%4\n")
@@ -143,15 +143,6 @@ QString resolveDatabasePath()
 
 void initFileLogger(const QString &requestedLevel)
 {
-    g_logPath = resolveLogPath(true);
-
-    // Keep log bounded across sessions by rotating if it exceeds 2 MB.
-    QFileInfo info(g_logPath);
-    if (info.exists() && info.size() > 2 * 1024 * 1024) {
-        QFile::remove(g_logPath + QStringLiteral(".old"));
-        QFile::rename(g_logPath, g_logPath + QStringLiteral(".old"));
-    }
-
     LogLevel parsedLevel = LogLevel::Debug;
     QString canonicalLevel = QStringLiteral("DEBUG");
     const bool validLevel = requestedLevel.isEmpty()
@@ -159,6 +150,19 @@ void initFileLogger(const QString &requestedLevel)
         : parseLogLevel(requestedLevel, &parsedLevel, &canonicalLevel);
     g_minLogLevel = parsedLevel;
     qputenv("KINETIQO_LOG_LEVEL", canonicalLevel.toUtf8());
+
+    if (parsedLevel == LogLevel::Off) {
+        g_logPath.clear();
+    } else {
+        g_logPath = resolveLogPath(true);
+
+        // Keep log bounded across sessions by rotating if it exceeds 2 MB.
+        QFileInfo info(g_logPath);
+        if (info.exists() && info.size() > 2 * 1024 * 1024) {
+            QFile::remove(g_logPath + QStringLiteral(".old"));
+            QFile::rename(g_logPath, g_logPath + QStringLiteral(".old"));
+        }
+    }
 
     if (parsedLevel == LogLevel::Debug) {
         QLoggingCategory::setFilterRules(QStringLiteral(
@@ -177,7 +181,8 @@ void initFileLogger(const QString &requestedLevel)
         qWarning() << "Unrecognized log level" << requestedLevel << "- falling back to DEBUG";
     }
     qInfo() << "Kinetiqo Trainer started; version=" << KINETIQO_TRAINER_VERSION
-            << "logLevel=" << canonicalLevel << "log=" << g_logPath;
+            << "logLevel=" << canonicalLevel << "log=" << g_logPath
+            << "db=" << resolveDatabasePath();
 }
 void writeCliOutput(FILE *stream, const QString &text)
 {
@@ -295,5 +300,7 @@ int main(int argc, char *argv[])
     app.setWindowIcon(QIcon(":/branding/kinetiqo-logo.png"));
     MainWindow window;
     window.showFullScreen();
-    return app.exec();
+    const int exitCode = app.exec();
+    qInfo() << "Kinetiqo Trainer exiting; exitCode=" << exitCode;
+    return exitCode;
 }

@@ -1,4 +1,5 @@
 #include "workoutengine.h"
+#include <QDebug>
 #include <algorithm>
 #include <cmath>
 
@@ -14,6 +15,10 @@ void WorkoutEngine::loadWorkout(const Workout &workout, int ftpWatts)
     m_ftpWatts = std::clamp(ftpWatts, 1, 2000);
     m_elapsedBeforeStart = 0;
     m_state = WorkoutSnapshot::State::Idle;
+    qInfo() << "[ENGINE] Loaded workout" << m_workout.name
+            << "durationSec=" << m_workout.durationSeconds
+            << "intervals=" << m_workout.intervals.size()
+            << "ftp=" << m_ftpWatts;
     publish();
 }
 void WorkoutEngine::start()
@@ -23,6 +28,7 @@ void WorkoutEngine::start()
     m_clock.start();
     m_state = WorkoutSnapshot::State::Running;
     m_timer.start();
+    qInfo() << "[ENGINE] Started workout" << m_workout.name;
     publish();
 }
 void WorkoutEngine::pause()
@@ -31,6 +37,7 @@ void WorkoutEngine::pause()
     m_elapsedBeforeStart += static_cast<int>(m_clock.elapsed() / 1000);
     m_timer.stop();
     m_state = WorkoutSnapshot::State::Paused;
+    qInfo() << "[ENGINE] Paused workout" << m_workout.name << "elapsedSec=" << m_elapsedBeforeStart;
     publish();
 }
 void WorkoutEngine::resume()
@@ -39,12 +46,16 @@ void WorkoutEngine::resume()
     m_clock.restart();
     m_state = WorkoutSnapshot::State::Running;
     m_timer.start();
+    qInfo() << "[ENGINE] Resumed workout" << m_workout.name << "elapsedSec=" << m_elapsedBeforeStart;
     publish();
 }
 void WorkoutEngine::stop()
 {
     m_timer.stop();
     m_elapsedBeforeStart = 0;
+    if (m_state != WorkoutSnapshot::State::Idle) {
+        qInfo() << "[ENGINE] Stopped workout" << m_workout.name;
+    }
     m_state = WorkoutSnapshot::State::Idle;
     publish();
 }
@@ -87,6 +98,7 @@ void WorkoutEngine::tick()
     if (s.remainingSeconds <= 0) {
         m_timer.stop();
         m_state = WorkoutSnapshot::State::Finished;
+        qInfo() << "[ENGINE] Finished workout" << m_workout.name << "elapsedSec=" << s.elapsedSeconds;
         publish();
         emit finished();
         return;

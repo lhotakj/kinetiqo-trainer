@@ -16,15 +16,20 @@ class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+    QWidget *activeOverlayBlurTarget() const;
 private:
     void buildUi();
     void refreshWorkouts();
+    void refreshActivities();
+    void setLibrarySection(int section);
     void importWorkout();
     void editFtp();
     void openSelectedWorkout();
+    void openSelectedActivity();
     void openWorkoutDetail(qint64 workoutId);
     void startWorkoutById(qint64 workoutId, bool autoStartWithCountdown = false);
     void openActivityResult(qint64 activityId);
+    void downloadActivityFit(qint64 activityId);
     void showLibraryConfirmOverlay(const QString &promptText, const std::function<void()> &onConfirm);
     void dismissLibraryConfirmOverlay();
     void finishCurrentActivity(bool returnToLibrary);
@@ -41,7 +46,15 @@ private:
     QStackedWidget *m_pages = nullptr;
     QWidget *m_libraryContent = nullptr;
     ConfirmOverlay *m_libraryConfirmOverlay = nullptr;
+    QStackedWidget *m_libraryViews = nullptr;
+    QStackedWidget *m_workoutsStack = nullptr;
+    QStackedWidget *m_activitiesStack = nullptr;
     QTableWidget *m_workoutTable = nullptr;
+    QTableWidget *m_activityTable = nullptr;
+    QPushButton *m_workoutsNavBtn = nullptr;
+    QPushButton *m_activitiesNavBtn = nullptr;
+    int m_librarySection = 0;
+    int m_libraryNavIconSize = 48;
     QLabel *m_sensorStatus = nullptr;
     DeviceStatusStrip *m_deviceStatusStrip = nullptr;
     ActivitySessionWidget *m_activityPage = nullptr;

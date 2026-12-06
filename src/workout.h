@@ -6,7 +6,7 @@
 #include <QString>
 
 struct WorkoutInterval {
-    QString name;
+    QString name = QStringLiteral("");
     int durationSeconds = 0;
     double startPowerFraction = 0.0;
     double endPowerFraction = 0.0;
@@ -24,7 +24,9 @@ struct WorkoutInterval {
 
 struct Workout {
     qint64 id = 0;
-    QString name, description, sourcePath;
+    QString name = QStringLiteral("");
+    QString description = QStringLiteral("");
+    QString sourcePath = QStringLiteral("");
     int durationSeconds = 0;
     QList<WorkoutInterval> intervals;
     QJsonArray intervalsToJson() const {
@@ -92,7 +94,7 @@ struct ActivitySample {
 
 struct ActivityLap {
     int lapIndex = 0;
-    QString name;
+    QString name = QStringLiteral("");
     qint64 startTimeSec = 0;
     int totalElapsedSec = 0;
     int totalTimerSec = 0;
@@ -145,7 +147,7 @@ struct ActivityLap {
 struct RecordedActivity {
     qint64 id = 0;
     qint64 workoutId = 0;
-    QString workoutName;
+    QString workoutName = QStringLiteral("");
     qint64 startedAtSec = 0;
     qint64 endedAtSec = 0;
     int durationSeconds = 0;

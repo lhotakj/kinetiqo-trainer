@@ -16,15 +16,18 @@
     <file alias="bluetooth.png">design/white/bluetooth.png</file>
     <file alias="button_ant.png">design/white/button_ant.png</file>
     <file alias="button_bluetooth.png">design/white/button_bluetooth.png</file>
+    <file alias="button_download.png">design/white/button_download.png</file>
     <file alias="button_pause.png">design/white/button_pause.png</file>
     <file alias="button_play.png">design/white/button_play.png</file>
     <file alias="button_question.png">design/white/button_question.png</file>
     <file alias="button_quit.png">design/white/button_quit.png</file>
     <file alias="button_reload.png">design/white/button_reload.png</file>
+    <file alias="button_results.png">design/white/button_results.png</file>
     <file alias="button_settings.png">design/white/button_settings.png</file>
     <file alias="button_stop.png">design/white/button_stop.png</file>
     <file alias="button_upload.png">design/white/button_upload.png</file>
     <file alias="button_user.png">design/white/button_user.png</file>
+    <file alias="button_workouts.png">design/white/button_workouts.png</file>
     <file alias="cadence.png">design/white/cadence.png</file>
     <file alias="cancel.png">design/white/cancel.png</file>
     <file alias="delete.png">design/white/delete.png</file>
@@ -52,6 +55,7 @@
   </qresource>
   <qresource prefix="/sounds">
     <file alias="click.wav">sounds/click.wav</file>
+    <file alias="start.wav">sounds/start.wav</file>
     <file alias="countdown_3.wav">sounds/countdown_3.wav</file>
     <file alias="countdown_2.wav">sounds/countdown_2.wav</file>
     <file alias="countdown_1.wav">sounds/countdown_1.wav</file>

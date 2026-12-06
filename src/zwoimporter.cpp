@@ -1,12 +1,19 @@
 #include "zwoimporter.h"
+#include <QDebug>
 #include <QFile>
 #include <QFileInfo>
 #include <QXmlStreamReader>
 bool ZwoImporter::readFile(const QString &path, Workout *workout, QString *error)
 {
     if (!workout) { if(error)*error="No workout output was provided."; return false; }
+    qDebug() << "[ZWO-IMPORT] Reading ZWO workout file:" << path;
     QFile file(path);
-    if (!file.open(QIODevice::ReadOnly|QIODevice::Text)) { if(error)*error=file.errorString(); return false; }
+    if (!file.open(QIODevice::ReadOnly|QIODevice::Text)) {
+        const QString err = file.errorString();
+        qWarning() << "[ZWO-IMPORT] Cannot open" << path << ":" << err;
+        if(error)*error=err;
+        return false;
+    }
     QXmlStreamReader xml(&file);
     Workout parsed;
     parsed.sourcePath=QFileInfo(path).absoluteFilePath();
@@ -40,9 +47,20 @@ bool ZwoImporter::readFile(const QString &path, Workout *workout, QString *error
                 }
         }
     }
-    if(xml.hasError()) { if(error)*error="Invalid ZWO XML: "+xml.errorString(); return false; }
+    if(xml.hasError()) {
+        qWarning() << "[ZWO-IMPORT] Invalid XML in" << path << ":" << xml.errorString();
+        if(error)*error="Invalid ZWO XML: "+xml.errorString();
+        return false;
+    }
     if(parsed.name.isEmpty()) parsed.name=QFileInfo(path).completeBaseName();
     for(const auto &interval:parsed.intervals) parsed.durationSeconds+=interval.durationSeconds;
-    if(parsed.durationSeconds<=0) { if(error)*error="No supported workout intervals were found in this ZWO file."; return false; }
+    if(parsed.durationSeconds<=0) {
+        qWarning() << "[ZWO-IMPORT] No supported workout intervals in" << path;
+        if(error)*error="No supported workout intervals were found in this ZWO file.";
+        return false;
+    }
+    qInfo() << "[ZWO-IMPORT] Imported workout" << parsed.name
+            << "intervals=" << parsed.intervals.size()
+            << "durationSec=" << parsed.durationSeconds;
     *workout=parsed; return true;
 }

@@ -17,7 +17,6 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QLabel>
-#include <QMessageBox>
 #include <QMouseEvent>
 #include <QFontMetricsF>
 #include <QImage>
@@ -151,6 +150,8 @@ static const QByteArray &loadEmbeddedAudio(const QString &resourcePath)
     QFile f(resourcePath);
     if (f.open(QIODevice::ReadOnly)) {
         data = f.readAll();
+    } else {
+        qWarning() << "[AUDIO] Failed to load embedded resource" << resourcePath << ":" << f.errorString();
     }
     return cache.insert(resourcePath, data).value();
 }
@@ -160,6 +161,7 @@ static void playEmbeddedSoundAsync(const QString &resourcePath)
     if (resourcePath.isEmpty()) return;
     const QByteArray &data = loadEmbeddedAudio(resourcePath);
     if (data.isEmpty()) return;
+    qDebug() << "[AUDIO] Playing" << resourcePath;
 
 #ifdef Q_OS_WIN
     PlaySoundW(reinterpret_cast<LPCWSTR>(data.constData()), nullptr,
@@ -1455,6 +1457,9 @@ static void setWidgetBlurred(QWidget *target, int screenH, bool blurred)
     target->setGraphicsEffect(blur);
 }
 
+static void showAppError(QWidget *parent, const QString &title, const QString &message);
+static void showAppNotice(QWidget *parent, const QString &title, const QString &message);
+
 class ConfirmOverlay final : public QWidget {
 public:
     ConfirmOverlay(int buttonIconSize, int screenH, QWidget *parent,
@@ -2082,6 +2087,7 @@ public:
     }
 
     bool hasRecordedData() const { return !m_samples.isEmpty(); }
+    QWidget *hudContent() const { return m_hudContent; }
 
     void applySnapshot(const WorkoutSnapshot &s)
     {
@@ -2698,9 +2704,13 @@ private:
 
 class GlobalClickSoundFilter final : public QObject {
 public:
-    explicit GlobalClickSoundFilter(QTableWidget *workoutTable, QObject *parent = nullptr)
-        : QObject(parent), m_workoutTable(workoutTable)
-    {}
+    explicit GlobalClickSoundFilter(QList<QTableWidget *> tables, QObject *parent = nullptr)
+        : QObject(parent)
+    {
+        for (QTableWidget *t : tables) {
+            if (t) m_tables.append(t);
+        }
+    }
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
@@ -2715,9 +2725,13 @@ protected:
                         }
                     } else if (widget->property("clickSoundOnPress").toBool()) {
                         playEmbeddedSoundAsync(QStringLiteral(":/sounds/click.wav"));
-                    } else if (m_workoutTable && widget == m_workoutTable->viewport()) {
-                        if (m_workoutTable->rowAt(me->position().toPoint().y()) >= 0) {
-                            playEmbeddedSoundAsync(QStringLiteral(":/sounds/click.wav"));
+                    } else {
+                        for (const auto &table : m_tables) {
+                            if (table && widget == table->viewport() &&
+                                table->rowAt(me->position().toPoint().y()) >= 0) {
+                                playEmbeddedSoundAsync(QStringLiteral(":/sounds/click.wav"));
+                                break;
+                            }
                         }
                     }
                 }
@@ -2727,8 +2741,88 @@ protected:
     }
 
 private:
-    QPointer<QTableWidget> m_workoutTable;
+    QList<QPointer<QTableWidget>> m_tables;
 };
+
+static void configureLibraryTable(QTableWidget *table, int rowFontPx, int rowHeight)
+{
+    table->setFrameShape(QFrame::NoFrame);
+    table->horizontalHeader()->hide();
+    table->verticalHeader()->hide();
+    table->setAlternatingRowColors(false);
+    table->setShowGrid(false);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::NoSelection);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setFocusPolicy(Qt::NoFocus);
+    table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    table->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    table->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    table->setCursor(Qt::PointingHandCursor);
+    table->viewport()->setAutoFillBackground(false);
+    table->viewport()->setAttribute(Qt::WA_TranslucentBackground);
+    table->viewport()->setMouseTracking(true);
+    table->viewport()->setAttribute(Qt::WA_Hover, true);
+    table->setStyleSheet(
+        "QTableWidget{background:transparent;border:0;outline:0;gridline-color:transparent;}"
+        "QTableWidget::item{background:transparent;border:0;margin:0;padding:0;}"
+        "QTableWidget > QWidget{background:transparent;border:0;}"
+        "QScrollBar:vertical{width:8px;background:rgba(255,255,255,15);border-radius:4px;}"
+        "QScrollBar::handle:vertical{background:rgba(255,255,255,75);border-radius:4px;min-height:28px;}"
+        "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");
+    table->verticalHeader()->setDefaultSectionSize(rowHeight);
+
+    auto *rowDelegate = new WorkoutRowDelegate(table, rowFontPx);
+    table->setItemDelegate(rowDelegate);
+    auto *hoverFilter = new WorkoutTableHoverFilter(table, rowDelegate);
+    table->viewport()->installEventFilter(hoverFilter);
+    QObject::connect(table->verticalScrollBar(), &QAbstractSlider::valueChanged, hoverFilter, [hoverFilter] {
+        hoverFilter->updateFromGlobalCursor();
+    });
+}
+
+static bool exportActivityToFitFile(QWidget *parent, const RecordedActivity &activity, QString *savedFileName = nullptr)
+{
+    QString safeName = activity.workoutName;
+    for (QChar &ch : safeName) {
+        if (!ch.isLetterOrNumber() && ch != QLatin1Char('-') && ch != QLatin1Char('_')) ch = QLatin1Char('_');
+    }
+    const qint64 stampSec = activity.startedAtSec > 0 ? activity.startedAtSec : activity.endedAtSec;
+    const QString defaultFile = QString("%1_%2.fit")
+        .arg(QDateTime::fromSecsSinceEpoch(stampSec).toString(QStringLiteral("yyyyMMdd_HHmmss")),
+             safeName.isEmpty() ? QStringLiteral("activity") : safeName);
+    const QString savePath = QFileDialog::getSaveFileName(
+        parent,
+        QStringLiteral("Download FIT activity file"),
+        defaultFile,
+        QStringLiteral("FIT activity (*.fit)"));
+    if (savePath.isEmpty()) return false;
+    QString writeErr;
+    if (!FitExporter::writeFile(activity, savePath, &writeErr)) {
+        showAppError(parent, QStringLiteral("FIT export failed"), writeErr);
+        return false;
+    }
+    if (savedFileName) {
+        *savedFileName = QFileInfo(savePath).fileName();
+    }
+    return true;
+}
+
+static void applyNavIconHighlight(QPushButton *btn, const QString &iconPath, int iconSize, bool active)
+{
+    if (!btn) return;
+    btn->setIcon(QIcon(tintedIconPixmap(iconPath, QSize(iconSize, iconSize),
+                                        active ? QColor("#69ff94") : QColor("#ffffff"))));
+    if (auto *ctrl = static_cast<ButtonGlowController *>(
+            btn->findChild<QObject *>(QStringLiteral("buttonGlowController"), Qt::FindDirectChildrenOnly))) {
+        ctrl->setHoverGlowEnabled(true);
+        if (active) {
+            ctrl->setStateGlow(QColor(105, 255, 148, 235), 28);
+        } else {
+            ctrl->clearStateGlow();
+        }
+    }
+}
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
@@ -2749,9 +2843,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
         finishCurrentActivity(false);
     });
     buildUi();
-    qApp->installEventFilter(new GlobalClickSoundFilter(m_workoutTable, this));
+    qApp->installEventFilter(new GlobalClickSoundFilter({m_workoutTable, m_activityTable}, this));
     refreshWorkouts();
+    refreshActivities();
     updateSensorReadouts(m_engine.snapshot().telemetry);
+    playEmbeddedSoundAsync(QStringLiteral(":/sounds/start.wav"));
     QTimer::singleShot(350, this, [this] { m_sensors.startBackgroundAutoConnect(); });
 }
 void MainWindow::buildUi()
@@ -2869,13 +2965,22 @@ void MainWindow::buildUi()
         });
     };
 
-    // Top-right buttons ordered right-to-left: quit, device setup, user profile.
+    // Top-right buttons ordered right-to-left: quit, device setup, user profile,
+    // preceded by section navigation: workouts, activities.
+    m_libraryNavIconSize = mainButtonIconSize;
+    m_workoutsNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_workouts.png"), mainButtonIconSize, QStringLiteral("Workouts"), m_libraryContent);
+    m_activitiesNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_results.png"), mainButtonIconSize, QStringLiteral("Activities"), m_libraryContent);
     auto *userBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_user.png"), mainButtonIconSize, QStringLiteral("User profile"), m_libraryContent);
     auto *settingsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), mainButtonIconSize, QStringLiteral("Device setup"), m_libraryContent);
     auto *quitBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_quit.png"), mainButtonIconSize, QStringLiteral("Quit Kinetiqo Trainer"), m_libraryContent);
+    connect(m_workoutsNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(0); });
+    connect(m_activitiesNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(1); });
     connect(userBtn, &QPushButton::clicked, this, [this] { openProfile(); });
     connect(settingsBtn, &QPushButton::clicked, this, [this] { openDeviceSetup(); });
     connect(quitBtn, &QPushButton::clicked, this, requestQuitConfirm);
+    header->addWidget(m_workoutsNavBtn);
+    header->addWidget(m_activitiesNavBtn);
+    header->addSpacing(qMax(12, qRound(activeScreenH * 0.016)));
     header->addWidget(userBtn);
     header->addWidget(settingsBtn);
     header->addWidget(quitBtn);
@@ -2901,55 +3006,28 @@ void MainWindow::buildUi()
     m_antPlusDevices->hide();
 
     m_workoutTable = new QTableWidget(0, 6, m_libraryContent);
-    m_workoutTable->setFrameShape(QFrame::NoFrame);
-    m_workoutTable->horizontalHeader()->hide();
-    m_workoutTable->verticalHeader()->hide();
-    m_workoutTable->setAlternatingRowColors(false);
-    m_workoutTable->setShowGrid(false);
-    m_workoutTable->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_workoutTable->setSelectionMode(QAbstractItemView::NoSelection);
-    m_workoutTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_workoutTable->setFocusPolicy(Qt::NoFocus);
-    m_workoutTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_workoutTable->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    m_workoutTable->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    m_workoutTable->setCursor(Qt::PointingHandCursor);
-    m_workoutTable->viewport()->setAutoFillBackground(false);
-    m_workoutTable->viewport()->setAttribute(Qt::WA_TranslucentBackground);
-    m_workoutTable->viewport()->setMouseTracking(true);
-    m_workoutTable->viewport()->setAttribute(Qt::WA_Hover, true);
-    m_workoutTable->setStyleSheet(
-        "QTableWidget{background:transparent;border:0;outline:0;gridline-color:transparent;}"
-        "QTableWidget::item{background:transparent;border:0;margin:0;padding:0;}"
-        "QTableWidget > QWidget{background:transparent;border:0;}"
-        "QScrollBar:vertical{width:8px;background:rgba(255,255,255,15);border-radius:4px;}"
-        "QScrollBar::handle:vertical{background:rgba(255,255,255,75);border-radius:4px;min-height:28px;}"
-        "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");
+    configureLibraryTable(m_workoutTable, rowFontPx, rowHeight);
 
     QFont rowMeasureFont = m_workoutTable->font();
     rowMeasureFont.setPixelSize(rowFontPx);
     rowMeasureFont.setWeight(QFont::DemiBold);
     const QFontMetrics rowFm(rowMeasureFont);
+    const int durationColW = rowFm.horizontalAdvance(QStringLiteral("000:00")) + 48;
+    const int metaColW = qMax(
+        rowFm.horizontalAdvance(QStringLiteral("999 intervals")),
+        rowFm.horizontalAdvance(QStringLiteral("0000-00-00 00:00"))) + 48;
+
     m_workoutTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_workoutTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
     m_workoutTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
     m_workoutTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
     m_workoutTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
     m_workoutTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_workoutTable->setColumnWidth(1, rowFm.horizontalAdvance(QStringLiteral("000:00")) + 48);
-    m_workoutTable->setColumnWidth(2, rowFm.horizontalAdvance(QStringLiteral("999 intervals")) + 48);
+    m_workoutTable->setColumnWidth(1, durationColW);
+    m_workoutTable->setColumnWidth(2, metaColW);
     m_workoutTable->setColumnWidth(3, rowBtnIconSize + 24);
     m_workoutTable->setColumnWidth(4, rowBtnIconSize + 24);
     m_workoutTable->setColumnWidth(5, rowBtnIconSize + 32);
-    m_workoutTable->verticalHeader()->setDefaultSectionSize(rowHeight);
-
-    auto *rowDelegate = new WorkoutRowDelegate(m_workoutTable, rowFontPx);
-    m_workoutTable->setItemDelegate(rowDelegate);
-    auto *hoverFilter = new WorkoutTableHoverFilter(m_workoutTable, rowDelegate);
-    m_workoutTable->viewport()->installEventFilter(hoverFilter);
-    connect(m_workoutTable->verticalScrollBar(), &QAbstractSlider::valueChanged, hoverFilter, [hoverFilter] {
-        hoverFilter->updateFromGlobalCursor();
-    });
 
     connect(m_workoutTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
         if (col >= 3) return;
@@ -2962,12 +3040,64 @@ void MainWindow::buildUi()
     auto *enterShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), m_workoutTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
     connect(enterShortcut, &QShortcut::activated, this, &MainWindow::openSelectedWorkout);
 
+    m_activityTable = new QTableWidget(0, 5, m_libraryContent);
+    configureLibraryTable(m_activityTable, rowFontPx, rowHeight);
+    m_activityTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_activityTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
+    m_activityTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
+    m_activityTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
+    m_activityTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
+    m_activityTable->setColumnWidth(1, durationColW);
+    m_activityTable->setColumnWidth(2, metaColW);
+    m_activityTable->setColumnWidth(3, rowBtnIconSize + 24);
+    m_activityTable->setColumnWidth(4, rowBtnIconSize + 32);
+
+    connect(m_activityTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
+        if (col >= 3) return;
+        if (auto *item = m_activityTable->item(row, 0)) {
+            openActivityResult(item->data(Qt::UserRole).toLongLong());
+        }
+    });
+    auto *actReturnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), m_activityTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+    connect(actReturnShortcut, &QShortcut::activated, this, &MainWindow::openSelectedActivity);
+    auto *actEnterShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), m_activityTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+    connect(actEnterShortcut, &QShortcut::activated, this, &MainWindow::openSelectedActivity);
+
+    auto makeEmptyStateStack = [this, activeScreenH](QTableWidget *table, const QString &emptyText) {
+        auto *stack = new QStackedWidget(m_libraryContent);
+        stack->setAttribute(Qt::WA_TranslucentBackground);
+        stack->setStyleSheet(QStringLiteral("background:transparent;"));
+        auto *emptyLbl = new QLabel(emptyText, stack);
+        emptyLbl->setAlignment(Qt::AlignCenter);
+        emptyLbl->setWordWrap(true);
+        emptyLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#9ea9ba;background:transparent;padding:0 32px;")
+                                    .arg(qMax(24, qRound(activeScreenH * 0.07))));
+        // Index 0 = table, index 1 = empty-state message.
+        stack->addWidget(table);
+        stack->addWidget(emptyLbl);
+        return stack;
+    };
+
+    m_workoutsStack = makeEmptyStateStack(
+        m_workoutTable,
+        QStringLiteral("You have no workouts yet, click the upload icon and upload a new plan"));
+    m_activitiesStack = makeEmptyStateStack(
+        m_activityTable,
+        QStringLiteral("No saved activities yet"));
+
+    m_libraryViews = new QStackedWidget(m_libraryContent);
+    m_libraryViews->setAttribute(Qt::WA_TranslucentBackground);
+    m_libraryViews->setStyleSheet(QStringLiteral("background:transparent;"));
+    m_libraryViews->addWidget(m_workoutsStack);
+    m_libraryViews->addWidget(m_activitiesStack);
+    setLibrarySection(0);
+
     auto *tableWrapper = new QHBoxLayout();
     tableWrapper->setContentsMargins(qMax(24, qRound(activeScreenH * 0.032)),
                                      qMax(14, qRound(activeScreenH * 0.018)),
                                      qMax(24, qRound(activeScreenH * 0.032)),
                                      qMax(14, qRound(activeScreenH * 0.018)));
-    tableWrapper->addWidget(m_workoutTable, 1);
+    tableWrapper->addWidget(m_libraryViews, 1);
     layout->addLayout(tableWrapper, 1);
 
     auto *footer = new QHBoxLayout();
@@ -3046,12 +3176,21 @@ public:
             "QScrollBar::handle:vertical{background:rgba(255,255,255,75);border-radius:4px;min-height:28px;}"
             "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0;}");
 
-        auto *pbox = new QVBoxLayout(this);
+        auto *outerBox = new QVBoxLayout(this);
+        outerBox->setContentsMargins(0, 0, 0, 0);
+        outerBox->setSpacing(0);
+        m_contentLayer = new QWidget(this);
+        m_contentLayer->setAttribute(Qt::WA_TranslucentBackground);
+        m_contentLayer->setStyleSheet(QStringLiteral("background:transparent;"));
+        outerBox->addWidget(m_contentLayer);
+        setProperty("overlayBlurTarget", QVariant::fromValue(m_contentLayer));
+
+        auto *pbox = new QVBoxLayout(m_contentLayer);
         pbox->setContentsMargins(0, 0, 0, 0);
         pbox->setSpacing(0);
 
         // Top 20% safe zone: 7% header on the left, 7% back icon on the right.
-        auto *topZone = new QWidget(this);
+        auto *topZone = new QWidget(m_contentLayer);
         topZone->setFixedHeight(m_metrics.topSafeHeight);
         topZone->setAttribute(Qt::WA_TranslucentBackground);
         topZone->setStyleSheet("background:transparent;");
@@ -3094,7 +3233,7 @@ public:
         pbox->addWidget(topZone);
 
         // Middle 60% centered zone.
-        m_middleZone = new QWidget(this);
+        m_middleZone = new QWidget(m_contentLayer);
         m_middleZone->setAttribute(Qt::WA_TranslucentBackground);
         m_middleZone->setStyleSheet("background:transparent;");
         m_middleLayout = new QVBoxLayout(m_middleZone);
@@ -3104,7 +3243,7 @@ public:
         pbox->addWidget(m_middleZone, 1);
 
         // Bottom 20% safe zone.
-        m_bottomZone = new QWidget(this);
+        m_bottomZone = new QWidget(m_contentLayer);
         m_bottomZone->setFixedHeight(m_metrics.bottomSafeHeight);
         m_bottomZone->setAttribute(Qt::WA_TranslucentBackground);
         m_bottomZone->setStyleSheet("background:transparent;");
@@ -3185,6 +3324,7 @@ public:
 private:
     FullscreenMetrics m_metrics;
     std::function<void()> m_onBack;
+    QWidget *m_contentLayer = nullptr;
     QWidget *m_topZone = nullptr;
     QHBoxLayout *m_topBar = nullptr;
     QWidget *m_middleZone = nullptr;
@@ -3192,6 +3332,167 @@ private:
     QWidget *m_bottomZone = nullptr;
     QHBoxLayout *m_bottomBar = nullptr;
 };
+
+class AppMessageOverlay final : public QDialog {
+public:
+    AppMessageOverlay(QWidget *parent,
+                      const QString &title,
+                      const QString &message,
+                      bool isError,
+                      bool hostVisible)
+        : QDialog(parent), m_hostVisible(hostVisible)
+    {
+        setModal(true);
+        setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+        setAttribute(Qt::WA_TranslucentBackground);
+
+        const FullscreenMetrics m = computeFullscreenMetrics(parent);
+        setGeometry(m.screenGeom);
+
+        auto *root = new QVBoxLayout(this);
+        root->setContentsMargins(48, 48, 48, 48);
+        root->setAlignment(Qt::AlignCenter);
+
+        const int cardRadius = qBound(22, qRound(m.screenH * 0.032), 40);
+        const int titlePx = qMax(22, qRound(m.screenH * 0.034));
+        const int msgPx = qMax(20, qRound(m.screenH * 0.028));
+        const int iconPx = qMax(28, qRound(m.screenH * 0.042));
+        const int maxCardW = qMin(m.contentWidth, qMax(640, qRound(m.screenW * 0.62)));
+        const int minCardW = qMin(maxCardW, qMax(460, qRound(m.screenW * 0.38)));
+
+        auto *card = new QFrame(this);
+        card->setObjectName(QStringLiteral("appMessageCard"));
+        card->setMinimumWidth(minCardW);
+        card->setMaximumWidth(maxCardW);
+        if (isError) {
+            card->setStyleSheet(QString(
+                "QFrame#appMessageCard{background:rgba(24,10,14,222);"
+                "border:1px solid rgba(255,92,112,185);border-radius:%1px;}")
+                .arg(cardRadius));
+            auto *shadow = new QGraphicsDropShadowEffect(card);
+            shadow->setOffset(0, 0);
+            shadow->setBlurRadius(36);
+            shadow->setColor(QColor(255, 79, 94, 115));
+            card->setGraphicsEffect(shadow);
+        } else {
+            card->setStyleSheet(QString(
+                "QFrame#appMessageCard{background:rgba(16,16,16,215);"
+                "border:1px solid rgba(255,255,255,48);border-radius:%1px;}")
+                .arg(cardRadius));
+        }
+
+        auto *cl = new QVBoxLayout(card);
+        cl->setContentsMargins(42, 34, 42, 34);
+        cl->setSpacing(qMax(18, qRound(m.screenH * 0.024)));
+
+        if (!title.trimmed().isEmpty()) {
+            auto *headerRow = new QHBoxLayout();
+            headerRow->setSpacing(14);
+            headerRow->setAlignment(Qt::AlignCenter);
+
+            if (isError) {
+                auto *iconLbl = new QLabel(card);
+                iconLbl->setFixedSize(iconPx, iconPx);
+                iconLbl->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/cancel.png"),
+                                                    QSize(iconPx, iconPx), QColor("#ff5c70")));
+                iconLbl->setStyleSheet(QStringLiteral("background:transparent;border:0;"));
+                headerRow->addWidget(iconLbl);
+            }
+
+            auto *titleLbl = new QLabel(title, card);
+            titleLbl->setAlignment(Qt::AlignCenter);
+            titleLbl->setWordWrap(true);
+            titleLbl->setStyleSheet(QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;")
+                                        .arg(titlePx)
+                                        .arg(isError ? QStringLiteral("#ff5c70") : QStringLiteral("#ffffff")));
+            headerRow->addWidget(titleLbl);
+            cl->addLayout(headerRow);
+        }
+
+        auto *msgLbl = new QLabel(message, card);
+        msgLbl->setAlignment(Qt::AlignCenter);
+        msgLbl->setWordWrap(true);
+        msgLbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:%2;background:transparent;border:0;")
+                                  .arg(msgPx)
+                                  .arg(isError ? QStringLiteral("#ff94a1") : QStringLiteral("#dce5f2")));
+        cl->addWidget(msgLbl);
+
+        auto *btnRow = new QHBoxLayout();
+        btnRow->setAlignment(Qt::AlignCenter);
+        auto *okBtn = new QPushButton(card);
+        const QColor btnTint = isError ? QColor("#ffffff") : QColor("#69ff94");
+        const QColor btnGlow = isError ? QColor(255, 255, 255, 160) : QColor(105, 255, 148, 120);
+        okBtn->setIcon(QIcon(tintedIconPixmap(QStringLiteral(":/icons/ok.png"),
+                                              QSize(m.buttonIconSize, m.buttonIconSize), btnTint)));
+        okBtn->setIconSize(QSize(m.buttonIconSize, m.buttonIconSize));
+        const int box = m.buttonIconSize + 12;
+        okBtn->setFixedSize(box, box);
+        okBtn->setCursor(Qt::PointingHandCursor);
+        okBtn->setFocusPolicy(Qt::NoFocus);
+        okBtn->setAttribute(Qt::WA_AlwaysShowToolTips);
+        okBtn->setToolTip(QStringLiteral("OK"));
+        okBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;} QPushButton:hover{background:transparent;}"));
+        auto *ctrl = new ButtonGlowController(okBtn, true);
+        ctrl->setStateGlow(btnGlow, 20);
+        connect(okBtn, &QPushButton::clicked, this, &QDialog::accept);
+        btnRow->addWidget(okBtn);
+        cl->addLayout(btnRow);
+
+        root->addWidget(card, 0, Qt::AlignCenter);
+
+        for (const Qt::Key k : {Qt::Key_Escape, Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+            auto *sc = new QShortcut(QKeySequence(k), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+            connect(sc, &QShortcut::activated, this, &QDialog::accept);
+        }
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter p(this);
+        p.fillRect(rect(), QColor(0, 0, 0, m_hostVisible ? qRound(255.0 * 0.35) : 210));
+    }
+
+private:
+    bool m_hostVisible = true;
+};
+
+static void showAppMessageOverlay(QWidget *parent, const QString &title, const QString &message, bool isError)
+{
+    QWidget *hostWindow = parent ? parent->window() : nullptr;
+    const bool hostVisible = hostWindow && hostWindow->isVisible();
+    QPointer<QWidget> blurTarget;
+    if (hostVisible) {
+        if (auto *propTarget = hostWindow->property("overlayBlurTarget").value<QWidget *>()) {
+            blurTarget = propTarget;
+        } else if (auto *mw = qobject_cast<MainWindow *>(hostWindow)) {
+            blurTarget = mw->activeOverlayBlurTarget();
+        }
+    }
+
+    const int screenH = computeFullscreenMetrics(parent).screenH;
+    const bool appliedBlur = blurTarget && blurTarget->isVisible() && !blurTarget->graphicsEffect();
+    if (appliedBlur) {
+        setWidgetBlurred(blurTarget, screenH, true);
+    }
+
+    AppMessageOverlay overlay(hostWindow, title, message, isError, hostVisible);
+    overlay.exec();
+
+    if (appliedBlur && blurTarget) {
+        setWidgetBlurred(blurTarget, screenH, false);
+    }
+}
+
+static void showAppError(QWidget *parent, const QString &title, const QString &message)
+{
+    showAppMessageOverlay(parent, title, message, true);
+}
+
+static void showAppNotice(QWidget *parent, const QString &title, const QString &message)
+{
+    showAppMessageOverlay(parent, title, message, false);
+}
 
 struct GuideCardEntry {
     QString accent;
@@ -3619,7 +3920,7 @@ void MainWindow::openProfile()
     connect(ftp, qOverload<int>(&QSpinBox::valueChanged), &page, [&](int value) {
         QString error;
         if (!m_repository.setFtp(value, &error)) {
-            QMessageBox::critical(&page, QStringLiteral("Could not save FTP"), error);
+            showAppError(&page, QStringLiteral("Could not save FTP"), error);
             return;
         }
     });
@@ -4354,14 +4655,43 @@ void MainWindow::openDeviceSetup()
     m_sensors.stopDiscovery();
 }
 
+static void setTableActionCell(QTableWidget *table,
+                               int row,
+                               int col,
+                               const QString &iconPath,
+                               int iconSize,
+                               const QString &tip,
+                               const std::function<void()> &onClick,
+                               const QColor &tint = QColor(),
+                               int rightMargin = 0)
+{
+    auto *host = new QWidget(table);
+    host->setAttribute(Qt::WA_TranslucentBackground);
+    host->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *layout = new QHBoxLayout(host);
+    layout->setContentsMargins(0, 0, rightMargin, 0);
+    layout->setAlignment(Qt::AlignCenter);
+    auto *btn = makeFullscreenIconButton(iconPath, iconSize, tip, host);
+    if (tint.isValid()) {
+        btn->setIcon(QIcon(tintedIconPixmap(iconPath, QSize(iconSize, iconSize), tint)));
+    }
+    QObject::connect(btn, &QPushButton::clicked, table, onClick);
+    layout->addWidget(btn);
+    table->setCellWidget(row, col, host);
+}
+
 void MainWindow::refreshWorkouts()
 {
     m_workoutTable->setRowCount(0);
     QString error;
     const auto items = m_repository.workouts(&error);
     if (!error.isEmpty()) {
-        QMessageBox::critical(this, QStringLiteral("Database error"), error);
+        qCritical() << "[UI] refreshWorkouts failed:" << error;
+        showAppError(this, QStringLiteral("Database error"), error);
         return;
+    }
+    if (m_workoutsStack) {
+        m_workoutsStack->setCurrentIndex(items.isEmpty() ? 1 : 0);
     }
     const QHash<qint64, qint64> activityByWorkout = m_repository.latestActivityIdsByWorkout();
     const int activeScreenH = qMax(480, screen() ? screen()->geometry().height() : (QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry().height() : 1080));
@@ -4379,57 +4709,114 @@ void MainWindow::refreshWorkouts()
 
         if (activityByWorkout.contains(w.id)) {
             const qint64 activityId = activityByWorkout.value(w.id);
-            auto *actHost = new QWidget(m_workoutTable);
-            actHost->setAttribute(Qt::WA_TranslucentBackground);
-            actHost->setStyleSheet(QStringLiteral("background:transparent;"));
-            auto *actLayout = new QHBoxLayout(actHost);
-            actLayout->setContentsMargins(0, 0, 0, 0);
-            actLayout->setAlignment(Qt::AlignCenter);
-            auto *actBtn = makeFullscreenIconButton(QStringLiteral(":/icons/activity.png"), rowBtnIconSize, QStringLiteral("Result — view activity & download .FIT file"), actHost);
-            actBtn->setIcon(QIcon(tintedIconPixmap(QStringLiteral(":/icons/activity.png"), QSize(rowBtnIconSize, rowBtnIconSize), QColor("#69ff94"))));
-            connect(actBtn, &QPushButton::clicked, this, [this, activityId] {
-                openActivityResult(activityId);
-            });
-            actLayout->addWidget(actBtn);
-            m_workoutTable->setCellWidget(row, 3, actHost);
+            setTableActionCell(m_workoutTable, row, 3, QStringLiteral(":/icons/activity.png"), rowBtnIconSize,
+                               QStringLiteral("Result — view activity & download .FIT file"),
+                               [this, activityId] { openActivityResult(activityId); },
+                               QColor("#69ff94"));
         }
 
-        auto *btnHost = new QWidget(m_workoutTable);
-        btnHost->setAttribute(Qt::WA_TranslucentBackground);
-        btnHost->setStyleSheet(QStringLiteral("background:transparent;"));
-        auto *btnLayout = new QHBoxLayout(btnHost);
-        btnLayout->setContentsMargins(0, 0, 0, 0);
-        btnLayout->setAlignment(Qt::AlignCenter);
-        auto *startBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_play.png"), rowBtnIconSize, QStringLiteral("Start workout"), btnHost);
         const qint64 workoutId = w.id;
-        connect(startBtn, &QPushButton::clicked, this, [this, workoutId] {
-            startWorkoutById(workoutId, false);
-        });
-        btnLayout->addWidget(startBtn);
-        m_workoutTable->setCellWidget(row, 4, btnHost);
+        setTableActionCell(m_workoutTable, row, 4, QStringLiteral(":/icons/button_play.png"), rowBtnIconSize,
+                           QStringLiteral("Start workout"),
+                           [this, workoutId] { startWorkoutById(workoutId, false); });
 
-        auto *delHost = new QWidget(m_workoutTable);
-        delHost->setAttribute(Qt::WA_TranslucentBackground);
-        delHost->setStyleSheet(QStringLiteral("background:transparent;"));
-        auto *delLayout = new QHBoxLayout(delHost);
-        delLayout->setContentsMargins(0, 0, 12, 0);
-        delLayout->setAlignment(Qt::AlignCenter);
-        auto *delBtn = makeFullscreenIconButton(QStringLiteral(":/icons/delete.png"), rowBtnIconSize, QStringLiteral("Delete workout"), delHost);
-        delBtn->setIcon(QIcon(tintedIconPixmap(QStringLiteral(":/icons/delete.png"), QSize(rowBtnIconSize, rowBtnIconSize), QColor("#dce5f2"))));
-        connect(delBtn, &QPushButton::clicked, this, [this, workoutId] {
-            showLibraryConfirmOverlay(
-                QStringLiteral("Are you sure to delete this workout plan?"),
-                [this, workoutId] {
-                    QString delErr;
-                    if (!m_repository.deleteWorkout(workoutId, &delErr)) {
-                        QMessageBox::critical(this, QStringLiteral("Database error"), delErr);
-                    }
-                    refreshWorkouts();
-                });
-        });
-        delLayout->addWidget(delBtn);
-        m_workoutTable->setCellWidget(row, 5, delHost);
+        setTableActionCell(m_workoutTable, row, 5, QStringLiteral(":/icons/delete.png"), rowBtnIconSize,
+                           QStringLiteral("Delete workout"),
+                           [this, workoutId] {
+                               showLibraryConfirmOverlay(
+                                   QStringLiteral("Are you sure to delete this workout plan?"),
+                                   [this, workoutId] {
+                                       QString delErr;
+                                       if (!m_repository.deleteWorkout(workoutId, &delErr)) {
+                                           showAppError(this, QStringLiteral("Database error"), delErr);
+                                       }
+                                       refreshWorkouts();
+                                       refreshActivities();
+                                   });
+                           },
+                           QColor("#dce5f2"), 12);
     }
+}
+
+void MainWindow::setLibrarySection(int section)
+{
+    m_librarySection = (section == 1) ? 1 : 0;
+    qDebug() << "[UI] Switched library section to" << (m_librarySection == 0 ? "Workouts" : "Activities");
+    if (m_libraryViews) {
+        m_libraryViews->setCurrentIndex(m_librarySection);
+    }
+    applyNavIconHighlight(m_workoutsNavBtn, QStringLiteral(":/icons/button_workouts.png"),
+                          m_libraryNavIconSize, m_librarySection == 0);
+    applyNavIconHighlight(m_activitiesNavBtn, QStringLiteral(":/icons/button_results.png"),
+                          m_libraryNavIconSize, m_librarySection == 1);
+}
+
+void MainWindow::refreshActivities()
+{
+    if (!m_activityTable) return;
+    m_activityTable->setRowCount(0);
+    QString error;
+    const auto items = m_repository.activities(&error);
+    if (!error.isEmpty()) {
+        qCritical() << "[UI] refreshActivities failed:" << error;
+        showAppError(this, QStringLiteral("Database error"), error);
+        return;
+    }
+
+    if (m_activitiesStack) {
+        m_activitiesStack->setCurrentIndex(items.isEmpty() ? 1 : 0);
+    }
+
+    const int activeScreenH = qMax(480, screen() ? screen()->geometry().height() : (QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry().height() : 1080));
+    const int rowBtnIconSize = qMax(30, qRound(activeScreenH * 0.044));
+
+    for (const auto &a : items) {
+        const int row = m_activityTable->rowCount();
+        m_activityTable->insertRow(row);
+        auto *name = new QTableWidgetItem(a.workoutName.isEmpty() ? QStringLiteral("Workout") : a.workoutName);
+        name->setData(Qt::UserRole, a.id);
+        m_activityTable->setItem(row, 0, name);
+        m_activityTable->setItem(row, 1, new QTableWidgetItem(clockText(a.durationSeconds)));
+        const qint64 stampSec = a.startedAtSec > 0 ? a.startedAtSec : a.endedAtSec;
+        const QString dtText = stampSec > 0
+            ? QDateTime::fromSecsSinceEpoch(stampSec).toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+            : QStringLiteral("—");
+        m_activityTable->setItem(row, 2, new QTableWidgetItem(dtText));
+
+        const qint64 activityId = a.id;
+        setTableActionCell(m_activityTable, row, 3, QStringLiteral(":/icons/button_download.png"), rowBtnIconSize,
+                           QStringLiteral("Download .FIT file"),
+                           [this, activityId] { downloadActivityFit(activityId); });
+
+        setTableActionCell(m_activityTable, row, 4, QStringLiteral(":/icons/delete.png"), rowBtnIconSize,
+                           QStringLiteral("Delete activity"),
+                           [this, activityId] {
+                               showLibraryConfirmOverlay(
+                                   QStringLiteral("Are you sure to delete this activity?"),
+                                   [this, activityId] {
+                                       QString delErr;
+                                       if (!m_repository.deleteActivity(activityId, &delErr)) {
+                                           showAppError(this, QStringLiteral("Database error"), delErr);
+                                       }
+                                       refreshWorkouts();
+                                       refreshActivities();
+                                   });
+                           },
+                           QColor("#dce5f2"), 12);
+    }
+}
+
+void MainWindow::downloadActivityFit(qint64 activityId)
+{
+    qInfo() << "[UI] Downloading FIT file for activity id=" << activityId;
+    RecordedActivity activity;
+    QString error;
+    if (!m_repository.activityById(activityId, &activity, &error)) {
+        qCritical() << "[UI] Failed to load activity id=" << activityId << "for FIT export:" << error;
+        showAppError(this, QStringLiteral("Activity error"), error);
+        return;
+    }
+    exportActivityToFitFile(this, activity);
 }
 void MainWindow::showLibraryConfirmOverlay(const QString &promptText, const std::function<void()> &onConfirm)
 {
@@ -4484,21 +4871,25 @@ void MainWindow::importWorkout()
         ? FitImporter::readFile(path, m_repository.ftp(), &workout, &error)
         : ZwoImporter::readFile(path, &workout, &error);
     if (!ok) {
-        QMessageBox::warning(this, QStringLiteral("Upload failed"), error);
+        qWarning() << "[UI] Workout upload failed for" << path << ":" << error;
+        showAppError(this, QStringLiteral("Upload failed"), error);
         return;
     }
     if (!m_repository.addWorkout(workout, &error)) {
-        QMessageBox::critical(this, QStringLiteral("Database error"), error);
+        qCritical() << "[UI] Failed to store uploaded workout:" << error;
+        showAppError(this, QStringLiteral("Database error"), error);
         return;
     }
+    qInfo() << "[UI] Uploaded workout" << workout.name << "from" << path;
     refreshWorkouts();
+    setLibrarySection(0);
 }
 void MainWindow::editFtp()
 {
     bool accepted=false;const int value=QInputDialog::getInt(this,"Functional Threshold Power","FTP in watts:",m_repository.ftp(),50,1000,1,&accepted);if(!accepted)return;
     QString error;
     if(!m_repository.setFtp(value,&error)) {
-        QMessageBox::critical(this,"Could not save FTP",error);
+        showAppError(this, QStringLiteral("Could not save FTP"), error);
         return;
     }
 }
@@ -4506,11 +4897,24 @@ void MainWindow::openSelectedWorkout()
 {
     const int row = m_workoutTable->currentRow();
     if (row < 0) {
-        QMessageBox::information(this, QStringLiteral("Select workout"), QStringLiteral("Select a workout first."));
+        showAppNotice(this, QStringLiteral("Select workout"), QStringLiteral("Select a workout first."));
         return;
     }
     if (auto *item = m_workoutTable->item(row, 0)) {
         openWorkoutDetail(item->data(Qt::UserRole).toLongLong());
+    }
+}
+
+void MainWindow::openSelectedActivity()
+{
+    if (!m_activityTable) return;
+    const int row = m_activityTable->currentRow();
+    if (row < 0) {
+        showAppNotice(this, QStringLiteral("Select activity"), QStringLiteral("Select an activity first."));
+        return;
+    }
+    if (auto *item = m_activityTable->item(row, 0)) {
+        openActivityResult(item->data(Qt::UserRole).toLongLong());
     }
 }
 
@@ -4519,13 +4923,16 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
     Workout workout;
     QString error;
     if (!m_repository.workoutById(workoutId, &workout, &error)) {
-        QMessageBox::critical(this, QStringLiteral("Workout error"), error);
+        qCritical() << "[UI] Failed to load workout id=" << workoutId << ":" << error;
+        showAppError(this, QStringLiteral("Workout error"), error);
         return;
     }
     if (workout.intervals.isEmpty()) {
-        QMessageBox::warning(this, QStringLiteral("No intervals"), QStringLiteral("This workout has no executable interval data."));
+        qWarning() << "[UI] Cannot start workout id=" << workoutId << ": no executable intervals";
+        showAppError(this, QStringLiteral("No intervals"), QStringLiteral("This workout has no executable interval data."));
         return;
     }
+    qInfo() << "[UI] Opening activity session for workout id=" << workoutId << "name=" << workout.name;
     m_displayWorkout = workout;
     const int ftp = m_repository.ftp();
     QSettings settings;
@@ -4554,9 +4961,10 @@ void MainWindow::finishCurrentActivity(bool returnToLibrary)
         qint64 insertedId = 0;
         QString err;
         if (!m_repository.addActivity(recorded, &insertedId, &err)) {
-            QMessageBox::critical(this, QStringLiteral("Database error"), err);
+            showAppError(this, QStringLiteral("Database error"), err);
         }
         refreshWorkouts();
+        refreshActivities();
     }
     if (returnToLibrary) {
         showLibrary();
@@ -4567,10 +4975,12 @@ void MainWindow::finishCurrentActivity(bool returnToLibrary)
 
 void MainWindow::openActivityResult(qint64 activityId)
 {
+    qInfo() << "[UI] Opening activity result id=" << activityId;
     RecordedActivity activity;
     QString error;
     if (!m_repository.activityById(activityId, &activity, &error)) {
-        QMessageBox::critical(this, QStringLiteral("Activity error"), error);
+        qCritical() << "[UI] Failed to load activity id=" << activityId << ":" << error;
+        showAppError(this, QStringLiteral("Activity error"), error);
         return;
     }
     Workout workout;
@@ -4695,25 +5105,10 @@ void MainWindow::openActivityResult(qint64 activityId)
         .arg(qMax(16, qRound(m.screenH * 0.026))));
 
     connect(downloadBtn, &QPushButton::clicked, &resultDlg, [&] {
-        QString safeName = activity.workoutName;
-        for (QChar &ch : safeName) {
-            if (!ch.isLetterOrNumber() && ch != QLatin1Char('-') && ch != QLatin1Char('_')) ch = QLatin1Char('_');
+        QString savedName;
+        if (exportActivityToFitFile(&resultDlg, activity, &savedName)) {
+            statusLbl->setText(QString("Saved FIT activity: %1").arg(savedName));
         }
-        const QString defaultFile = QString("%1_%2.fit")
-            .arg(QDateTime::fromSecsSinceEpoch(activity.startedAtSec).toString(QStringLiteral("yyyyMMdd_HHmmss")),
-                 safeName.isEmpty() ? QStringLiteral("activity") : safeName);
-        const QString savePath = QFileDialog::getSaveFileName(
-            &resultDlg,
-            QStringLiteral("Download FIT activity file"),
-            defaultFile,
-            QStringLiteral("FIT activity (*.fit)"));
-        if (savePath.isEmpty()) return;
-        QString writeErr;
-        if (!FitExporter::writeFile(activity, savePath, &writeErr)) {
-            QMessageBox::warning(&resultDlg, QStringLiteral("FIT export failed"), writeErr);
-            return;
-        }
-        statusLbl->setText(QString("Saved FIT activity: %1").arg(QFileInfo(savePath).fileName()));
     });
 
     resultDlg.bottomBar()->setSpacing(18);
@@ -4728,7 +5123,7 @@ void MainWindow::openWorkoutDetail(qint64 workoutId)
     Workout workout;
     QString error;
     if (!m_repository.workoutById(workoutId, &workout, &error)) {
-        QMessageBox::critical(this, QStringLiteral("Workout error"), error);
+        showAppError(this, QStringLiteral("Workout error"), error);
         return;
     }
 
@@ -5013,7 +5408,7 @@ void MainWindow::openWorkoutDetail(qint64 workoutId)
         if (!m_repository.updateWorkout(workout, &saveErr)) {
             workout.name = previousName;
             titleEdit->setText(previousName);
-            QMessageBox::critical(&detailDlg, QStringLiteral("Could not rename workout"), saveErr);
+            showAppError(&detailDlg, QStringLiteral("Could not rename workout"), saveErr);
             return;
         }
         workoutTitle->setText(workout.name);
@@ -5096,7 +5491,7 @@ void MainWindow::openWorkoutDetail(qint64 workoutId)
         const int newFtp = ftpSpin->value();
         QString saveErr;
         if (!m_repository.setFtp(newFtp, &saveErr)) {
-            QMessageBox::critical(&detailDlg, QStringLiteral("Could not save FTP"), saveErr);
+            showAppError(&detailDlg, QStringLiteral("Could not save FTP"), saveErr);
             return;
         }
 
@@ -5111,7 +5506,7 @@ void MainWindow::openWorkoutDetail(qint64 workoutId)
             }
         }
         if (!m_repository.updateWorkout(workout, &saveErr)) {
-            QMessageBox::critical(&detailDlg, QStringLiteral("Could not save workout"), saveErr);
+            showAppError(&detailDlg, QStringLiteral("Could not save workout"), saveErr);
             return;
         }
         refreshWorkouts();
@@ -5132,6 +5527,14 @@ void MainWindow::openWorkoutDetail(qint64 workoutId)
     rebuildDetailView(ftpSpin->value());
     detailDlg.execFullscreen();
 }
+QWidget *MainWindow::activeOverlayBlurTarget() const
+{
+    if (m_pages && m_pages->currentIndex() == 1 && m_activityPage) {
+        return m_activityPage->hudContent();
+    }
+    return m_libraryContent;
+}
+
 void MainWindow::showLibrary(){m_engine.stop();m_pages->setCurrentIndex(0);}
 void MainWindow::updateSensorReadouts(const WorkoutTelemetry &telemetry)
 {

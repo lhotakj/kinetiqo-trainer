@@ -1,10 +1,13 @@
 #include "workoutrepository.h"
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
 #include <QUuid>
 #include <QDebug>
+
 WorkoutRepository::WorkoutRepository()
     : m_connectionName("kinetiqo-" + QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
@@ -13,10 +16,9 @@ WorkoutRepository::WorkoutRepository()
     m_databasePath = dataDir + "/kinetiqo-trainer.sqlite";
     m_db = QSqlDatabase::addDatabase("QSQLITE", m_connectionName);
     m_db.setDatabaseName(m_databasePath);
-    QString error;
-    if (!m_db.open() || !initialize(&error))
-        qWarning("Kinetiqo database initialization failed: %s", qPrintable(error.isEmpty() ? m_db.lastError().text() : error));
+    openAndRecover();
 }
+
 WorkoutRepository::~WorkoutRepository()
 {
     const QString name = m_connectionName;
@@ -24,20 +26,89 @@ WorkoutRepository::~WorkoutRepository()
     m_db = QSqlDatabase();
     QSqlDatabase::removeDatabase(name);
 }
+
 bool WorkoutRepository::isOpen() const { return m_db.isOpen(); }
 QString WorkoutRepository::errorString() const { return m_db.lastError().text(); }
 QString WorkoutRepository::databasePath() const { return m_databasePath; }
+
+void WorkoutRepository::removeDatabaseFiles() const
+{
+    for (const QString &suffix : {QString(), QStringLiteral("-wal"), QStringLiteral("-shm"), QStringLiteral("-journal")}) {
+        const QString filePath = m_databasePath + suffix;
+        if (QFileInfo::exists(filePath) && !QFile::remove(filePath)) {
+            qWarning() << "[DB] Could not remove corrupted database file" << filePath;
+        }
+    }
+}
+
+bool WorkoutRepository::verifyIntegrity(QString *error)
+{
+    QSqlQuery q(m_db);
+    if (!q.exec(QStringLiteral("PRAGMA integrity_check(1)")) || !q.next()) {
+        if (error) *error = q.lastError().text().isEmpty() ? QStringLiteral("PRAGMA integrity_check failed") : q.lastError().text();
+        return false;
+    }
+    const QString result = q.value(0).toString().trimmed();
+    if (result.compare(QStringLiteral("ok"), Qt::CaseInsensitive) != 0) {
+        if (error) *error = QStringLiteral("Integrity check returned: %1").arg(result);
+        return false;
+    }
+    for (const char *probeSql : {
+             "SELECT COUNT(*) FROM workouts",
+             "SELECT COUNT(*) FROM workout_intervals",
+             "SELECT COUNT(*) FROM activities",
+             "SELECT COUNT(*) FROM settings"}) {
+        if (!q.exec(QString::fromLatin1(probeSql))) {
+            if (error) *error = q.lastError().text();
+            return false;
+        }
+    }
+    return true;
+}
+
+bool WorkoutRepository::openAndRecover()
+{
+    const bool existedBefore = QFileInfo::exists(m_databasePath);
+    if (!existedBefore) {
+        qInfo() << "[DB] Database file does not exist; creating silently at" << m_databasePath;
+    }
+
+    QString error;
+    if (m_db.open() && initialize(&error) && verifyIntegrity(&error)) {
+        qDebug() << "[DB] Database ready at" << m_databasePath;
+        return true;
+    }
+
+    const QString initialErr = error.isEmpty() ? m_db.lastError().text() : error;
+    qCritical() << "[DB] Database open/integrity check failed (" << initialErr
+                << "); recreating silently at" << m_databasePath;
+
+    if (m_db.isOpen()) {
+        m_db.close();
+    }
+    removeDatabaseFiles();
+
+    error.clear();
+    if (m_db.open() && initialize(&error) && verifyIntegrity(&error)) {
+        qInfo() << "[DB] Recreated database silently at" << m_databasePath;
+        return true;
+    }
+
+    const QString finalErr = error.isEmpty() ? m_db.lastError().text() : error;
+    qCritical() << "[DB] Failed to recreate database at" << m_databasePath << ":" << finalErr;
+    return false;
+}
 bool WorkoutRepository::initialize(QString *error)
 {
     QSqlQuery query(m_db);
     const QStringList statements = {
-        "CREATE TABLE IF NOT EXISTS workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', source_path TEXT NOT NULL DEFAULT '', duration_seconds INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+        "CREATE TABLE IF NOT EXISTS workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '', description TEXT DEFAULT '', source_path TEXT DEFAULT '', duration_seconds INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS workout_intervals (workout_id INTEGER PRIMARY KEY, intervals_json TEXT NOT NULL DEFAULT '[]', FOREIGN KEY(workout_id) REFERENCES workouts(id) ON DELETE CASCADE)",
         "CREATE TABLE IF NOT EXISTS activities ("
         "id INTEGER PRIMARY KEY AUTOINCREMENT, "
         "workout_id INTEGER NOT NULL DEFAULT 0, "
-        "workout_name TEXT NOT NULL DEFAULT '', "
+        "workout_name TEXT DEFAULT '', "
         "started_at INTEGER NOT NULL DEFAULT 0, "
         "ended_at INTEGER NOT NULL DEFAULT 0, "
         "duration_seconds INTEGER NOT NULL DEFAULT 0, "
@@ -68,13 +139,28 @@ bool WorkoutRepository::initialize(QString *error)
     if (!query.exec()) { if (error) *error = query.lastError().text(); return false; }
     return true;
 }
+namespace {
+QString nonNullText(const QString &value)
+{
+    return value.isNull() ? QStringLiteral("") : value;
+}
+} // namespace
+
 QList<Workout> WorkoutRepository::workouts(QString *error) const
 {
     QList<Workout> result;
-    if (!m_db.isOpen()) { if (error) *error = m_db.lastError().text(); return result; }
+    if (!m_db.isOpen()) {
+        const QString err = m_db.lastError().text();
+        qCritical() << "[DB] Cannot query workouts; database is not open:" << err;
+        if (error) *error = err;
+        return result;
+    }
     QSqlQuery query(m_db);
-    if (!query.exec("SELECT w.id,w.name,w.description,w.source_path,w.duration_seconds,COALESCE(i.intervals_json,'[]') FROM workouts w LEFT JOIN workout_intervals i ON i.workout_id=w.id ORDER BY w.created_at DESC,w.id DESC")) {
-        if (error) *error = query.lastError().text(); return result;
+    if (!query.exec("SELECT w.id,COALESCE(w.name,''),COALESCE(w.description,''),COALESCE(w.source_path,''),w.duration_seconds,COALESCE(i.intervals_json,'[]') FROM workouts w LEFT JOIN workout_intervals i ON i.workout_id=w.id ORDER BY w.created_at DESC,w.id DESC")) {
+        const QString err = query.lastError().text();
+        qCritical() << "[DB] Failed to list workouts:" << err;
+        if (error) *error = err;
+        return result;
     }
     while (query.next()) {
         Workout w;
@@ -84,40 +170,65 @@ QList<Workout> WorkoutRepository::workouts(QString *error) const
         w.intervals=Workout::intervalsFromJson(query.value(5).toString());
         result.append(w);
     }
+    qDebug() << "[DB] Loaded" << result.size() << "workouts";
     return result;
 }
 bool WorkoutRepository::addWorkout(const Workout &workout, QString *error)
 {
-    if (!m_db.transaction()) { if (error) *error=m_db.lastError().text(); return false; }
+    if (!m_db.transaction()) {
+        const QString err = m_db.lastError().text();
+        qCritical() << "[DB] Failed to begin transaction for addWorkout:" << err;
+        if (error) *error = err;
+        return false;
+    }
     QSqlQuery query(m_db);
     query.prepare("INSERT INTO workouts(name,description,source_path,duration_seconds) VALUES(?,?,?,?)");
-    query.addBindValue(workout.name); query.addBindValue(workout.description);
-    query.addBindValue(workout.sourcePath); query.addBindValue(workout.durationSeconds);
-    if (!query.exec()) { if(error)*error=query.lastError().text(); m_db.rollback(); return false; }
+    query.addBindValue(nonNullText(workout.name));
+    query.addBindValue(nonNullText(workout.description));
+    query.addBindValue(nonNullText(workout.sourcePath));
+    query.addBindValue(workout.durationSeconds);
+    if (!query.exec()) {
+        const QString err = query.lastError().text();
+        qCritical() << "[DB] Failed to insert workout" << workout.name << ":" << err;
+        if (error) *error = err;
+        m_db.rollback();
+        return false;
+    }
     const qint64 id=query.lastInsertId().toLongLong();
     QSqlQuery intervals(m_db);
     intervals.prepare("INSERT INTO workout_intervals(workout_id,intervals_json) VALUES(?,?)");
     intervals.addBindValue(id);
     intervals.addBindValue(QString::fromUtf8(QJsonDocument(workout.intervalsToJson()).toJson(QJsonDocument::Compact)));
     if (!intervals.exec() || !m_db.commit()) {
-        if(error)*error=intervals.lastError().text().isEmpty()?m_db.lastError().text():intervals.lastError().text();
-        m_db.rollback(); return false;
+        const QString err = intervals.lastError().text().isEmpty() ? m_db.lastError().text() : intervals.lastError().text();
+        qCritical() << "[DB] Failed to save intervals for workout" << workout.name << ":" << err;
+        if (error) *error = err;
+        m_db.rollback();
+        return false;
     }
+    qInfo() << "[DB] Added workout id=" << id << "name=" << workout.name << "intervals=" << workout.intervals.size();
     return true;
 }
 bool WorkoutRepository::updateWorkout(const Workout &workout, QString *error)
 {
     if (workout.id <= 0) { if (error) *error = QStringLiteral("Invalid workout ID."); return false; }
-    if (!m_db.transaction()) { if (error) *error = m_db.lastError().text(); return false; }
+    if (!m_db.transaction()) {
+        const QString err = m_db.lastError().text();
+        qCritical() << "[DB] Failed to begin transaction for updateWorkout:" << err;
+        if (error) *error = err;
+        return false;
+    }
     QSqlQuery query(m_db);
     query.prepare("UPDATE workouts SET name=?, description=?, source_path=?, duration_seconds=? WHERE id=?");
-    query.addBindValue(workout.name);
-    query.addBindValue(workout.description);
-    query.addBindValue(workout.sourcePath);
+    query.addBindValue(nonNullText(workout.name));
+    query.addBindValue(nonNullText(workout.description));
+    query.addBindValue(nonNullText(workout.sourcePath));
     query.addBindValue(workout.durationSeconds);
     query.addBindValue(workout.id);
     if (!query.exec()) {
-        if (error) *error = query.lastError().text();
+        const QString err = query.lastError().text();
+        qCritical() << "[DB] Failed to update workout id=" << workout.id << ":" << err;
+        if (error) *error = err;
         m_db.rollback();
         return false;
     }
@@ -126,16 +237,24 @@ bool WorkoutRepository::updateWorkout(const Workout &workout, QString *error)
     intervals.addBindValue(workout.id);
     intervals.addBindValue(QString::fromUtf8(QJsonDocument(workout.intervalsToJson()).toJson(QJsonDocument::Compact)));
     if (!intervals.exec() || !m_db.commit()) {
-        if (error) *error = intervals.lastError().text().isEmpty() ? m_db.lastError().text() : intervals.lastError().text();
+        const QString err = intervals.lastError().text().isEmpty() ? m_db.lastError().text() : intervals.lastError().text();
+        qCritical() << "[DB] Failed to update intervals for workout id=" << workout.id << ":" << err;
+        if (error) *error = err;
         m_db.rollback();
         return false;
     }
+    qInfo() << "[DB] Updated workout id=" << workout.id << "name=" << workout.name;
     return true;
 }
 bool WorkoutRepository::deleteWorkout(qint64 workoutId, QString *error)
 {
     if (workoutId <= 0) { if (error) *error = QStringLiteral("Invalid workout ID."); return false; }
-    if (!m_db.transaction()) { if (error) *error = m_db.lastError().text(); return false; }
+    if (!m_db.transaction()) {
+        const QString err = m_db.lastError().text();
+        qCritical() << "[DB] Failed to begin transaction for deleteWorkout:" << err;
+        if (error) *error = err;
+        return false;
+    }
     QSqlQuery q(m_db);
     for (const char *sql : {
              "DELETE FROM activities WHERE workout_id=?",
@@ -144,23 +263,28 @@ bool WorkoutRepository::deleteWorkout(qint64 workoutId, QString *error)
         q.prepare(QString::fromLatin1(sql));
         q.addBindValue(workoutId);
         if (!q.exec()) {
-            if (error) *error = q.lastError().text();
+            const QString err = q.lastError().text();
+            qCritical() << "[DB] Failed to delete workout id=" << workoutId << ":" << err;
+            if (error) *error = err;
             m_db.rollback();
             return false;
         }
     }
     if (!m_db.commit()) {
-        if (error) *error = m_db.lastError().text();
+        const QString err = m_db.lastError().text();
+        qCritical() << "[DB] Failed to commit deleteWorkout id=" << workoutId << ":" << err;
+        if (error) *error = err;
         m_db.rollback();
         return false;
     }
+    qInfo() << "[DB] Deleted workout id=" << workoutId;
     return true;
 }
 bool WorkoutRepository::workoutById(qint64 id, Workout *workout, QString *error) const
 {
     if (!workout) { if(error)*error="No workout output provided."; return false; }
     QSqlQuery q(m_db);
-    q.prepare("SELECT w.id,w.name,w.description,w.source_path,w.duration_seconds,COALESCE(i.intervals_json,'[]') FROM workouts w LEFT JOIN workout_intervals i ON i.workout_id=w.id WHERE w.id=?");
+    q.prepare("SELECT w.id,COALESCE(w.name,''),COALESCE(w.description,''),COALESCE(w.source_path,''),w.duration_seconds,COALESCE(i.intervals_json,'[]') FROM workouts w LEFT JOIN workout_intervals i ON i.workout_id=w.id WHERE w.id=?");
     q.addBindValue(id);
     if(!q.exec() || !q.next()) { if(error)*error=q.lastError().text().isEmpty()?"Workout not found.":q.lastError().text(); return false; }
     workout->id=q.value(0).toLongLong(); workout->name=q.value(1).toString();
@@ -210,7 +334,7 @@ bool WorkoutRepository::addActivity(const RecordedActivity &activity, qint64 *in
         "avg_speed_kmh,max_speed_kmh,distance_meters,samples_json,laps_json) "
         "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     q.addBindValue(activity.workoutId);
-    q.addBindValue(activity.workoutName);
+    q.addBindValue(nonNullText(activity.workoutName));
     q.addBindValue(activity.startedAtSec);
     q.addBindValue(activity.endedAtSec);
     q.addBindValue(activity.durationSeconds);
@@ -232,10 +356,63 @@ bool WorkoutRepository::addActivity(const RecordedActivity &activity, qint64 *in
     q.addBindValue(QString::fromUtf8(QJsonDocument(activity.samplesToJson()).toJson(QJsonDocument::Compact)));
     q.addBindValue(QString::fromUtf8(QJsonDocument(activity.lapsToJson()).toJson(QJsonDocument::Compact)));
     if (!q.exec()) {
-        if (error) *error = q.lastError().text();
+        const QString err = q.lastError().text();
+        qCritical() << "[DB] Failed to save activity for workout" << activity.workoutName << ":" << err;
+        if (error) *error = err;
         return false;
     }
-    if (insertedId) *insertedId = q.lastInsertId().toLongLong();
+    const qint64 newId = q.lastInsertId().toLongLong();
+    if (insertedId) *insertedId = newId;
+    qInfo() << "[DB] Saved activity id=" << newId << "workout=" << activity.workoutName
+            << "durationSec=" << activity.durationSeconds << "samples=" << activity.samples.size();
+    return true;
+}
+QList<RecordedActivity> WorkoutRepository::activities(QString *error) const
+{
+    QList<RecordedActivity> result;
+    if (!m_db.isOpen()) {
+        const QString err = m_db.lastError().text();
+        qCritical() << "[DB] Cannot query activities; database is not open:" << err;
+        if (error) *error = err;
+        return result;
+    }
+    QSqlQuery q(m_db);
+    if (!q.exec(
+            "SELECT id,workout_id,COALESCE(workout_name,''),started_at,ended_at,duration_seconds,elapsed_seconds,"
+            "ftp_watts,avg_power_watts,max_power_watts,normalized_power_watts,intensity_factor,"
+            "tss,total_work_kj,avg_heart_rate,max_heart_rate,avg_cadence,max_cadence,"
+            "avg_speed_kmh,max_speed_kmh,distance_meters,'[]','[]' "
+            "FROM activities ORDER BY started_at DESC, id DESC")) {
+        const QString err = q.lastError().text();
+        qCritical() << "[DB] Failed to list activities:" << err;
+        if (error) *error = err;
+        return result;
+    }
+    while (q.next()) {
+        result.append(activityFromQuery(q));
+    }
+    qDebug() << "[DB] Loaded" << result.size() << "activities";
+    return result;
+}
+bool WorkoutRepository::deleteActivity(qint64 activityId, QString *error)
+{
+    if (activityId <= 0) { if (error) *error = QStringLiteral("Invalid activity ID."); return false; }
+    if (!m_db.isOpen()) {
+        const QString err = m_db.lastError().text();
+        qCritical() << "[DB] Cannot delete activity; database is not open:" << err;
+        if (error) *error = err;
+        return false;
+    }
+    QSqlQuery q(m_db);
+    q.prepare("DELETE FROM activities WHERE id=?");
+    q.addBindValue(activityId);
+    if (!q.exec()) {
+        const QString err = q.lastError().text();
+        qCritical() << "[DB] Failed to delete activity id=" << activityId << ":" << err;
+        if (error) *error = err;
+        return false;
+    }
+    qInfo() << "[DB] Deleted activity id=" << activityId;
     return true;
 }
 bool WorkoutRepository::activityById(qint64 activityId, RecordedActivity *activity, QString *error) const
@@ -243,7 +420,7 @@ bool WorkoutRepository::activityById(qint64 activityId, RecordedActivity *activi
     if (!activity) { if (error) *error = QStringLiteral("No activity output provided."); return false; }
     QSqlQuery q(m_db);
     q.prepare(
-        "SELECT id,workout_id,workout_name,started_at,ended_at,duration_seconds,elapsed_seconds,"
+        "SELECT id,workout_id,COALESCE(workout_name,''),started_at,ended_at,duration_seconds,elapsed_seconds,"
         "ftp_watts,avg_power_watts,max_power_watts,normalized_power_watts,intensity_factor,"
         "tss,total_work_kj,avg_heart_rate,max_heart_rate,avg_cadence,max_cadence,"
         "avg_speed_kmh,max_speed_kmh,distance_meters,samples_json,laps_json "
@@ -261,7 +438,7 @@ bool WorkoutRepository::latestActivityForWorkout(qint64 workoutId, RecordedActiv
     if (!activity) { if (error) *error = QStringLiteral("No activity output provided."); return false; }
     QSqlQuery q(m_db);
     q.prepare(
-        "SELECT id,workout_id,workout_name,started_at,ended_at,duration_seconds,elapsed_seconds,"
+        "SELECT id,workout_id,COALESCE(workout_name,''),started_at,ended_at,duration_seconds,elapsed_seconds,"
         "ftp_watts,avg_power_watts,max_power_watts,normalized_power_watts,intensity_factor,"
         "tss,total_work_kj,avg_heart_rate,max_heart_rate,avg_cadence,max_cadence,"
         "avg_speed_kmh,max_speed_kmh,distance_meters,samples_json,laps_json "
@@ -298,5 +475,12 @@ bool WorkoutRepository::setFtp(int watts, QString *error)
     QSqlQuery q(m_db);
     q.prepare("INSERT INTO settings(key,value) VALUES('ftp',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
     q.addBindValue(QString::number(watts));
-    if(q.exec()) return true; if(error)*error=q.lastError().text(); return false;
+    if (q.exec()) {
+        qInfo() << "[DB] Saved FTP=" << watts;
+        return true;
+    }
+    const QString err = q.lastError().text();
+    qCritical() << "[DB] Failed to save FTP:" << err;
+    if (error) *error = err;
+    return false;
 }

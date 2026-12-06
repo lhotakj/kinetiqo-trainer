@@ -1,8 +1,10 @@
 #include "fitexporter.h"
 #include <QByteArray>
 #include <QDateTime>
+#include <QDebug>
 #include <QFile>
 #include <QtGlobal>
+#include <algorithm>
 
 namespace {
 
@@ -25,6 +27,16 @@ void appendU32LE(QByteArray &buf, quint32 v)
     buf.append(static_cast<char>((v >> 8) & 0xFF));
     buf.append(static_cast<char>((v >> 16) & 0xFF));
     buf.append(static_cast<char>((v >> 24) & 0xFF));
+}
+
+void appendStringFixed(QByteArray &buf, const QByteArray &utf8, quint8 fieldSize)
+{
+    QByteArray out(fieldSize, '\0');
+    const int copyLen = qMin<int>(utf8.size(), qMax(0, static_cast<int>(fieldSize) - 1));
+    if (copyLen > 0) {
+        std::copy_n(utf8.constData(), copyLen, out.data());
+    }
+    buf.append(out);
 }
 
 quint16 computeFitCrc(const QByteArray &data)
@@ -108,7 +120,10 @@ quint16 clampU16Power(double watts, bool valid)
 
 bool FitExporter::writeFile(const RecordedActivity &activity, const QString &path, QString *error)
 {
+    qDebug() << "[FIT-EXPORT] Exporting activity" << activity.workoutName
+             << "samples=" << activity.samples.size() << "to" << path;
     if (activity.samples.isEmpty()) {
+        qWarning() << "[FIT-EXPORT] Aborted export to" << path << ": no recorded 1 Hz samples";
         if (error) *error = QStringLiteral("No recorded 1 Hz samples are available to export.");
         return false;
     }
@@ -127,12 +142,15 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
     QByteArray payload;
 
     // 1. file_id (global 0)
+    static constexpr char kDeviceProductName[] = "Kinetiqo Trainer";
+    static constexpr quint8 kProductNameFieldSize = 20;
     appendDefinition(payload, 0, 0, {
-        {0, 1, 0x00}, // type: enum (4 = activity)
-        {1, 2, 0x84}, // manufacturer: uint16
-        {2, 2, 0x84}, // product: uint16
-        {3, 4, 0x8C}, // serial_number: uint32z
-        {4, 4, 0x86}  // time_created: uint32
+        {0, 1, 0x00},                     // type: enum (4 = activity)
+        {1, 2, 0x84},                     // manufacturer: uint16 (255 = development)
+        {2, 2, 0x84},                     // product: uint16
+        {3, 4, 0x8C},                     // serial_number: uint32z
+        {4, 4, 0x86},                     // time_created: uint32
+        {8, kProductNameFieldSize, 0x07}  // product_name: string
     });
     appendU8(payload, 0x00);
     appendU8(payload, 4);     // activity
@@ -140,6 +158,7 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
     appendU16LE(payload, 1);
     appendU32LE(payload, 1);
     appendU32LE(payload, fitStart);
+    appendStringFixed(payload, QByteArray(kDeviceProductName), kProductNameFieldSize);
 
     // 2. file_creator (global 49)
     appendDefinition(payload, 1, 49, {
@@ -147,6 +166,25 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
     });
     appendU8(payload, 0x01);
     appendU16LE(payload, 100);
+
+    // 2b. device_info (global 23) -> primary recording tool/device
+    appendDefinition(payload, 7, 23, {
+        {253, 4, 0x86},                    // timestamp
+        {0, 1, 0x02},                      // device_index (0 = creator)
+        {2, 2, 0x84},                      // manufacturer (255 = development)
+        {3, 4, 0x8C},                      // serial_number
+        {4, 2, 0x84},                      // product
+        {5, 2, 0x84},                      // software_version
+        {27, kProductNameFieldSize, 0x07}  // product_name
+    });
+    appendU8(payload, 0x07);
+    appendU32LE(payload, fitStart);
+    appendU8(payload, 0);
+    appendU16LE(payload, 255);
+    appendU32LE(payload, 1);
+    appendU16LE(payload, 1);
+    appendU16LE(payload, 100);
+    appendStringFixed(payload, QByteArray(kDeviceProductName), kProductNameFieldSize);
 
     // 3. event (global 21) -> timer start
     appendDefinition(payload, 2, 21, {
@@ -327,12 +365,17 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
 
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
-        if (error) *error = file.errorString();
+        const QString err = file.errorString();
+        qCritical() << "[FIT-EXPORT] Failed to open" << path << "for writing:" << err;
+        if (error) *error = err;
         return false;
     }
     if (file.write(out) != out.size()) {
-        if (error) *error = file.errorString();
+        const QString err = file.errorString();
+        qCritical() << "[FIT-EXPORT] Failed to write FIT payload to" << path << ":" << err;
+        if (error) *error = err;
         return false;
     }
+    qInfo() << "[FIT-EXPORT] Exported" << out.size() << "bytes to" << path;
     return true;
 }

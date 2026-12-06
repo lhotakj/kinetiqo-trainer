@@ -1,5 +1,6 @@
 #include "fitimporter.h"
 #include <QByteArray>
+#include <QDebug>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -166,9 +167,12 @@ bool FitImporter::readFile(const QString &path, int ftpWatts, Workout *workout, 
         return false;
     }
 
+    qDebug() << "[FIT-IMPORT] Reading FIT workout file:" << path << "ftp=" << ftpWatts;
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
-        if (error) *error = file.errorString();
+        const QString err = file.errorString();
+        qWarning() << "[FIT-IMPORT] Cannot open" << path << ":" << err;
+        if (error) *error = err;
         return false;
     }
 
@@ -325,6 +329,7 @@ bool FitImporter::readFile(const QString &path, int ftpWatts, Workout *workout, 
     Workout parsed;
     parsed.sourcePath = QFileInfo(path).absoluteFilePath();
     parsed.name = workoutName.isEmpty() ? QFileInfo(path).completeBaseName() : workoutName;
+    parsed.description = QStringLiteral("");
 
     QHash<int, int> stepToIntervalStart;
     for (int i = 0; i < rawSteps.size(); ++i) {
@@ -382,10 +387,14 @@ bool FitImporter::readFile(const QString &path, int ftpWatts, Workout *workout, 
     }
 
     if (parsed.durationSeconds <= 0) {
+        qWarning() << "[FIT-IMPORT] No timed workout intervals found in" << path;
         if (error) *error = QStringLiteral("No timed workout intervals were found in this FIT file.");
         return false;
     }
 
+    qInfo() << "[FIT-IMPORT] Imported workout" << parsed.name
+            << "intervals=" << parsed.intervals.size()
+            << "durationSec=" << parsed.durationSeconds;
     *workout = parsed;
     return true;
 }
