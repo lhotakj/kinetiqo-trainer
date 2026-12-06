@@ -3,6 +3,15 @@
 #include <QHash>
 #include <QSqlDatabase>
 #include <QString>
+struct ActivityUploadState {
+    QString status = QStringLiteral("none");
+    QString remoteActivityId;
+    bool isPrivate = true;
+    int attemptCount = 0;
+    QString lastError;
+    qint64 lastAttemptAt = 0;
+    qint64 uploadedAt = 0;
+};
 class WorkoutRepository {
 public:
     WorkoutRepository();
@@ -23,6 +32,12 @@ public:
     QHash<qint64, qint64> latestActivityIdsByWorkout(QString *error = nullptr) const;
     int ftp() const;
     bool setFtp(int watts, QString *error = nullptr);
+    bool setGarminPreferences(bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error = nullptr);
+    bool garminAutoUpload() const;
+    bool garminUploadPrivate() const;
+    qint64 garminLegalAcceptedAt() const;
+    bool saveGarminUploadState(qint64 activityId, const ActivityUploadState &state, QString *error = nullptr);
+    bool garminUploadState(qint64 activityId, ActivityUploadState *state, QString *error = nullptr) const;
 private:
     bool openAndRecover();
     bool initialize(QString *error);
