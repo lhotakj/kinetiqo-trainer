@@ -90,3 +90,5 @@ surface styling should remain consistent with this document.
 6. Preserve existing functionality and keyboard dismissal behavior.
 7. Verify fullscreen startup and test the relevant workflows on Windows and
    Linux before merging.
+
+The CI workflow must pass its Linux x64, Linux ARM64 and Windows x64 compile/startup checks for changes to this standard or its implementation.
