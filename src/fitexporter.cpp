@@ -121,11 +121,11 @@ quint16 clampU16Power(double watts, bool valid)
 QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString *error)
 {
     qDebug() << "[FIT-EXPORT] Exporting activity" << activity.workoutName
-             << "samples=" << activity.samples.size() << "to" << path;
+             << "samples=" << activity.samples.size();
     if (activity.samples.isEmpty()) {
-        qWarning() << "[FIT-EXPORT] Aborted export to" << path << ": no recorded 1 Hz samples";
+        qWarning() << "[FIT-EXPORT] Aborted in-memory encoding: no recorded 1 Hz samples";
         if (error) *error = QStringLiteral("No recorded 1 Hz samples are available to export.");
-        return false;
+        return {};
     }
 
     const qint64 startUnix = activity.startedAtSec > 0
