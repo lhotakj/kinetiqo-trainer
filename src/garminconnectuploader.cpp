@@ -9,7 +9,8 @@
 #include <QUrl>
 #include <QVariant>
 namespace {
-const QUrl kImportUrl(QStringLiteral("https://connectapi.garmin.com/upload-service/upload/fit"));
+// Match the endpoint used by Kinetiqo's working Python Garmin client.
+const QUrl kImportUrl(QStringLiteral("https://connectapi.garmin.com/upload-service/upload/.fit"));
 const QByteArray kGarminMobileUserAgent("GCM-iOS-5.7.2.1");
 }
 GarminConnectUploader::GarminConnectUploader(QObject *parent)
