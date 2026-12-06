@@ -17,6 +17,7 @@
     <file alias="button_ant.png">design/white/button_ant.png</file>
     <file alias="button_bluetooth.png">design/white/button_bluetooth.png</file>
     <file alias="button_download.png">design/white/button_download.png</file>
+    <file alias="button_integration.png">design/white/button_integration.png</file>
     <file alias="button_pause.png">design/white/button_pause.png</file>
     <file alias="button_play.png">design/white/button_play.png</file>
     <file alias="button_question.png">design/white/button_question.png</file>
@@ -34,8 +35,10 @@
     <file alias="distance.png">design/white/distance.png</file>
     <file alias="empty_button.png">design/white/empty_button.png</file>
     <file alias="flame.png">design/white/flame.png</file>
+    <file alias="garmin_logo.png">design/white/garmin_logo.png</file>
     <file alias="height.png">design/white/height.png</file>
     <file alias="hr.png">design/white/hr.png</file>
+    <file alias="integration.png">design/white/integration.png</file>
     <file alias="left-arrow.png">design/white/left-arrow.png</file>
     <file alias="name.png">design/white/name.png</file>
     <file alias="ok.png">design/white/ok.png</file>
@@ -48,6 +51,8 @@
     <file alias="settings.png">design/white/settings.png</file>
     <file alias="speed.png">design/white/speed.png</file>
     <file alias="time.png">design/white/time.png</file>
+    <file alias="toggle_off.png">design/white/toggle_off.png</file>
+    <file alias="toggle_on.png">design/white/toggle_on.png</file>
     <file alias="trainer.png">design/white/trainer.png</file>
     <file alias="turnoff.png">design/white/turnoff.png</file>
     <file alias="user.png">design/white/user.png</file>

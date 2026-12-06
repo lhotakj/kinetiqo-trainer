@@ -1,0 +1,237 @@
+#include "../src/fitexporter.h"
+#include "../src/garminconnectauth.h"
+#include "../src/garminconnectuploader.h"
+#include "../src/garminsyncservice.h"
+#include "../src/workoutrepository.h"
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDebug>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QStandardPaths>
+
+#define CHECK(cond, msg)                                                                           \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            qCritical() << "FAIL:" << (msg);                                                       \
+            return 1;                                                                              \
+        }                                                                                          \
+    } while (false)
+
+int main(int argc, char **argv)
+{
+    QStandardPaths::setTestModeEnabled(true);
+    QCoreApplication app(argc, argv);
+    app.setOrganizationName(QStringLiteral("KinetiqoTest"));
+    app.setApplicationName(QStringLiteral("GarminIntegrationTest"));
+
+    // 1. Token input parsing variants
+    {
+        QJsonObject bundle;
+        QString err;
+        CHECK(GarminConnectAuth::parseTokenInput(
+                  QStringLiteral(R"({"oauth1_token":{"oauth_token":"o1","oauth_token_secret":"s1"},"oauth2_token":{"access_token":"a2"},"domain":"garmin.cn"})"),
+                  &bundle, &err),
+              err);
+        CHECK(bundle.value(QStringLiteral("oauth1_token")).toObject().value(QStringLiteral("oauth_token")) == QStringLiteral("o1"),
+              "oauth1_token parsed");
+        CHECK(bundle.value(QStringLiteral("oauth2_token")).toObject().value(QStringLiteral("access_token")) == QStringLiteral("a2"),
+              "oauth2_token parsed");
+
+        QJsonObject listBundle;
+        CHECK(GarminConnectAuth::parseTokenInput(
+                  QStringLiteral(R"([{"oauth_token":"lo1","oauth_token_secret":"ls1"},{"access_token":"la2"}])"),
+                  &listBundle, &err),
+              err);
+        CHECK(listBundle.value(QStringLiteral("oauth1_token")).toObject().value(QStringLiteral("oauth_token")) == QStringLiteral("lo1"),
+              "garth array oauth1 parsed");
+        CHECK(listBundle.value(QStringLiteral("oauth2_token")).toObject().value(QStringLiteral("access_token")) == QStringLiteral("la2"),
+              "garth array oauth2 parsed");
+
+        QJsonObject bearerBundle;
+        CHECK(GarminConnectAuth::parseTokenInput(QStringLiteral("Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test"), &bearerBundle, &err), err);
+        CHECK(bearerBundle.value(QStringLiteral("oauth2_token")).toObject().value(QStringLiteral("access_token"))
+                  == QStringLiteral("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test"),
+              "Bearer prefix stripped");
+
+        QJsonObject o1Only;
+        CHECK(GarminConnectAuth::parseTokenInput(QStringLiteral(R"({"oauth_token":"k1","oauth_token_secret":"sec1"})"), &o1Only, &err), err);
+        CHECK(o1Only.value(QStringLiteral("oauth1_token")).toObject().value(QStringLiteral("oauth_token")) == QStringLiteral("k1"),
+              "raw oauth1 object wrapped");
+
+        QJsonObject bad;
+        CHECK(!GarminConnectAuth::parseTokenInput(QStringLiteral(""), &bad, &err), "empty rejected");
+        CHECK(!GarminConnectAuth::parseTokenInput(QStringLiteral("not a valid token"), &bad, &err), "whitespace rejected");
+        CHECK(!GarminConnectAuth::parseTokenInput(QStringLiteral("{}"), &bad, &err), "empty JSON object rejected");
+    }
+
+    // 2. Auth state & token lifecycle
+    {
+        GarminConnectAuth auth;
+        CHECK(!auth.isAuthenticated(), "initially unauthenticated");
+        const qint64 futureExp = QDateTime::currentSecsSinceEpoch() + 3600;
+        const QJsonObject saved{
+            {QStringLiteral("oauth1_token"), QJsonObject{{QStringLiteral("oauth_token"), QStringLiteral("t1")}, {QStringLiteral("oauth_token_secret"), QStringLiteral("sec")}, {QStringLiteral("domain"), QStringLiteral("garmin.cn")}}},
+            {QStringLiteral("oauth2_token"), QJsonObject{{QStringLiteral("access_token"), QStringLiteral("acc")}, {QStringLiteral("expires_at"), futureExp}}},
+            {QStringLiteral("display_name"), QStringLiteral("Rider One")},
+            {QStringLiteral("user_id"), QStringLiteral("12345")}
+        };
+        auth.restoreTokens(saved);
+        CHECK(auth.isAuthenticated(), "restored unexpired token is authenticated");
+        CHECK(auth.hasRefreshCredentials(), "has refresh credentials");
+        CHECK(auth.domain() == QStringLiteral("garmin.cn"), "domain restored");
+        CHECK(auth.displayName() == QStringLiteral("Rider One"), "display name restored");
+        CHECK(auth.userId() == QStringLiteral("12345"), "user id restored");
+
+        auth.clearSession();
+        CHECK(!auth.isAuthenticated(), "cleared session is unauthenticated");
+        CHECK(!auth.hasAnyToken(), "cleared session has no tokens");
+    }
+
+    // 3. FIT encoding + Uploader validation & failure parsing
+    {
+        RecordedActivity act;
+        act.workoutId = 1;
+        act.workoutName = QStringLiteral("Test Ride");
+        act.startedAtSec = 1700000000;
+        act.endedAtSec = 1700000060;
+        act.durationSeconds = 60;
+        act.elapsedSeconds = 60;
+        act.ftpWatts = 250;
+        act.avgPowerWatts = 200;
+        act.maxPowerWatts = 240;
+        act.normalizedPowerWatts = 205;
+        act.intensityFactor = 0.82;
+        act.tss = 1.1;
+        act.totalWorkKj = 12.0;
+        for (int i = 0; i < 60; ++i) {
+            ActivitySample s;
+            s.timestampSec = act.startedAtSec + i;
+            s.elapsedSec = i + 1;
+            s.powerWatts = 200.0;
+            s.hasPower = true;
+            s.heartRateBpm = 140;
+            s.hasHeartRate = true;
+            s.cadenceRpm = 90;
+            s.hasCadence = true;
+            s.speedKmh = 32.0;
+            s.distanceMeters = i * 8.8;
+            act.samples.append(s);
+        }
+        QString err;
+        const QByteArray fit = FitExporter::encodeActivity(act, &err);
+        CHECK(!fit.isEmpty(), err);
+        CHECK(GarminConnectUploader::looksLikeFitFile(fit), "encoded FIT passes header & CRC checks");
+
+        QByteArray corrupted = fit;
+        corrupted[corrupted.size() - 5] = char(corrupted.at(corrupted.size() - 5) ^ 0xFF);
+        CHECK(!GarminConnectUploader::looksLikeFitFile(corrupted), "corrupted FIT fails CRC check");
+
+        const QByteArray garminErr = R"({"detailedImportResult":{"failures":[{"messages":[{"content":"Duplicate Activity"}]}]}})";
+        CHECK(GarminConnectUploader::importFailureMessage(garminErr) == QStringLiteral("Duplicate Activity"),
+              "import failure message parsed");
+    }
+
+    // 4. Repository preferences, encrypted secrets & upload states
+    {
+        QString dbPath;
+        {
+            WorkoutRepository repo;
+            CHECK(repo.isOpen(), repo.errorString());
+            dbPath = repo.databasePath();
+
+            QString err;
+            CHECK(repo.setGarminPreferences(true, false, 1700000123, &err), err);
+            CHECK(repo.garminAutoUpload(), "auto upload saved");
+            CHECK(!repo.garminUploadPrivate(), "private=false saved");
+            CHECK(repo.garminLegalAcceptedAt() == 1700000123, "legal timestamp saved");
+
+            const QJsonObject secrets{
+                {QStringLiteral("oauth1_token"), QJsonObject{{QStringLiteral("oauth_token"), QStringLiteral("tk")}}},
+                {QStringLiteral("oauth2_token"), QJsonObject{{QStringLiteral("access_token"), QStringLiteral("ac")}}}
+            };
+            CHECK(repo.saveGarminSecrets(secrets, &err), err);
+            QJsonObject loaded;
+            CHECK(repo.loadGarminSecrets(&loaded, &err), err);
+            CHECK(loaded.value(QStringLiteral("oauth2_token")).toObject().value(QStringLiteral("access_token"))
+                      == QStringLiteral("ac"),
+                  "encrypted secrets round-trip");
+
+            RecordedActivity act;
+            act.workoutId = 0;
+            act.workoutName = QStringLiteral("Repo Ride");
+            act.startedAtSec = 1700001000;
+            act.endedAtSec = 1700001100;
+            act.durationSeconds = 100;
+            act.elapsedSeconds = 100;
+            qint64 actId = 0;
+            CHECK(repo.addActivity(act, &actId, &err), err);
+            CHECK(actId > 0, "activity inserted");
+
+            ActivityUploadState st;
+            st.status = QStringLiteral("uploaded");
+            st.remoteActivityId = QStringLiteral("998877");
+            st.isPrivate = true;
+            st.attemptCount = 1;
+            st.uploadedAt = 1700001105;
+            CHECK(repo.saveGarminUploadState(actId, st, &err), err);
+
+            const auto states = repo.garminUploadStatesByActivity(&err);
+            CHECK(states.contains(actId) && states.value(actId).remoteActivityId == QStringLiteral("998877"),
+                  "batch upload state query returns saved state");
+
+            CHECK(repo.deleteActivity(actId, &err), err);
+            const auto afterDel = repo.garminUploadStatesByActivity(&err);
+            CHECK(!afterDel.contains(actId), "upload state removed when activity deleted");
+
+            CHECK(repo.clearGarminSecrets(&err), err);
+            QJsonObject afterClear;
+            CHECK(repo.loadGarminSecrets(&afterClear, &err) && afterClear.isEmpty(), "secrets cleared");
+
+            // 5. GarminSyncService orchestration checks (legal gate, secret load, offline upload state)
+            CHECK(repo.setGarminPreferences(true, true, 0, &err), err);
+            GarminSyncService sync(repo);
+            CHECK(sync.authState() == GarminSyncService::AuthState::Disconnected, "sync starts disconnected");
+            sync.beginLogin(QStringLiteral("rider@example.com"), QStringLiteral("secret"));
+            CHECK(sync.authState() == GarminSyncService::AuthState::Disconnected && !sync.isBusy(),
+                  "login blocked until legal notice accepted");
+            sync.importToken(QStringLiteral("Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.test"));
+            CHECK(sync.authState() == GarminSyncService::AuthState::Disconnected && !sync.isBusy(),
+                  "token import blocked until legal notice accepted");
+
+            RecordedActivity syncAct;
+            syncAct.workoutName = QStringLiteral("Sync Check");
+            syncAct.startedAtSec = 1700002000;
+            syncAct.endedAtSec = 1700002030;
+            syncAct.durationSeconds = 30;
+            syncAct.elapsedSeconds = 30;
+            qint64 syncActId = 0;
+            CHECK(repo.addActivity(syncAct, &syncActId, &err), err);
+            sync.uploadActivity(syncActId);
+            ActivityUploadState failState;
+            CHECK(repo.garminUploadState(syncActId, &failState, &err), err);
+            CHECK(failState.status == QStringLiteral("failed") && !failState.lastError.isEmpty(),
+                  "disconnected upload records failed state cleanly");
+
+            const qint64 futureExp = QDateTime::currentSecsSinceEpoch() + 3600;
+            CHECK(repo.saveGarminSecrets(
+                      QJsonObject{
+                          {QStringLiteral("oauth1_token"), QJsonObject{{QStringLiteral("oauth_token"), QStringLiteral("t")}, {QStringLiteral("oauth_token_secret"), QStringLiteral("s")}}},
+                          {QStringLiteral("oauth2_token"), QJsonObject{{QStringLiteral("access_token"), QStringLiteral("a")}, {QStringLiteral("expires_at"), futureExp}}},
+                          {QStringLiteral("display_name"), QStringLiteral("Synced Rider")}
+                      },
+                      &err),
+                  err);
+            sync.loadFromRepository();
+            CHECK(sync.isConnected() && sync.displayName() == QStringLiteral("Synced Rider"),
+                  "sync restores connected state from encrypted secrets");
+            sync.disconnectAccount();
+            CHECK(!sync.isConnected() && !sync.hasCredentials(), "disconnect clears credentials and state");
+        }
+        if (!dbPath.isEmpty()) QFile::remove(dbPath);
+    }
+
+    qInfo() << "Garmin integration tests passed";
+    return 0;
+}

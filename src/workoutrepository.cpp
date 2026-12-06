@@ -261,6 +261,7 @@ bool WorkoutRepository::deleteWorkout(qint64 workoutId, QString *error)
     }
     QSqlQuery q(m_db);
     for (const char *sql : {
+             "DELETE FROM activity_uploads WHERE activity_id IN (SELECT id FROM activities WHERE workout_id=?)",
              "DELETE FROM activities WHERE workout_id=?",
              "DELETE FROM workout_intervals WHERE workout_id=?",
              "DELETE FROM workouts WHERE id=?"}) {
@@ -408,6 +409,14 @@ bool WorkoutRepository::deleteActivity(qint64 activityId, QString *error)
         return false;
     }
     QSqlQuery q(m_db);
+    q.prepare("DELETE FROM activity_uploads WHERE activity_id=?");
+    q.addBindValue(activityId);
+    if (!q.exec()) {
+        const QString err = q.lastError().text();
+        qCritical() << "[DB] Failed to delete upload state for activity id=" << activityId << ":" << err;
+        if (error) *error = err;
+        return false;
+    }
     q.prepare("DELETE FROM activities WHERE id=?");
     q.addBindValue(activityId);
     if (!q.exec()) {
@@ -520,8 +529,8 @@ bool WorkoutRepository::saveGarminUploadState(qint64 activityId, const ActivityU
     if (activityId <= 0 || !m_db.isOpen()) { if (error) *error = QStringLiteral("Invalid activity or database is not open."); return false; }
     QSqlQuery q(m_db);
     q.prepare("INSERT INTO activity_uploads(activity_id,provider,status,remote_activity_id,is_private,attempt_count,last_error,last_attempt_at,uploaded_at) VALUES(?,'garmin',?,?,?,?,?,?,?) ON CONFLICT(activity_id,provider) DO UPDATE SET status=excluded.status,remote_activity_id=excluded.remote_activity_id,is_private=excluded.is_private,attempt_count=excluded.attempt_count,last_error=excluded.last_error,last_attempt_at=excluded.last_attempt_at,uploaded_at=excluded.uploaded_at");
-    q.addBindValue(activityId); q.addBindValue(state.status); q.addBindValue(state.remoteActivityId);
-    q.addBindValue(state.isPrivate ? 1 : 0); q.addBindValue(state.attemptCount); q.addBindValue(state.lastError);
+    q.addBindValue(activityId); q.addBindValue(nonNullText(state.status)); q.addBindValue(nonNullText(state.remoteActivityId));
+    q.addBindValue(state.isPrivate ? 1 : 0); q.addBindValue(state.attemptCount); q.addBindValue(nonNullText(state.lastError));
     q.addBindValue(state.lastAttemptAt); q.addBindValue(state.uploadedAt);
     if (q.exec()) return true;
     if (error) *error = q.lastError().text();
@@ -538,6 +547,33 @@ bool WorkoutRepository::garminUploadState(qint64 activityId, ActivityUploadState
     state->isPrivate=q.value(2).toInt()!=0; state->attemptCount=q.value(3).toInt();
     state->lastError=q.value(4).toString(); state->lastAttemptAt=q.value(5).toLongLong();
     state->uploadedAt=q.value(6).toLongLong(); return true;
+}
+QHash<qint64, ActivityUploadState> WorkoutRepository::garminUploadStatesByActivity(QString *error) const
+{
+    QHash<qint64, ActivityUploadState> result;
+    if (!m_db.isOpen()) {
+        if (error) *error = m_db.lastError().text();
+        return result;
+    }
+    QSqlQuery q(m_db);
+    if (!q.exec("SELECT activity_id,status,remote_activity_id,is_private,attempt_count,last_error,last_attempt_at,uploaded_at "
+                "FROM activity_uploads WHERE provider='garmin'")) {
+        if (error) *error = q.lastError().text();
+        return result;
+    }
+    while (q.next()) {
+        ActivityUploadState state;
+        const qint64 activityId = q.value(0).toLongLong();
+        state.status = q.value(1).toString();
+        state.remoteActivityId = q.value(2).toString();
+        state.isPrivate = q.value(3).toInt() != 0;
+        state.attemptCount = q.value(4).toInt();
+        state.lastError = q.value(5).toString();
+        state.lastAttemptAt = q.value(6).toLongLong();
+        state.uploadedAt = q.value(7).toLongLong();
+        result.insert(activityId, state);
+    }
+    return result;
 }
 
 

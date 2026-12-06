@@ -695,13 +695,41 @@ try {
     }
     $script:cachedPython = $null
 
-    $buildPath = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $rootDir $BuildDir }
+    $repoBuildPath = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $rootDir $BuildDir }
+    $buildPath = $repoBuildPath
+    if (-not $PSBoundParameters.ContainsKey("BuildDir")) {
+        $isNetworkRoot = $rootDir.StartsWith("\\")
+        if (-not $isNetworkRoot) {
+            $pathRoot = [System.IO.Path]::GetPathRoot($rootDir)
+            if (-not [string]::IsNullOrWhiteSpace($pathRoot)) {
+                try {
+                    $isNetworkRoot = ([System.IO.DriveInfo]::new($pathRoot).DriveType -eq [System.IO.DriveType]::Network)
+                } catch {
+                    $isNetworkRoot = $false
+                }
+            }
+        }
+        if ($isNetworkRoot) {
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $hashBytes = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($rootDir.ToLowerInvariant()))
+                $repoHash = ([BitConverter]::ToString($hashBytes, 0, 4)).Replace("-", "").ToLowerInvariant()
+            } finally {
+                $sha.Dispose()
+            }
+            $localBase = if (-not [string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { $env:LOCALAPPDATA } else { [System.IO.Path]::GetTempPath() }
+            $buildPath = Join-Path $localBase "kinetiqo-trainer\build-$repoHash"
+            Write-Info "Network workspace detected; using local build directory: $buildPath"
+        }
+    }
     $packagePath = if ([System.IO.Path]::IsPathRooted($PackageDir)) { $PackageDir } else { Join-Path $rootDir $PackageDir }
 
     if ($Clean) {
-        if (Test-Path -LiteralPath $buildPath) {
-            Write-Info "Cleaning $buildPath"
-            Remove-Item -LiteralPath $buildPath -Recurse -Force
+        foreach ($dirToClean in @($buildPath, $repoBuildPath) | Select-Object -Unique) {
+            if (Test-Path -LiteralPath $dirToClean) {
+                Write-Info "Cleaning $dirToClean"
+                Remove-Item -LiteralPath $dirToClean -Recurse -Force
+            }
         }
         if (Test-Path -LiteralPath $packagePath) {
             Write-Info "Cleaning $packagePath"

@@ -4,6 +4,7 @@
 #include <QNetworkAccessManager>
 #include <QJsonObject>
 #include <QString>
+#include <functional>
 
 class QNetworkReply;
 
@@ -14,13 +15,31 @@ class GarminConnectAuth final : public QObject {
     Q_OBJECT
 public:
     explicit GarminConnectAuth(QObject *parent = nullptr);
+
+    void setDomain(const QString &domain);
+    QString domain() const;
+
     void beginLogin(const QString &email, const QString &password);
     void submitMfa(const QString &code);
+    void importToken(const QString &rawTokenText);
+    void verifyCurrentSession();
     void restoreTokens(const QJsonObject &tokens);
     void refresh();
+    void clearSession();
+
     QString accessToken() const;
     QJsonObject tokens() const;
+    QString displayName() const;
+    QString userId() const;
+    QString email() const;
+    qint64 tokenExpiresAt() const;
     bool isAuthenticated() const;
+    bool hasRefreshCredentials() const;
+    bool hasAnyToken() const;
+    bool isBusy() const;
+    bool hasPendingMfa() const;
+
+    static bool parseTokenInput(const QString &rawTokenText, QJsonObject *outBundle, QString *error = nullptr);
 
 signals:
     void mfaRequired();
@@ -29,6 +48,7 @@ signals:
     void tokensUpdated(const QJsonObject &tokens);
 
 private:
+    void ensureConsumerCredentials(const std::function<void()> &onReady);
     void fetchSignInPage();
     void postCredentials();
     void completeTicket(const QString &ticket);
@@ -41,12 +61,15 @@ private:
     static QString extractTicket(const QUrl &url, const QByteArray &body);
     static QString csrfFromHtml(const QByteArray &html);
     static QString encodeOAuth(const QString &value);
+    static QString sanitizeDomain(const QString &domain);
 
     QNetworkAccessManager m_network;
     QString m_domain = QStringLiteral("garmin.com");
     QString m_email, m_password, m_csrf, m_mfaUrl, m_referer;
+    QString m_displayName, m_userId;
     QString m_oauthConsumerKey, m_oauthConsumerSecret;
     QJsonObject m_oauth1, m_oauth2;
     bool m_busy = false;
     bool m_verifyAfterExchange = true;
+    bool m_retryRefreshOnVerify401 = false;
 };

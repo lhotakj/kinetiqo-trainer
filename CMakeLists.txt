@@ -35,6 +35,7 @@ qt_add_executable(kinetiqo-trainer
     src/garminconnectuploader.cpp src/garminconnectuploader.h
     src/garminconnectauth.cpp src/garminconnectauth.h
     src/garminsecretstore.cpp src/garminsecretstore.h
+    src/garminsyncservice.cpp src/garminsyncservice.h
     src/fitimporter.cpp src/fitimporter.h
     src/zwoimporter.cpp src/zwoimporter.h
     src/workoutengine.cpp src/workoutengine.h
@@ -133,10 +134,35 @@ if(BUILD_TESTING)
         src/garminsecretstore.h
     )
     target_link_libraries(test-garmin-secret-store PRIVATE Qt6::Core)
+    set_target_properties(test-garmin-secret-store PROPERTIES AUTOMOC OFF AUTOUIC OFF)
     if(WIN32)
         target_link_libraries(test-garmin-secret-store PRIVATE bcrypt)
     else()
         target_link_libraries(test-garmin-secret-store PRIVATE OpenSSL::Crypto)
     endif()
     add_test(NAME garmin-secret-store COMMAND test-garmin-secret-store)
+
+    add_executable(test-garmin-integration
+        tests/test_garminintegration.cpp
+        src/garminconnectauth.cpp
+        src/garminconnectauth.h
+        src/garminconnectuploader.cpp
+        src/garminconnectuploader.h
+        src/garminsecretstore.cpp
+        src/garminsecretstore.h
+        src/garminsyncservice.cpp
+        src/garminsyncservice.h
+        src/fitexporter.cpp
+        src/fitexporter.h
+        src/workoutrepository.cpp
+        src/workoutrepository.h
+        src/workout.h
+    )
+    target_link_libraries(test-garmin-integration PRIVATE Qt6::Core Qt6::Network Qt6::Sql)
+    if(WIN32)
+        target_link_libraries(test-garmin-integration PRIVATE bcrypt)
+    else()
+        target_link_libraries(test-garmin-integration PRIVATE OpenSSL::Crypto)
+    endif()
+    add_test(NAME garmin-integration COMMAND test-garmin-integration)
 endif()

@@ -1,4 +1,5 @@
 #pragma once
+#include "garminsyncservice.h"
 #include "sensormanager.h"
 #include "workoutengine.h"
 #include "workoutrepository.h"
@@ -30,6 +31,7 @@ private:
     void startWorkoutById(qint64 workoutId, bool autoStartWithCountdown = false);
     void openActivityResult(qint64 activityId);
     void downloadActivityFit(qint64 activityId);
+    void uploadActivityToGarmin(qint64 activityId, bool confirmReupload = true);
     void showLibraryConfirmOverlay(const QString &promptText, const std::function<void()> &onConfirm);
     void dismissLibraryConfirmOverlay();
     void finishCurrentActivity(bool returnToLibrary);
@@ -37,10 +39,13 @@ private:
     void updateExecution(const WorkoutSnapshot &snapshot);
     void updateSensorReadouts(const WorkoutTelemetry &telemetry);
     void openProfile();
+    void openIntegrations();
     void openDeviceSetup();
     void openHelp();
+    void updateIntegrationsButtonTooltip();
     Workout m_displayWorkout;
     WorkoutRepository m_repository;
+    GarminSyncService m_garminSync;
     WorkoutEngine m_engine;
     SensorManager m_sensors;
     QStackedWidget *m_pages = nullptr;
@@ -54,6 +59,7 @@ private:
     QTableWidget *m_activityTable = nullptr;
     QPushButton *m_workoutsNavBtn = nullptr;
     QPushButton *m_activitiesNavBtn = nullptr;
+    QPushButton *m_integrationsBtn = nullptr;
     int m_librarySection = 0;
     int m_libraryNavIconSize = 48;
     QLabel *m_sensorStatus = nullptr;

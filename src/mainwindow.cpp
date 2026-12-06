@@ -3,6 +3,7 @@
 #include "fitimporter.h"
 #include "zwoimporter.h"
 #include <QAbstractItemView>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QColor>
 #include <QCursor>
@@ -18,6 +19,7 @@
 #include <QLineEdit>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QPlainTextEdit>
 #include <QFontMetricsF>
 #include <QImage>
 #include <QPainter>
@@ -60,6 +62,7 @@
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStandardPaths>
+#include <QTextStream>
 #include <QGroupBox>
 #include <algorithm>
 #include <array>
@@ -100,8 +103,10 @@ static QPixmap tintedIconPixmap(const QString &resourcePath, const QSize &size, 
     QPixmap source(resourcePath);
     if (source.isNull()) return {};
 
-    // Normalize built-in button_* PNGs so differing transparent margins still produce identical circle sizes.
-    if (isButtonIconResource(resourcePath)) {
+    // Normalize built-in button_* and toggle_* PNGs so differing transparent margins still produce identical sizes.
+    const int slashPos = resourcePath.lastIndexOf(QLatin1Char('/'));
+    const QString resName = slashPos >= 0 ? resourcePath.mid(slashPos + 1) : resourcePath;
+    if (isButtonIconResource(resourcePath) || resName.startsWith(QStringLiteral("toggle_"))) {
         const QImage img = source.toImage().convertToFormat(QImage::Format_ARGB32);
         const int w = img.width();
         const int h = img.height();
@@ -1913,7 +1918,14 @@ public:
             onStop();
         });
 
-        bottomBar->addStretch(1);
+        m_postRideStatusLabel = new QLabel(m_hudContent);
+        m_postRideStatusLabel->setWordWrap(true);
+        m_postRideStatusLabel->setStyleSheet(
+            QString("font-size:%1px;font-weight:600;color:#dce5f2;background:transparent;")
+                .arg(qMax(15, qRound(h * 0.022))));
+        m_postRideStatusLabel->hide();
+
+        bottomBar->addWidget(m_postRideStatusLabel, 1, Qt::AlignVCenter);
         bottomBar->addWidget(m_playBtn);
         bottomBar->addWidget(m_pauseBtn);
         bottomBar->addWidget(m_stopBtn);
@@ -2077,6 +2089,7 @@ public:
         m_planMetrics = computeWorkoutPowerMetrics(workout, m_ftp);
 
         resetRecordingState();
+        clearPostRideStatus();
 
         m_workoutTitle->setText(workout.name);
         m_chart->setPlan(workout, m_ftp, m_maxHr);
@@ -2088,6 +2101,22 @@ public:
 
     bool hasRecordedData() const { return !m_samples.isEmpty(); }
     QWidget *hudContent() const { return m_hudContent; }
+    void setPostRideStatus(const QString &text, const QColor &color)
+    {
+        if (!m_postRideStatusLabel) return;
+        const int px = qMax(15, qRound(computeFullscreenMetrics(this).screenH * 0.022));
+        m_postRideStatusLabel->setText(text);
+        m_postRideStatusLabel->setStyleSheet(
+            QString("font-size:%1px;font-weight:600;color:%2;background:transparent;")
+                .arg(px).arg(color.name()));
+        m_postRideStatusLabel->setVisible(!text.trimmed().isEmpty());
+    }
+    void clearPostRideStatus()
+    {
+        if (!m_postRideStatusLabel) return;
+        m_postRideStatusLabel->clear();
+        m_postRideStatusLabel->hide();
+    }
 
     void applySnapshot(const WorkoutSnapshot &s)
     {
@@ -2696,6 +2725,7 @@ private:
     QPushButton *m_playBtn = nullptr;
     QPushButton *m_pauseBtn = nullptr;
     QPushButton *m_stopBtn = nullptr;
+    QLabel *m_postRideStatusLabel = nullptr;
     int m_currentHrBpm = 0;
     QColor m_activeHrColor = QColor("#ff647c");
     QTimer *m_hrBeatTimer = nullptr;
@@ -2824,7 +2854,8 @@ static void applyNavIconHighlight(QPushButton *btn, const QString &iconPath, int
     }
 }
 
-MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
+MainWindow::MainWindow(QWidget *parent)
+    : QMainWindow(parent), m_garminSync(m_repository, this)
 {
     loadEmbeddedAudio(QStringLiteral(":/sounds/click.wav"));
     connect(&m_engine,&WorkoutEngine::updated,this,&MainWindow::updateExecution);
@@ -2842,7 +2873,25 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     connect(&m_engine,&WorkoutEngine::finished,this,[this]{
         finishCurrentActivity(false);
     });
+    connect(&m_garminSync, &GarminSyncService::authStateChanged, this, [this] {
+        updateIntegrationsButtonTooltip();
+        refreshActivities();
+    });
+    connect(&m_garminSync, &GarminSyncService::activityUploadChanged, this, [this](qint64) {
+        refreshActivities();
+    });
+    connect(&m_garminSync, &GarminSyncService::uploadCompleted, this,
+            [this](qint64, bool success, const QString &message) {
+        if (m_activityPage && m_pages && m_pages->currentWidget() == m_activityPage) {
+            m_activityPage->setPostRideStatus(
+                success
+                    ? QStringLiteral("Saved locally & uploaded to Garmin Connect")
+                    : QStringLiteral("Saved locally · Garmin upload failed (retry from Activities): %1").arg(message),
+                success ? QColor("#69ff94") : QColor("#ff647c"));
+        }
+    });
     buildUi();
+    updateIntegrationsButtonTooltip();
     qApp->installEventFilter(new GlobalClickSoundFilter({m_workoutTable, m_activityTable}, this));
     refreshWorkouts();
     refreshActivities();
@@ -2965,23 +3014,26 @@ void MainWindow::buildUi()
         });
     };
 
-    // Top-right buttons ordered right-to-left: quit, device setup, user profile,
+    // Top-right buttons ordered right-to-left: quit, device setup, integrations, user profile,
     // preceded by section navigation: workouts, activities.
     m_libraryNavIconSize = mainButtonIconSize;
     m_workoutsNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_workouts.png"), mainButtonIconSize, QStringLiteral("Workouts"), m_libraryContent);
     m_activitiesNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_results.png"), mainButtonIconSize, QStringLiteral("Activities"), m_libraryContent);
     auto *userBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_user.png"), mainButtonIconSize, QStringLiteral("User profile"), m_libraryContent);
+    m_integrationsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_integration.png"), mainButtonIconSize, QStringLiteral("Integrations"), m_libraryContent);
     auto *settingsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), mainButtonIconSize, QStringLiteral("Device setup"), m_libraryContent);
     auto *quitBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_quit.png"), mainButtonIconSize, QStringLiteral("Quit Kinetiqo Trainer"), m_libraryContent);
     connect(m_workoutsNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(0); });
     connect(m_activitiesNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(1); });
     connect(userBtn, &QPushButton::clicked, this, [this] { openProfile(); });
+    connect(m_integrationsBtn, &QPushButton::clicked, this, [this] { openIntegrations(); });
     connect(settingsBtn, &QPushButton::clicked, this, [this] { openDeviceSetup(); });
     connect(quitBtn, &QPushButton::clicked, this, requestQuitConfirm);
     header->addWidget(m_workoutsNavBtn);
     header->addWidget(m_activitiesNavBtn);
     header->addSpacing(qMax(12, qRound(activeScreenH * 0.016)));
     header->addWidget(userBtn);
+    header->addWidget(m_integrationsBtn);
     header->addWidget(settingsBtn);
     header->addWidget(quitBtn);
     layout->addLayout(header);
@@ -3040,17 +3092,19 @@ void MainWindow::buildUi()
     auto *enterShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), m_workoutTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
     connect(enterShortcut, &QShortcut::activated, this, &MainWindow::openSelectedWorkout);
 
-    m_activityTable = new QTableWidget(0, 5, m_libraryContent);
+    m_activityTable = new QTableWidget(0, 6, m_libraryContent);
     configureLibraryTable(m_activityTable, rowFontPx, rowHeight);
     m_activityTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     m_activityTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
     m_activityTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
     m_activityTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
     m_activityTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
+    m_activityTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
     m_activityTable->setColumnWidth(1, durationColW);
     m_activityTable->setColumnWidth(2, metaColW);
     m_activityTable->setColumnWidth(3, rowBtnIconSize + 24);
-    m_activityTable->setColumnWidth(4, rowBtnIconSize + 32);
+    m_activityTable->setColumnWidth(4, rowBtnIconSize + 24);
+    m_activityTable->setColumnWidth(5, rowBtnIconSize + 32);
 
     connect(m_activityTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
         if (col >= 3) return;
@@ -3506,6 +3560,92 @@ static void showAppNotice(QWidget *parent, const QString &title, const QString &
 {
     showAppMessageOverlay(parent, title, message, false);
 }
+
+static bool showAppConfirm(QWidget *parent, const QString &promptText)
+{
+    QWidget *hostWindow = parent ? parent->window() : nullptr;
+    const bool hostVisible = hostWindow && hostWindow->isVisible();
+    QPointer<QWidget> blurTarget;
+    if (hostVisible) {
+        if (auto *propTarget = hostWindow->property("overlayBlurTarget").value<QWidget *>()) {
+            blurTarget = propTarget;
+        } else if (auto *mw = qobject_cast<MainWindow *>(hostWindow)) {
+            blurTarget = mw->activeOverlayBlurTarget();
+        }
+    }
+
+    const FullscreenMetrics m = computeFullscreenMetrics(parent);
+    const bool appliedBlur = blurTarget && blurTarget->isVisible() && !blurTarget->graphicsEffect();
+    if (appliedBlur) {
+        setWidgetBlurred(blurTarget, m.screenH, true);
+    }
+
+    QDialog dlg(hostWindow);
+    dlg.setModal(true);
+    dlg.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+    dlg.setAttribute(Qt::WA_TranslucentBackground);
+    dlg.setGeometry(m.screenGeom);
+
+    auto *root = new QVBoxLayout(&dlg);
+    root->setContentsMargins(0, 0, 0, 0);
+    auto *overlay = new ConfirmOverlay(m.buttonIconSize, m.screenH, &dlg);
+    overlay->setGeometry(dlg.rect());
+    overlay->showPrompt(
+        promptText,
+        [&dlg] { dlg.accept(); },
+        [&dlg] { dlg.reject(); });
+    root->addWidget(overlay);
+
+    auto *escShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), &dlg, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+    QObject::connect(escShortcut, &QShortcut::activated, &dlg, &QDialog::reject);
+
+    const int res = dlg.exec();
+
+    if (appliedBlur && blurTarget) {
+        setWidgetBlurred(blurTarget, m.screenH, false);
+    }
+    return res == QDialog::Accepted;
+}
+
+class ToggleSwitch final : public QPushButton {
+public:
+    explicit ToggleSwitch(int switchHeight, QWidget *parent = nullptr)
+        : QPushButton(parent), m_height(qMax(24, switchHeight))
+    {
+        setCheckable(true);
+        setAutoDefault(false);
+        setDefault(false);
+        setCursor(Qt::PointingHandCursor);
+        setFocusPolicy(Qt::NoFocus);
+        setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;} QPushButton:hover{background:transparent;}"));
+        m_glow = new ButtonGlowController(this, true);
+        const QPixmap probe = tintedIconPixmap(QStringLiteral(":/icons/toggle_on.png"), QSize(m_height * 3, m_height));
+        const int iconW = probe.isNull() ? qRound(m_height * 1.65) : probe.width();
+        setIconSize(QSize(iconW, m_height));
+        setFixedSize(iconW + 8, m_height + 8);
+        connect(this, &QPushButton::toggled, this, [this](bool) { updateVisual(); });
+        updateVisual();
+    }
+
+private:
+    void updateVisual()
+    {
+        const bool on = isChecked();
+        const QString res = on ? QStringLiteral(":/icons/toggle_on.png") : QStringLiteral(":/icons/toggle_off.png");
+        const QColor tint = on ? QColor("#69ff94") : QColor("#9ea9ba");
+        setIcon(QIcon(tintedIconPixmap(res, iconSize(), tint)));
+        if (m_glow) {
+            if (on) {
+                m_glow->setStateGlow(QColor(105, 255, 148, 120), 18);
+            } else {
+                m_glow->clearStateGlow();
+            }
+        }
+    }
+
+    int m_height = 36;
+    ButtonGlowController *m_glow = nullptr;
+};
 
 struct GuideCardEntry {
     QString accent;
@@ -3981,6 +4121,811 @@ void MainWindow::openProfile()
     page.execFullscreen();
 }
 
+void MainWindow::updateIntegrationsButtonTooltip()
+{
+    if (!m_integrationsBtn) return;
+    QString tip = QStringLiteral("Integrations — Garmin Connect");
+    if (m_garminSync.isConnected()) {
+        const QString name = m_garminSync.displayName();
+        tip = name.isEmpty()
+            ? QStringLiteral("Integrations — Garmin Connect connected")
+            : QStringLiteral("Integrations — Garmin Connect connected (%1)").arg(name);
+    } else if (m_garminSync.authState() == GarminSyncService::AuthState::ReauthRequired) {
+        tip = QStringLiteral("Integrations — Garmin Connect session expired (reconnect)");
+    }
+    m_integrationsBtn->setToolTip(tip);
+}
+
+void MainWindow::openIntegrations()
+{
+    FullscreenAmbientPage page(this, QStringLiteral(":/icons/integration.png"), QStringLiteral("Integrations"),
+                               [&page] { page.accept(); });
+    const FullscreenMetrics &m = page.metrics();
+
+    const int colGap = qMax(16, qRound(m.screenH * 0.020));
+    const int cardHeight = m.maxMiddleHeight;
+    const int cardRadius = qBound(22, qRound(cardHeight * 0.072), 42);
+    const int cardPadX = qMax(20, qRound(m.screenH * 0.026));
+    const int cardPadY = qMax(16, qRound(m.screenH * 0.020));
+    const int sectionTitlePx = qMax(20, qRound(m.regularTextPx * 0.56));
+    const int labelPx = qMax(14, qRound(m.screenH * 0.022));
+    const int bodyPx = qMax(13, qRound(m.screenH * 0.019));
+    const int smallPx = qMax(12, qRound(m.screenH * 0.017));
+    const int inputHeight = qBound(36, qRound(m.screenH * 0.044), 52);
+    const int inputRadius = qMax(9, qRound(inputHeight * 0.24));
+    const int btnHeight = qBound(38, qRound(m.screenH * 0.046), 54);
+    const int btnRadius = qMax(10, qRound(btnHeight * 0.26));
+    const int statusFontPx = qMax(15, qRound(m.screenH * 0.023));
+    const int toggleH = qMax(26, qRound(m.screenH * 0.036));
+    const int garminLogoH = qMax(24, qRound(m.screenH * 0.036));
+
+    auto *columnsHost = new QWidget(page.middleZone());
+    columnsHost->setAttribute(Qt::WA_TranslucentBackground);
+    columnsHost->setStyleSheet(QStringLiteral("background:transparent;"));
+    columnsHost->setFixedWidth(m.contentWidth);
+    auto *columnsLayout = new QHBoxLayout(columnsHost);
+    columnsLayout->setContentsMargins(0, 0, 0, 0);
+    columnsLayout->setSpacing(colGap);
+
+    const QString cardCss = QString(
+        "QFrame#integrationCard{background:rgba(16,16,16,195);border:1px solid rgba(255,255,255,38);border-radius:%1px;}")
+        .arg(cardRadius);
+    const QString insetCss = QString(
+        "QFrame#insetCard{background:rgba(255,255,255,10);border:1px solid rgba(255,255,255,28);border-radius:%1px;}")
+        .arg(qMax(12, cardRadius / 2));
+    const QString lineEditCss = QString(
+        "QLineEdit{background:rgba(255,255,255,14);color:#ffffff;border:1px solid rgba(255,255,255,45);"
+        "border-radius:%1px;padding:0 12px;font-size:%2px;font-weight:600;}"
+        "QLineEdit:hover,QLineEdit:focus{background:rgba(255,255,255,22);border:2px solid #007CC3;}")
+        .arg(inputRadius).arg(labelPx);
+    const QString comboCss = QString(
+        "QComboBox{background:rgba(255,255,255,14);color:#ffffff;border:1px solid rgba(255,255,255,45);"
+        "border-radius:%1px;padding:0 12px;font-size:%2px;font-weight:600;min-height:%3px;}"
+        "QComboBox:hover{border:2px solid #007CC3;}"
+        "QComboBox QAbstractItemView{background:#181e27;color:#ffffff;border:1px solid #3c4b5f;selection-background-color:#007CC3;}")
+        .arg(inputRadius).arg(labelPx).arg(inputHeight);
+    const QString textEditCss = QString(
+        "QPlainTextEdit{background:rgba(12,16,22,210);color:#e6eef8;border:1px solid rgba(255,255,255,45);"
+        "border-radius:%1px;padding:10px 12px;font-size:%2px;font-family:Consolas,'Courier New',monospace;}"
+        "QPlainTextEdit:hover,QPlainTextEdit:focus{border:2px solid #007CC3;}")
+        .arg(inputRadius).arg(smallPx);
+
+    auto styleActionBtn = [btnHeight, btnRadius, bodyPx](QPushButton *btn, const QString &bg, const QString &hoverBg,
+                                                         const QString &fg, const QString &border) {
+        btn->setAutoDefault(false);
+        btn->setDefault(false);
+        btn->setCursor(Qt::PointingHandCursor);
+        btn->setFocusPolicy(Qt::NoFocus);
+        btn->setFixedHeight(btnHeight);
+        btn->setStyleSheet(QString(
+            "QPushButton{background:%1;color:%2;border:1px solid %3;border-radius:%4px;"
+            "padding:0 16px;font-size:%5px;font-weight:700;}"
+            "QPushButton:hover{background:%6;}"
+            "QPushButton:disabled{background:rgba(255,255,255,10);color:#6e7c90;border-color:rgba(255,255,255,20);}")
+            .arg(bg, fg, border).arg(btnRadius).arg(bodyPx).arg(hoverBg));
+    };
+
+    // ---------------- Left Column: Garmin Connect Auth & Token Management ----------------
+    auto *garminCard = new QFrame(columnsHost);
+    garminCard->setObjectName(QStringLiteral("integrationCard"));
+    garminCard->setFixedHeight(cardHeight);
+    garminCard->setStyleSheet(cardCss);
+    auto *garminOuter = new QVBoxLayout(garminCard);
+    garminOuter->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
+    garminOuter->setSpacing(qMax(10, qRound(m.screenH * 0.013)));
+
+    // Header: Garmin wordmark + triangle logo (preserve #007CC3 & #FFFFFF) + status pill.
+    auto *garminHeader = new QHBoxLayout();
+    garminHeader->setSpacing(12);
+    auto *garminLogoLbl = new QLabel(garminCard);
+    garminLogoLbl->setStyleSheet(QStringLiteral("background:transparent;border:0;"));
+    const QPixmap garminLogo(QStringLiteral(":/icons/garmin_logo.png"));
+    if (!garminLogo.isNull()) {
+        const QPixmap scaledLogo = garminLogo.scaledToHeight(garminLogoH, Qt::SmoothTransformation);
+        garminLogoLbl->setPixmap(scaledLogo);
+        garminLogoLbl->setFixedSize(scaledLogo.size());
+    } else {
+        garminLogoLbl->setText(QStringLiteral("GARMIN"));
+        garminLogoLbl->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(sectionTitlePx));
+    }
+
+    auto *connPill = new QLabel(garminCard);
+    connPill->setAlignment(Qt::AlignCenter);
+    garminHeader->addWidget(garminLogoLbl, 0, Qt::AlignVCenter);
+    garminHeader->addStretch(1);
+    garminHeader->addWidget(connPill, 0, Qt::AlignVCenter);
+    garminOuter->addLayout(garminHeader);
+
+    auto *garminScroll = new QScrollArea(garminCard);
+    garminScroll->setWidgetResizable(true);
+    garminScroll->setFrameShape(QFrame::NoFrame);
+    garminScroll->setAttribute(Qt::WA_TranslucentBackground);
+    garminScroll->viewport()->setAutoFillBackground(false);
+    garminScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    garminScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+
+    auto *garminBodyHost = new QWidget(garminScroll);
+    garminBodyHost->setAttribute(Qt::WA_TranslucentBackground);
+    garminBodyHost->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *garminBodyLayout = new QVBoxLayout(garminBodyHost);
+    garminBodyLayout->setContentsMargins(0, 2, 6, 2);
+    garminBodyLayout->setSpacing(10);
+
+    auto *accountStack = new QStackedWidget(garminBodyHost);
+    accountStack->setStyleSheet(QStringLiteral("background:transparent;"));
+
+    // --- Account Stack Page 0: Sign-In SSO / Add Token ---
+    auto *authInputPage = new QWidget(accountStack);
+    authInputPage->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *authInputLayout = new QVBoxLayout(authInputPage);
+    authInputLayout->setContentsMargins(0, 0, 0, 0);
+    authInputLayout->setSpacing(10);
+
+    auto *modeTabsRow = new QHBoxLayout();
+    modeTabsRow->setSpacing(8);
+    auto *ssoTabBtn = new QPushButton(QStringLiteral("Sign In (SSO)"), authInputPage);
+    auto *tokenTabBtn = new QPushButton(QStringLiteral("Add / Import Token"), authInputPage);
+    auto *backToSummaryBtn = new QPushButton(QStringLiteral("Cancel"), authInputPage);
+    styleActionBtn(ssoTabBtn, QStringLiteral("#007CC3"), QStringLiteral("#0d8fd9"), QStringLiteral("#ffffff"), QStringLiteral("#2ea0e6"));
+    styleActionBtn(tokenTabBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,26)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
+    styleActionBtn(backToSummaryBtn, QStringLiteral("transparent"), QStringLiteral("rgba(255,255,255,16)"), QStringLiteral("#9ea9ba"), QStringLiteral("rgba(255,255,255,30)"));
+    backToSummaryBtn->hide();
+    modeTabsRow->addWidget(ssoTabBtn);
+    modeTabsRow->addWidget(tokenTabBtn);
+    modeTabsRow->addStretch(1);
+    modeTabsRow->addWidget(backToSummaryBtn);
+    authInputLayout->addLayout(modeTabsRow);
+
+    auto *authModeStack = new QStackedWidget(authInputPage);
+    authModeStack->setStyleSheet(QStringLiteral("background:transparent;"));
+
+    // Mode 0: SSO Email + Password + inline MFA
+    auto *ssoPage = new QWidget(authModeStack);
+    ssoPage->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *ssoLayout = new QVBoxLayout(ssoPage);
+    ssoLayout->setContentsMargins(0, 4, 0, 0);
+    ssoLayout->setSpacing(9);
+
+    auto *emailEdit = new QLineEdit(m_garminSync.email(), ssoPage);
+    emailEdit->setPlaceholderText(QStringLiteral("Garmin Connect email"));
+    emailEdit->setFixedHeight(inputHeight);
+    emailEdit->setStyleSheet(lineEditCss);
+
+    auto *pwRow = new QHBoxLayout();
+    pwRow->setSpacing(8);
+    auto *passwordEdit = new QLineEdit(ssoPage);
+    passwordEdit->setPlaceholderText(QStringLiteral("Garmin Connect password (never saved)"));
+    passwordEdit->setEchoMode(QLineEdit::Password);
+    passwordEdit->setFixedHeight(inputHeight);
+    passwordEdit->setStyleSheet(lineEditCss);
+    auto *showPwBtn = new QPushButton(QStringLiteral("Show"), ssoPage);
+    showPwBtn->setCheckable(true);
+    styleActionBtn(showPwBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,24)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,36)"));
+    showPwBtn->setFixedHeight(inputHeight);
+    connect(showPwBtn, &QPushButton::toggled, &page, [passwordEdit, showPwBtn](bool checked) {
+        passwordEdit->setEchoMode(checked ? QLineEdit::Normal : QLineEdit::Password);
+        showPwBtn->setText(checked ? QStringLiteral("Hide") : QStringLiteral("Show"));
+    });
+    pwRow->addWidget(passwordEdit, 1);
+    pwRow->addWidget(showPwBtn);
+
+    auto *domainRow = new QHBoxLayout();
+    domainRow->setSpacing(10);
+    auto *domainLbl = new QLabel(QStringLiteral("Region"), ssoPage);
+    domainLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#b8c5d6;background:transparent;border:0;").arg(bodyPx));
+    auto *domainCombo = new QComboBox(ssoPage);
+    domainCombo->addItem(QStringLiteral("garmin.com (Global)"), QStringLiteral("garmin.com"));
+    domainCombo->addItem(QStringLiteral("garmin.cn (China)"), QStringLiteral("garmin.cn"));
+    domainCombo->setCurrentIndex(m_garminSync.domain() == QStringLiteral("garmin.cn") ? 1 : 0);
+    domainCombo->setStyleSheet(comboCss);
+    domainRow->addWidget(domainLbl);
+    domainRow->addWidget(domainCombo, 1);
+
+    // Inline MFA box (shown when Garmin prompts for MFA)
+    auto *mfaBox = new QFrame(ssoPage);
+    mfaBox->setObjectName(QStringLiteral("insetCard"));
+    mfaBox->setStyleSheet(QString(
+        "QFrame#insetCard{background:rgba(245,189,79,18);border:1px solid rgba(245,189,79,120);border-radius:%1px;}")
+        .arg(qMax(10, inputRadius)));
+    auto *mfaLayout = new QVBoxLayout(mfaBox);
+    mfaLayout->setContentsMargins(12, 10, 12, 10);
+    mfaLayout->setSpacing(8);
+    auto *mfaTitle = new QLabel(QStringLiteral("Two-step verification required — enter your Garmin MFA code:"), mfaBox);
+    mfaTitle->setWordWrap(true);
+    mfaTitle->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#f5bd4f;background:transparent;border:0;").arg(bodyPx));
+    auto *mfaInputRow = new QHBoxLayout();
+    mfaInputRow->setSpacing(8);
+    auto *mfaCodeEdit = new QLineEdit(mfaBox);
+    mfaCodeEdit->setPlaceholderText(QStringLiteral("6-digit verification code"));
+    mfaCodeEdit->setFixedHeight(inputHeight);
+    mfaCodeEdit->setStyleSheet(lineEditCss);
+    auto *verifyMfaBtn = new QPushButton(QStringLiteral("Verify MFA"), mfaBox);
+    styleActionBtn(verifyMfaBtn, QStringLiteral("#f5bd4f"), QStringLiteral("#ffd170"), QStringLiteral("#10141c"), QStringLiteral("#ffd170"));
+    verifyMfaBtn->setFixedHeight(inputHeight);
+    mfaInputRow->addWidget(mfaCodeEdit, 1);
+    mfaInputRow->addWidget(verifyMfaBtn);
+    mfaLayout->addWidget(mfaTitle);
+    mfaLayout->addLayout(mfaInputRow);
+    mfaBox->hide();
+
+    auto *ssoBtnRow = new QHBoxLayout();
+    auto *connectGarminBtn = new QPushButton(QStringLiteral("Connect Garmin"), ssoPage);
+    styleActionBtn(connectGarminBtn, QStringLiteral("#007CC3"), QStringLiteral("#0e8ed6"), QStringLiteral("#ffffff"), QStringLiteral("#3aa7e8"));
+    ssoBtnRow->addWidget(connectGarminBtn);
+    ssoBtnRow->addStretch(1);
+
+    ssoLayout->addWidget(emailEdit);
+    ssoLayout->addLayout(pwRow);
+    ssoLayout->addLayout(domainRow);
+    ssoLayout->addWidget(mfaBox);
+    ssoLayout->addLayout(ssoBtnRow);
+    ssoLayout->addStretch(1);
+
+    // Mode 1: Add / Import Token directly in GUI
+    auto *tokenPage = new QWidget(authModeStack);
+    tokenPage->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *tokenLayout = new QVBoxLayout(tokenPage);
+    tokenLayout->setContentsMargins(0, 4, 0, 0);
+    tokenLayout->setSpacing(9);
+
+    auto *tokenHint = new QLabel(
+        QStringLiteral("Paste Garmin OAuth token JSON ({oauth1_token, oauth2_token}), a garth token export, or a Bearer access token:"),
+        tokenPage);
+    tokenHint->setWordWrap(true);
+    tokenHint->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#c4d0e0;background:transparent;border:0;").arg(smallPx));
+
+    auto *tokenEdit = new QPlainTextEdit(tokenPage);
+    tokenEdit->setPlaceholderText(QStringLiteral("{\"oauth1_token\": {\"oauth_token\": \"...\", \"oauth_token_secret\": \"...\"}, \"oauth2_token\": {\"access_token\": \"...\"}}"));
+    tokenEdit->setMinimumHeight(qBound(74, qRound(m.screenH * 0.11), 130));
+    tokenEdit->setMaximumHeight(qBound(96, qRound(m.screenH * 0.15), 160));
+    tokenEdit->setStyleSheet(textEditCss);
+
+    auto *tokenDomainRow = new QHBoxLayout();
+    tokenDomainRow->setSpacing(10);
+    auto *tokenDomainLbl = new QLabel(QStringLiteral("Region"), tokenPage);
+    tokenDomainLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#b8c5d6;background:transparent;border:0;").arg(bodyPx));
+    auto *tokenDomainCombo = new QComboBox(tokenPage);
+    tokenDomainCombo->addItem(QStringLiteral("garmin.com (Global)"), QStringLiteral("garmin.com"));
+    tokenDomainCombo->addItem(QStringLiteral("garmin.cn (China)"), QStringLiteral("garmin.cn"));
+    tokenDomainCombo->setCurrentIndex(domainCombo->currentIndex());
+    tokenDomainCombo->setStyleSheet(comboCss);
+    tokenDomainRow->addWidget(tokenDomainLbl);
+    tokenDomainRow->addWidget(tokenDomainCombo, 1);
+
+    auto *tokenBtnRow = new QHBoxLayout();
+    tokenBtnRow->setSpacing(10);
+    auto *loadTokenFileBtn = new QPushButton(QStringLiteral("Load File…"), tokenPage);
+    auto *saveTokenBtn = new QPushButton(QStringLiteral("Verify & Save Token"), tokenPage);
+    styleActionBtn(loadTokenFileBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,26)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
+    styleActionBtn(saveTokenBtn, QStringLiteral("#007CC3"), QStringLiteral("#0e8ed6"), QStringLiteral("#ffffff"), QStringLiteral("#3aa7e8"));
+    tokenBtnRow->addWidget(loadTokenFileBtn);
+    tokenBtnRow->addWidget(saveTokenBtn, 1);
+
+    tokenLayout->addWidget(tokenHint);
+    tokenLayout->addWidget(tokenEdit);
+    tokenLayout->addLayout(tokenDomainRow);
+    tokenLayout->addLayout(tokenBtnRow);
+    tokenLayout->addStretch(1);
+
+    authModeStack->addWidget(ssoPage);
+    authModeStack->addWidget(tokenPage);
+    authInputLayout->addWidget(authModeStack, 1);
+
+    // --- Account Stack Page 1: Connected Summary ---
+    auto *connectedPage = new QWidget(accountStack);
+    connectedPage->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *connectedLayout = new QVBoxLayout(connectedPage);
+    connectedLayout->setContentsMargins(0, 4, 0, 0);
+    connectedLayout->setSpacing(12);
+
+    auto *accountSummaryCard = new QFrame(connectedPage);
+    accountSummaryCard->setObjectName(QStringLiteral("insetCard"));
+    accountSummaryCard->setStyleSheet(insetCss);
+    auto *summaryLayout = new QVBoxLayout(accountSummaryCard);
+    summaryLayout->setContentsMargins(16, 14, 16, 14);
+    summaryLayout->setSpacing(6);
+
+    auto *accountNameLbl = new QLabel(accountSummaryCard);
+    accountNameLbl->setWordWrap(true);
+    accountNameLbl->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(sectionTitlePx));
+    auto *accountMetaLbl = new QLabel(accountSummaryCard);
+    accountMetaLbl->setWordWrap(true);
+    accountMetaLbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#b8c5d6;background:transparent;border:0;").arg(bodyPx));
+    auto *tokenMetaLbl = new QLabel(accountSummaryCard);
+    tokenMetaLbl->setWordWrap(true);
+    tokenMetaLbl->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#9ea9ba;background:transparent;border:0;").arg(smallPx));
+    summaryLayout->addWidget(accountNameLbl);
+    summaryLayout->addWidget(accountMetaLbl);
+    summaryLayout->addWidget(tokenMetaLbl);
+
+    auto *connectedBtnsRow = new QHBoxLayout();
+    connectedBtnsRow->setSpacing(10);
+    auto *testConnBtn = new QPushButton(QStringLiteral("Test Connection"), connectedPage);
+    auto *updateTokenBtn = new QPushButton(QStringLiteral("Update Token"), connectedPage);
+    auto *disconnectBtn = new QPushButton(QStringLiteral("Disconnect"), connectedPage);
+    styleActionBtn(testConnBtn, QStringLiteral("#007CC3"), QStringLiteral("#0e8ed6"), QStringLiteral("#ffffff"), QStringLiteral("#3aa7e8"));
+    styleActionBtn(updateTokenBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,26)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
+    styleActionBtn(disconnectBtn, QStringLiteral("rgba(255,100,124,28)"), QStringLiteral("rgba(255,100,124,52)"), QStringLiteral("#ff8a9c"), QStringLiteral("rgba(255,100,124,140)"));
+    connectedBtnsRow->addWidget(testConnBtn);
+    connectedBtnsRow->addWidget(updateTokenBtn);
+    connectedBtnsRow->addWidget(disconnectBtn);
+
+    auto *connectedNote = new QLabel(
+        QStringLiteral("Tokens are encrypted with AES-256-GCM before being stored in your local SQLite database. Your Garmin password is never stored."),
+        connectedPage);
+    connectedNote->setWordWrap(true);
+    connectedNote->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#8f9db0;background:transparent;border:0;").arg(smallPx));
+
+    connectedLayout->addWidget(accountSummaryCard);
+    connectedLayout->addLayout(connectedBtnsRow);
+    connectedLayout->addWidget(connectedNote);
+    connectedLayout->addStretch(1);
+
+    accountStack->addWidget(authInputPage);
+    accountStack->addWidget(connectedPage);
+    garminBodyLayout->addWidget(accountStack, 1);
+
+    garminScroll->setWidget(garminBodyHost);
+    garminOuter->addWidget(garminScroll, 1);
+
+    // ---------------- Right Column: Preferences & Legal Conditions ----------------
+    auto *prefsCard = new QFrame(columnsHost);
+    prefsCard->setObjectName(QStringLiteral("integrationCard"));
+    prefsCard->setFixedHeight(cardHeight);
+    prefsCard->setStyleSheet(cardCss);
+    auto *prefsOuter = new QVBoxLayout(prefsCard);
+    prefsOuter->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
+    prefsOuter->setSpacing(qMax(10, qRound(m.screenH * 0.013)));
+
+    auto *prefsHeader = new QHBoxLayout();
+    prefsHeader->setSpacing(10);
+    const int headerIconPx = qMax(22, qRound(sectionTitlePx * 0.95));
+    auto *prefsIcon = new QLabel(prefsCard);
+    prefsIcon->setFixedSize(headerIconPx, headerIconPx);
+    prefsIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/settings.png"), QSize(headerIconPx, headerIconPx)));
+    prefsIcon->setStyleSheet(QStringLiteral("background:transparent;border:0;"));
+    auto *prefsTitle = new QLabel(QStringLiteral("Upload settings & terms"), prefsCard);
+    prefsTitle->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(sectionTitlePx));
+    prefsHeader->addWidget(prefsIcon);
+    prefsHeader->addWidget(prefsTitle, 1);
+    prefsOuter->addLayout(prefsHeader);
+
+    auto *prefsScroll = new QScrollArea(prefsCard);
+    prefsScroll->setWidgetResizable(true);
+    prefsScroll->setFrameShape(QFrame::NoFrame);
+    prefsScroll->setAttribute(Qt::WA_TranslucentBackground);
+    prefsScroll->viewport()->setAutoFillBackground(false);
+    prefsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    prefsScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+
+    auto *prefsBodyHost = new QWidget(prefsScroll);
+    prefsBodyHost->setAttribute(Qt::WA_TranslucentBackground);
+    prefsBodyHost->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *prefsLayout = new QVBoxLayout(prefsBodyHost);
+    prefsLayout->setContentsMargins(0, 2, 6, 2);
+    prefsLayout->setSpacing(qMax(10, qRound(m.screenH * 0.014)));
+
+    auto makeToggleRow = [&](const QString &titleText, const QString &subText, bool initialValue, ToggleSwitch **toggleOut) {
+        auto *row = new QFrame(prefsBodyHost);
+        row->setObjectName(QStringLiteral("insetCard"));
+        row->setStyleSheet(QString(
+            "QFrame#insetCard{background:rgba(255,255,255,10);border:1px solid rgba(255,255,255,28);border-radius:%1px;}"
+            "QFrame#insetCard:hover{background:rgba(255,255,255,16);border:1px solid rgba(255,255,255,55);}")
+            .arg(qMax(12, cardRadius / 2)));
+        row->setCursor(Qt::PointingHandCursor);
+        auto *rl = new QHBoxLayout(row);
+        rl->setContentsMargins(14, 10, 14, 10);
+        rl->setSpacing(12);
+
+        auto *textCol = new QVBoxLayout();
+        textCol->setSpacing(2);
+        auto *tLbl = new QLabel(titleText, row);
+        tLbl->setWordWrap(true);
+        tLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#ffffff;background:transparent;border:0;").arg(labelPx));
+        auto *sLbl = new QLabel(subText, row);
+        sLbl->setWordWrap(true);
+        sLbl->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#9ea9ba;background:transparent;border:0;").arg(smallPx));
+        textCol->addWidget(tLbl);
+        textCol->addWidget(sLbl);
+
+        auto *sw = new ToggleSwitch(toggleH, row);
+        sw->setChecked(initialValue);
+
+        rl->addLayout(textCol, 1);
+        rl->addWidget(sw, 0, Qt::AlignVCenter);
+
+        // Allow clicking anywhere on the row card to toggle the switch.
+        class RowClickFilter final : public QObject {
+        public:
+            RowClickFilter(QWidget *rowWidget, QPushButton *toggleBtn)
+                : QObject(rowWidget), m_row(rowWidget), m_toggle(toggleBtn) {}
+        protected:
+            bool eventFilter(QObject *watched, QEvent *ev) override
+            {
+                if (watched == m_row && ev->type() == QEvent::MouseButtonRelease) {
+                    auto *me = static_cast<QMouseEvent *>(ev);
+                    if (me->button() == Qt::LeftButton && m_toggle) {
+                        m_toggle->click();
+                        return true;
+                    }
+                }
+                return QObject::eventFilter(watched, ev);
+            }
+        private:
+            QWidget *m_row = nullptr;
+            QPushButton *m_toggle = nullptr;
+        };
+        row->installEventFilter(new RowClickFilter(row, sw));
+        *toggleOut = sw;
+        return row;
+    };
+
+    ToggleSwitch *autoUploadToggle = nullptr;
+    ToggleSwitch *privateToggle = nullptr;
+    prefsLayout->addWidget(makeToggleRow(
+        QStringLiteral("Automatically upload to Garmin once activity completes"),
+        QStringLiteral("Uploads recorded .FIT rides automatically after saving locally."),
+        m_garminSync.autoUpload(),
+        &autoUploadToggle));
+    prefsLayout->addWidget(makeToggleRow(
+        QStringLiteral("Private"),
+        QStringLiteral("Mark uploaded Garmin Connect activities as Private (visible only to you)."),
+        m_garminSync.uploadPrivate(),
+        &privateToggle));
+
+    // Legal & Data Transfer Notice card
+    auto *legalCard = new QFrame(prefsBodyHost);
+    legalCard->setObjectName(QStringLiteral("insetCard"));
+    legalCard->setStyleSheet(insetCss);
+    auto *legalLayout = new QVBoxLayout(legalCard);
+    legalLayout->setContentsMargins(14, 12, 14, 12);
+    legalLayout->setSpacing(8);
+
+    auto *legalCheck = new QCheckBox(
+        QStringLiteral("I understand and accept the Garmin Connect upload & data notice"),
+        legalCard);
+    legalCheck->setChecked(m_garminSync.legalAcceptedAt() > 0);
+    legalCheck->setCursor(Qt::PointingHandCursor);
+    legalCheck->setFocusPolicy(Qt::NoFocus);
+    legalCheck->setStyleSheet(QString(
+        "QCheckBox{color:#ffffff;font-size:%1px;font-weight:700;spacing:10px;background:transparent;border:0;}"
+        "QCheckBox::indicator{width:20px;height:20px;border-radius:6px;border:2px solid rgba(255,255,255,110);background:rgba(255,255,255,12);}"
+        "QCheckBox::indicator:checked{background:#69ff94;border-color:#69ff94;}")
+        .arg(bodyPx));
+
+    auto *legalSummary = new QLabel(
+        QStringLiteral("Unofficial Garmin Connect integration: uploads send .FIT ride telemetry (power, heart rate, cadence, speed, distance, timestamps) over HTTPS to Garmin Connect, governed by Garmin's Privacy Policy and Terms of Use.\n\n"
+                       "GARMIN® and the Garmin logo are registered trademarks of Garmin Ltd. or its subsidiaries. Kinetiqo Trainer is an independent application and is not affiliated with, sponsored by, or endorsed by Garmin Ltd."),
+        legalCard);
+    legalSummary->setWordWrap(true);
+    legalSummary->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#9ea9ba;background:transparent;border:0;").arg(smallPx));
+
+    auto *viewTermsBtn = new QPushButton(QStringLiteral("View full legal terms"), legalCard);
+    styleActionBtn(viewTermsBtn, QStringLiteral("rgba(255,255,255,12)"), QStringLiteral("rgba(255,255,255,24)"), QStringLiteral("#65d8ff"), QStringLiteral("rgba(101,216,255,80)"));
+    viewTermsBtn->setFixedHeight(qMax(32, btnHeight - 8));
+
+    legalLayout->addWidget(legalCheck);
+    legalLayout->addWidget(legalSummary);
+    legalLayout->addWidget(viewTermsBtn, 0, Qt::AlignLeft);
+    prefsLayout->addWidget(legalCard);
+    prefsLayout->addStretch(1);
+
+    prefsScroll->setWidget(prefsBodyHost);
+    prefsOuter->addWidget(prefsScroll, 1);
+
+    columnsLayout->addWidget(garminCard, 11);
+    columnsLayout->addWidget(prefsCard, 9);
+    page.middleLayout()->addWidget(columnsHost, 0, Qt::AlignHCenter);
+    page.middleLayout()->addStretch(1);
+
+    // Bottom bar: live status text on the left, Refresh + Help on the right.
+    auto *statusLabel = new QLabel(page.bottomZone());
+    statusLabel->setWordWrap(true);
+    statusLabel->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#dce5f2;background:transparent;").arg(statusFontPx));
+    auto *refreshBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_reload.png"), m.buttonIconSize, QStringLiteral("Verify / refresh Garmin Connect session"), page.bottomZone());
+    auto *helpBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_question.png"), m.buttonIconSize, QStringLiteral("Garmin Connect integration & token guide"), page.bottomZone());
+    page.bottomBar()->setSpacing(18);
+    page.bottomBar()->addWidget(statusLabel, 1);
+    page.bottomBar()->addWidget(refreshBtn);
+    page.bottomBar()->addWidget(helpBtn);
+
+    bool forceAuthEditor = false;
+    int selectedMode = 0; // 0 = SSO, 1 = Token
+
+    auto setBottomStatus = [&](const QString &msg, bool isError, bool isSuccess = false) {
+        const QString color = isError ? QStringLiteral("#ff647c")
+            : (isSuccess ? QStringLiteral("#69ff94") : QStringLiteral("#dce5f2"));
+        statusLabel->setText(msg);
+        statusLabel->setStyleSheet(QString("font-size:%1px;font-weight:%2;color:%3;background:transparent;")
+                                       .arg(statusFontPx)
+                                       .arg(isError ? 700 : 500)
+                                       .arg(color));
+    };
+
+    auto applyModeTabs = [&] {
+        authModeStack->setCurrentIndex(selectedMode);
+        if (selectedMode == 0) {
+            styleActionBtn(ssoTabBtn, QStringLiteral("#007CC3"), QStringLiteral("#0d8fd9"), QStringLiteral("#ffffff"), QStringLiteral("#2ea0e6"));
+            styleActionBtn(tokenTabBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,26)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
+        } else {
+            styleActionBtn(ssoTabBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,26)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
+            styleActionBtn(tokenTabBtn, QStringLiteral("#007CC3"), QStringLiteral("#0d8fd9"), QStringLiteral("#ffffff"), QStringLiteral("#2ea0e6"));
+        }
+    };
+
+    auto syncUiState = [&] {
+        const auto st = m_garminSync.authState();
+        const bool busy = m_garminSync.isBusy();
+        const bool connected = (st == GarminSyncService::AuthState::Connected);
+
+        QString pillText = QStringLiteral("Not connected");
+        QString pillColor = QStringLiteral("#9ea9ba");
+        QString pillBg = QStringLiteral("rgba(158,169,186,26)");
+        QString pillBorder = QStringLiteral("rgba(158,169,186,85)");
+        switch (st) {
+        case GarminSyncService::AuthState::SigningIn:
+            pillText = QStringLiteral("Signing in…");
+            pillColor = QStringLiteral("#65d8ff");
+            pillBg = QStringLiteral("rgba(101,216,255,28)");
+            pillBorder = QStringLiteral("rgba(101,216,255,120)");
+            break;
+        case GarminSyncService::AuthState::MfaRequired:
+            pillText = QStringLiteral("MFA required");
+            pillColor = QStringLiteral("#f5bd4f");
+            pillBg = QStringLiteral("rgba(245,189,79,28)");
+            pillBorder = QStringLiteral("rgba(245,189,79,130)");
+            break;
+        case GarminSyncService::AuthState::Connected:
+            pillText = QStringLiteral("Connected");
+            pillColor = QStringLiteral("#69ff94");
+            pillBg = QStringLiteral("rgba(105,255,148,26)");
+            pillBorder = QStringLiteral("rgba(105,255,148,125)");
+            break;
+        case GarminSyncService::AuthState::ReauthRequired:
+            pillText = QStringLiteral("Re-auth required");
+            pillColor = QStringLiteral("#ff647c");
+            pillBg = QStringLiteral("rgba(255,100,124,28)");
+            pillBorder = QStringLiteral("rgba(255,100,124,130)");
+            break;
+        case GarminSyncService::AuthState::Error:
+            pillText = QStringLiteral("Error");
+            pillColor = QStringLiteral("#ff647c");
+            pillBg = QStringLiteral("rgba(255,100,124,28)");
+            pillBorder = QStringLiteral("rgba(255,100,124,130)");
+            break;
+        case GarminSyncService::AuthState::Disconnected:
+            break;
+        }
+        connPill->setText(pillText);
+        connPill->setStyleSheet(QString(
+            "background:%1;color:%2;border:1px solid %3;border-radius:%4px;padding:5px 14px;font-size:%5px;font-weight:700;")
+            .arg(pillBg, pillColor, pillBorder).arg(qMax(12, btnHeight / 3)).arg(smallPx));
+
+        if (connected && !forceAuthEditor) {
+            accountStack->setCurrentIndex(1);
+            const QString dName = m_garminSync.displayName();
+            accountNameLbl->setText(dName.isEmpty()
+                ? QStringLiteral("Garmin Connect session active")
+                : QStringLiteral("Connected as %1").arg(dName));
+            QStringList metaParts;
+            if (!m_garminSync.userId().isEmpty()) metaParts << QStringLiteral("Profile ID: %1").arg(m_garminSync.userId());
+            metaParts << QStringLiteral("Region: %1").arg(m_garminSync.domain());
+            accountMetaLbl->setText(metaParts.join(QStringLiteral("  ·  ")));
+
+            if (m_garminSync.hasRefreshCredentials()) {
+                const qint64 exp = m_garminSync.tokenExpiresAt();
+                const QString expText = exp > 0
+                    ? QDateTime::fromSecsSinceEpoch(exp).toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+                    : QStringLiteral("auto-refresh ready");
+                tokenMetaLbl->setText(QStringLiteral("OAuth1 + OAuth2 tokens stored (bearer valid until %1)").arg(expText));
+            } else {
+                const qint64 exp = m_garminSync.tokenExpiresAt();
+                tokenMetaLbl->setText(exp > 0
+                    ? QStringLiteral("OAuth2 bearer token stored (expires %1)").arg(QDateTime::fromSecsSinceEpoch(exp).toString(QStringLiteral("yyyy-MM-dd HH:mm")))
+                    : QStringLiteral("OAuth2 bearer token stored"));
+            }
+        } else {
+            accountStack->setCurrentIndex(0);
+            backToSummaryBtn->setVisible(connected && forceAuthEditor);
+            mfaBox->setVisible(st == GarminSyncService::AuthState::MfaRequired);
+        }
+
+        connectGarminBtn->setEnabled(!busy);
+        verifyMfaBtn->setEnabled(!busy);
+        saveTokenBtn->setEnabled(!busy);
+        loadTokenFileBtn->setEnabled(!busy);
+        testConnBtn->setEnabled(!busy);
+        disconnectBtn->setEnabled(!busy);
+        refreshBtn->setEnabled(!busy);
+        applyModeTabs();
+    };
+
+    auto savePreferencesNow = [&] {
+        const qint64 legalTs = legalCheck->isChecked()
+            ? (m_garminSync.legalAcceptedAt() > 0 ? m_garminSync.legalAcceptedAt() : QDateTime::currentSecsSinceEpoch())
+            : 0;
+        QString err;
+        if (!m_garminSync.setPreferences(autoUploadToggle->isChecked(), privateToggle->isChecked(), legalTs, &err)) {
+            showAppError(&page, QStringLiteral("Database error"), err);
+        }
+    };
+
+    connect(autoUploadToggle, &QPushButton::toggled, &page, [&](bool) { savePreferencesNow(); });
+    connect(privateToggle, &QPushButton::toggled, &page, [&](bool) { savePreferencesNow(); });
+    connect(legalCheck, &QCheckBox::toggled, &page, [&](bool checked) {
+        savePreferencesNow();
+        if (checked) {
+            setBottomStatus(QStringLiteral("Terms accepted. Sign in with Garmin SSO or add an existing token."), false, true);
+        }
+    });
+
+    connect(domainCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [&](int idx) {
+        if (tokenDomainCombo->currentIndex() != idx) tokenDomainCombo->setCurrentIndex(idx);
+        m_garminSync.setDomain(domainCombo->currentData().toString());
+    });
+    connect(tokenDomainCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [&](int idx) {
+        if (domainCombo->currentIndex() != idx) domainCombo->setCurrentIndex(idx);
+        m_garminSync.setDomain(tokenDomainCombo->currentData().toString());
+    });
+
+    connect(ssoTabBtn, &QPushButton::clicked, &page, [&] {
+        selectedMode = 0;
+        applyModeTabs();
+    });
+    connect(tokenTabBtn, &QPushButton::clicked, &page, [&] {
+        selectedMode = 1;
+        applyModeTabs();
+    });
+    connect(backToSummaryBtn, &QPushButton::clicked, &page, [&] {
+        forceAuthEditor = false;
+        syncUiState();
+    });
+    connect(updateTokenBtn, &QPushButton::clicked, &page, [&] {
+        forceAuthEditor = true;
+        selectedMode = 1;
+        syncUiState();
+        tokenEdit->setFocus();
+    });
+
+    auto triggerSsoLogin = [&] {
+        if (!legalCheck->isChecked()) {
+            setBottomStatus(QStringLiteral("Accept the Garmin upload & data notice on the right before connecting."), true);
+            return;
+        }
+        m_garminSync.setDomain(domainCombo->currentData().toString());
+        m_garminSync.beginLogin(emailEdit->text(), passwordEdit->text());
+    };
+    connect(connectGarminBtn, &QPushButton::clicked, &page, triggerSsoLogin);
+    connect(passwordEdit, &QLineEdit::returnPressed, &page, triggerSsoLogin);
+
+    auto triggerMfaSubmit = [&] {
+        m_garminSync.submitMfa(mfaCodeEdit->text());
+    };
+    connect(verifyMfaBtn, &QPushButton::clicked, &page, triggerMfaSubmit);
+    connect(mfaCodeEdit, &QLineEdit::returnPressed, &page, triggerMfaSubmit);
+
+    connect(loadTokenFileBtn, &QPushButton::clicked, &page, [&] {
+        const QString filePath = QFileDialog::getOpenFileName(
+            &page,
+            QStringLiteral("Load Garmin OAuth token file"),
+            {},
+            QStringLiteral("Token files (*.json *.txt);;All files (*)"));
+        if (filePath.isEmpty()) return;
+        QFile f(filePath);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            showAppError(&page, QStringLiteral("File error"), QStringLiteral("Could not open token file."));
+            return;
+        }
+        tokenEdit->setPlainText(QString::fromUtf8(f.readAll()));
+        setBottomStatus(QStringLiteral("Loaded token from %1 — click Verify & Save Token.").arg(QFileInfo(filePath).fileName()), false);
+    });
+
+    connect(saveTokenBtn, &QPushButton::clicked, &page, [&] {
+        if (!legalCheck->isChecked()) {
+            setBottomStatus(QStringLiteral("Accept the Garmin upload & data notice on the right before adding a token."), true);
+            return;
+        }
+        forceAuthEditor = false;
+        m_garminSync.setDomain(tokenDomainCombo->currentData().toString());
+        m_garminSync.importToken(tokenEdit->toPlainText());
+    });
+
+    connect(testConnBtn, &QPushButton::clicked, &page, [&] {
+        m_garminSync.testConnection();
+    });
+    connect(refreshBtn, &QPushButton::clicked, &page, [&] {
+        if (m_garminSync.hasCredentials()) {
+            m_garminSync.testConnection();
+        } else {
+            setBottomStatus(QStringLiteral("No Garmin session stored yet. Sign in or paste a token first."), false);
+        }
+    });
+
+    connect(disconnectBtn, &QPushButton::clicked, &page, [&] {
+        if (!showAppConfirm(&page, QStringLiteral("Disconnect your Garmin Connect account? Saved local activities will remain on this device."))) {
+            return;
+        }
+        forceAuthEditor = false;
+        passwordEdit->clear();
+        mfaCodeEdit->clear();
+        tokenEdit->clear();
+        m_garminSync.disconnectAccount();
+    });
+
+    connect(viewTermsBtn, &QPushButton::clicked, &page, [&page] {
+        const QList<GuideCardEntry> terms = {
+            {
+                QStringLiteral("#007CC3"),
+                QStringLiteral("Unofficial Garmin Connect integration"),
+                QStringLiteral("Kinetiqo Trainer uses an unofficial Garmin Connect client flow (SSO/MFA and private FIT import endpoint) rather than the official Garmin Partner API. Garmin may change or restrict these endpoints at any time without notice.")
+            },
+            {
+                QStringLiteral("#69ff94"),
+                QStringLiteral("Data transmitted & privacy"),
+                QStringLiteral("When automatic upload is enabled or you click Upload to Garmin, Kinetiqo Trainer encodes your recorded ride as a .FIT file (power, heart rate, cadence, speed, distance, timestamps, and workout name) and transmits it over HTTPS to Garmin Connect. Uploaded activities are governed by Garmin's Privacy Policy and Terms of Use. Local copies remain stored in your Kinetiqo Trainer SQLite database, and you can disconnect at any time.")
+            },
+            {
+                QStringLiteral("#f5bd4f"),
+                QStringLiteral("Credential handling"),
+                QStringLiteral("Your Garmin Connect password is never persisted to disk or logged. OAuth tokens are encrypted with AES-256-GCM before being saved in your local SQLite database. Do not share your database or paste tokens into public issues or logs.")
+            },
+            {
+                QStringLiteral("#b8c5d6"),
+                QStringLiteral("Trademarks & non-affiliation"),
+                QStringLiteral("GARMIN® and the Garmin logo are registered trademarks of Garmin Ltd. or its subsidiaries. Kinetiqo Trainer is an independent application and is not affiliated with, sponsored by, or endorsed by Garmin Ltd. Training metrics are for informational fitness tracking only and are not medical advice.")
+            }
+        };
+        showFullscreenGuidePage(&page, QStringLiteral(":/icons/integration.png"), QStringLiteral("Garmin Connect Legal & Data Terms"), terms);
+    });
+
+    connect(helpBtn, &QPushButton::clicked, &page, [&page] {
+        const QList<GuideCardEntry> guide = {
+            {
+                QStringLiteral("#007CC3"),
+                QStringLiteral("Option 1 — Sign In with Garmin SSO"),
+                QStringLiteral("Accept the data transfer terms on the right, enter your Garmin Connect email and password, choose garmin.com or garmin.cn, and click Connect Garmin. If Garmin requests two-step verification, enter your MFA code in the yellow prompt that appears.")
+            },
+            {
+                QStringLiteral("#69ff94"),
+                QStringLiteral("Option 2 — Add / Import an existing token"),
+                QStringLiteral("If Garmin SSO blocks sign-in with anti-bot checks or you already have a session from garth / python-garminconnect, switch to the Add / Import Token tab. Paste either:\n• A JSON object with oauth1_token and/or oauth2_token\n• A garth JSON token list [oauth1, oauth2]\n• A raw OAuth2 JSON object or Bearer access token\nClick Verify & Save Token to validate against Garmin Connect and store it encrypted.")
+            },
+            {
+                QStringLiteral("#f5bd4f"),
+                QStringLiteral("Auto-upload, Private rides & manual retries"),
+                QStringLiteral("Enable Automatically upload to Garmin once activity completes to upload rides right after local saving. Keep Private enabled to mark uploaded activities Private on Garmin Connect. You can also upload, retry failed uploads, or re-upload from the Activities tab or Activity result screen.")
+            }
+        };
+        showFullscreenGuidePage(&page, QStringLiteral(":/icons/button_question.png"), QStringLiteral("Garmin Connect Setup Guide"), guide);
+    });
+
+    connect(&m_garminSync, &GarminSyncService::authStateChanged, &page, [&] {
+        if (m_garminSync.authState() == GarminSyncService::AuthState::Connected) {
+            forceAuthEditor = false;
+            passwordEdit->clear();
+            mfaCodeEdit->clear();
+            tokenEdit->clear();
+        }
+        syncUiState();
+        if (m_garminSync.authState() == GarminSyncService::AuthState::MfaRequired) {
+            mfaCodeEdit->setFocus();
+        }
+    });
+    connect(&m_garminSync, &GarminSyncService::statusMessageChanged, &page,
+            [&](const QString &msg, bool isError) {
+        setBottomStatus(msg, isError, !isError && m_garminSync.isConnected());
+    });
+
+    syncUiState();
+    setBottomStatus(
+        m_garminSync.statusText(),
+        m_garminSync.authState() == GarminSyncService::AuthState::Error
+            || m_garminSync.authState() == GarminSyncService::AuthState::ReauthRequired,
+        m_garminSync.isConnected());
+
+    page.execFullscreen();
+}
+
 void MainWindow::openHelp()
 {
     const QList<GuideCardEntry> entries = {
@@ -3992,7 +4937,12 @@ void MainWindow::openHelp()
         {
             QStringLiteral("#7ee0aa"),
             QStringLiteral("Main screen navigation"),
-            QStringLiteral("Top-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons (right to left): Quit closes the app immediately, Device setup opens sensor and adapter management, and User profile opens Rider settings and heart-rate zones.\n\nBottom-right buttons: Upload imports a .fit or .zwo training plan directly into your workout list, and Help opens this guide. Hover any workout row to highlight it and double-click (or select and press Enter) to start.")
+            QStringLiteral("Top-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons (right to left): Quit exits the application, Device setup opens sensor and adapter management, Integrations configures Garmin Connect (sign in, MFA, or import OAuth token), User profile opens Rider settings and heart-rate zones, and Workouts / Activities switch between training plans and recorded rides.\n\nBottom-right buttons: Upload imports a .fit or .zwo training plan directly into your workout list, and Help opens this guide. Hover any workout row to highlight it and double-click (or select and press Enter) to start.")
+        },
+        {
+            QStringLiteral("#007CC3"),
+            QStringLiteral("Garmin Connect integration & token import"),
+            QStringLiteral("Open Integrations from the top bar to connect Garmin Connect via email/password (+ MFA) or by pasting an OAuth token JSON / Bearer token directly in the GUI. Enable Automatically upload to Garmin once activity completes and Private as preferred.\n\nActivities list and Activity result pages display upload status and let you upload, retry failed uploads, or re-upload anytime. GARMIN® and the Garmin logo are registered trademarks of Garmin Ltd. Kinetiqo Trainer is an independent application and is not affiliated with or endorsed by Garmin Ltd.")
         },
         {
             QStringLiteral("#ff647c"),
@@ -4779,6 +5729,8 @@ void MainWindow::refreshActivities()
 
     const int activeScreenH = qMax(480, screen() ? screen()->geometry().height() : (QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry().height() : 1080));
     const int rowBtnIconSize = qMax(30, qRound(activeScreenH * 0.044));
+    const QHash<qint64, ActivityUploadState> uploadStates = m_repository.garminUploadStatesByActivity();
+    const bool garminReady = m_garminSync.hasCredentials();
 
     for (const auto &a : items) {
         const int row = m_activityTable->rowCount();
@@ -4794,11 +5746,48 @@ void MainWindow::refreshActivities()
         m_activityTable->setItem(row, 2, new QTableWidgetItem(dtText));
 
         const qint64 activityId = a.id;
-        setTableActionCell(m_activityTable, row, 3, QStringLiteral(":/icons/button_download.png"), rowBtnIconSize,
+        const ActivityUploadState uploadState = uploadStates.value(activityId);
+        const bool inFlight = m_garminSync.isUploadingActivity(activityId)
+            || uploadState.status == QStringLiteral("uploading")
+            || uploadState.status == QStringLiteral("pending");
+
+        if (inFlight) {
+            setTableActionCell(m_activityTable, row, 3, QStringLiteral(":/icons/reload.png"), rowBtnIconSize,
+                               QStringLiteral("Uploading to Garmin Connect…"),
+                               [] {},
+                               QColor("#65d8ff"));
+        } else if (uploadState.status == QStringLiteral("uploaded")) {
+            const QString vis = uploadState.isPrivate ? QStringLiteral("Private") : QStringLiteral("Default visibility");
+            const QString when = uploadState.uploadedAt > 0
+                ? QDateTime::fromSecsSinceEpoch(uploadState.uploadedAt).toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+                : QStringLiteral("—");
+            QString tip = QStringLiteral("Uploaded to Garmin Connect (%1) · %2 — Click to re-upload").arg(vis, when);
+            if (!uploadState.lastError.isEmpty()) {
+                tip += QStringLiteral("\nNote: %1").arg(uploadState.lastError);
+            }
+            setTableActionCell(m_activityTable, row, 3, QStringLiteral(":/icons/ok.png"), rowBtnIconSize,
+                               tip,
+                               [this, activityId] { uploadActivityToGarmin(activityId, true); },
+                               QColor("#69ff94"));
+        } else if (uploadState.status == QStringLiteral("failed")) {
+            const QString tip = QStringLiteral("Garmin upload failed: %1\nClick to retry.")
+                .arg(uploadState.lastError.isEmpty() ? QStringLiteral("Unknown error") : uploadState.lastError);
+            setTableActionCell(m_activityTable, row, 3, QStringLiteral(":/icons/reload.png"), rowBtnIconSize,
+                               tip,
+                               [this, activityId] { uploadActivityToGarmin(activityId, false); },
+                               QColor("#ff647c"));
+        } else if (garminReady) {
+            setTableActionCell(m_activityTable, row, 3, QStringLiteral(":/icons/button_upload.png"), rowBtnIconSize,
+                               QStringLiteral("Not uploaded to Garmin Connect — click to upload"),
+                               [this, activityId] { uploadActivityToGarmin(activityId, false); },
+                               QColor("#9ea9ba"));
+        }
+
+        setTableActionCell(m_activityTable, row, 4, QStringLiteral(":/icons/button_download.png"), rowBtnIconSize,
                            QStringLiteral("Download .FIT file"),
                            [this, activityId] { downloadActivityFit(activityId); });
 
-        setTableActionCell(m_activityTable, row, 4, QStringLiteral(":/icons/delete.png"), rowBtnIconSize,
+        setTableActionCell(m_activityTable, row, 5, QStringLiteral(":/icons/delete.png"), rowBtnIconSize,
                            QStringLiteral("Delete activity"),
                            [this, activityId] {
                                showLibraryConfirmOverlay(
@@ -4814,6 +5803,23 @@ void MainWindow::refreshActivities()
                            },
                            QColor("#dce5f2"), 12);
     }
+}
+
+void MainWindow::uploadActivityToGarmin(qint64 activityId, bool confirmReupload)
+{
+    if (!m_garminSync.hasCredentials()) {
+        showLibraryConfirmOverlay(
+            QStringLiteral("Garmin Connect is not connected yet. Open Integrations to sign in or add a token?"),
+            [this] { openIntegrations(); });
+        return;
+    }
+    if (confirmReupload) {
+        showLibraryConfirmOverlay(
+            QStringLiteral("This activity was already uploaded to Garmin Connect. Upload again?"),
+            [this, activityId] { m_garminSync.uploadActivity(activityId); });
+        return;
+    }
+    m_garminSync.uploadActivity(activityId);
 }
 
 void MainWindow::downloadActivityFit(qint64 activityId)
@@ -4972,6 +5978,13 @@ void MainWindow::finishCurrentActivity(bool returnToLibrary)
         QString err;
         if (!m_repository.addActivity(recorded, &insertedId, &err)) {
             showAppError(this, QStringLiteral("Database error"), err);
+        } else if (insertedId > 0) {
+            if (!returnToLibrary && m_garminSync.autoUpload() && m_garminSync.hasCredentials() && m_activityPage) {
+                m_activityPage->setPostRideStatus(
+                    QStringLiteral("Saved locally · Uploading to Garmin Connect…"),
+                    QColor("#65d8ff"));
+            }
+            m_garminSync.handleActivityRecorded(insertedId);
         }
         refreshWorkouts();
         refreshActivities();
@@ -5095,24 +6108,128 @@ void MainWindow::openActivityResult(qint64 activityId)
     resultDlg.middleLayout()->addWidget(host, 0, Qt::AlignHCenter);
     resultDlg.middleLayout()->addStretch(1);
 
+    auto *statusCol = new QVBoxLayout();
+    statusCol->setSpacing(3);
     auto *statusLbl = new QLabel(
         QString("Recorded %1 s at 1 Hz (%2 laps). Export as a Garmin FIT Activity file.")
             .arg(activity.samples.size()).arg(qMax(1, static_cast<int>(activity.laps.size()))),
         resultDlg.bottomZone());
-    statusLbl->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#dce5f2;background:transparent;").arg(qMax(15, qRound(m.screenH * 0.025))));
+    statusLbl->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#dce5f2;background:transparent;").arg(qMax(15, qRound(m.screenH * 0.023))));
+
+    auto *garminStatusLbl = new QLabel(resultDlg.bottomZone());
+    garminStatusLbl->setWordWrap(true);
+    statusCol->addWidget(statusLbl);
+    statusCol->addWidget(garminStatusLbl);
+
+    const int actionBtnH = qMax(52, qRound(m.buttonIconSize * 0.86));
+    const int actionBtnR = qMax(18, qRound(m.buttonIconSize * 0.30));
+    const int actionBtnFontPx = qMax(16, qRound(m.screenH * 0.025));
+
+    auto *garminBtn = new QPushButton(resultDlg.bottomZone());
+    garminBtn->setAutoDefault(false);
+    garminBtn->setDefault(false);
+    garminBtn->setCursor(Qt::PointingHandCursor);
+    garminBtn->setFocusPolicy(Qt::NoFocus);
+    garminBtn->setFixedHeight(actionBtnH);
 
     auto *downloadBtn = new QPushButton(QStringLiteral("  Download .FIT"), resultDlg.bottomZone());
+    downloadBtn->setAutoDefault(false);
+    downloadBtn->setDefault(false);
     downloadBtn->setIcon(QIcon(tintedIconPixmap(QStringLiteral(":/icons/activity.png"), QSize(m.buttonIconSize / 2, m.buttonIconSize / 2), QColor("#0d1520"))));
     downloadBtn->setIconSize(QSize(m.buttonIconSize / 2, m.buttonIconSize / 2));
     downloadBtn->setCursor(Qt::PointingHandCursor);
     downloadBtn->setFocusPolicy(Qt::NoFocus);
-    downloadBtn->setFixedHeight(qMax(52, qRound(m.buttonIconSize * 0.86)));
+    downloadBtn->setFixedHeight(actionBtnH);
     downloadBtn->setStyleSheet(QString(
         "QPushButton{background:#69ff94;color:#0d1520;border:0;border-radius:%1px;"
         "padding:0 26px;font-size:%2px;font-weight:800;}"
         "QPushButton:hover{background:#8effb0;}")
-        .arg(qMax(18, qRound(m.buttonIconSize * 0.30)))
-        .arg(qMax(16, qRound(m.screenH * 0.026))));
+        .arg(actionBtnR)
+        .arg(actionBtnFontPx));
+
+    auto refreshGarminResultUi = [&] {
+        ActivityUploadState upState;
+        m_repository.garminUploadState(activityId, &upState);
+        const bool inFlight = m_garminSync.isUploadingActivity(activityId)
+            || upState.status == QStringLiteral("uploading")
+            || upState.status == QStringLiteral("pending");
+
+        if (inFlight) {
+            garminStatusLbl->setText(QStringLiteral("Garmin Connect: Uploading…"));
+            garminStatusLbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#65d8ff;background:transparent;").arg(qMax(14, qRound(m.screenH * 0.021))));
+            garminBtn->setText(QStringLiteral("Uploading…"));
+            garminBtn->setEnabled(false);
+            garminBtn->setStyleSheet(QString(
+                "QPushButton{background:rgba(101,216,255,30);color:#65d8ff;border:1px solid rgba(101,216,255,100);border-radius:%1px;"
+                "padding:0 22px;font-size:%2px;font-weight:800;}")
+                .arg(actionBtnR).arg(actionBtnFontPx));
+        } else if (upState.status == QStringLiteral("uploaded")) {
+            const QString vis = upState.isPrivate ? QStringLiteral("Private") : QStringLiteral("Default visibility");
+            const QString when = upState.uploadedAt > 0
+                ? QDateTime::fromSecsSinceEpoch(upState.uploadedAt).toString(QStringLiteral("yyyy-MM-dd HH:mm"))
+                : QStringLiteral("—");
+            QString text = QStringLiteral("Garmin Connect: Uploaded (%1) on %2").arg(vis, when);
+            if (!upState.lastError.isEmpty()) text += QStringLiteral(" · %1").arg(upState.lastError);
+            garminStatusLbl->setText(text);
+            garminStatusLbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#69ff94;background:transparent;").arg(qMax(14, qRound(m.screenH * 0.021))));
+            garminBtn->setText(QStringLiteral("Re-upload to Garmin"));
+            garminBtn->setEnabled(true);
+            garminBtn->setStyleSheet(QString(
+                "QPushButton{background:rgba(255,255,255,16);color:#ffffff;border:1px solid rgba(255,255,255,55);border-radius:%1px;"
+                "padding:0 22px;font-size:%2px;font-weight:800;}"
+                "QPushButton:hover{background:rgba(255,255,255,28);}")
+                .arg(actionBtnR).arg(actionBtnFontPx));
+        } else if (upState.status == QStringLiteral("failed")) {
+            garminStatusLbl->setText(QStringLiteral("Garmin Connect: Failed — %1")
+                .arg(upState.lastError.isEmpty() ? QStringLiteral("Upload error") : upState.lastError));
+            garminStatusLbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#ff647c;background:transparent;").arg(qMax(14, qRound(m.screenH * 0.021))));
+            garminBtn->setText(QStringLiteral("Retry Garmin Upload"));
+            garminBtn->setEnabled(true);
+            garminBtn->setStyleSheet(QString(
+                "QPushButton{background:#ff647c;color:#12080c;border:0;border-radius:%1px;"
+                "padding:0 22px;font-size:%2px;font-weight:800;}"
+                "QPushButton:hover{background:#ff8598;}")
+                .arg(actionBtnR).arg(actionBtnFontPx));
+        } else {
+            garminStatusLbl->setText(m_garminSync.hasCredentials()
+                ? QStringLiteral("Garmin Connect: Not uploaded")
+                : QStringLiteral("Garmin Connect: Not connected (configure in Integrations)"));
+            garminStatusLbl->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#9ea9ba;background:transparent;").arg(qMax(14, qRound(m.screenH * 0.021))));
+            garminBtn->setText(QStringLiteral("Upload to Garmin"));
+            garminBtn->setEnabled(true);
+            garminBtn->setStyleSheet(QString(
+                "QPushButton{background:#007CC3;color:#ffffff;border:0;border-radius:%1px;"
+                "padding:0 22px;font-size:%2px;font-weight:800;}"
+                "QPushButton:hover{background:#1291db;}")
+                .arg(actionBtnR).arg(actionBtnFontPx));
+        }
+    };
+
+    connect(garminBtn, &QPushButton::clicked, &resultDlg, [&] {
+        if (!m_garminSync.hasCredentials()) {
+            if (showAppConfirm(&resultDlg, QStringLiteral("Connect your Garmin Connect account in Integrations first?\n\nClick OK to open Integrations."))) {
+                openIntegrations();
+                refreshGarminResultUi();
+            }
+            return;
+        }
+        ActivityUploadState upState;
+        m_repository.garminUploadState(activityId, &upState);
+        if (upState.status == QStringLiteral("uploaded")) {
+            if (!showAppConfirm(&resultDlg, QStringLiteral("This activity was already uploaded to Garmin Connect. Upload again?"))) {
+                return;
+            }
+        }
+        m_garminSync.uploadActivity(activityId);
+        refreshGarminResultUi();
+    });
+
+    connect(&m_garminSync, &GarminSyncService::activityUploadChanged, &resultDlg, [&](qint64 changedId) {
+        if (changedId == activityId) refreshGarminResultUi();
+    });
+    connect(&m_garminSync, &GarminSyncService::authStateChanged, &resultDlg, [&] {
+        refreshGarminResultUi();
+    });
 
     connect(downloadBtn, &QPushButton::clicked, &resultDlg, [&] {
         QString savedName;
@@ -5121,8 +6238,11 @@ void MainWindow::openActivityResult(qint64 activityId)
         }
     });
 
-    resultDlg.bottomBar()->setSpacing(18);
-    resultDlg.bottomBar()->addWidget(statusLbl, 1);
+    refreshGarminResultUi();
+
+    resultDlg.bottomBar()->setSpacing(16);
+    resultDlg.bottomBar()->addLayout(statusCol, 1);
+    resultDlg.bottomBar()->addWidget(garminBtn);
     resultDlg.bottomBar()->addWidget(downloadBtn);
 
     resultDlg.execFullscreen();

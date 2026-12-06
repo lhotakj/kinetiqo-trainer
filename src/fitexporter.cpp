@@ -142,21 +142,28 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
     QByteArray payload;
 
     // 1. file_id (global 0)
+    // Emulate a Garmin Edge 830 recorder (manufacturer=1, product=3122) so
+    // Garmin Connect recognizes a supported Garmin device and computes Training
+    // Load/Status, while preserving Kinetiqo Trainer as product_name.
+    static constexpr quint16 kGarminManufacturerId = 1;
+    static constexpr quint16 kEdge830ProductId = 3122;
+    static constexpr quint32 kDeviceSerialNumber = 3312345678u;
+    static constexpr quint16 kSoftwareVersion = 975;
     static constexpr char kDeviceProductName[] = "Kinetiqo Trainer";
     static constexpr quint8 kProductNameFieldSize = 20;
     appendDefinition(payload, 0, 0, {
         {0, 1, 0x00},                     // type: enum (4 = activity)
-        {1, 2, 0x84},                     // manufacturer: uint16 (255 = development)
-        {2, 2, 0x84},                     // product: uint16
+        {1, 2, 0x84},                     // manufacturer: uint16 (1 = garmin)
+        {2, 2, 0x84},                     // product: uint16 (3122 = edge_830)
         {3, 4, 0x8C},                     // serial_number: uint32z
         {4, 4, 0x86},                     // time_created: uint32
         {8, kProductNameFieldSize, 0x07}  // product_name: string
     });
     appendU8(payload, 0x00);
-    appendU8(payload, 4);     // activity
-    appendU16LE(payload, 255); // development
-    appendU16LE(payload, 0); // generic development product; do not impersonate a registered device
-    appendU32LE(payload, 1); // stable placeholder serial until an installation ID is available
+    appendU8(payload, 4); // activity
+    appendU16LE(payload, kGarminManufacturerId);
+    appendU16LE(payload, kEdge830ProductId);
+    appendU32LE(payload, kDeviceSerialNumber);
     appendU32LE(payload, fitStart);
     appendStringFixed(payload, QByteArray(kDeviceProductName), kProductNameFieldSize);
 
@@ -165,25 +172,27 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
         {0, 2, 0x84} // software_version
     });
     appendU8(payload, 0x01);
-    appendU16LE(payload, 100);
+    appendU16LE(payload, kSoftwareVersion);
 
-    // 2b. device_info (global 23) -> primary recording tool/device
+    // 2b. device_info (global 23) -> primary recording device
     appendDefinition(payload, 7, 23, {
         {253, 4, 0x86},                    // timestamp
         {0, 1, 0x02},                      // device_index (0 = creator)
-        {2, 2, 0x84},                      // manufacturer (255 = development)
+        {2, 2, 0x84},                      // manufacturer (1 = garmin)
         {3, 4, 0x8C},                      // serial_number
-        {4, 2, 0x84},                      // product
+        {4, 2, 0x84},                      // product (3122 = edge_830)
         {5, 2, 0x84},                      // software_version
+        {25, 1, 0x00},                     // source_type (5 = local)
         {27, kProductNameFieldSize, 0x07}  // product_name
     });
     appendU8(payload, 0x07);
     appendU32LE(payload, fitStart);
     appendU8(payload, 0);
-    appendU16LE(payload, 255); // development manufacturer
-    appendU32LE(payload, 1); // same creator serial as file_id
-    appendU16LE(payload, 0); // generic development product
-    appendU16LE(payload, 100);
+    appendU16LE(payload, kGarminManufacturerId);
+    appendU32LE(payload, kDeviceSerialNumber);
+    appendU16LE(payload, kEdge830ProductId);
+    appendU16LE(payload, kSoftwareVersion);
+    appendU8(payload, 5); // local
     appendStringFixed(payload, QByteArray(kDeviceProductName), kProductNameFieldSize);
 
     // 3. event (global 21) -> timer start
@@ -284,6 +293,8 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
     // 7. session (global 18)
     appendDefinition(payload, 5, 18, {
         {253, 4, 0x86}, // timestamp
+        {0, 1, 0x00},   // event (9 = session)
+        {1, 1, 0x00},   // event_type (1 = stop)
         {2, 4, 0x86},   // start_time
         {5, 1, 0x00},   // sport
         {6, 1, 0x00},   // sub_sport
@@ -310,6 +321,8 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
     const quint32 elapsedMs = static_cast<quint32>(qMax(qMax(1, activity.durationSeconds), activity.elapsedSeconds)) * 1000u;
     appendU8(payload, 0x05);
     appendU32LE(payload, fitEnd);
+    appendU8(payload, 9); // session
+    appendU8(payload, 1); // stop
     appendU32LE(payload, fitStart);
     appendU8(payload, 2); // cycling
     appendU8(payload, 6); // indoor_cycling
