@@ -219,6 +219,7 @@ void GarminConnectAuth::exchangeOAuth2() {
     connect(r,&QNetworkReply::finished,this,[this,r]{
         const QByteArray body=r->readAll();const int status=r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();r->deleteLater();
         if(status==429){fail("Garmin rate limited the token exchange.");return;}
+        if(status==401||status==403){fail("Garmin OAuth1 -> OAuth2 exchange unauthorized. Reconnect your Garmin account.");return;}
         if(status<200||status>=300){fail(QString("Garmin OAuth1-to-OAuth2 exchange failed (HTTP %1).").arg(status));return;}
         m_oauth2=QJsonDocument::fromJson(body).object();
         if(m_oauth2.value("expires_at").isUndefined()&&!m_oauth2.value("expires_in").isUndefined())
