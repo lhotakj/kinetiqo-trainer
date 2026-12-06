@@ -462,11 +462,20 @@ void MainWindow::buildUi()
     )");;
 
     m_pages = new QStackedWidget(this);
-    auto *library = new QWidget(m_pages);
-    library->setStyleSheet("background:#101318;");
+    // The library is the application landing page: reuse the same animated ambient
+    // surface as Device setup rather than introducing a second visual system.
+    auto *library = new AmbientDialog(m_pages);
+    library->setWindowFlags(Qt::Widget);
+    library->setStyleSheet(R"(
+        QWidget { background: transparent; }
+        QFrame#metricCard { background: rgba(16,16,16,195); border: 1px solid rgba(255,255,255,38); border-radius: 22px; }
+        QTableWidget { background: rgba(12,14,18,185); alternate-background-color: rgba(255,255,255,12); color:#f3f6fc; border:1px solid rgba(255,255,255,38); border-radius:22px; gridline-color:transparent; selection-background-color:rgba(80,130,220,110); }
+        QHeaderView::section { background:rgba(255,255,255,14); color:#d5deeb; border:0; padding:16px; font-size:15px; font-weight:700; }
+        QTableWidget::item { padding:14px 16px; border:0; border-bottom:1px solid rgba(255,255,255,22); }
+    )");
     auto *layout = new QVBoxLayout(library);
-    layout->setContentsMargins(30, 26, 30, 22);
-    layout->setSpacing(18);
+    layout->setContentsMargins(42, 24, 42, 24);
+    layout->setSpacing(16);
 
     // Brand header
     auto *header = new QHBoxLayout();
@@ -480,8 +489,9 @@ void MainWindow::buildUi()
     auto *brand = new QVBoxLayout();
     brand->setSpacing(1);
     auto *brandTitle = new QLabel("Kinetiqo Trainer", library);
-    brandTitle->setStyleSheet("font-size:30px;font-weight:800;color:#f1f5f9;");
-    auto *brandSubtitle = new QLabel("Your indoor cycling workspace", library);
+    brandTitle->setStyleSheet("font-size:54px;font-weight:800;color:#ffffff;background:transparent;");
+    auto *brandSubtitle = new QLabel("YOUR INDOOR CYCLING WORKSPACE", library);
+    brandSubtitle->setStyleSheet("font-size:18px;font-weight:700;letter-spacing:3px;color:rgba(235,242,255,190);background:transparent;");
     brandSubtitle->setObjectName("mutedLabel");
     brand->addWidget(brandTitle);
     brand->addWidget(brandSubtitle);
@@ -489,17 +499,23 @@ void MainWindow::buildUi()
     header->addStretch();
 
     auto makeHeaderAction = [this, library, header](const QString &glyph, const QString &tip, const std::function<void()> &action) {
-        auto *button = new QPushButton(glyph, library);
+        auto *button = new QPushButton(library);
+        if (glyph.startsWith(QStringLiteral(":/"))) {
+            button->setIcon(QIcon(glyph));
+            button->setIconSize(QSize(54, 54));
+        } else {
+            button->setText(glyph);
+        }
         button->setToolTip(tip);
-        button->setFixedSize(62, 62);
+        button->setFixedSize(82, 82);
         button->setCursor(Qt::PointingHandCursor);
-        button->setStyleSheet("QPushButton{font-family:Arial;font-size:30px;font-weight:600;background:#171c24;color:#e8f0ff;border:1px solid #354153;border-radius:18px;padding:2px;} QPushButton:hover{background:#202a38;border:1px solid #65d8ff;color:#65d8ff;}");
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setStyleSheet("QPushButton{font-family:Arial;font-size:30px;font-weight:600;background:rgba(16,16,16,150);color:#ffffff;border:1px solid rgba(255,255,255,48);border-radius:24px;padding:2px;} QPushButton:hover{background:rgba(255,255,255,24);border:1px solid rgba(255,255,255,150);}");
         connect(button, &QPushButton::clicked, this, action);
         header->addWidget(button);
     };
-    makeHeaderAction("●", "User profile", [this] { openProfile(); });
-    makeHeaderAction("⌘", "Device setup", [this] { openDeviceSetup(); });
-    makeHeaderAction("⏻", "Quit Kinetiqo Trainer", [this] { confirmQuit(); });
+    makeHeaderAction(":/icons/user.png", "User profile", [this] { openProfile(); });
+    makeHeaderAction(":/icons/settings.png", "Device setup", [this] { openDeviceSetup(); });
     layout->addLayout(header);
 
     // Hidden compatibility models are retained for SensorManager's existing discovery signals.
@@ -547,22 +563,16 @@ void MainWindow::buildUi()
     auto *section = new QHBoxLayout();
     auto *sectionText = new QVBoxLayout();
     sectionText->setSpacing(2);
-    auto *sectionTitle = new QLabel("Workout library", library);
-    sectionTitle->setStyleSheet("font-size:25px;font-weight:750;color:#f1f5f9;");
+    auto *sectionTitle = new QLabel("Your workouts", library);
+    sectionTitle->setStyleSheet("font-size:38px;font-weight:800;color:#ffffff;background:transparent;");
     auto *sectionSubtitle = new QLabel("Choose a session or import a Zwift workout file.", library);
+    sectionSubtitle->setStyleSheet("font-size:18px;color:rgba(235,242,255,190);background:transparent;");
     sectionSubtitle->setObjectName("mutedLabel");
     sectionText->addWidget(sectionTitle);
     sectionText->addWidget(sectionSubtitle);
     section->addLayout(sectionText);
     section->addStretch();
 
-    auto *refreshButton = new QPushButton("Refresh", library);
-    connect(refreshButton, &QPushButton::clicked, this, &MainWindow::refreshWorkouts);
-    section->addWidget(refreshButton);
-    auto *importButton = new QPushButton("Import ZWO", library);
-    importButton->setObjectName("primaryButton");
-    connect(importButton, &QPushButton::clicked, this, &MainWindow::importZwo);
-    section->addWidget(importButton);
     layout->addLayout(section);
 
     m_workoutTable = new QTableWidget(0, 3, library);
@@ -577,6 +587,7 @@ void MainWindow::buildUi()
     m_workoutTable->setSelectionMode(QAbstractItemView::SingleSelection);
     m_workoutTable->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_workoutTable->setMinimumHeight(280);
+    m_workoutTable->setStyleSheet("QTableWidget{background:rgba(12,14,18,185);alternate-background-color:rgba(255,255,255,12);color:#f3f6fc;border:1px solid rgba(255,255,255,38);border-radius:22px;gridline-color:transparent;selection-background-color:rgba(80,130,220,110);selection-color:#ffffff;} QTableWidget::item{padding:14px 16px;border:0;border-bottom:1px solid rgba(255,255,255,22);} QHeaderView::section{background:rgba(255,255,255,14);color:#d5deeb;border:0;padding:16px;font-size:15px;font-weight:700;}");
     connect(m_workoutTable, &QTableWidget::cellDoubleClicked, this, [this](int, int) {
         openSelectedWorkout();
     });
@@ -587,10 +598,23 @@ void MainWindow::buildUi()
     m_statusLabel->setObjectName("mutedLabel");
     footer->addWidget(m_statusLabel);
     footer->addStretch();
-    auto *openButton = new QPushButton("Open selected workout", library);
-    openButton->setObjectName("primaryButton");
-    connect(openButton, &QPushButton::clicked, this, &MainWindow::openSelectedWorkout);
-    footer->addWidget(openButton);
+    auto makeLibraryAction = [library, footer](const QString &iconPath, const QString &tip, const std::function<void()> &action, bool primary = false) {
+        auto *button = new QPushButton(library);
+        button->setIcon(QIcon(iconPath));
+        button->setIconSize(QSize(52, 52));
+        button->setFixedSize(82, 82);
+        button->setToolTip(tip);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setStyleSheet(primary
+            ? "QPushButton{background:rgba(65,105,225,205);border:1px solid rgba(170,195,255,180);border-radius:24px;} QPushButton:hover{background:rgba(82,120,237,235);}"
+            : "QPushButton{background:rgba(16,16,16,150);border:1px solid rgba(255,255,255,48);border-radius:24px;} QPushButton:hover{background:rgba(255,255,255,24);border:1px solid rgba(255,255,255,150);}");
+        QObject::connect(button, &QPushButton::clicked, button, action);
+        footer->addWidget(button);
+    };
+    makeLibraryAction(":/icons/reload.png", "Refresh workout library", [this] { refreshWorkouts(); });
+    makeLibraryAction(":/icons/add.png", "Import a ZWO workout", [this] { importZwo(); });
+    makeLibraryAction(":/icons/ok.png", "Open selected workout", [this] { openSelectedWorkout(); }, true);
     layout->addLayout(footer);
     m_pages->addWidget(library);
 
@@ -760,42 +784,52 @@ static QColor heartRateZoneColor(int bpm)
 
 void MainWindow::confirmQuit()
 {
-    QDialog dialog(this);
-    dialog.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
-    dialog.setAttribute(Qt::WA_TranslucentBackground);
+    // Exit confirmation follows the same immersive surface and safe zones as
+    // Device setup; it is deliberately not a small desktop modal dialog.
+    AmbientDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("Exit Kinetiqo Trainer"));
+    dialog.setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
     dialog.setModal(true);
-    dialog.setStyleSheet("QDialog{background:rgba(0,0,0,190);} QLabel{color:#f3f6fc;}");
+    const QScreen *screen = this->screen() ? this->screen() : QGuiApplication::primaryScreen();
+    dialog.setGeometry(screen ? screen->geometry() : geometry());
+    dialog.setStyleSheet("QLabel{color:#ffffff;background:transparent;}");
     auto *root = new QVBoxLayout(&dialog);
-    root->setContentsMargins(24,24,24,24);
-    root->addStretch();
+    root->setContentsMargins(42,24,42,24);
+    root->addStretch(1);
     auto *panel = new QFrame(&dialog);
-    panel->setObjectName("quitPanel");
-    panel->setStyleSheet("QFrame#quitPanel{background:#080a0f;border:1px solid #39485c;border-radius:28px;}");
-    panel->setMaximumWidth(560);
+    panel->setObjectName(QStringLiteral("quitPanel"));
+    panel->setStyleSheet("QFrame#quitPanel{background:rgba(16,16,16,205);border:1px solid rgba(255,255,255,55);border-radius:32px;}");
+    panel->setMaximumWidth(900);
     auto *box = new QVBoxLayout(panel);
-    box->setContentsMargins(44,38,44,38);
-    box->setSpacing(22);
-    auto *title = new QLabel("Are you sure you want to quit?", panel);
+    box->setContentsMargins(64,56,64,56);
+    box->setSpacing(32);
+    auto *title = new QLabel(QStringLiteral("Ready to call it a day?"), panel);
     title->setAlignment(Qt::AlignCenter);
-    title->setStyleSheet("font-size:27px;font-weight:800;");
+    title->setStyleSheet("font-size:48px;font-weight:800;color:#ffffff;background:transparent;");
+    auto *subtitle = new QLabel(QStringLiteral("Your workout data is saved locally."), panel);
+    subtitle->setAlignment(Qt::AlignCenter);
+    subtitle->setStyleSheet("font-size:22px;color:rgba(235,242,255,190);background:transparent;");
     box->addWidget(title);
+    box->addWidget(subtitle);
     auto *actions = new QHBoxLayout();
-    auto *yes = new QPushButton("⏻\\nYES", panel);
-    auto *no = new QPushButton("✕\\nNO", panel);
+    actions->setSpacing(24);
+    auto *yes = new QPushButton(QStringLiteral("⏻  Quit"), panel);
+    auto *no = new QPushButton(QStringLiteral("←  Keep training"), panel);
     for (auto *button : {yes,no}) {
-        button->setMinimumSize(150,112);
-        button->setStyleSheet("QPushButton{font-size:23px;font-weight:800;background:#171d27;border:1px solid #39485c;border-radius:20px;padding:15px;} QPushButton:hover{border:1px solid #65d8ff;background:#202b39;}");
+        button->setMinimumSize(260,100);
+        button->setCursor(Qt::PointingHandCursor);
+        button->setStyleSheet("QPushButton{font-size:25px;font-weight:800;background:rgba(16,16,16,170);color:#ffffff;border:1px solid rgba(255,255,255,65);border-radius:24px;padding:18px;} QPushButton:hover{background:rgba(255,255,255,24);border:1px solid rgba(255,255,255,170);}");
     }
-    yes->setStyleSheet(yes->styleSheet()+"QPushButton{color:#ff6878;}");
-    no->setStyleSheet(no->styleSheet()+"QPushButton{color:#66d7a4;}");
+    yes->setStyleSheet(yes->styleSheet()+"QPushButton{color:#ff8794;}");
+    no->setStyleSheet(no->styleSheet()+"QPushButton{color:#8ce5b5;}");
     actions->addWidget(yes);
     actions->addWidget(no);
     box->addLayout(actions);
     root->addWidget(panel,0,Qt::AlignHCenter);
-    root->addStretch();
+    root->addStretch(1);
     connect(yes,&QPushButton::clicked,&dialog,&QDialog::accept);
     connect(no,&QPushButton::clicked,&dialog,&QDialog::reject);
-    dialog.resize(size());
+    dialog.showFullScreen();
     dialog.exec();
     if (dialog.result()==QDialog::Accepted) QApplication::quit();
 }
