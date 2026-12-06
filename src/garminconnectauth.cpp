@@ -78,7 +78,7 @@ void GarminConnectAuth::beginLogin(const QString &email, const QString &password
         fetchSignInPage();
         return;
     }
-    QNetworkRequest req(QUrl(kConsumerUrl));
+    QNetworkRequest req{QUrl(kConsumerUrl)};
     req.setTransferTimeout(10000);
     req.setRawHeader("User-Agent", kUserAgent);
     auto *r=m_network.get(req);
@@ -109,7 +109,7 @@ void GarminConnectAuth::fetchSignInPage() {
 }
 
 QString GarminConnectAuth::csrfFromHtml(const QByteArray &html) {
-    QRegularExpression re("name=[\\"']_csrf[\\"']\\s+value=[\\"']([^\\"']*)[\\"']",QRegularExpression::CaseInsensitiveOption);
+    QRegularExpression re(R"(name=["']_csrf["']\s+value=["']([^"']*)["'])", QRegularExpression::CaseInsensitiveOption);
     auto m=re.match(QString::fromUtf8(html)); return m.hasMatch()?m.captured(1):QString();
 }
 
@@ -134,7 +134,7 @@ void GarminConnectAuth::postCredentials() {
         const QString html=QString::fromUtf8(body);
         if(html.contains("<title>MFA",Qt::CaseInsensitive) || html.contains("verifyMFA",Qt::CaseInsensitive)){
             m_csrf=csrfFromHtml(body);
-            QRegularExpression action("action=[\\"']([^\\"']*verifyMFA[^\\"']*)",QRegularExpression::CaseInsensitive);
+            QRegularExpression action(R"(action=["']([^"']*verifyMFA[^"']*))", QRegularExpression::CaseInsensitiveOption);
             auto m=action.match(html);
             m_mfaUrl=m.hasMatch()?QUrl(finalUrl).resolved(QUrl(m.captured(1))).toString():"https://sso."+m_domain+"/sso/verifyMFA/loginEnterMfaCode";
             m_referer=finalUrl.toString(); m_busy=false; emit mfaRequired(); return;
@@ -169,7 +169,7 @@ void GarminConnectAuth::submitMfa(const QString &code) {
 QString GarminConnectAuth::extractTicket(const QUrl &url,const QByteArray &body) {
     QUrlQuery q(url); QString t=q.queryItemValue("ticket"); if(!t.isEmpty())return t;
     const QString s=QString::fromUtf8(body);
-    QRegularExpression re("(?:embed\\?ticket=|[?&]ticket=)(ST-[^\\"'&\\s\\\\<>]+)");
+    QRegularExpression re(R"((?:embed\?ticket=|[?&]ticket=)(ST-[^"'&\s\\<>]+))");
     auto m=re.match(s);return m.hasMatch()?m.captured(1):QString();
 }
 
