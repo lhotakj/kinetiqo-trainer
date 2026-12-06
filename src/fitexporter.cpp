@@ -2,7 +2,6 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QFile>
-#include <QTimeZone>
 #include <QtGlobal>
 
 namespace {
@@ -122,7 +121,7 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
         : activity.samples.last().timestampSec;
     const quint32 fitStart = toFitTimestamp(startUnix);
     const quint32 fitEnd = toFitTimestamp(endUnix);
-    const int localOffsetSec = QDateTime::fromSecsSinceEpoch(endUnix, QTimeZone::LocalTime).offsetFromUtc();
+    const int localOffsetSec = QDateTime::fromSecsSinceEpoch(endUnix).offsetFromUtc();
     const quint32 fitEndLocal = toFitTimestamp(endUnix + localOffsetSec);
 
     QByteArray payload;
