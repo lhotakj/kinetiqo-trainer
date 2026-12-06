@@ -47,6 +47,7 @@ private:
     QWidget *m_libraryContent = nullptr;
     ConfirmOverlay *m_libraryConfirmOverlay = nullptr;
     QStackedWidget *m_libraryViews = nullptr;
+    QLabel *m_librarySectionTitle = nullptr;
     QStackedWidget *m_workoutsStack = nullptr;
     QStackedWidget *m_activitiesStack = nullptr;
     QTableWidget *m_workoutTable = nullptr;

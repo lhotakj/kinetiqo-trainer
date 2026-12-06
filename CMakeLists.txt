@@ -86,12 +86,22 @@ add_custom_command(
     VERBATIM
 )
 if(WIN32)
-    add_custom_target(antplus-bridge-stage ALL
+    get_property(_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+    if(_is_multi_config)
+        set(_antplus_bridge_staged "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/antplus-bridge.bin")
+    else()
+        set(_antplus_bridge_staged "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge.bin")
+    endif()
+    add_custom_command(
+        OUTPUT "${_antplus_bridge_staged}"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${_antplus_bridge_source}"
-            "$<TARGET_FILE_DIR:kinetiqo-trainer>/antplus-bridge.bin"
-        DEPENDS "${_antplus_bridge_output}" kinetiqo-trainer
+            "${_antplus_bridge_staged}"
+        DEPENDS "${_antplus_bridge_source}"
         VERBATIM
+    )
+    add_custom_target(antplus-bridge-stage ALL
+        DEPENDS "${_antplus_bridge_output}" "${_antplus_bridge_staged}" kinetiqo-trainer
     )
 else()
     add_custom_target(antplus-bridge-stage ALL DEPENDS "${_antplus_bridge_output}")

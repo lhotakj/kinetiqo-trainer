@@ -1,146 +1,33 @@
+mod usb_transport;
+
 use antplus::{
-    AntDevice, DeviceData, DeviceId, DeviceType, DiscoveredDevice, Discovery, DiscoveryConfig,
-    DiscoveryEvent, Session, SessionEvent,
+    AntError, AntMessage, DeviceData, DeviceId, DeviceType, Manufacturer, MessageId, ProductInfo,
+    ResponseCode,
+    channel::{ANT_PLUS_RF_FREQUENCY, ChannelType},
+    data as ant_data,
+    discovery::common_page,
 };
 use serde_json::{Value, json};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     io::{self, BufRead, Write},
     sync::atomic::{AtomicU8, Ordering},
     thread,
     time::{Duration, Instant},
 };
 use tokio::sync::mpsc;
+use usb_transport::{AntDeviceIo, describe_ant_usb_error, list_ant_adapters};
 
+const DEFAULT_ANTPLUS_NETWORK_KEY: [u8; 8] = [0xB9, 0xA5, 0x21, 0xFB, 0xBD, 0x72, 0xC3, 0x45];
 const INITIAL_TELEMETRY_TIMEOUT: Duration = Duration::from_secs(15);
 const DATA_STALE_TIMEOUT: Duration = Duration::from_secs(8);
-const ANT_VID: u16 = 0x0FCF;
-const ANT_PID_USB2: u16 = 0x1008;
-const ANT_PID_USBM: u16 = 0x1009;
-
-fn list_ant_adapters() -> Vec<Value> {
-    let mut adapters = Vec::new();
-    let Ok(devices) = rusb::devices() else {
-        return adapters;
-    };
-    for dev in devices.iter() {
-        let Ok(desc) = dev.device_descriptor() else {
-            continue;
-        };
-        if desc.vendor_id() != ANT_VID {
-            continue;
-        }
-        let vid = desc.vendor_id();
-        let pid = desc.product_id();
-        let bus = dev.bus_number();
-        let address = dev.address();
-        let default_name = match pid {
-            ANT_PID_USB2 => "ANT USB Stick 2",
-            ANT_PID_USBM => "ANT USB-m Stick",
-            _ => "ANT+ USB Receiver",
-        };
-
-        let mut name = default_name.to_string();
-        let mut serial: Option<String> = None;
-        let (available, status) = if pid != ANT_PID_USB2 {
-            (false, format!("Unsupported PID {vid:04X}:{pid:04X} (only 0FCF:1008 is supported)"))
-        } else {
-            match dev.open() {
-                Ok(handle) => {
-                    if let Ok(langs) = handle.read_languages(Duration::from_millis(200)) {
-                        if let Some(&lang) = langs.first() {
-                            if let Ok(prod) = handle.read_product_string(lang, &desc, Duration::from_millis(200)) {
-                                if !prod.trim().is_empty() {
-                                    name = prod.trim().to_string();
-                                }
-                            }
-                            if let Ok(ser) = handle.read_serial_number_string(lang, &desc, Duration::from_millis(200)) {
-                                if !ser.trim().is_empty() {
-                                    serial = Some(ser.trim().to_string());
-                                }
-                            }
-                        }
-                    }
-                    match handle.claim_interface(0) {
-                        Ok(()) => {
-                            let _ = handle.release_interface(0);
-                            (true, "Ready".to_string())
-                        }
-                        Err(rusb::Error::Busy) => (false, "In use by another app — close Garmin Express / Zwift".to_string()),
-                        Err(rusb::Error::Access) => (false, "Blocked by driver or in use — close ANT+ apps or switch to WinUSB (see ? Help)".to_string()),
-                        Err(e) => (false, format!("Cannot claim USB interface: {e}")),
-                    }
-                }
-                Err(rusb::Error::Access) => (
-                    false,
-                    if cfg!(target_os = "windows") {
-                        "Blocked by driver or in use — close ANT+ apps or switch to WinUSB (see ? Help)".to_string()
-                    } else {
-                        "Permission denied — add a udev rule for 0FCF:1008 (see ? Help)".to_string()
-                    },
-                ),
-                Err(rusb::Error::Busy) => (false, "In use by another app — close ANT+ apps".to_string()),
-                Err(e) => (false, format!("Cannot open USB device: {e}")),
-            }
-        };
-
-        adapters.push(json!({
-            "name": name,
-            "vid": format!("{vid:04X}"),
-            "pid": format!("{pid:04X}"),
-            "bus": bus,
-            "address": address,
-            "serial": serial,
-            "available": available,
-            "status": status
-        }));
-    }
-    adapters
-}
-
-fn describe_ant_usb_error(open_err: &str) -> (i32, String) {
-    let mut found_sticks = Vec::new();
-    if let Ok(devices) = rusb::devices() {
-        for dev in devices.iter() {
-            if let Ok(desc) = dev.device_descriptor() {
-                if desc.vendor_id() == ANT_VID {
-                    found_sticks.push(format!(
-                        "{:04X}:{:04X} (bus {} addr {})",
-                        desc.vendor_id(),
-                        desc.product_id(),
-                        dev.bus_number(),
-                        dev.address()
-                    ));
-                }
-            }
-        }
-    }
-    if found_sticks.is_empty() {
-        return (1, format!("ANT+ USB dongle unavailable: {open_err}"));
-    }
-    let has_unsupported_pid = found_sticks.iter().all(|s| !s.starts_with(&format!("{ANT_VID:04X}:{ANT_PID_USB2:04X}")));
-    if has_unsupported_pid && found_sticks.iter().any(|s| s.starts_with(&format!("{ANT_VID:04X}:{ANT_PID_USBM:04X}"))) {
-        return (
-            3,
-            format!(
-                "ANT+ USB-m stick detected [{}], but current antplus-rs only opens PID 1008 ({open_err})",
-                found_sticks.join(", ")
-            ),
-        );
-    }
-    let hint = if cfg!(target_os = "windows") {
-        "Close other ANT+ apps (Garmin Express/Zwift), or switch the ANT USB Stick 2 driver to WinUSB using Zadig (see ? Help in Device setup)"
-    } else {
-        "On Linux, ensure a udev rule grants user read/write access to 0fcf:1008 and close other ANT+ apps"
-    };
-    (
-        3,
-        format!(
-            "ANT+ USB dongle detected [{}] but could not be opened: {open_err}. {hint}",
-            found_sticks.join(", ")
-        ),
-    )
-}
+const SEARCH_DEVICE_TYPES: [DeviceType; 5] = [
+    DeviceType::HeartRate,
+    DeviceType::BikePower,
+    DeviceType::FitnessEquipment,
+    DeviceType::BikeSpeedCadence,
+    DeviceType::BikeCadence,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
@@ -179,8 +66,13 @@ fn emit(value: Value) {
 }
 
 fn parse_key(value: &str) -> Result<[u8; 8], String> {
-    let compact: String = value.chars().filter(|c| !c.is_ascii_whitespace() && *c != ':' && *c != '-').collect();
-    if compact.len() != 16 { return Err("ANT+ network key must contain exactly 16 hexadecimal characters".into()); }
+    let compact: String = value
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace() && *c != ':' && *c != '-')
+        .collect();
+    if compact.len() != 16 {
+        return Err("ANT+ network key must contain exactly 16 hexadecimal characters".into());
+    }
     let mut key = [0u8; 8];
     for (i, byte) in key.iter_mut().enumerate() {
         *byte = u8::from_str_radix(&compact[i * 2..i * 2 + 2], 16)
@@ -190,7 +82,11 @@ fn parse_key(value: &str) -> Result<[u8; 8], String> {
 }
 
 fn id_json(id: DeviceId) -> Value {
-    json!({"deviceNumber": id.device_number, "deviceType": id.device_type, "transmissionType": id.transmission_type})
+    json!({
+        "deviceNumber": id.device_number,
+        "deviceType": id.device_type,
+        "transmissionType": id.transmission_type
+    })
 }
 
 fn telemetry_json(data: DeviceData) -> Value {
@@ -213,115 +109,696 @@ fn telemetry_json(data: DeviceData) -> Value {
     }
 }
 
+#[derive(Default, Clone)]
+struct CrankCadenceTracker {
+    last_sample: Option<(u16, u16)>,
+    last_change_at: Option<Instant>,
+    last_rpm: u16,
+}
+
+impl CrankCadenceTracker {
+    fn update(&mut self, event_time: u16, revolutions: u16) -> Option<u16> {
+        let Some((prev_time, prev_rev)) = self.last_sample else {
+            self.last_sample = Some((event_time, revolutions));
+            self.last_change_at = Some(Instant::now());
+            return None;
+        };
+        if revolutions != prev_rev {
+            let d_rev = revolutions.wrapping_sub(prev_rev);
+            let d_ticks = event_time.wrapping_sub(prev_time);
+            self.last_sample = Some((event_time, revolutions));
+            self.last_change_at = Some(Instant::now());
+            if d_ticks > 0 && d_rev < 32 {
+                let rpm = ((f64::from(d_rev) * 60.0 * 1024.0) / f64::from(d_ticks)).round();
+                if (0.0..=250.0).contains(&rpm) {
+                    self.last_rpm = rpm as u16;
+                    return Some(self.last_rpm);
+                }
+            }
+            return None;
+        }
+        if let Some(changed) = self.last_change_at {
+            if changed.elapsed() >= Duration::from_secs(3) && self.last_rpm != 0 {
+                self.last_rpm = 0;
+                return Some(0);
+            }
+        }
+        None
+    }
+}
+
+fn parse_cadence_telemetry(
+    device_type: u8,
+    payload: &[u8],
+    tracker: &mut CrankCadenceTracker,
+) -> Option<Value> {
+    if payload.len() < 8 {
+        return None;
+    }
+    let (event_time, revolutions) = match device_type {
+        121 => (
+            u16::from_le_bytes([payload[0], payload[1]]),
+            u16::from_le_bytes([payload[2], payload[3]]),
+        ),
+        122 => (
+            u16::from_le_bytes([payload[4], payload[5]]),
+            u16::from_le_bytes([payload[6], payload[7]]),
+        ),
+        _ => return None,
+    };
+    let rpm = tracker.update(event_time, revolutions)?;
+    Some(json!({
+        "power": null,
+        "cadence": rpm,
+        "heartRate": null
+    }))
+}
+
+fn parse_extended_device_id(data: &[u8]) -> Option<DeviceId> {
+    if data.len() < 13 {
+        return None;
+    }
+    let byte9 = data[9];
+    // EnableExtendedMessages (0x66) emits 13-byte legacy format ([9..13] = dev_lo, dev_hi, dev_type, trans_type).
+    // LibConfig (0x6E) flag format is >=14 bytes with bit 7 (0x80) set and reserved bits 0..4 (0x1F) clear.
+    let (device_number, device_type, transmission_type) =
+        if data.len() >= 14 && (byte9 & 0x80) != 0 && (byte9 & 0x1F) == 0 {
+            (
+                u16::from_le_bytes([data[10], data[11]]),
+                data[12],
+                data[13],
+            )
+        } else {
+            (
+                u16::from_le_bytes([data[9], data[10]]),
+                data[11],
+                data[12],
+            )
+        };
+    if device_number == 0 || device_type == 0 {
+        return None;
+    }
+    Some(DeviceId {
+        device_number,
+        device_type,
+        transmission_type,
+    })
+}
+
+#[derive(Clone)]
+struct DiscoveredInfo {
+    id: DeviceId,
+    device_type: DeviceType,
+    product_info: ProductInfo,
+    requested_info: bool,
+}
+
+impl DiscoveredInfo {
+    fn display_name(&self) -> String {
+        let type_name = self.device_type.name();
+        let product_name = self.product_info.display_name();
+        if product_name == "Unknown" {
+            format!("{type_name} [{}]", self.id)
+        } else {
+            format!("{product_name} ({type_name})")
+        }
+    }
+
+    fn update_common_page(&mut self, page: u8, payload: &[u8]) -> bool {
+        if payload.len() < 8 {
+            return false;
+        }
+        match page {
+            common_page::MANUFACTURER_ID => {
+                let mfr = Manufacturer(u16::from_le_bytes([payload[4], payload[5]]));
+                let model = u16::from_le_bytes([payload[6], payload[7]]);
+                let changed = self.product_info.manufacturer != Some(mfr)
+                    || self.product_info.model_number != Some(model);
+                self.product_info.hardware_revision = Some(payload[3]);
+                self.product_info.manufacturer = Some(mfr);
+                self.product_info.model_number = Some(model);
+                changed
+            }
+            common_page::PRODUCT_INFO => {
+                let serial = u32::from_le_bytes([payload[4], payload[5], payload[6], payload[7]]);
+                let changed = self.product_info.serial_number != Some(serial);
+                self.product_info.serial_number = Some(serial);
+                changed
+            }
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct PairedSlot {
+    id: DeviceId,
+    connected_at: Instant,
+    last_data_at: Option<Instant>,
+    cadence_tracker: CrankCadenceTracker,
+}
+
+#[derive(Clone)]
+enum ChannelSlot {
+    Free,
+    Search(DeviceType),
+    Paired(PairedSlot),
+}
+
+struct AntEngine {
+    device: AntDeviceIo,
+    slots: Vec<ChannelSlot>,
+    backlog: VecDeque<AntMessage>,
+    found: HashMap<DeviceId, DiscoveredInfo>,
+    supports_ext_assign: bool,
+}
+
+impl AntEngine {
+    async fn wait_response_for(
+        &mut self,
+        expected_channel: Option<u8>,
+        timeout: Duration,
+    ) -> Result<(), String> {
+        let deadline = tokio::time::Instant::now() + timeout;
+        while tokio::time::Instant::now() < deadline {
+            match self.device.recv_timeout(Duration::from_millis(60)).await {
+                Ok(msg) if msg.msg_id == MessageId::ChannelResponse && msg.data.len() >= 3 => {
+                    let ch = msg.data[0];
+                    let code = msg.data[2];
+                    if expected_channel.is_none_or(|want| want == ch) {
+                        if code == ResponseCode::NoError as u8 {
+                            return Ok(());
+                        }
+                        if code == ResponseCode::TxComplete as u8
+                            || code == ResponseCode::RxFail as u8
+                        {
+                            self.backlog.push_back(msg);
+                            continue;
+                        }
+                        return Err(format!("ANT channel {ch} response error 0x{code:02X}"));
+                    }
+                    self.backlog.push_back(msg);
+                }
+                Ok(msg) => self.backlog.push_back(msg),
+                Err(AntError::Timeout) => {}
+                Err(e) => return Err(format!("ANT I/O error: {e}")),
+            }
+        }
+        Err("Timed out waiting for ANT channel response".to_string())
+    }
+
+    async fn close_and_unassign_channel(&mut self, ch: u8) -> Result<(), String> {
+        self.device.send(AntMessage::close_channel(ch)).await?;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(800);
+        while tokio::time::Instant::now() < deadline {
+            match self.device.recv_timeout(Duration::from_millis(50)).await {
+                Ok(msg) if msg.msg_id == MessageId::ChannelResponse && msg.data.len() >= 3 => {
+                    let msg_ch = msg.data[0];
+                    let code = msg.data[2];
+                    if msg_ch == ch
+                        && (code == ResponseCode::ChannelClosed as u8
+                            || code == ResponseCode::ChannelInWrongState as u8)
+                    {
+                        break;
+                    }
+                    self.backlog.push_back(msg);
+                }
+                Ok(msg) => self.backlog.push_back(msg),
+                Err(AntError::Timeout) => {}
+                Err(e) => return Err(format!("ANT close channel error: {e}")),
+            }
+        }
+        self.device.send(AntMessage::unassign_channel(ch)).await?;
+        let _ = self.wait_response_for(Some(ch), Duration::from_millis(600)).await;
+        if let Some(slot) = self.slots.get_mut(ch as usize) {
+            *slot = ChannelSlot::Free;
+        }
+        Ok(())
+    }
+
+    async fn open_channel_common(
+        &mut self,
+        ch: u8,
+        device_number: u16,
+        device_type: u8,
+        transmission_type: u8,
+        period: u16,
+        search_timeout: u8,
+        low_priority_search_timeout: u8,
+        background_scan: bool,
+    ) -> Result<(), String> {
+        let assign_msg = if background_scan {
+            AntMessage::new(
+                MessageId::AssignChannel,
+                vec![ch, ChannelType::Slave as u8, 0, 0x01],
+            )
+        } else {
+            AntMessage::assign_channel(ch, ChannelType::Slave as u8, 0)
+        };
+        self.device.send(assign_msg).await?;
+        self.wait_response_for(Some(ch), Duration::from_secs(1))
+            .await?;
+
+        self.device
+            .send(AntMessage::set_channel_id(
+                ch,
+                device_number,
+                device_type,
+                transmission_type,
+            ))
+            .await?;
+        self.wait_response_for(Some(ch), Duration::from_secs(1))
+            .await?;
+
+        self.device
+            .send(AntMessage::set_channel_period(ch, period))
+            .await?;
+        self.wait_response_for(Some(ch), Duration::from_secs(1))
+            .await?;
+
+        self.device
+            .send(AntMessage::set_rf_frequency(ch, ANT_PLUS_RF_FREQUENCY))
+            .await?;
+        self.wait_response_for(Some(ch), Duration::from_secs(1))
+            .await?;
+
+        self.device
+            .send(AntMessage::set_search_timeout(ch, search_timeout))
+            .await?;
+        self.wait_response_for(Some(ch), Duration::from_secs(1))
+            .await?;
+
+        self.device
+            .send(AntMessage::new(
+                MessageId::SetLowPrioritySearchTimeout,
+                vec![ch, low_priority_search_timeout],
+            ))
+            .await?;
+        self.wait_response_for(Some(ch), Duration::from_secs(1))
+            .await?;
+
+        self.device.send(AntMessage::open_channel(ch)).await?;
+        self.wait_response_for(Some(ch), Duration::from_secs(1))
+            .await?;
+        Ok(())
+    }
+
+    async fn ensure_search_channels(&mut self) -> Result<(), String> {
+        for dt in SEARCH_DEVICE_TYPES {
+            let already_searching = self
+                .slots
+                .iter()
+                .any(|s| matches!(s, ChannelSlot::Search(existing) if *existing == dt));
+            if already_searching {
+                continue;
+            }
+            let Some(free_ch) = self
+                .slots
+                .iter()
+                .position(|s| matches!(s, ChannelSlot::Free))
+            else {
+                break;
+            };
+            let ch = free_ch as u8;
+            // Background scanning (ext_assign=0x01) + low-priority 0xFF keeps wildcard discovery
+            // running indefinitely across multiple sensors without locking onto one device or
+            // starving paired channels.
+            self.open_channel_common(
+                ch,
+                0,
+                dt.as_u8(),
+                0,
+                dt.period(),
+                0,
+                0xFF,
+                self.supports_ext_assign,
+            )
+            .await?;
+            self.slots[free_ch] = ChannelSlot::Search(dt);
+        }
+        Ok(())
+    }
+
+    async fn pair_device(&mut self, wanted: DeviceId) -> Result<(), String> {
+        if wanted.device_number == 0 || wanted.device_type == 0 {
+            return Err("Invalid ANT+ device ID".to_string());
+        }
+        if self
+            .slots
+            .iter()
+            .any(|s| matches!(s, ChannelSlot::Paired(p) if p.id == wanted))
+        {
+            emit(json!({
+                "type": "status",
+                "text": "Pairing ANT+ sensor…",
+                "id": id_json(wanted)
+            }));
+            return Ok(());
+        }
+
+        let target_dt = DeviceType::from_u8(wanted.device_type);
+        // When background scanning (ext_assign=0x01) is unavailable, a wildcard search channel
+        // locks onto the first seen device and would block a separate paired channel for the same
+        // sensor; close the search channel for this device type first in that fallback mode.
+        if !self.supports_ext_assign {
+            if let Some(same_search) = self
+                .slots
+                .iter()
+                .position(|s| matches!(s, ChannelSlot::Search(dt) if *dt == target_dt))
+            {
+                self.close_and_unassign_channel(same_search as u8).await?;
+            }
+        }
+
+        let ch_idx = if let Some(free_idx) = self
+            .slots
+            .iter()
+            .position(|s| matches!(s, ChannelSlot::Free))
+        {
+            free_idx
+        } else if let Some(same_search) = self
+            .slots
+            .iter()
+            .position(|s| matches!(s, ChannelSlot::Search(dt) if *dt == target_dt))
+        {
+            self.close_and_unassign_channel(same_search as u8).await?;
+            same_search
+        } else if let Some(any_search) = self
+            .slots
+            .iter()
+            .position(|s| matches!(s, ChannelSlot::Search(_)))
+        {
+            self.close_and_unassign_channel(any_search as u8).await?;
+            any_search
+        } else {
+            return Err("All ANT+ hardware channels are occupied".to_string());
+        };
+
+        let ch = ch_idx as u8;
+        if let Err(err) = self
+            .open_channel_common(
+                ch,
+                wanted.device_number,
+                wanted.device_type,
+                wanted.transmission_type,
+                target_dt.period(),
+                30,
+                0,
+                false,
+            )
+            .await
+        {
+            let _ = self.close_and_unassign_channel(ch).await;
+            let _ = self.ensure_search_channels().await;
+            return Err(err);
+        }
+
+        self.slots[ch_idx] = ChannelSlot::Paired(PairedSlot {
+            id: wanted,
+            connected_at: Instant::now(),
+            last_data_at: None,
+            cadence_tracker: CrankCadenceTracker::default(),
+        });
+        log_line(
+            LogLevel::Info,
+            "INFO",
+            &format!("Paired ANT+ device {wanted} on channel {ch}"),
+        );
+        emit(json!({
+            "type": "status",
+            "text": "Pairing ANT+ sensor…",
+            "id": id_json(wanted)
+        }));
+        Ok(())
+    }
+
+    async fn disconnect_device(&mut self, wanted: Option<DeviceId>, reason: &str) {
+        let matching_channels: Vec<(usize, DeviceId)> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, slot)| match slot {
+                ChannelSlot::Paired(p) if wanted.is_none_or(|w| w == p.id) => Some((idx, p.id)),
+                _ => None,
+            })
+            .collect();
+
+        for (idx, id) in matching_channels {
+            let _ = self.close_and_unassign_channel(idx as u8).await;
+            emit(json!({
+                "type": "disconnected",
+                "id": id_json(id),
+                "reason": reason
+            }));
+        }
+        let _ = self.ensure_search_channels().await;
+    }
+
+    async fn request_product_info(&mut self, channel: u8, page: u8) {
+        let mut msg_data = Vec::with_capacity(9);
+        msg_data.push(channel);
+        msg_data.extend_from_slice(&[
+            common_page::REQUEST_DATA_PAGE,
+            0xFF,
+            0xFF,
+            0xFF,
+            0xFF,
+            0x01,
+            page,
+            0x01,
+        ]);
+        let _ = self
+            .device
+            .send(AntMessage::new(MessageId::AcknowledgedData, msg_data))
+            .await;
+    }
+
+    async fn handle_ant_message(&mut self, msg: AntMessage) {
+        match msg.msg_id {
+            MessageId::BroadcastData | MessageId::AcknowledgedData => {
+                if msg.data.len() < 9 {
+                    return;
+                }
+                let ch = msg.data[0] as usize;
+                let payload = &msg.data[1..9];
+                let Some(slot) = self.slots.get_mut(ch) else {
+                    return;
+                };
+                match slot {
+                    ChannelSlot::Search(_) => {
+                        let Some(id) = parse_extended_device_id(&msg.data) else {
+                            return;
+                        };
+                        let dt = DeviceType::from_u8(id.device_type);
+                        let page = payload[0];
+                        let (should_emit, should_request_info, display_name, profile) = {
+                            let entry = self.found.entry(id).or_insert_with(|| DiscoveredInfo {
+                                id,
+                                device_type: dt,
+                                product_info: ProductInfo::default(),
+                                requested_info: false,
+                            });
+                            let is_new = !entry.requested_info;
+                            let info_changed = entry.update_common_page(page, payload);
+                            let req = if !entry.requested_info {
+                                entry.requested_info = true;
+                                true
+                            } else {
+                                false
+                            };
+                            (is_new || info_changed, req, entry.display_name(), entry.device_type.name())
+                        };
+                        if should_request_info && !self.supports_ext_assign {
+                            self.request_product_info(ch as u8, common_page::MANUFACTURER_ID)
+                                .await;
+                            self.request_product_info(ch as u8, common_page::PRODUCT_INFO)
+                                .await;
+                        }
+                        if should_emit {
+                            log_line(
+                                LogLevel::Info,
+                                "INFO",
+                                &format!("Discovered ANT+ {display_name} ({profile})"),
+                            );
+                            emit(json!({
+                                "type": "device",
+                                "id": id_json(id),
+                                "name": display_name,
+                                "profile": profile
+                            }));
+                        }
+                    }
+                    ChannelSlot::Paired(paired) => {
+                        let telemetry = if let Some(parsed) =
+                            ant_data::parse_device_data(paired.id.device_type, payload)
+                        {
+                            Some(telemetry_json(parsed))
+                        } else {
+                            parse_cadence_telemetry(
+                                paired.id.device_type,
+                                payload,
+                                &mut paired.cadence_tracker,
+                            )
+                        };
+                        if paired.last_data_at.is_none() {
+                            log_line(
+                                LogLevel::Info,
+                                "INFO",
+                                &format!("First ANT+ telemetry received from {}", paired.id),
+                            );
+                        }
+                        paired.last_data_at = Some(Instant::now());
+                        if let Some(data_val) = telemetry {
+                            emit(json!({
+                                "type": "telemetry",
+                                "id": id_json(paired.id),
+                                "data": data_val
+                            }));
+                        }
+                    }
+                    ChannelSlot::Free => {}
+                }
+            }
+            MessageId::ChannelResponse if msg.data.len() >= 3 => {
+                let ch = msg.data[0] as usize;
+                let code = msg.data[2];
+                if code == ResponseCode::RxSearchTimeout as u8 {
+                    match self.slots.get(ch).cloned() {
+                        Some(ChannelSlot::Paired(paired)) => {
+                            log_line(
+                                LogLevel::Warn,
+                                "WARN",
+                                &format!("ANT+ search timeout disconnect for {}", paired.id),
+                            );
+                            let _ = self.close_and_unassign_channel(ch as u8).await;
+                            emit(json!({
+                                "type": "disconnected",
+                                "id": id_json(paired.id),
+                                "reason": "ANT+ search timeout"
+                            }));
+                            let _ = self.ensure_search_channels().await;
+                        }
+                        Some(ChannelSlot::Search(dt)) => {
+                            log_line(
+                                LogLevel::Debug,
+                                "DEBUG",
+                                &format!("Reopening ANT+ search channel {ch} ({dt:?}) after timeout"),
+                            );
+                            let _ = self.close_and_unassign_channel(ch as u8).await;
+                            let _ = self.ensure_search_channels().await;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    async fn check_timeouts(&mut self) {
+        let mut timed_out: Vec<(DeviceId, &'static str)> = Vec::new();
+        for slot in &self.slots {
+            if let ChannelSlot::Paired(p) = slot {
+                match p.last_data_at {
+                    Some(last) if last.elapsed() >= DATA_STALE_TIMEOUT => {
+                        timed_out.push((p.id, "ANT+ telemetry lost (no packets for 8s)"));
+                    }
+                    None if p.connected_at.elapsed() >= INITIAL_TELEMETRY_TIMEOUT => {
+                        timed_out.push((p.id, "ANT+ sensor did not send telemetry within 15s"));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for (id, reason) in timed_out {
+            log_line(LogLevel::Warn, "WARN", &format!("{reason} for {id}"));
+            self.disconnect_device(Some(id), reason).await;
+        }
+    }
+
+    async fn shutdown(&mut self) {
+        let active_channels: Vec<u8> = self
+            .slots
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, s)| match s {
+                ChannelSlot::Free => None,
+                _ => Some(idx as u8),
+            })
+            .collect();
+        for ch in active_channels {
+            let _ = self.close_and_unassign_channel(ch).await;
+        }
+        let _ = self
+            .device
+            .send(AntMessage::enable_extended_messages(false))
+            .await;
+    }
+}
+
 fn input_thread(tx: mpsc::UnboundedSender<Value>) {
     thread::spawn(move || {
         for line in io::stdin().lock().lines() {
             match line {
-                Ok(line) => if let Ok(value) = serde_json::from_str::<Value>(&line) {
-                    if tx.send(value).is_err() { break; }
-                },
+                Ok(line) => {
+                    if let Ok(value) = serde_json::from_str::<Value>(&line) {
+                        if tx.send(value).is_err() {
+                            break;
+                        }
+                    }
+                }
                 Err(_) => break,
             }
         }
     });
 }
 
-async fn run_session(
-    mut session: Session,
-    wanted: DeviceId,
-    commands_rx: &mut mpsc::UnboundedReceiver<Value>,
-) -> Result<(AntDevice, bool), String> {
-    emit(json!({"type":"status","text":"ANT+ sensor connected"}));
-    log_line(LogLevel::Info, "INFO", &format!("ANT+ session active for {wanted}"));
-
-    let connected_at = Instant::now();
-    let mut last_data_at: Option<Instant> = None;
-
-    loop {
-        match commands_rx.try_recv() {
-            Ok(command) => match command["command"].as_str().unwrap_or("") {
-                "stop" => {
-                    log_line(LogLevel::Info, "INFO", "Received stop during ANT+ session");
-                    let device = session.disconnect().await.map_err(|e| format!("ANT+ disconnect: {e}"))?;
-                    return Ok((device, false));
-                }
-                "disconnect" => {
-                    log_line(LogLevel::Info, "INFO", "Received disconnect during ANT+ session");
-                    let device = session.disconnect().await.map_err(|e| format!("ANT+ disconnect: {e}"))?;
-                    emit(json!({"type":"disconnected","id":id_json(wanted),"reason":"Disconnected by user"}));
-                    return Ok((device, true));
-                }
-                _ => {}
-            },
-            Err(mpsc::error::TryRecvError::Disconnected) => {
-                log_line(LogLevel::Info, "INFO", "Stdin closed; tearing down ANT+ session");
-                let device = session.disconnect().await.map_err(|e| format!("ANT+ disconnect: {e}"))?;
-                return Ok((device, false));
-            }
-            Err(mpsc::error::TryRecvError::Empty) => {}
-        }
-
-        if let Some(event) = session.poll().await {
-            match event {
-                SessionEvent::DataReceived { data, .. } => {
-                    if last_data_at.is_none() {
-                        log_line(LogLevel::Info, "INFO", &format!("First ANT+ telemetry received from {wanted}"));
-                    }
-                    last_data_at = Some(Instant::now());
-                    emit(json!({"type":"telemetry","data":telemetry_json(data)}));
-                }
-                SessionEvent::DeviceDisconnected { device_id } => {
-                    log_line(LogLevel::Warn, "WARN", &format!("ANT+ search timeout disconnect for {device_id}"));
-                    let device = session.disconnect().await.map_err(|e| format!("ANT+ disconnect: {e}"))?;
-                    emit(json!({"type":"disconnected","id":id_json(device_id),"reason":"ANT+ search timeout"}));
-                    return Ok((device, true));
-                }
-            }
-        }
-
-        let timed_out_reason = match last_data_at {
-            Some(last) if last.elapsed() >= DATA_STALE_TIMEOUT => {
-                Some("ANT+ telemetry lost (no packets for 8s)")
-            }
-            None if connected_at.elapsed() >= INITIAL_TELEMETRY_TIMEOUT => {
-                Some("ANT+ sensor did not send telemetry within 15s")
-            }
-            _ => None,
-        };
-        if let Some(reason) = timed_out_reason {
-            log_line(LogLevel::Warn, "WARN", &format!("{reason} for {wanted}"));
-            let device = session.disconnect().await.map_err(|e| format!("ANT+ disconnect: {e}"))?;
-            emit(json!({"type":"disconnected","id":id_json(wanted),"reason":reason}));
-            return Ok((device, true));
-        }
-
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-}
-
-async fn run(key: [u8; 8]) -> Result<(), String> {
+async fn run(key: [u8; 8], preferred_adapter: Option<String>) -> Result<(), String> {
     let (commands_tx, mut commands_rx) = mpsc::unbounded_channel();
     input_thread(commands_tx);
 
-    let mut device = AntDevice::open().map_err(|e| describe_ant_usb_error(&e.to_string()).1)?;
-    device.reset().await.map_err(|e| format!("ANT USB reset: {e}"))?;
-    let mut found: HashMap<DeviceId, DiscoveredDevice> = HashMap::new();
+    let mut device = AntDeviceIo::open(preferred_adapter.as_deref())
+        .map_err(|e| describe_ant_usb_error(&e).1)?;
+    let adapter_label = device.adapter_label().to_string();
+    device.reset().await?;
+    let (max_channels, supports_ext_assign) = device.query_capabilities().await;
+    let max_channels = max_channels as usize;
+
+    let mut engine = AntEngine {
+        device,
+        slots: vec![ChannelSlot::Free; max_channels],
+        backlog: VecDeque::new(),
+        found: HashMap::new(),
+        supports_ext_assign,
+    };
+
+    engine
+        .device
+        .send(AntMessage::enable_extended_messages(true))
+        .await?;
+    engine.wait_response_for(None, Duration::from_secs(1)).await?;
+
+    engine
+        .device
+        .send(AntMessage::set_network_key(0, key))
+        .await?;
+    engine.wait_response_for(None, Duration::from_secs(1)).await?;
+
+    engine.ensure_search_channels().await?;
+    emit(json!({"type": "adapter", "target": adapter_label}));
+    emit(json!({"type": "status", "text": "ANT+ scan running"}));
+    log_line(
+        LogLevel::Info,
+        "INFO",
+        &format!("ANT+ multi-channel engine started on {adapter_label} ({max_channels} channels)"),
+    );
 
     loop {
-        let config = DiscoveryConfig {
-            device_types: vec![DeviceType::HeartRate, DeviceType::BikePower, DeviceType::FitnessEquipment],
-            ..DiscoveryConfig::new(key)
-        };
-        let mut discovery = Discovery::new(device, config);
-        discovery.start().await.map_err(|e| format!("ANT+ scan start: {e}"))?;
-        emit(json!({"type":"status","text":"ANT+ scan running"}));
-        log_line(LogLevel::Info, "INFO", "ANT+ discovery started");
-
-        let next_device = loop {
+        loop {
             match commands_rx.try_recv() {
                 Ok(command) => match command["command"].as_str().unwrap_or("") {
                     "stop" => {
-                        let _ = discovery.stop().await;
+                        engine.shutdown().await;
                         return Ok(());
                     }
                     "connect" => {
@@ -330,65 +807,50 @@ async fn run(key: [u8; 8]) -> Result<(), String> {
                             device_type: command["deviceType"].as_u64().unwrap_or(0) as u8,
                             transmission_type: command["transmissionType"].as_u64().unwrap_or(0) as u8,
                         };
-                        if let Some(selected) = found.get(&wanted).cloned() {
-                            log_line(LogLevel::Info, "INFO", &format!("Pairing ANT+ device {wanted}"));
-                            match Session::from_discovery(discovery, vec![selected]).await {
-                                Ok(session) => {
-                                    let (returned_device, keep_running) = run_session(session, wanted, &mut commands_rx).await?;
-                                    if !keep_running {
-                                        return Ok(());
-                                    }
-                                    break returned_device;
-                                }
-                                Err(e) => {
-                                    let msg = format!("ANT+ pairing: {e}");
-                                    log_line(LogLevel::Warn, "WARN", &msg);
-                                    emit(json!({"type":"error","text":msg}));
-                                    let mut reopened = AntDevice::open().map_err(|err| format!("USB dongle: {err}"))?;
-                                    reopened.reset().await.map_err(|err| format!("ANT USB reset: {err}"))?;
-                                    break reopened;
-                                }
-                            }
-                        } else {
-                            let msg = "Selected ANT+ device is no longer available";
-                            log_line(LogLevel::Warn, "WARN", msg);
-                            emit(json!({"type":"error","text":msg}));
+                        log_line(LogLevel::Info, "INFO", &format!("Pairing ANT+ device {wanted}"));
+                        if let Err(err) = engine.pair_device(wanted).await {
+                            let msg = format!("ANT+ pairing: {err}");
+                            log_line(LogLevel::Warn, "WARN", &msg);
+                            emit(json!({"type": "error", "text": msg, "id": id_json(wanted)}));
                         }
+                    }
+                    "disconnect" => {
+                        let wanted = command
+                            .get("deviceNumber")
+                            .and_then(|v| v.as_u64())
+                            .map(|num| DeviceId {
+                                device_number: num as u16,
+                                device_type: command["deviceType"].as_u64().unwrap_or(0) as u8,
+                                transmission_type: command["transmissionType"].as_u64().unwrap_or(0) as u8,
+                            });
+                        engine.disconnect_device(wanted, "Disconnected by user").await;
                     }
                     _ => {}
                 },
                 Err(mpsc::error::TryRecvError::Disconnected) => {
-                    let _ = discovery.stop().await;
+                    engine.shutdown().await;
                     return Ok(());
                 }
-                Err(mpsc::error::TryRecvError::Empty) => {}
+                Err(mpsc::error::TryRecvError::Empty) => break,
             }
+        }
 
-            if let Some(event) = discovery.poll().await {
-                if let DiscoveryEvent::DeviceFound(dev) | DiscoveryEvent::DeviceUpdated(dev) = event {
-                    let id = dev.id;
-                    let is_new = !found.contains_key(&id);
-                    found.insert(id, dev.clone());
-                    if is_new {
-                        log_line(
-                            LogLevel::Info,
-                            "INFO",
-                            &format!("Discovered ANT+ {} ({})", dev.display_name(), dev.device_type.name()),
-                        );
-                    }
-                    emit(json!({
-                        "type":"device",
-                        "id":id_json(id),
-                        "name":dev.display_name(),
-                        "profile":dev.device_type.name()
-                    }));
-                }
+        while let Some(msg) = engine.backlog.pop_front() {
+            engine.handle_ant_message(msg).await;
+        }
+
+        match engine.device.recv_timeout(Duration::from_millis(20)).await {
+            Ok(msg) => engine.handle_ant_message(msg).await,
+            Err(AntError::Timeout) => {}
+            Err(AntError::Disconnected) => {
+                return Err("USB dongle disconnected".to_string());
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        };
+            Err(e) => {
+                log_line(LogLevel::Warn, "WARN", &format!("ANT+ message read error: {e}"));
+            }
+        }
 
-        device = next_device;
-        device.reset().await.map_err(|e| format!("ANT USB reset: {e}"))?;
+        engine.check_timeouts().await;
     }
 }
 
@@ -396,17 +858,30 @@ async fn run(key: [u8; 8]) -> Result<(), String> {
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut cli_level: Option<String> = None;
+    let mut cli_adapter: Option<String> = None;
     for i in 0..args.len() {
-        if let Some(val) = args[i].strip_prefix("--log-level=").or_else(|| args[i].strip_prefix("--loglevel=")) {
+        if let Some(val) = args[i]
+            .strip_prefix("--log-level=")
+            .or_else(|| args[i].strip_prefix("--loglevel="))
+        {
             cli_level = Some(val.to_string());
         } else if (args[i] == "--log-level" || args[i] == "--loglevel") && i + 1 < args.len() {
             cli_level = Some(args[i + 1].clone());
+        } else if let Some(val) = args[i].strip_prefix("--adapter=") {
+            cli_adapter = Some(val.to_string());
+        } else if args[i] == "--adapter" && i + 1 < args.len() {
+            cli_adapter = Some(args[i + 1].clone());
         }
     }
     let resolved_level = cli_level
         .or_else(|| std::env::var("KINETIQO_LOG_LEVEL").ok())
         .unwrap_or_else(|| "DEBUG".to_string());
     MIN_LOG_LEVEL.store(parse_log_level(&resolved_level) as u8, Ordering::Relaxed);
+    let preferred_adapter = cli_adapter.or_else(|| {
+        std::env::var("KINETIQO_ANTPLUS_ADAPTER")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+    });
 
     if args.iter().any(|a| a == "--self-test") {
         for valid in ["0000000000000000", "A1B2C3D4E5F60718"] {
@@ -419,31 +894,43 @@ async fn main() {
         return;
     }
     if args.iter().any(|a| a == "--list-adapters") {
-        let adapters = list_ant_adapters();
+        let adapters: Vec<Value> = list_ant_adapters().into_iter().map(|a| a.to_json()).collect();
         println!("{}", json!({"adapters": adapters}));
         return;
     }
     if args.iter().any(|a| a == "--check-usb") {
-        match AntDevice::open() {
-            Ok(_) => {
-                println!("ANT+ USB dongle available");
+        match AntDeviceIo::open(preferred_adapter.as_deref()) {
+            Ok(dev) => {
+                println!("ANT+ USB dongle available ({})", dev.adapter_label());
                 return;
             }
             Err(error) => {
-                let (code, detail) = describe_ant_usb_error(&error.to_string());
+                let (code, detail) = describe_ant_usb_error(&error);
                 eprintln!("{detail}");
                 std::process::exit(code);
             }
         }
     }
     let key_arg = std::env::var("KINETIQO_ANTPLUS_NETWORK_KEY").unwrap_or_default();
-    let key = match parse_key(&key_arg) {
-        Ok(key) => key,
-        Err(error) => { emit(json!({"type":"error","text":error})); std::process::exit(2); }
+    let key = if key_arg.trim().is_empty() {
+        log_line(
+            LogLevel::Info,
+            "INFO",
+            "Using built-in ANT+ network key (override with KINETIQO_ANTPLUS_NETWORK_KEY if needed)",
+        );
+        DEFAULT_ANTPLUS_NETWORK_KEY
+    } else {
+        match parse_key(&key_arg) {
+            Ok(key) => key,
+            Err(error) => {
+                emit(json!({"type": "error", "text": error}));
+                std::process::exit(2);
+            }
+        }
     };
-    if let Err(error) = run(key).await {
+    if let Err(error) = run(key, preferred_adapter).await {
         log_line(LogLevel::Error, "ERROR", &error);
-        emit(json!({"type":"error","text":error}));
+        emit(json!({"type": "error", "text": error}));
         std::process::exit(1);
     }
 }
@@ -451,20 +938,35 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test] fn parses_hex_key() {
-        assert_eq!(parse_key("A1B2C3D4E5F60718").unwrap(), [0xA1,0xB2,0xC3,0xD4,0xE5,0xF6,0x07,0x18]);
+    #[test]
+    fn parses_hex_key() {
+        assert_eq!(
+            parse_key("A1B2C3D4E5F60718").unwrap(),
+            [0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x07, 0x18]
+        );
     }
-    #[test] fn accepts_separators() { assert!(parse_key("A1:B2:C3:D4:E5:F6:07:18").is_ok()); }
-    #[test] fn rejects_wrong_length() { assert!(parse_key("A1B2").is_err()); }
-    #[test] fn rejects_non_hex() { assert!(parse_key("A1B2C3D4E5F6071Z").is_err()); }
-    #[test] fn parses_log_levels() {
+    #[test]
+    fn accepts_separators() {
+        assert!(parse_key("A1:B2:C3:D4:E5:F6:07:18").is_ok());
+    }
+    #[test]
+    fn rejects_wrong_length() {
+        assert!(parse_key("A1B2").is_err());
+    }
+    #[test]
+    fn rejects_non_hex() {
+        assert!(parse_key("A1B2C3D4E5F6071Z").is_err());
+    }
+    #[test]
+    fn parses_log_levels() {
         assert!(parse_log_level("debug") == LogLevel::Debug);
         assert!(parse_log_level("INFO") == LogLevel::Info);
         assert!(parse_log_level("warning") == LogLevel::Warn);
         assert!(parse_log_level("error") == LogLevel::Error);
         assert!(parse_log_level("off") == LogLevel::Off);
     }
-    #[test] fn maps_power_meter_telemetry() {
+    #[test]
+    fn maps_power_meter_telemetry() {
         let data = DeviceData::Power(antplus::PowerData {
             instantaneous_power: 245,
             cadence: Some(91),
@@ -475,7 +977,8 @@ mod tests {
         assert_eq!(value["cadence"], 91);
         assert!(value["heartRate"].is_null());
     }
-    #[test] fn maps_heart_rate_telemetry() {
+    #[test]
+    fn maps_heart_rate_telemetry() {
         let data = DeviceData::HeartRate(antplus::HeartRateData {
             heart_rate: 142,
             ..Default::default()
@@ -484,7 +987,8 @@ mod tests {
         assert_eq!(value["heartRate"], 142);
         assert!(value["power"].is_null());
     }
-    #[test] fn maps_fe_trainer_telemetry() {
+    #[test]
+    fn maps_fe_trainer_telemetry() {
         let data = DeviceData::FitnessEquipment(antplus::FitnessEquipmentData {
             instantaneous_power: Some(210),
             cadence: Some(86),
@@ -495,5 +999,37 @@ mod tests {
         assert_eq!(value["power"], 210);
         assert_eq!(value["cadence"], 86);
         assert_eq!(value["heartRate"], 138);
+    }
+    #[test]
+    fn parses_extended_flag_and_legacy_ids() {
+        // Flag format: byte9 has 0x80 set
+        let flag_pkt = [0, 1, 2, 3, 4, 5, 6, 7, 8, 0x80, 0x39, 0x30, 120, 0x01];
+        let id = parse_extended_device_id(&flag_pkt).unwrap();
+        assert_eq!(id.device_number, 12345);
+        assert_eq!(id.device_type, 120);
+        assert_eq!(id.transmission_type, 1);
+
+        // Legacy format
+        let legacy_pkt = [0, 1, 2, 3, 4, 5, 6, 7, 8, 0x39, 0x30, 11, 0x05];
+        let id2 = parse_extended_device_id(&legacy_pkt).unwrap();
+        assert_eq!(id2.device_number, 12345);
+        assert_eq!(id2.device_type, 11);
+        assert_eq!(id2.transmission_type, 5);
+
+        // Legacy format where low byte of device_number has bit 7 set (e.g., 49813 = 0xC295)
+        let legacy_bit7_pkt = [0, 1, 2, 3, 4, 5, 6, 7, 8, 0x95, 0xC2, 11, 0x05];
+        let id3 = parse_extended_device_id(&legacy_bit7_pkt).unwrap();
+        assert_eq!(id3.device_number, 49813);
+        assert_eq!(id3.device_type, 11);
+        assert_eq!(id3.transmission_type, 5);
+    }
+    #[test]
+    fn computes_cadence_from_bike_cadence_pages() {
+        let mut tracker = CrankCadenceTracker::default();
+        // Initial sample: time=0, rev=10
+        assert!(parse_cadence_telemetry(122, &[0, 0, 0, 0, 0x00, 0x00, 10, 0], &mut tracker).is_none());
+        // 1 rev in 1024 ticks (1.0s) => 60 RPM
+        let val = parse_cadence_telemetry(122, &[0, 0, 0, 0, 0x00, 0x04, 11, 0], &mut tracker).unwrap();
+        assert_eq!(val["cadence"], 60);
     }
 }

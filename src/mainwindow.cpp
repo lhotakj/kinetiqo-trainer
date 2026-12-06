@@ -3090,14 +3090,27 @@ void MainWindow::buildUi()
     m_libraryViews->setStyleSheet(QStringLiteral("background:transparent;"));
     m_libraryViews->addWidget(m_workoutsStack);
     m_libraryViews->addWidget(m_activitiesStack);
+
+    const int sectionTitlePx = qMax(24, qRound(activeScreenH * 0.05));
+    m_librarySectionTitle = new QLabel(m_libraryContent);
+    m_librarySectionTitle->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_librarySectionTitle->setStyleSheet(
+        QString("font-size:%1px;font-weight:800;color:#9ea9ba;background:transparent;padding:0 24px;")
+            .arg(sectionTitlePx));
     setLibrarySection(0);
+
+    auto *libraryColumn = new QVBoxLayout();
+    libraryColumn->setContentsMargins(0, 0, 0, 0);
+    libraryColumn->setSpacing(qMax(10, qRound(activeScreenH * 0.014)));
+    libraryColumn->addWidget(m_librarySectionTitle);
+    libraryColumn->addWidget(m_libraryViews, 1);
 
     auto *tableWrapper = new QHBoxLayout();
     tableWrapper->setContentsMargins(qMax(24, qRound(activeScreenH * 0.032)),
                                      qMax(14, qRound(activeScreenH * 0.018)),
                                      qMax(24, qRound(activeScreenH * 0.032)),
                                      qMax(14, qRound(activeScreenH * 0.018)));
-    tableWrapper->addWidget(m_libraryViews, 1);
+    tableWrapper->addLayout(libraryColumn, 1);
     layout->addLayout(tableWrapper, 1);
 
     auto *footer = new QHBoxLayout();
@@ -4268,13 +4281,6 @@ void MainWindow::openDeviceSetup()
             return;
         }
         if (state == ProtocolState::Disabled) {
-            if (!m_sensors.antPlusNetworkKeyConfigured()) {
-                bool ok = false;
-                const QString value = QInputDialog::getText(&dialog, "ANT+ network key", "8-byte key (16 hexadecimal characters):", QLineEdit::Password, {}, &ok);
-                if (!ok || value.trimmed().isEmpty()) return;
-                m_sensors.configureAntPlusNetworkKey(value);
-                if (!m_sensors.antPlusNetworkKeyConfigured()) return;
-            }
             m_sensors.setAntPlusEnabled(true);
         } else {
             m_sensors.setAntPlusEnabled(false);
@@ -4626,7 +4632,7 @@ void MainWindow::openDeviceSetup()
         connect(rescanBtn,&QPushButton::clicked,&picker,[&]{
             lastRenderSignature.clear();
             m_sensors.startDiscovery(true);
-            if(m_sensors.antPlusNetworkKeyConfigured() && !m_sensors.isAntPlusRunning()) {
+            if(!m_sensors.isAntPlusRunning()) {
                 m_sensors.startAntPlusDiscovery(false);
             }
             rebuildRows();
@@ -4639,7 +4645,7 @@ void MainWindow::openDeviceSetup()
 
         rebuildRows();
         m_sensors.setSensorPickerOpen(true);
-        if(m_sensors.antPlusNetworkKeyConfigured() && !m_sensors.isAntPlusRunning()) {
+        if(!m_sensors.isAntPlusRunning()) {
             m_sensors.startAntPlusDiscovery(false);
         }
         picker.execFullscreen();
@@ -4650,7 +4656,7 @@ void MainWindow::openDeviceSetup()
     refreshProtocolButtons();
     refreshValues(m_engine.snapshot().telemetry);
     m_sensors.startDiscovery(false);
-    if(m_sensors.antPlusNetworkKeyConfigured() && !m_sensors.isAntPlusRunning()) m_sensors.startAntPlusDiscovery(false);
+    if(!m_sensors.isAntPlusRunning()) m_sensors.startAntPlusDiscovery(false);
     dialog.execFullscreen();
     m_sensors.stopDiscovery();
 }
@@ -4744,6 +4750,10 @@ void MainWindow::setLibrarySection(int section)
     qDebug() << "[UI] Switched library section to" << (m_librarySection == 0 ? "Workouts" : "Activities");
     if (m_libraryViews) {
         m_libraryViews->setCurrentIndex(m_librarySection);
+    }
+    if (m_librarySectionTitle) {
+        m_librarySectionTitle->setText(
+            m_librarySection == 0 ? QStringLiteral("Workouts") : QStringLiteral("Activities"));
     }
     applyNavIconHighlight(m_workoutsNavBtn, QStringLiteral(":/icons/button_workouts.png"),
                           m_libraryNavIconSize, m_librarySection == 0);

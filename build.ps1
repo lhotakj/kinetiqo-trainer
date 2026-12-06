@@ -32,6 +32,7 @@ param(
     [switch]$Clean,
     [switch]$SkipTests,
     [switch]$SkipDeploy,
+    [switch]$ForceDeploy,
     [switch]$Zip,
     [switch]$Run,
     [switch]$Bootstrap,
@@ -68,6 +69,7 @@ Options:
   -Clean               Remove build and package directories before building
   -SkipTests           Skip cargo test and antplus-bridge --self-test
   -SkipDeploy          Skip windeployqt runtime deployment
+  -ForceDeploy         Force full windeployqt runtime redeployment
   -Zip                 Create kinetiqo-trainer-windows-x64-<version>.zip
   -Run                 Launch kinetiqo-trainer.exe after building
   -Bootstrap           Install missing Rust, Qt 6.8.3 (into .cache\qt), and Pillow
@@ -150,24 +152,69 @@ function Find-VisualStudio {
 }
 
 function Import-VisualStudioEnvironment {
-    param($VsInfo)
+    param(
+        [string]$EnvCacheFile,
+        [switch]$ForceRefresh
+    )
 
+    if (-not $ForceRefresh -and -not [string]::IsNullOrWhiteSpace($EnvCacheFile) -and (Test-Path -LiteralPath $EnvCacheFile)) {
+        try {
+            $cached = Get-Content -LiteralPath $EnvCacheFile -Raw | ConvertFrom-Json
+            if ($cached -and $cached.VsDevCmdPath -and (Test-Path -LiteralPath $cached.VsDevCmdPath)) {
+                $actualTicks = (Get-Item -LiteralPath $cached.VsDevCmdPath).LastWriteTimeUtc.Ticks
+                if ($actualTicks -eq [int64]$cached.VsDevCmdTicks) {
+                    foreach ($prop in $cached.EnvVars.PSObject.Properties) {
+                        [Environment]::SetEnvironmentVariable($prop.Name, [string]$prop.Value, "Process")
+                    }
+                    if ($cached.ExtraPathEntries) {
+                        $extraJoined = ($cached.ExtraPathEntries | Where-Object { Test-Path -LiteralPath $_ }) -join ";"
+                        if (-not [string]::IsNullOrWhiteSpace($extraJoined)) {
+                            $env:PATH = "$extraJoined;$env:PATH"
+                        }
+                    }
+                    if ((Get-Command cl.exe -ErrorAction SilentlyContinue) -and (Get-Command rc.exe -ErrorAction SilentlyContinue)) {
+                        return [pscustomobject]@{
+                            installationPath = $cached.InstallationPath
+                            installationVersion = $cached.InstallationVersion
+                            displayName = $cached.DisplayName
+                        }
+                    }
+                }
+            }
+        } catch {
+            # Fall back to full VsDevCmd initialization if cache is unreadable.
+        }
+    }
+
+    $VsInfo = Find-VisualStudio
     if (-not $VsInfo) {
         if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
             throw "Visual Studio C++ x64 build tools (MSVC) were not found. Install Visual Studio 2022/2026 Build Tools with the C++ desktop workload."
         }
-        return
+        return $null
     }
 
     $vsInstallPath = $VsInfo.installationPath
+    $vsDevCmd = Join-Path $vsInstallPath "Common7\Tools\VsDevCmd.bat"
     $hasCl = $null -ne (Get-Command cl.exe -ErrorAction SilentlyContinue)
     $hasRc = $null -ne (Get-Command rc.exe -ErrorAction SilentlyContinue)
+    $capturedEnvVars = @{}
+    $capturedExtraPaths = New-Object System.Collections.Generic.List[string]
+
     if (-not ($hasCl -and $hasRc)) {
-        $vsDevCmd = Join-Path $vsInstallPath "Common7\Tools\VsDevCmd.bat"
         if (-not (Test-Path -LiteralPath $vsDevCmd)) {
             throw "VsDevCmd.bat was not found under '$vsInstallPath'."
         }
         Write-Info "Loading MSVC x64 developer environment from $($VsInfo.displayName)"
+        $beforeVars = @{}
+        foreach ($entry in [Environment]::GetEnvironmentVariables("Process").GetEnumerator()) {
+            $beforeVars[[string]$entry.Key] = [string]$entry.Value
+        }
+        $beforePathSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+        foreach ($p in ($env:PATH -split ';')) {
+            if (-not [string]::IsNullOrWhiteSpace($p)) { [void]$beforePathSet.Add($p.TrimEnd('\')) }
+        }
+
         $envOutput = & cmd.exe /d /c "call `"$vsDevCmd`" -arch=amd64 -host_arch=amd64 -no_logo <nul && set"
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to initialize MSVC environment via VsDevCmd.bat."
@@ -178,6 +225,17 @@ function Import-VisualStudioEnvironment {
             $name = $line.Substring(0, $eqIndex)
             $value = $line.Substring($eqIndex + 1)
             [Environment]::SetEnvironmentVariable($name, $value, "Process")
+            if ($name -ieq "PATH") {
+                foreach ($p in ($value -split ';')) {
+                    if (-not [string]::IsNullOrWhiteSpace($p) -and -not $beforePathSet.Contains($p.TrimEnd('\'))) {
+                        if (-not $capturedExtraPaths.Contains($p)) {
+                            $capturedExtraPaths.Add($p)
+                        }
+                    }
+                }
+            } elseif (-not $beforeVars.ContainsKey($name) -or $beforeVars[$name] -ne $value) {
+                $capturedEnvVars[$name] = $value
+            }
         }
     }
 
@@ -189,8 +247,33 @@ function Import-VisualStudioEnvironment {
     foreach ($dir in $extraBins) {
         if ((Test-Path -LiteralPath $dir) -and ($env:PATH -notlike "*$dir*")) {
             $env:PATH = "$dir;$env:PATH"
+            if (-not $capturedExtraPaths.Contains($dir)) {
+                $capturedExtraPaths.Add($dir)
+            }
         }
     }
+
+    if (-not [string]::IsNullOrWhiteSpace($EnvCacheFile) -and (Test-Path -LiteralPath $vsDevCmd)) {
+        try {
+            $cacheDir = Split-Path -Parent $EnvCacheFile
+            if (-not (Test-Path -LiteralPath $cacheDir)) {
+                New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+            }
+            $payload = [ordered]@{
+                InstallationPath = $vsInstallPath
+                InstallationVersion = [string]$VsInfo.installationVersion
+                DisplayName = [string]$VsInfo.displayName
+                VsDevCmdPath = $vsDevCmd
+                VsDevCmdTicks = (Get-Item -LiteralPath $vsDevCmd).LastWriteTimeUtc.Ticks
+                ExtraPathEntries = @($capturedExtraPaths)
+                EnvVars = $capturedEnvVars
+            }
+            Set-Content -LiteralPath $EnvCacheFile -Value ($payload | ConvertTo-Json -Depth 4) -NoNewline
+        } catch {
+            # Non-fatal if cache write fails.
+        }
+    }
+    return $VsInfo
 }
 
 function Test-QtRoot {
@@ -448,14 +531,77 @@ function Resolve-CmakeGenerator {
     return @{ Name = $vsGen; IsMultiConfig = $true; ArchArgs = @("-A", "x64") }
 }
 
+function Get-CmakeCacheValue {
+    param(
+        [string]$CacheFile,
+        [string]$Key
+    )
+    if (-not (Test-Path -LiteralPath $CacheFile)) { return $null }
+    $escaped = [regex]::Escape($Key)
+    $match = Select-String -LiteralPath $CacheFile -Pattern "^${escaped}:[^=]*=(.*)$" | Select-Object -First 1
+    if ($match) {
+        return $match.Matches[0].Groups[1].Value.Trim()
+    }
+    return $null
+}
+
+function Copy-FileIfChanged {
+    param(
+        [string]$Source,
+        [string]$Destination
+    )
+    if (Test-Path -LiteralPath $Destination) {
+        $srcItem = Get-Item -LiteralPath $Source
+        $dstItem = Get-Item -LiteralPath $Destination
+        if ($srcItem.Length -eq $dstItem.Length -and $srcItem.LastWriteTimeUtc -eq $dstItem.LastWriteTimeUtc) {
+            return
+        }
+    }
+    Copy-Item -LiteralPath $Source -Destination $Destination -Force
+}
+
 function Deploy-WindowsRuntime {
     param(
         [string]$QtRootPath,
         [string]$ExePath,
         [string]$BridgeExePath,
         [string]$TargetDir,
-        [string]$BuildConfig
+        [string]$BuildConfig,
+        [string]$StampFile,
+        [switch]$ForceFullDeploy
     )
+
+    $qtRuntimeFiles = @(
+        "Qt6Core.dll",
+        "Qt6Gui.dll",
+        "Qt6Widgets.dll",
+        "Qt6Sql.dll",
+        "Qt6Bluetooth.dll",
+        "platforms/qwindows.dll",
+        "sqldrivers/qsqlite.dll"
+    )
+    $expectedStamp = "$QtRootPath|$BuildConfig"
+    $canFastDeploy = (-not $ForceFullDeploy) -and (Test-Path -LiteralPath $StampFile) -and (Test-Path -LiteralPath $TargetDir)
+    if ($canFastDeploy) {
+        $actualStamp = (Get-Content -LiteralPath $StampFile -Raw -ErrorAction SilentlyContinue).Trim()
+        if ($actualStamp -ne $expectedStamp) {
+            $canFastDeploy = $false
+        } else {
+            foreach ($relativePath in $qtRuntimeFiles) {
+                if (-not (Test-Path -LiteralPath (Join-Path $TargetDir $relativePath))) {
+                    $canFastDeploy = $false
+                    break
+                }
+            }
+        }
+    }
+
+    if ($canFastDeploy) {
+        Write-Info "Updating binaries in $TargetDir (Qt runtime cached)"
+        Copy-FileIfChanged -Source $ExePath -Destination (Join-Path $TargetDir "kinetiqo-trainer.exe")
+        Copy-FileIfChanged -Source $BridgeExePath -Destination (Join-Path $TargetDir "antplus-bridge.bin")
+        return
+    }
 
     $windeployqt = Join-Path $QtRootPath "bin\windeployqt.exe"
     $deployMode = if ($BuildConfig -eq "Debug") { "--debug" } else { "--release" }
@@ -532,21 +678,22 @@ function Deploy-WindowsRuntime {
             throw "Deployed package is missing required runtime file: $relativePath"
         }
     }
+    if (-not [string]::IsNullOrWhiteSpace($StampFile)) {
+        Set-Content -LiteralPath $StampFile -Value $expectedStamp -NoNewline
+    }
 }
 
 $rootDir = $PSScriptRoot
 Push-Location $rootDir
 try {
-    $python = Find-Python
-    $versionArgs = @("development/update_version.py", "--print-version")
-    if (-not [string]::IsNullOrWhiteSpace($Version)) {
-        $versionArgs += @("--version", $Version)
+    $pythonInfo = $null
+    $getPython = {
+        if ($null -eq $script:cachedPython) {
+            $script:cachedPython = Find-Python
+        }
+        return $script:cachedPython
     }
-    $resolvedVersion = (& $python.Executable @($python.PrefixArgs) @versionArgs).Trim()
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($resolvedVersion)) {
-        throw "Failed to resolve application version via development/update_version.py."
-    }
-    Write-Info "Build version: $resolvedVersion"
+    $script:cachedPython = $null
 
     $buildPath = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $rootDir $BuildDir }
     $packagePath = if ([System.IO.Path]::IsPathRooted($PackageDir)) { $PackageDir } else { Join-Path $rootDir $PackageDir }
@@ -562,47 +709,123 @@ try {
         }
     }
 
-    $vsInfo = Find-VisualStudio
-    Import-VisualStudioEnvironment -VsInfo $vsInfo
+    $cacheFile = Join-Path $buildPath "CMakeCache.txt"
+    $resolvedVersion = $null
+    if ([string]::IsNullOrWhiteSpace($Version) -and -not $Clean -and -not $Zip) {
+        $cachedVersion = Get-CmakeCacheValue -CacheFile $cacheFile -Key "KINETIQO_TRAINER_VERSION"
+        $baseVerRaw = (Get-Content -LiteralPath (Join-Path $rootDir "version.txt") -TotalCount 1).Trim()
+        if (-not [string]::IsNullOrWhiteSpace($cachedVersion) -and ($baseVerRaw -match '^(\d+\.\d+)')) {
+            $expectedPrefix = "$($Matches[1])."
+            if ($cachedVersion.StartsWith($expectedPrefix)) {
+                $resolvedVersion = $cachedVersion
+            }
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($resolvedVersion)) {
+        $python = & $getPython
+        $versionArgs = @("development/update_version.py", "--print-version")
+        if (-not [string]::IsNullOrWhiteSpace($Version)) {
+            $versionArgs += @("--version", $Version)
+        }
+        $resolvedVersion = (& $python.Executable @($python.PrefixArgs) @versionArgs).Trim()
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($resolvedVersion)) {
+            throw "Failed to resolve application version via development/update_version.py."
+        }
+    }
+    Write-Info "Build version: $resolvedVersion"
+
+    $envCacheFile = Join-Path $buildPath ".msvc-env-cache.json"
+    $vsInfo = Import-VisualStudioEnvironment -EnvCacheFile $envCacheFile -ForceRefresh:$Clean
 
     if (-not (Get-Command cmake.exe -ErrorAction SilentlyContinue)) {
         throw "CMake was not found. Install CMake or Visual Studio's CMake component."
     }
 
-    Ensure-RustToolchain -AllowBootstrap:$Bootstrap
-    $resolvedQtRoot = Ensure-QtRoot -ExplicitRoot $QtRoot -RepoRoot $rootDir -PythonInfo $python -AllowBootstrap:$Bootstrap
+    $resolvedQtRoot = $null
+    if ([string]::IsNullOrWhiteSpace($QtRoot)) {
+        $cachedQt = Get-CmakeCacheValue -CacheFile $cacheFile -Key "CMAKE_PREFIX_PATH"
+        $resolvedQtRoot = Test-QtRoot $cachedQt
+    }
+    if (-not $resolvedQtRoot) {
+        $pythonForQt = if ($Bootstrap) { & $getPython } else { $null }
+        $resolvedQtRoot = Ensure-QtRoot -ExplicitRoot $QtRoot -RepoRoot $rootDir -PythonInfo $pythonForQt -AllowBootstrap:$Bootstrap
+    }
     Write-Info "Using Qt 6 kit: $resolvedQtRoot"
 
-    Ensure-WindowsIcon -RepoRoot $rootDir -PythonInfo $python -AllowBootstrap:$Bootstrap
+    $pngPath = Join-Path $rootDir "packaging\kinetiqo-trainer.png"
+    $icoPath = Join-Path $rootDir "packaging\kinetiqo-trainer.ico"
+    if (-not (Test-Path -LiteralPath $icoPath) -or ((Get-Item -LiteralPath $icoPath).LastWriteTimeUtc -lt (Get-Item -LiteralPath $pngPath).LastWriteTimeUtc)) {
+        $pythonForIcon = & $getPython
+        Ensure-WindowsIcon -RepoRoot $rootDir -PythonInfo $pythonForIcon -AllowBootstrap:$Bootstrap
+    }
 
-    if (-not $SkipTests) {
-        Write-Info "Testing ANT+ bridge"
-        Invoke-Checked "cargo test" {
-            cargo test --manifest-path antplus-bridge/Cargo.toml
+    $bridgeReleaseExe = Join-Path $rootDir "antplus-bridge\target\release\antplus-bridge.exe"
+    $bridgeNeedsBuild = $Clean -or -not (Test-Path -LiteralPath $bridgeReleaseExe)
+    if (-not $bridgeNeedsBuild) {
+        $bridgeExeTime = (Get-Item -LiteralPath $bridgeReleaseExe).LastWriteTimeUtc
+        $bridgeInputs = @(
+            (Join-Path $rootDir "antplus-bridge\Cargo.toml"),
+            (Join-Path $rootDir "antplus-bridge\Cargo.lock")
+        ) + @(Get-ChildItem -LiteralPath (Join-Path $rootDir "antplus-bridge\src") -Filter "*.rs" -Recurse -File | ForEach-Object { $_.FullName })
+        foreach ($inputFile in $bridgeInputs) {
+            if ((Test-Path -LiteralPath $inputFile) -and ((Get-Item -LiteralPath $inputFile).LastWriteTimeUtc -gt $bridgeExeTime)) {
+                $bridgeNeedsBuild = $true
+                break
+            }
         }
     }
 
-    Write-Info "Building ANT+ bridge (release)"
-    Invoke-Checked "cargo build" {
-        cargo build --release --manifest-path antplus-bridge/Cargo.toml
+    if ($bridgeNeedsBuild) {
+        Ensure-RustToolchain -AllowBootstrap:$Bootstrap
+        if (-not $SkipTests) {
+            Write-Info "Testing ANT+ bridge"
+            Invoke-Checked "cargo test" {
+                cargo test --manifest-path antplus-bridge/Cargo.toml
+            }
+        }
+
+        Write-Info "Building ANT+ bridge (release)"
+        Invoke-Checked "cargo build" {
+            cargo build --release --manifest-path antplus-bridge/Cargo.toml
+        }
+    } else {
+        Write-Info "ANT+ bridge is up to date (skipping cargo build)"
     }
 
     $cmakeGen = Resolve-CmakeGenerator -BuildPath $buildPath -RequestedGenerator $Generator -VsInfo $vsInfo
-    Write-Info "Configuring Kinetiqo Trainer ($Config, generator: $($cmakeGen.Name))"
-
-    $configureArgs = @(
-        "-S", $rootDir,
-        "-B", $buildPath,
-        "-G", $cmakeGen.Name
-    ) + $cmakeGen.ArchArgs + @(
-        "-DCMAKE_PREFIX_PATH=$resolvedQtRoot",
-        "-DKINETIQO_TRAINER_VERSION=$resolvedVersion"
-    )
-    if (-not $cmakeGen.IsMultiConfig) {
-        $configureArgs += "-DCMAKE_BUILD_TYPE=$Config"
+    $needsConfigure = $Clean -or -not (Test-Path -LiteralPath $cacheFile)
+    if (-not $needsConfigure) {
+        $cachedPrefix = Get-CmakeCacheValue -CacheFile $cacheFile -Key "CMAKE_PREFIX_PATH"
+        $cachedVer = Get-CmakeCacheValue -CacheFile $cacheFile -Key "KINETIQO_TRAINER_VERSION"
+        $cachedType = Get-CmakeCacheValue -CacheFile $cacheFile -Key "CMAKE_BUILD_TYPE"
+        $genFile = if ($cmakeGen.IsMultiConfig) { Join-Path $buildPath "KinetiqoTrainer.sln" } else { Join-Path $buildPath "build.ninja" }
+        if (-not (Test-Path -LiteralPath $genFile) -or
+            $cachedPrefix -ne $resolvedQtRoot -or
+            $cachedVer -ne $resolvedVersion -or
+            (-not $cmakeGen.IsMultiConfig -and $cachedType -ne $Config)) {
+            $needsConfigure = $true
+        }
     }
-    Invoke-Checked "CMake configure" {
-        cmake @configureArgs
+
+    if ($needsConfigure) {
+        Write-Info "Configuring Kinetiqo Trainer ($Config, generator: $($cmakeGen.Name))"
+
+        $configureArgs = @(
+            "-S", $rootDir,
+            "-B", $buildPath,
+            "-G", $cmakeGen.Name
+        ) + $cmakeGen.ArchArgs + @(
+            "-DCMAKE_PREFIX_PATH=$resolvedQtRoot",
+            "-DKINETIQO_TRAINER_VERSION=$resolvedVersion"
+        )
+        if (-not $cmakeGen.IsMultiConfig) {
+            $configureArgs += "-DCMAKE_BUILD_TYPE=$Config"
+        }
+        Invoke-Checked "CMake configure" {
+            cmake @configureArgs
+        }
+    } else {
+        Write-Info "CMake cache is current (skipping reconfigure)"
     }
 
     Write-Info "Compiling Kinetiqo Trainer ($Config, jobs: $Jobs)"
@@ -626,9 +849,9 @@ try {
 
     $bridgeExe = Join-Path $buildPath "antplus-bridge.exe"
     if (-not (Test-Path -LiteralPath $bridgeExe)) {
-        $bridgeExe = Join-Path $rootDir "antplus-bridge\target\release\antplus-bridge.exe"
+        $bridgeExe = $bridgeReleaseExe
     }
-    if (-not $SkipTests) {
+    if (-not $SkipTests -and $bridgeNeedsBuild) {
         Write-Info "Running ANT+ bridge self-test"
         Invoke-Checked "ANT+ bridge self-test" {
             & $bridgeExe --self-test
@@ -637,12 +860,15 @@ try {
 
     $launchExe = $exePath
     if (-not $SkipDeploy) {
+        $deployStamp = Join-Path $buildPath ".deploy-stamp"
         Deploy-WindowsRuntime `
             -QtRootPath $resolvedQtRoot `
             -ExePath $exePath `
             -BridgeExePath $bridgeExe `
             -TargetDir $packagePath `
-            -BuildConfig $Config
+            -BuildConfig $Config `
+            -StampFile $deployStamp `
+            -ForceFullDeploy:($ForceDeploy -or $Clean -or $Zip)
         $launchExe = Join-Path $packagePath "kinetiqo-trainer.exe"
     }
 

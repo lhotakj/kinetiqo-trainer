@@ -36,6 +36,7 @@ struct HardwareAdapter {
     QString name;
     QString identifier;
     QString statusText;
+    QString target;
     bool available = false;
     bool active = false;
 };
@@ -154,6 +155,18 @@ private:
         QPointer<QTimer> timer;
     };
 
+    struct AntPlusSession {
+        QString key;
+        QString preferredRole;
+        bool connected = false;
+        bool powerAvailable = false;
+        double powerWatts = 0.0;
+        bool cadenceAvailable = false;
+        int cadenceRpm = 0;
+        bool heartRateAvailable = false;
+        int heartRateBpm = 0;
+    };
+
     void upsertBleDevice(const QBluetoothDeviceInfo &info, bool isUpdate);
     void connectPeer(const QBluetoothDeviceInfo &info, const QString &preferredRole = QString(), bool isRetry = false);
     void beginConnectToDevice(Peer *peer);
@@ -181,7 +194,11 @@ private:
     void parseCscMeasurement(Peer *peer, const QByteArray &data);
     void parseHeartRate(Peer *peer, const QByteArray &data);
     void publishTelemetry();
+    void reconcileAntPlusTelemetry();
     void clearAntPlusTelemetry();
+    bool hasAnyConnectedAntPlus() const;
+    bool antPlusKeyMatchesRole(const QString &antKey, const QString &roleKey) const;
+    QString antPlusDisplayNameForKey(const QString &antKey) const;
     void setStatus(const QString &status);
     void handleAntPlusOutput();
     void handleAntPlusErrorOutput();
@@ -206,10 +223,9 @@ private:
     QList<HardwareAdapter> m_antPlusAdapters;
     QByteArray m_antPlusBuffer;
     QByteArray m_antPlusErrBuffer;
-    QString m_activeAntPlusKey;
-    QString m_activeAntPlusRole;
+    QHash<QString, AntPlusSession> m_antPlusSessions;
+    QString m_activeAntPlusAdapterTarget;
     QString m_antPlusUnsupportedReason;
-    bool m_antPlusConnected = false;
     bool m_discoveryWanted = false;
     bool m_pickerOpen = false;
     bool m_idleSetupScanPending = false;

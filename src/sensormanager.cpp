@@ -70,6 +70,21 @@ QString antPlusKeyForId(const QJsonObject &id)
         .arg(id.value("transmissionType").toInt());
 }
 
+bool parseAntPlusKey(const QString &key, int *deviceNumber, int *deviceType, int *transmissionType)
+{
+    const QStringList parts = key.split(QLatin1Char(':'));
+    if (parts.size() != 3) return false;
+    bool ok1 = false, ok2 = false, ok3 = false;
+    const int num = parts.at(0).toInt(&ok1);
+    const int type = parts.at(1).toInt(&ok2);
+    const int tx = parts.at(2).toInt(&ok3);
+    if (!ok1 || !ok2 || !ok3 || num <= 0 || type <= 0) return false;
+    if (deviceNumber) *deviceNumber = num;
+    if (deviceType) *deviceType = type;
+    if (transmissionType) *transmissionType = tx;
+    return true;
+}
+
 QString antPlusBridgePath()
 {
     QString program = QCoreApplication::applicationDirPath() + "/antplus-bridge";
@@ -403,9 +418,9 @@ QList<DiscoveredSensor> SensorManager::discoveredSensors(const QString &roleKey)
         sensor.id = key;
         sensor.index = i;
         sensor.signalBars = 4;
-        if (!m_activeAntPlusKey.isEmpty() && key == m_activeAntPlusKey) {
-            sensor.connected = m_antPlusConnected;
-            sensor.connecting = !m_antPlusConnected;
+        if (const auto sessionIt = m_antPlusSessions.constFind(key); sessionIt != m_antPlusSessions.cend()) {
+            sensor.connected = sessionIt->connected;
+            sensor.connecting = !sessionIt->connected;
         } else if (m_reconnects.contains(reconnectMapKey(QStringLiteral("ANT+"), key))) {
             sensor.connecting = true;
         }
@@ -420,7 +435,7 @@ void SensorManager::disconnectSensor(const QString &protocol, int index)
         if (index >= 0 && index < m_antPlusDevices.size()) {
             disconnectSensorById(protocol, antPlusKeyForId(m_antPlusDevices.at(index).value("id").toObject()));
         } else {
-            disconnectSensorById(protocol, m_activeAntPlusKey);
+            disconnectSensorById(protocol, QString());
         }
         return;
     }
@@ -432,18 +447,50 @@ void SensorManager::disconnectSensorById(const QString &protocol, const QString 
 {
     if (id.isEmpty() && protocol != QStringLiteral("ANT+")) return;
 
-    m_userDisconnectedIds.insert(reconnectMapKey(protocol, id));
-    cancelReconnect(protocol, id);
+    if (!id.isEmpty()) {
+        m_userDisconnectedIds.insert(reconnectMapKey(protocol, id));
+        cancelReconnect(protocol, id);
+    }
 
     if (protocol == QStringLiteral("ANT+")) {
-        qInfo() << "[ANT+-DISCONNECT] User requested disconnect for" << id;
-        m_activeAntPlusKey.clear();
-        m_activeAntPlusRole.clear();
-        m_antPlusConnected = false;
-        clearAntPlusTelemetry();
-        if (m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning) {
-            m_antPlusProcess->write("{\"command\":\"disconnect\"}\n");
+        qInfo() << "[ANT+-DISCONNECT] User requested disconnect for" << (id.isEmpty() ? QStringLiteral("ALL") : id);
+        if (id.isEmpty()) {
+            for (auto it = m_reconnects.begin(); it != m_reconnects.end();) {
+                if (it->protocol == QStringLiteral("ANT+")) {
+                    if (it->timer) {
+                        it->timer->stop();
+                        it->timer->deleteLater();
+                    }
+                    it = m_reconnects.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+            for (auto it = m_antPlusSessions.cbegin(); it != m_antPlusSessions.cend(); ++it) {
+                m_userDisconnectedIds.insert(reconnectMapKey(QStringLiteral("ANT+"), it.key()));
+            }
+            m_antPlusSessions.clear();
+            if (m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning) {
+                m_antPlusProcess->write("{\"command\":\"disconnect\"}\n");
+            }
+        } else {
+            m_antPlusSessions.remove(id);
+            if (m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning) {
+                int num = 0, type = 0, tx = 0;
+                if (parseAntPlusKey(id, &num, &type, &tx)) {
+                    const QJsonObject cmd{
+                        {"command", "disconnect"},
+                        {"deviceNumber", num},
+                        {"deviceType", type},
+                        {"transmissionType", tx}
+                    };
+                    m_antPlusProcess->write(QJsonDocument(cmd).toJson(QJsonDocument::Compact) + "\n");
+                } else {
+                    m_antPlusProcess->write("{\"command\":\"disconnect\"}\n");
+                }
+            }
         }
+        reconcileAntPlusTelemetry();
         setStatus("ANT+ sensor disconnected");
         emit sensorStateChanged();
         return;
@@ -482,11 +529,10 @@ bool SensorManager::hasConnectedRole(const QString &roleKey) const
         if (!peer || peer->phase != Peer::Phase::Connected) continue;
         if (peerMatchesRole(peer, roleKey)) return true;
     }
-    if (m_antPlusConnected && !m_activeAntPlusKey.isEmpty()) {
-        for (const auto &device : m_antPlusDevices) {
-            if (antPlusKeyForId(device.value("id").toObject()) == m_activeAntPlusKey) {
-                return matchesAntPlusRole(device, roleKey);
-            }
+    for (const auto &session : m_antPlusSessions) {
+        if (!session.connected) continue;
+        if (session.preferredRole == roleKey || antPlusKeyMatchesRole(session.key, roleKey)) {
+            return true;
         }
     }
     return false;
@@ -504,12 +550,10 @@ bool SensorManager::isConnectingRole(const QString &roleKey) const
     for (const auto &rc : m_reconnects) {
         if (rc.preferredRole == roleKey) return true;
     }
-    if (!m_activeAntPlusKey.isEmpty() && !m_antPlusConnected) {
-        if (m_activeAntPlusRole == roleKey) return true;
-        for (const auto &device : m_antPlusDevices) {
-            if (antPlusKeyForId(device.value("id").toObject()) == m_activeAntPlusKey) {
-                return matchesAntPlusRole(device, roleKey);
-            }
+    for (const auto &session : m_antPlusSessions) {
+        if (session.connected) continue;
+        if (session.preferredRole == roleKey || antPlusKeyMatchesRole(session.key, roleKey)) {
+            return true;
         }
     }
     return false;
@@ -529,8 +573,10 @@ QString SensorManager::roleStateHint(const QString &roleKey) const
             return QString("Reconnecting to %1…").arg(rc.displayName);
         }
     }
-    if (!m_activeAntPlusKey.isEmpty() && !m_antPlusConnected && m_activeAntPlusRole == roleKey) {
-        return QStringLiteral("Connecting ANT+ sensor…");
+    for (const auto &session : m_antPlusSessions) {
+        if (!session.connected && session.preferredRole == roleKey) {
+            return QString("Connecting to %1…").arg(antPlusDisplayNameForKey(session.key));
+        }
     }
     return m_roleHints.value(roleKey);
 }
@@ -571,7 +617,7 @@ void SensorManager::resetAutoConnectHistory(bool preserveUserDisconnects)
 
 void SensorManager::startBackgroundAutoConnect()
 {
-    if (m_antPlusEnabled && antPlusNetworkKeyConfigured() && !isAntPlusRunning()) {
+    if (m_antPlusEnabled && !isAntPlusRunning()) {
         if (m_antPlusSupported) {
             startAntPlusDiscovery(false);
         } else {
@@ -648,7 +694,7 @@ void SensorManager::setAntPlusEnabled(bool enabled)
         m_antPlusDevices.clear();
         emit antPlusDevicesChanged({});
         setStatus("ANT+ disabled");
-    } else if (m_antPlusSupported && antPlusNetworkKeyConfigured()) {
+    } else if (m_antPlusSupported) {
         resetAutoConnectHistory();
         startAntPlusDiscovery();
     }
@@ -721,6 +767,7 @@ void SensorManager::refreshProtocolSupport()
                     adapter.available = obj.value(QStringLiteral("available")).toBool();
                     adapter.active = adapter.available && m_antPlusEnabled;
                     adapter.statusText = obj.value(QStringLiteral("status")).toString();
+                    adapter.target = obj.value(QStringLiteral("target")).toString();
                     probedAdapters.append(adapter);
                     if (adapter.available) supported = true;
                 }
@@ -749,7 +796,8 @@ void SensorManager::refreshProtocolSupport()
             m_antPlusSupported = supported;
         }
         emit sensorStateChanged();
-        if (supported && m_backgroundAntAutoConnectPending && m_antPlusEnabled && antPlusNetworkKeyConfigured() && !isAntPlusRunning()) {
+        if (supported && m_antPlusEnabled && !isAntPlusRunning() &&
+            (m_backgroundAntAutoConnectPending || m_discoveryWanted || m_pickerOpen)) {
             m_backgroundAntAutoConnectPending = false;
             startAntPlusDiscovery(false);
         }
@@ -1391,14 +1439,15 @@ void SensorManager::saveRememberedRoles(const Peer *peer)
 void SensorManager::saveRememberedAntPlusRoles(const QString &antKey)
 {
     if (antKey.isEmpty()) return;
+    const QString preferredRole = m_antPlusSessions.value(antKey).preferredRole;
     for (const auto &device : m_antPlusDevices) {
         if (antPlusKeyForId(device.value("id").toObject()) != antKey) continue;
         const QString name = device.value("name").toString();
         const QString profile = device.value("profile").toString();
         const QString identifier = QString("%1  ·  %2  ·  ANT+").arg(name, profile);
         QSettings settings;
-        if (!m_activeAntPlusRole.isEmpty()) {
-            settings.setValue("devices/" + m_activeAntPlusRole, identifier);
+        if (!preferredRole.isEmpty()) {
+            settings.setValue("devices/" + preferredRole, identifier);
         }
         for (const auto &roleKey : kRoleKeys) {
             if (matchesAntPlusRole(device, roleKey)) {
@@ -1439,19 +1488,23 @@ void SensorManager::tryAutoConnectRemembered(bool allowCachedPaired)
             }
         }
 
-        if (m_antPlusSupported && m_antPlusEnabled && isAntPlusRunning() && m_activeAntPlusKey.isEmpty()) {
+        if (m_antPlusSupported && m_antPlusEnabled && isAntPlusRunning()) {
             for (const auto &device : m_antPlusDevices) {
                 const QString antKey = antPlusKeyForId(device.value("id").toObject());
                 const QString fullId = QString("%1  ·  %2  ·  ANT+")
                     .arg(device.value("name").toString(), device.value("profile").toString());
                 const QString mapKey = reconnectMapKey(QStringLiteral("ANT+"), antKey);
-                if (m_autoConnectTriedIds.contains(mapKey) || m_userDisconnectedIds.contains(mapKey)) continue;
+                if (m_antPlusSessions.contains(antKey) ||
+                    m_autoConnectTriedIds.contains(mapKey) ||
+                    m_userDisconnectedIds.contains(mapKey)) {
+                    continue;
+                }
                 if (!fullId.contains(saved, Qt::CaseInsensitive) && !saved.contains(antKey, Qt::CaseInsensitive)) continue;
 
                 m_autoConnectTriedIds.insert(mapKey);
                 qInfo() << "[ANT+-AUTOCONNECT] Remembered role=" << roleKey << "device=" << fullId;
                 sendAntPlusConnect(antKey, roleKey);
-                return;
+                break;
             }
         }
     }
@@ -1825,10 +1878,63 @@ void SensorManager::publishTelemetry()
     emit telemetryChanged(telemetry);
 }
 
+void SensorManager::reconcileAntPlusTelemetry()
+{
+    m_antPlusTelemetry = {};
+    for (const auto &session : m_antPlusSessions) {
+        if (!session.connected) continue;
+        if (session.powerAvailable) {
+            m_antPlusTelemetry.powerWatts = session.powerWatts;
+            m_antPlusTelemetry.powerAvailable = true;
+        }
+        if (session.cadenceAvailable) {
+            m_antPlusTelemetry.cadenceRpm = session.cadenceRpm;
+            m_antPlusTelemetry.cadenceAvailable = true;
+        }
+        if (session.heartRateAvailable) {
+            m_antPlusTelemetry.heartRateBpm = session.heartRateBpm;
+            m_antPlusTelemetry.heartRateAvailable = true;
+        }
+    }
+    publishTelemetry();
+}
+
 void SensorManager::clearAntPlusTelemetry()
 {
     m_antPlusTelemetry = {};
     publishTelemetry();
+}
+
+bool SensorManager::hasAnyConnectedAntPlus() const
+{
+    return std::any_of(m_antPlusSessions.cbegin(), m_antPlusSessions.cend(), [](const AntPlusSession &s) {
+        return s.connected;
+    });
+}
+
+bool SensorManager::antPlusKeyMatchesRole(const QString &antKey, const QString &roleKey) const
+{
+    for (const auto &device : m_antPlusDevices) {
+        if (antPlusKeyForId(device.value("id").toObject()) == antKey) {
+            return matchesAntPlusRole(device, roleKey);
+        }
+    }
+    int deviceType = 0;
+    if (parseAntPlusKey(antKey, nullptr, &deviceType, nullptr)) {
+        const QJsonObject synthetic{{"id", QJsonObject{{"deviceType", deviceType}}}};
+        return matchesAntPlusRole(synthetic, roleKey);
+    }
+    return false;
+}
+
+QString SensorManager::antPlusDisplayNameForKey(const QString &antKey) const
+{
+    for (const auto &dev : m_antPlusDevices) {
+        if (antPlusKeyForId(dev.value("id").toObject()) == antKey) {
+            return dev.value("name").toString();
+        }
+    }
+    return antKey;
 }
 
 void SensorManager::setStatus(const QString &status)
@@ -1875,16 +1981,32 @@ QList<HardwareAdapter> SensorManager::hardwareAdapters() const
         list.append(item);
     }
 
+    int connectedCount = 0;
+    for (const auto &session : m_antPlusSessions) {
+        if (session.connected) ++connectedCount;
+    }
+    bool markedActiveAnt = false;
     for (const auto &ant : m_antPlusAdapters) {
         HardwareAdapter item = ant;
         if (item.available && !m_antPlusEnabled) {
             item.active = false;
             item.statusText = QStringLiteral("Disabled in app");
         } else if (item.available && isAntPlusRunning()) {
-            item.active = true;
-            item.statusText = m_antPlusConnected
-                ? QStringLiteral("Active · sensor connected")
-                : QStringLiteral("Active · scanning");
+            const bool isThisTarget = !m_activeAntPlusAdapterTarget.isEmpty()
+                ? (item.target == m_activeAntPlusAdapterTarget)
+                : !markedActiveAnt;
+            if (isThisTarget) {
+                markedActiveAnt = true;
+                item.active = true;
+                item.statusText = connectedCount > 0
+                    ? QString("Active · %1 sensor(s) connected").arg(connectedCount)
+                    : QStringLiteral("Active · scanning");
+            } else {
+                item.active = false;
+                item.statusText = QStringLiteral("Ready (standby)");
+            }
+        } else {
+            item.active = false;
         }
         list.append(item);
     }
@@ -1903,7 +2025,8 @@ QStringList SensorManager::antPlusDeviceNames() const
 
 bool SensorManager::antPlusNetworkKeyConfigured() const
 {
-    return !QSettings().value("antplus/networkKey").toString().isEmpty();
+    return !QSettings().value("antplus/networkKey").toString().isEmpty() ||
+           !qEnvironmentVariable("KINETIQO_ANTPLUS_NETWORK_KEY").isEmpty();
 }
 
 bool SensorManager::isAntPlusRunning() const
@@ -1926,7 +2049,7 @@ void SensorManager::startAntPlusDiscovery(bool restartIfRunning)
 {
     if (!m_antPlusEnabled) return;
     if (m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning) {
-        if (!restartIfRunning || m_antPlusConnected || !m_activeAntPlusKey.isEmpty()) {
+        if (!restartIfRunning || !m_antPlusSessions.isEmpty()) {
             emit antPlusDevicesChanged(antPlusDeviceNames());
             tryAutoConnectRemembered(false);
             return;
@@ -1934,10 +2057,9 @@ void SensorManager::startAntPlusDiscovery(bool restartIfRunning)
         stopAntPlus();
     }
 
-    const QString key = QSettings().value("antplus/networkKey").toString();
+    QString key = QSettings().value("antplus/networkKey").toString();
     if (key.isEmpty()) {
-        setStatus("Configure your ANT+ network key first");
-        return;
+        key = qEnvironmentVariable("KINETIQO_ANTPLUS_NETWORK_KEY");
     }
 
     const QString program = antPlusBridgePath();
@@ -1949,12 +2071,24 @@ void SensorManager::startAntPlusDiscovery(bool restartIfRunning)
     }
 
     m_antPlusDevices.clear();
+    m_antPlusSessions.clear();
+    m_activeAntPlusAdapterTarget.clear();
     m_antPlusBuffer.clear();
     m_antPlusErrBuffer.clear();
     emit antPlusDevicesChanged({});
     m_antPlusProcess = new QProcess(this);
     auto environment = QProcessEnvironment::systemEnvironment();
-    environment.insert("KINETIQO_ANTPLUS_NETWORK_KEY", key);
+    if (!key.isEmpty()) {
+        environment.insert("KINETIQO_ANTPLUS_NETWORK_KEY", key);
+    } else {
+        environment.remove("KINETIQO_ANTPLUS_NETWORK_KEY");
+    }
+    for (const auto &adapter : m_antPlusAdapters) {
+        if (adapter.available && !adapter.target.isEmpty()) {
+            environment.insert("KINETIQO_ANTPLUS_ADAPTER", adapter.target);
+            break;
+        }
+    }
     m_antPlusProcess->setProcessEnvironment(environment);
     connect(m_antPlusProcess, &QProcess::readyReadStandardOutput,
             this, &SensorManager::handleAntPlusOutput);
@@ -1971,11 +2105,13 @@ void SensorManager::startAntPlusDiscovery(bool restartIfRunning)
         qInfo() << "[ANT+-PROC] Bridge finished exitCode=" << exitCode << "status=" << exitStatus;
         if (m_antPlusProcess) m_antPlusProcess->deleteLater();
         m_antPlusProcess = nullptr;
-        m_activeAntPlusKey.clear();
-        m_activeAntPlusRole.clear();
-        m_antPlusConnected = false;
+        m_antPlusSessions.clear();
+        m_activeAntPlusAdapterTarget.clear();
         clearAntPlusTelemetry();
         emit sensorStateChanged();
+        if (exitCode != 0) {
+            refreshProtocolSupport();
+        }
     });
     m_antPlusProcess->start(program);
     if (!m_antPlusProcess->waitForStarted(3000)) {
@@ -2001,26 +2137,43 @@ bool SensorManager::sendAntPlusConnect(const QString &antKey, const QString &pre
     if (!m_antPlusProcess || m_antPlusProcess->state() == QProcess::NotRunning || antKey.isEmpty()) {
         return false;
     }
+
+    int deviceNumber = 0;
+    int deviceType = 0;
+    int transmissionType = 0;
+    QString displayName = antKey;
+    bool foundDevice = false;
     for (const auto &device : m_antPlusDevices) {
         const auto id = device.value("id").toObject();
         if (antPlusKeyForId(id) != antKey) continue;
-
-        cancelReconnect(QStringLiteral("ANT+"), antKey);
-        m_activeAntPlusKey = antKey;
-        m_activeAntPlusRole = preferredRole;
-        m_antPlusConnected = false;
-        const QJsonObject command{
-            {"command", "connect"},
-            {"deviceNumber", id.value("deviceNumber")},
-            {"deviceType", id.value("deviceType")},
-            {"transmissionType", id.value("transmissionType")}
-        };
-        qInfo() << "[ANT+-CONNECT] Sending connect for" << device.value("name").toString() << antKey;
-        m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + "\n");
-        emit sensorStateChanged();
-        return true;
+        deviceNumber = id.value("deviceNumber").toInt();
+        deviceType = id.value("deviceType").toInt();
+        transmissionType = id.value("transmissionType").toInt();
+        displayName = device.value("name").toString();
+        foundDevice = true;
+        break;
     }
-    return false;
+    if (!foundDevice && !parseAntPlusKey(antKey, &deviceNumber, &deviceType, &transmissionType)) {
+        return false;
+    }
+
+    cancelReconnect(QStringLiteral("ANT+"), antKey);
+    AntPlusSession &session = m_antPlusSessions[antKey];
+    session.key = antKey;
+    if (!preferredRole.isEmpty()) {
+        session.preferredRole = preferredRole;
+    }
+    session.connected = false;
+    const QJsonObject command{
+        {"command", "connect"},
+        {"deviceNumber", deviceNumber},
+        {"deviceType", deviceType},
+        {"transmissionType", transmissionType}
+    };
+    qInfo() << "[ANT+-CONNECT] Sending connect for" << displayName << antKey;
+    m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + "\n");
+    emit sensorStateChanged();
+    return true;
 }
 
 void SensorManager::stopAntPlus()
@@ -2037,9 +2190,8 @@ void SensorManager::stopAntPlus()
             ++it;
         }
     }
-    m_activeAntPlusKey.clear();
-    m_activeAntPlusRole.clear();
-    m_antPlusConnected = false;
+    m_antPlusSessions.clear();
+    m_activeAntPlusAdapterTarget.clear();
     if (!process) return;
     m_antPlusProcess = nullptr;
     QObject::disconnect(process, nullptr, this, nullptr);
@@ -2095,7 +2247,10 @@ void SensorManager::handleAntPlusErrorOutput()
 void SensorManager::handleAntPlusMessage(const QJsonObject &message)
 {
     const QString type = message.value("type").toString();
-    if (type == "device") {
+    if (type == "adapter") {
+        m_activeAntPlusAdapterTarget = message.value("target").toString();
+        emit sensorStateChanged();
+    } else if (type == "device") {
         const auto id = message.value("id").toObject();
         const auto key = antPlusKeyForId(id);
         auto it = std::find_if(m_antPlusDevices.begin(), m_antPlusDevices.end(), [&key](const QJsonObject &item) {
@@ -2112,52 +2267,51 @@ void SensorManager::handleAntPlusMessage(const QJsonObject &message)
         setStatus("ANT+ found: " + message.value("name").toString());
         tryAutoConnectRemembered(false);
     } else if (type == "telemetry") {
-        if (!m_activeAntPlusKey.isEmpty() && !m_antPlusConnected) {
-            m_antPlusConnected = true;
-            cancelReconnect(QStringLiteral("ANT+"), m_activeAntPlusKey);
-            saveRememberedAntPlusRoles(m_activeAntPlusKey);
-            if (!m_activeAntPlusRole.isEmpty()) m_roleHints.remove(m_activeAntPlusRole);
-            qInfo() << "[ANT+-CONNECTED]" << m_activeAntPlusKey;
+        QString antKey;
+        if (message.contains("id")) {
+            antKey = antPlusKeyForId(message.value("id").toObject());
+        } else if (m_antPlusSessions.size() == 1) {
+            antKey = m_antPlusSessions.cbegin().key();
+        }
+        if (antKey.isEmpty()) return;
+
+        AntPlusSession &session = m_antPlusSessions[antKey];
+        session.key = antKey;
+        if (!session.connected) {
+            session.connected = true;
+            cancelReconnect(QStringLiteral("ANT+"), antKey);
+            saveRememberedAntPlusRoles(antKey);
+            if (!session.preferredRole.isEmpty()) m_roleHints.remove(session.preferredRole);
+            qInfo() << "[ANT+-CONNECTED]" << antKey;
             emit sensorStateChanged();
         }
         const auto data = message.value("data").toObject();
         if (!data.value("power").isNull()) {
-            m_antPlusTelemetry.powerWatts = data.value("power").toDouble();
-            m_antPlusTelemetry.powerAvailable = true;
+            session.powerWatts = data.value("power").toDouble();
+            session.powerAvailable = true;
         }
         if (!data.value("cadence").isNull()) {
-            m_antPlusTelemetry.cadenceRpm = data.value("cadence").toInt();
-            m_antPlusTelemetry.cadenceAvailable = true;
+            session.cadenceRpm = data.value("cadence").toInt();
+            session.cadenceAvailable = true;
         }
         if (!data.value("heartRate").isNull()) {
-            m_antPlusTelemetry.heartRateBpm = data.value("heartRate").toInt();
-            m_antPlusTelemetry.heartRateAvailable = true;
+            session.heartRateBpm = data.value("heartRate").toInt();
+            session.heartRateAvailable = true;
         }
-        publishTelemetry();
+        reconcileAntPlusTelemetry();
     } else if (type == "disconnected") {
         const QString antKey = antPlusKeyForId(message.value("id").toObject());
         const QString reason = message.value("reason").toString();
-        const bool wasConnected = m_antPlusConnected;
-        const QString role = m_activeAntPlusRole;
+        const AntPlusSession prev = m_antPlusSessions.take(antKey);
         qWarning() << "[ANT+-DISCONNECTED]" << antKey << "reason=" << reason;
 
-        QString displayName = antKey;
-        for (const auto &dev : m_antPlusDevices) {
-            if (antPlusKeyForId(dev.value("id").toObject()) == antKey) {
-                displayName = dev.value("name").toString();
-                break;
-            }
-        }
-
-        m_activeAntPlusKey.clear();
-        m_activeAntPlusRole.clear();
-        m_antPlusConnected = false;
-        clearAntPlusTelemetry();
+        const QString displayName = antPlusDisplayNameForKey(antKey);
+        reconcileAntPlusTelemetry();
         setStatus(displayName + " disconnected: " + reason);
 
         const QString mapKey = reconnectMapKey(QStringLiteral("ANT+"), antKey);
-        if (wasConnected && !m_userDisconnectedIds.contains(mapKey) && m_antPlusSupported && m_antPlusEnabled) {
-            scheduleReconnect(QStringLiteral("ANT+"), antKey, displayName, role);
+        if (prev.connected && !m_userDisconnectedIds.contains(mapKey) && m_antPlusSupported && m_antPlusEnabled) {
+            scheduleReconnect(QStringLiteral("ANT+"), antKey, displayName, prev.preferredRole);
         }
         emit sensorStateChanged();
     } else if (type == "status" || type == "error") {
@@ -2171,10 +2325,10 @@ void SensorManager::handleAntPlusMessage(const QJsonObject &message)
                 emit sensorStateChanged();
             }
         }
-        if (!m_activeAntPlusKey.isEmpty() && text.contains("connected", Qt::CaseInsensitive)) {
-            m_antPlusConnected = true;
-            cancelReconnect(QStringLiteral("ANT+"), m_activeAntPlusKey);
-            saveRememberedAntPlusRoles(m_activeAntPlusKey);
+        if (type == "error" && message.contains("id")) {
+            const QString antKey = antPlusKeyForId(message.value("id").toObject());
+            m_antPlusSessions.remove(antKey);
+            reconcileAntPlusTelemetry();
             emit sensorStateChanged();
         }
         setStatus(text);
