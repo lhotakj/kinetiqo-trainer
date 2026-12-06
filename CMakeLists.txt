@@ -20,6 +20,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network)
+if(NOT WIN32)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+endif()
 qt_standard_project_setup()
 set(CMAKE_AUTORCC ON)
 qt_add_executable(kinetiqo-trainer
@@ -31,12 +34,18 @@ qt_add_executable(kinetiqo-trainer
     src/fitexporter.cpp src/fitexporter.h
     src/garminconnectuploader.cpp src/garminconnectuploader.h
     src/garminconnectauth.cpp src/garminconnectauth.h
+    src/garminsecretstore.cpp src/garminsecretstore.h
     src/fitimporter.cpp src/fitimporter.h
     src/zwoimporter.cpp src/zwoimporter.h
     src/workoutengine.cpp src/workoutengine.h
     src/sensormanager.cpp src/sensormanager.h
 )
 target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network)
+if(WIN32)
+    target_link_libraries(kinetiqo-trainer PRIVATE bcrypt)
+else()
+    target_link_libraries(kinetiqo-trainer PRIVATE OpenSSL::Crypto)
+endif()
 if(WIN32)
     target_link_libraries(kinetiqo-trainer PRIVATE winmm)
 endif()
