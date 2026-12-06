@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QMap>
 #include <QNetworkAccessManager>
 #include <QJsonObject>
 #include <QString>
