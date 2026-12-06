@@ -1,0 +1,50 @@
+#pragma once
+#include <QObject>
+#include <QNetworkAccessManager>
+#include <QJsonObject>
+#include <QString>
+
+class QNetworkReply;
+
+// Unofficial Garmin Connect SSO/MFA + OAuth1-to-OAuth2 token exchange.
+// This mirrors the working Kinetiqo Python client. Garmin may change these
+// private endpoints without notice; no Garmin password is persisted.
+class GarminConnectAuth final : public QObject {
+    Q_OBJECT
+public:
+    explicit GarminConnectAuth(QObject *parent = nullptr);
+    void beginLogin(const QString &email, const QString &password);
+    void submitMfa(const QString &code);
+    void restoreTokens(const QJsonObject &tokens);
+    void refresh();
+    QString accessToken() const;
+    QJsonObject tokens() const;
+    bool isAuthenticated() const;
+
+signals:
+    void mfaRequired();
+    void authenticated(const QString &displayName, const QString &userId);
+    void authenticationFailed(const QString &message);
+    void tokensUpdated(const QJsonObject &tokens);
+
+private:
+    void fetchSignInPage();
+    void postCredentials();
+    void completeTicket(const QString &ticket);
+    void exchangeOAuth2();
+    void verifySession();
+    void fail(const QString &message);
+    QString oauth1Header(const QByteArray &method, const QUrl &url,
+                         const QString &token = {}, const QString &tokenSecret = {},
+                         const QMap<QString, QString> &extra = {}) const;
+    static QString extractTicket(const QUrl &url, const QByteArray &body);
+    static QString csrfFromHtml(const QByteArray &html);
+    static QString encodeOAuth(const QString &value);
+
+    QNetworkAccessManager m_network;
+    QString m_domain = QStringLiteral("garmin.com");
+    QString m_email, m_password, m_csrf, m_mfaUrl, m_referer;
+    QString m_oauthConsumerKey, m_oauthConsumerSecret;
+    QJsonObject m_oauth1, m_oauth2;
+    bool m_busy = false;
+};
