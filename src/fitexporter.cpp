@@ -118,7 +118,7 @@ quint16 clampU16Power(double watts, bool valid)
 
 } // namespace
 
-bool FitExporter::writeFile(const RecordedActivity &activity, const QString &path, QString *error)
+QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString *error)
 {
     qDebug() << "[FIT-EXPORT] Exporting activity" << activity.workoutName
              << "samples=" << activity.samples.size() << "to" << path;
@@ -363,6 +363,13 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
     QByteArray out = header + payload;
     appendU16LE(out, computeFitCrc(out));
 
+    return out;
+}
+
+bool FitExporter::writeFile(const RecordedActivity &activity, const QString &path, QString *error)
+{
+    const QByteArray out = encodeActivity(activity, error);
+    if (out.isEmpty()) return false;
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         const QString err = file.errorString();
