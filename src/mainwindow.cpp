@@ -481,8 +481,8 @@ void MainWindow::buildUi()
     auto *header = new QHBoxLayout();
     header->setSpacing(12);
     auto *logoLabel = new QLabel(library);
-    logoLabel->setFixedSize(48, 48);
-    const auto logo = kinetiqoLogo(48);
+    logoLabel->setFixedSize(72, 72);
+    const auto logo = kinetiqoLogo(72);
     if (!logo.isNull()) logoLabel->setPixmap(logo);
     header->addWidget(logoLabel);
 
@@ -541,13 +541,13 @@ void MainWindow::buildUi()
         row->setContentsMargins(14, 9, 14, 9);
         row->setSpacing(10);
         auto *glyph = new QLabel(symbol, card);
-        glyph->setStyleSheet(QString("font-size:22px;font-weight:800;color:%1;").arg(accent));
+        glyph->setStyleSheet(QString("font-size:30px;font-weight:800;color:%1;background:transparent;").arg(accent));
         auto *column = new QVBoxLayout();
         column->setSpacing(1);
         auto *label = new QLabel(caption, card);
         label->setObjectName("eyebrow");
         *value = new QLabel("—", card);
-        (*value)->setStyleSheet("font-size:18px;font-weight:800;color:#f1f5f9;");
+        (*value)->setStyleSheet("font-size:30px;font-weight:800;color:#ffffff;background:transparent;");
         column->addWidget(label);
         column->addWidget(*value);
         row->addWidget(glyph);
@@ -2082,7 +2082,7 @@ void MainWindow::refreshWorkouts()
 {
     m_workoutTable->setRowCount(0);QString error;const auto items=m_repository.workouts(&error);
     if(!error.isEmpty()){QMessageBox::critical(this,"Database error",error);return;}
-    for(const auto &w:items){const int row=m_workoutTable->rowCount();m_workoutTable->insertRow(row);auto *name=new QTableWidgetItem(w.name);name->setData(Qt::UserRole,w.id);m_workoutTable->setItem(row,0,name);m_workoutTable->setItem(row,1,new QTableWidgetItem(clockText(w.durationSeconds)));m_workoutTable->setItem(row,2,new QTableWidgetItem(QString::number(w.intervals.size())));m_workoutTable->setRowHeight(row,50);}
+    for(const auto &w:items){const int row=m_workoutTable->rowCount();m_workoutTable->insertRow(row);auto *name=new QTableWidgetItem(w.name);name->setData(Qt::UserRole,w.id);m_workoutTable->setItem(row,0,name);m_workoutTable->setItem(row,1,new QTableWidgetItem(clockText(w.durationSeconds)));m_workoutTable->setItem(row,2,new QTableWidgetItem(QString::number(w.intervals.size())));m_workoutTable->setRowHeight(row,68);}
     if (items.isEmpty())
         m_statusLabel->setText("No workouts yet — import a .zwo file to get started.");
     else
