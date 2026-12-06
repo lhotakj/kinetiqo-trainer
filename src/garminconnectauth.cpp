@@ -186,7 +186,9 @@ void GarminConnectAuth::completeTicket(const QString &ticket) {
         if(ct.contains("json"))m_oauth1=QJsonDocument::fromJson(body).object();
         else {QUrlQuery parsed(QString::fromUtf8(body));m_oauth1={{"oauth_token",parsed.queryItemValue("oauth_token")},{"oauth_token_secret",parsed.queryItemValue("oauth_token_secret")}};}
         if(m_oauth1.value("oauth_token").toString().isEmpty()||m_oauth1.value("oauth_token_secret").toString().isEmpty()){fail("Garmin did not return OAuth1 credentials.");return;}
-        m_oauth1.insert("domain",m_domain);exchangeOAuth2();
+        m_oauth1.insert("domain",m_domain);
+        m_verifyAfterExchange=true;
+        exchangeOAuth2();
     });
 }
 
@@ -207,7 +209,9 @@ void GarminConnectAuth::exchangeOAuth2() {
             m_oauth2=QJsonDocument::fromJson(body).object();
             if(m_oauth2.value("expires_at").isUndefined()&&!m_oauth2.value("expires_in").isUndefined())
                 m_oauth2.insert("expires_at",QDateTime::currentSecsSinceEpoch()+m_oauth2.value("expires_in").toInt());
-            emit tokensUpdated(tokens()); verifySession();
+            emit tokensUpdated(tokens());
+            if (m_verifyAfterExchange) verifySession();
+            else m_busy = false;
         });
         return;
     }
@@ -219,7 +223,9 @@ void GarminConnectAuth::exchangeOAuth2() {
         m_oauth2=QJsonDocument::fromJson(body).object();
         if(m_oauth2.value("expires_at").isUndefined()&&!m_oauth2.value("expires_in").isUndefined())
             m_oauth2.insert("expires_at",QDateTime::currentSecsSinceEpoch()+m_oauth2.value("expires_in").toInt());
-        emit tokensUpdated(tokens());verifySession();
+        emit tokensUpdated(tokens());
+        if (m_verifyAfterExchange) verifySession();
+        else m_busy = false;
     });
 }
 
@@ -239,10 +245,17 @@ void GarminConnectAuth::verifySession() {
 void GarminConnectAuth::restoreTokens(const QJsonObject &t) {m_oauth1=t.value("oauth1_token").toObject();m_oauth2=t.value("oauth2_token").toObject();}
 QString GarminConnectAuth::accessToken() const {return m_oauth2.value("access_token").toString();}
 QJsonObject GarminConnectAuth::tokens() const {return {{ "oauth1_token",m_oauth1 },{ "oauth2_token",m_oauth2 }};}
-bool GarminConnectAuth::isAuthenticated() const {return !accessToken().isEmpty()&&m_oauth2.value("expires_at").toVariant().toLongLong()>QDateTime::currentSecsSinceEpoch()+30;}
+bool GarminConnectAuth::isAuthenticated() const {
+    if (accessToken().isEmpty()) return false;
+    const QJsonValue expiry = m_oauth2.value("expires_at");
+    return expiry.isUndefined() || expiry.isNull()
+        || expiry.toVariant().toLongLong() > QDateTime::currentSecsSinceEpoch() + 30;
+}
 void GarminConnectAuth::refresh() {
     if(m_busy)return;
     if(m_oauth1.value("oauth_token").toString().isEmpty()){fail("Garmin refresh credentials are missing. Please reconnect.");return;}
-    m_busy=true;exchangeOAuth2();
+    m_busy=true;
+    m_verifyAfterExchange=false;
+    exchangeOAuth2();
 }
 void GarminConnectAuth::fail(const QString &message) {m_busy=false;m_password.clear();emit authenticationFailed(message);}
