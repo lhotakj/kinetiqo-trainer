@@ -8,7 +8,6 @@
 #include <QUrlQuery>
 #include <QRegularExpression>
 #include <QRandomGenerator>
-#include <QProcessEnvironment>
 #include <QByteArray>
 #include <algorithm>
 
@@ -70,14 +69,6 @@ void GarminConnectAuth::beginLogin(const QString &email, const QString &password
     if (m_busy) { fail("A Garmin authentication request is already running."); return; }
     if (email.trimmed().isEmpty() || password.isEmpty()) { fail("Enter your Garmin Connect email and password."); return; }
     m_email=email.trimmed(); m_password=password; m_busy=true;
-    const QString envKey = qEnvironmentVariable("GARMIN_OAUTH_CONSUMER_KEY").trimmed();
-    const QString envSecret = qEnvironmentVariable("GARMIN_OAUTH_CONSUMER_SECRET").trimmed();
-    if (!envKey.isEmpty() && !envSecret.isEmpty()) {
-        m_oauthConsumerKey = envKey;
-        m_oauthConsumerSecret = envSecret;
-        fetchSignInPage();
-        return;
-    }
     QNetworkRequest req{QUrl(kConsumerUrl)};
     req.setTransferTimeout(10000);
     req.setRawHeader("User-Agent", kUserAgent);
