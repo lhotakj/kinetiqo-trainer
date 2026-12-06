@@ -68,7 +68,11 @@ GarminSyncService::GarminSyncService(WorkoutRepository &repository, QObject *par
 
         ActivityUploadState state;
         m_repository.garminUploadState(localActivityId, &state);
-        state.isPrivate = uploadPrivate();
+        // Only report Private when Garmin confirmed the visibility update.
+        // A duplicate's existing visibility is also unknown to this client.
+        const bool privacyUnconfirmed = message.contains(
+            QStringLiteral("Private visibility could not be confirmed"), Qt::CaseInsensitive);
+        state.isPrivate = uploadPrivate() && !isDuplicate && !privacyUnconfirmed;
         state.lastAttemptAt = QDateTime::currentSecsSinceEpoch();
 
         if (success) {
