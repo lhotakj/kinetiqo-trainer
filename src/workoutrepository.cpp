@@ -57,7 +57,8 @@ bool WorkoutRepository::verifyIntegrity(QString *error)
              "SELECT COUNT(*) FROM workouts",
              "SELECT COUNT(*) FROM workout_intervals",
              "SELECT COUNT(*) FROM activities",
-             "SELECT COUNT(*) FROM settings"}) {
+             "SELECT COUNT(*) FROM settings",
+             "SELECT COUNT(*) FROM activity_uploads"}) {
         if (!q.exec(QString::fromLatin1(probeSql))) {
             if (error) *error = q.lastError().text();
             return false;
@@ -104,6 +105,7 @@ bool WorkoutRepository::initialize(QString *error)
     const QStringList statements = {
         "CREATE TABLE IF NOT EXISTS workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '', description TEXT DEFAULT '', source_path TEXT DEFAULT '', duration_seconds INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS activity_uploads (id INTEGER PRIMARY KEY AUTOINCREMENT, activity_id INTEGER NOT NULL, provider TEXT NOT NULL DEFAULT 'garmin', status TEXT NOT NULL DEFAULT 'none', remote_activity_id TEXT NOT NULL DEFAULT '', is_private INTEGER NOT NULL DEFAULT 1, attempt_count INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', last_attempt_at INTEGER NOT NULL DEFAULT 0, uploaded_at INTEGER NOT NULL DEFAULT 0, UNIQUE(activity_id, provider), FOREIGN KEY(activity_id) REFERENCES activities(id) ON DELETE CASCADE)",
         "CREATE TABLE IF NOT EXISTS workout_intervals (workout_id INTEGER PRIMARY KEY, intervals_json TEXT NOT NULL DEFAULT '[]', FOREIGN KEY(workout_id) REFERENCES workouts(id) ON DELETE CASCADE)",
         "CREATE TABLE IF NOT EXISTS activities ("
         "id INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -483,4 +485,55 @@ bool WorkoutRepository::setFtp(int watts, QString *error)
     qCritical() << "[DB] Failed to save FTP:" << err;
     if (error) *error = err;
     return false;
+}
+
+bool WorkoutRepository::setGarminPreferences(bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error)
+{
+    if (!m_db.isOpen()) { if (error) *error = m_db.lastError().text(); return false; }
+    if (!m_db.transaction()) { if (error) *error = m_db.lastError().text(); return false; }
+    QSqlQuery q(m_db);
+    q.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+    const QList<QPair<QString, QString>> values = {
+        {QStringLiteral("garmin/auto_upload"), autoUpload ? QStringLiteral("1") : QStringLiteral("0")},
+        {QStringLiteral("garmin/upload_private"), uploadPrivate ? QStringLiteral("1") : QStringLiteral("0")},
+        {QStringLiteral("garmin/legal_accepted_at"), QString::number(legalAcceptedAt)}
+    };
+    for (const auto &v : values) {
+        q.bindValue(0, v.first); q.bindValue(1, v.second);
+        if (!q.exec()) { if (error) *error = q.lastError().text(); m_db.rollback(); return false; }
+    }
+    if (!m_db.commit()) { if (error) *error = m_db.lastError().text(); m_db.rollback(); return false; }
+    return true;
+}
+static QString readGarminSetting(const QSqlDatabase &db, const QString &key, const QString &fallback = QString())
+{
+    QSqlQuery q(db); q.prepare("SELECT value FROM settings WHERE key=?"); q.addBindValue(key);
+    return q.exec() && q.next() ? q.value(0).toString() : fallback;
+}
+bool WorkoutRepository::garminAutoUpload() const { return readGarminSetting(m_db, QStringLiteral("garmin/auto_upload"), QStringLiteral("0")) == QStringLiteral("1"); }
+bool WorkoutRepository::garminUploadPrivate() const { return readGarminSetting(m_db, QStringLiteral("garmin/upload_private"), QStringLiteral("1")) != QStringLiteral("0"); }
+qint64 WorkoutRepository::garminLegalAcceptedAt() const { return readGarminSetting(m_db, QStringLiteral("garmin/legal_accepted_at"), QStringLiteral("0")).toLongLong(); }
+bool WorkoutRepository::saveGarminUploadState(qint64 activityId, const ActivityUploadState &state, QString *error)
+{
+    if (activityId <= 0 || !m_db.isOpen()) { if (error) *error = QStringLiteral("Invalid activity or database is not open."); return false; }
+    QSqlQuery q(m_db);
+    q.prepare("INSERT INTO activity_uploads(activity_id,provider,status,remote_activity_id,is_private,attempt_count,last_error,last_attempt_at,uploaded_at) VALUES(?,'garmin',?,?,?,?,?,?,?) ON CONFLICT(activity_id,provider) DO UPDATE SET status=excluded.status,remote_activity_id=excluded.remote_activity_id,is_private=excluded.is_private,attempt_count=excluded.attempt_count,last_error=excluded.last_error,last_attempt_at=excluded.last_attempt_at,uploaded_at=excluded.uploaded_at");
+    q.addBindValue(activityId); q.addBindValue(state.status); q.addBindValue(state.remoteActivityId);
+    q.addBindValue(state.isPrivate ? 1 : 0); q.addBindValue(state.attemptCount); q.addBindValue(state.lastError);
+    q.addBindValue(state.lastAttemptAt); q.addBindValue(state.uploadedAt);
+    if (q.exec()) return true;
+    if (error) *error = q.lastError().text();
+    return false;
+}
+bool WorkoutRepository::garminUploadState(qint64 activityId, ActivityUploadState *state, QString *error) const
+{
+    if (!state || activityId <= 0) { if (error) *error = QStringLiteral("Invalid activity or output."); return false; }
+    QSqlQuery q(m_db); q.prepare("SELECT status,remote_activity_id,is_private,attempt_count,last_error,last_attempt_at,uploaded_at FROM activity_uploads WHERE activity_id=? AND provider='garmin'");
+    q.addBindValue(activityId);
+    if (!q.exec()) { if (error) *error = q.lastError().text(); return false; }
+    if (!q.next()) { *state = ActivityUploadState{}; return true; }
+    state->status=q.value(0).toString(); state->remoteActivityId=q.value(1).toString();
+    state->isPrivate=q.value(2).toInt()!=0; state->attemptCount=q.value(3).toInt();
+    state->lastError=q.value(4).toString(); state->lastAttemptAt=q.value(5).toLongLong();
+    state->uploadedAt=q.value(6).toLongLong(); return true;
 }
