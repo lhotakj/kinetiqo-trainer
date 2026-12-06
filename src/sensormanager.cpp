@@ -28,17 +28,17 @@ const QBluetoothUuid heartRateService(QStringLiteral("0000180d-0000-1000-8000-00
 const QBluetoothUuid heartRateMeasurement(QStringLiteral("00002a37-0000-1000-8000-00805f9b34fb"));
 const QBluetoothUuid cccdUuid(QStringLiteral("00002902-0000-1000-8000-00805f9b34fb"));
 
-constexpr int kBleDiscoveryWindowMs = 12000;
-constexpr int kBleDiscoveryRestartDelayMs = 1500;
+constexpr int kBleDiscoveryWindowMs = 8000;
+constexpr int kBleDiscoveryRestartDelayMs = 1200;
 constexpr int kBleScanStopSettleMs = 350;
 constexpr int kBlePostScanStopDelayMs = 150;
 constexpr int kBlePostConnectSettleMs = 150;
 constexpr int kBleServiceDiscoverDelayMs = 100;
 constexpr int kBleHandshakeTimeoutMs = 25000;
-constexpr int kCachedAutoConnectDelayMs = 1800;
+constexpr int kCachedAutoConnectDelayMs = 1500;
 constexpr int kMaxReconnectAttempts = 6;
 constexpr int kReconnectDelaysMs[kMaxReconnectAttempts] = {2000, 4000, 8000, 15000, 30000, 30000};
-constexpr int kBleBlindFallbackIntervalMs = 45000;
+constexpr int kBleBlindFallbackIntervalMs = 10000;
 constexpr int kBleFreshAdvSettleMs = 150;
 
 const QStringList kRoleKeys = {
@@ -267,16 +267,17 @@ void SensorManager::upsertBleDevice(const QBluetoothDeviceInfo &info, bool isUpd
         return item.info.address() == info.address();
     });
 
+    bool notifyDevices = false;
     QBluetoothDeviceInfo latestInfo = info;
     if (it == m_bleDevices.end()) {
-        QBluetoothLocalDevice::Pairing pairing = QBluetoothLocalDevice::Unpaired;
-        const auto adapters = QBluetoothLocalDevice::allDevices();
-        if (!adapters.isEmpty()) {
-            QBluetoothLocalDevice local(adapters.first().address());
-            if (local.isValid()) pairing = local.pairingStatus(info.address());
-        }
+        // Avoid calling QBluetoothLocalDevice::allDevices()/pairingStatus() synchronously inside
+        // WinRT scan callbacks, which can deadlock the UI thread while discovery is active.
+        const QBluetoothLocalDevice::Pairing pairing = liveAdv
+            ? QBluetoothLocalDevice::Unpaired
+            : QBluetoothLocalDevice::Paired;
         BleDeviceEntry entry{info, nowMs, liveAdv, pairing};
         m_bleDevices.append(entry);
+        notifyDevices = true;
         qInfo() << "[BLE-DISCOVERED]" << info.name() << addr
                 << "rssi=" << info.rssi() << "live=" << liveAdv
                 << "pairing=" << pairing << "uuids=" << info.serviceUuids();
@@ -291,23 +292,32 @@ void SensorManager::upsertBleDevice(const QBluetoothDeviceInfo &info, bool isUpd
             }
             mergedInfo.setServiceUuids(uuids);
         }
+        const int prevBars = signalBarsFromRssi(it->info.rssi());
+        const int nextBars = signalBarsFromRssi(mergedInfo.rssi());
         const bool becameLive = !it->liveAdvertisement && liveAdv;
         const bool uuidsChanged = it->info.serviceUuids() != mergedInfo.serviceUuids();
         const bool nameChanged = it->info.name() != mergedInfo.name();
+        const bool barsChanged = (prevBars != nextBars);
         it->info = mergedInfo;
         it->lastSeenMs = nowMs;
         it->liveAdvertisement = it->liveAdvertisement || liveAdv;
         latestInfo = mergedInfo;
         if (becameLive || uuidsChanged || nameChanged) {
+            notifyDevices = true;
             qInfo() << "[BLE-UPDATED]" << mergedInfo.name() << addr
                     << "rssi=" << mergedInfo.rssi() << "live=" << it->liveAdvertisement
                     << "uuids=" << mergedInfo.serviceUuids();
-        } else if (isUpdate) {
-            qDebug() << "[BLE-UPDATED]" << mergedInfo.name() << addr << "rssi=" << mergedInfo.rssi();
+        } else {
+            if (barsChanged) notifyDevices = true;
+            if (isUpdate) {
+                qDebug() << "[BLE-UPDATED]" << mergedInfo.name() << addr << "rssi=" << mergedInfo.rssi();
+            }
         }
     }
 
-    emit devicesChanged(discoveredDeviceNames());
+    if (notifyDevices) {
+        emit devicesChanged(discoveredDeviceNames());
+    }
 
     const QString reconnectKey = reconnectMapKey(QStringLiteral("BLE"), addr);
     if (liveAdv && m_reconnects.contains(reconnectKey)) {
@@ -550,11 +560,27 @@ void SensorManager::clearRememberedRole(const QString &roleKey)
     emit sensorStateChanged();
 }
 
-void SensorManager::resetAutoConnectHistory()
+void SensorManager::resetAutoConnectHistory(bool preserveUserDisconnects)
 {
     m_autoConnectTriedIds.clear();
-    m_userDisconnectedIds.clear();
+    if (!preserveUserDisconnects) {
+        m_userDisconnectedIds.clear();
+    }
     m_roleHints.clear();
+}
+
+void SensorManager::startBackgroundAutoConnect()
+{
+    if (m_antPlusEnabled && antPlusNetworkKeyConfigured() && !isAntPlusRunning()) {
+        if (m_antPlusSupported) {
+            startAntPlusDiscovery(false);
+        } else {
+            m_backgroundAntAutoConnectPending = true;
+        }
+    }
+    if (m_bluetoothSupported && m_bluetoothEnabled && hasMissingRememberedBleRole()) {
+        startDiscovery(false);
+    }
 }
 
 bool SensorManager::hasPendingConnection() const
@@ -723,6 +749,10 @@ void SensorManager::refreshProtocolSupport()
             m_antPlusSupported = supported;
         }
         emit sensorStateChanged();
+        if (supported && m_backgroundAntAutoConnectPending && m_antPlusEnabled && antPlusNetworkKeyConfigured() && !isAntPlusRunning()) {
+            m_backgroundAntAutoConnectPending = false;
+            startAntPlusDiscovery(false);
+        }
     });
     connect(m_antPlusProbe, &QProcess::errorOccurred, this, [this](QProcess::ProcessError) {
         if (m_antPlusProbe) {
@@ -836,6 +866,17 @@ bool SensorManager::hasMissingRememberedBleRole() const
         if (hasConnectedRole(roleKey)) continue;
         const QString saved = settings.value("devices/" + roleKey).toString();
         if (saved.isEmpty() || saved.endsWith(QStringLiteral("ANT+"))) continue;
+
+        bool peerAlreadyConnected = false;
+        for (const auto *peer : m_peers) {
+            if (!peer || peer->phase != Peer::Phase::Connected) continue;
+            const QString addr = peer->info.address().toString();
+            if (!addr.isEmpty() && saved.contains(addr, Qt::CaseInsensitive)) {
+                peerAlreadyConnected = true;
+                break;
+            }
+        }
+        if (peerAlreadyConnected) continue;
 
         bool userDisconnected = false;
         for (const auto &uKey : m_userDisconnectedIds) {
@@ -1261,6 +1302,43 @@ void SensorManager::subscribeNextService(Peer *peer)
     }
 }
 
+static void retireControllerSafely(QObject *owner,
+                                   const QPointer<QLowEnergyController> &controllerPtr,
+                                   QHash<QBluetoothUuid, QPointer<QLowEnergyService>> &services)
+{
+    for (const auto &servicePointer : services) {
+        if (servicePointer) {
+            QObject::disconnect(servicePointer.data(), nullptr, owner, nullptr);
+        }
+    }
+    services.clear();
+
+    if (!controllerPtr) return;
+    auto *controller = controllerPtr.data();
+    QObject::disconnect(controller, nullptr, owner, nullptr);
+
+    // Give WinRT async GATT/proxy callbacks time to drain after disconnectFromDevice()
+    // before deleting controller (and its child QLowEnergyService instances).
+    auto scheduleDelete = [controller](int delayMs) {
+        QTimer::singleShot(delayMs, controller, &QObject::deleteLater);
+    };
+    if (controller->state() != QLowEnergyController::UnconnectedState) {
+        QObject::connect(controller, &QLowEnergyController::disconnected, controller, [scheduleDelete] {
+            scheduleDelete(400);
+        });
+        QObject::connect(controller, &QLowEnergyController::stateChanged, controller,
+                         [scheduleDelete](QLowEnergyController::ControllerState state) {
+            if (state == QLowEnergyController::UnconnectedState) {
+                scheduleDelete(400);
+            }
+        });
+        controller->disconnectFromDevice();
+        scheduleDelete(1500);
+    } else {
+        scheduleDelete(400);
+    }
+}
+
 void SensorManager::cleanupPeer(Peer *peer, const QString &reason, bool allowRetry)
 {
     if (!peer || !m_peers.contains(peer)) return;
@@ -1278,24 +1356,7 @@ void SensorManager::cleanupPeer(Peer *peer, const QString &reason, bool allowRet
         peer->handshakeTimer->stop();
     }
 
-    for (const auto &servicePointer : peer->services) {
-        if (servicePointer) {
-            auto *service = servicePointer.data();
-            QObject::disconnect(service, nullptr, this, nullptr);
-            service->deleteLater();
-        }
-    }
-    peer->services.clear();
-
-    if (peer->controller) {
-        auto *controller = peer->controller.data();
-        QObject::disconnect(controller, nullptr, this, nullptr);
-        if (controller->state() != QLowEnergyController::UnconnectedState) {
-            controller->disconnectFromDevice();
-        }
-        controller->deleteLater();
-    }
-
+    retireControllerSafely(this, peer->controller, peer->services);
     delete peer;
 
     reconcileDisconnectedTelemetry();
@@ -1538,11 +1599,20 @@ void SensorManager::parseIndoorBikeData(Peer *peer, const QByteArray &data)
     if (data.size() < 2) return;
     const quint16 flags = readU16(data, 0);
     qsizetype offset = 2;
-    if (!(flags & 0x0001)) offset += 2; // Instantaneous speed is present unless More Data is set.
+    bool capabilityChanged = false;
+    if (!(flags & 0x0001)) { // Instantaneous speed (0.01 km/h) is present unless More Data is set.
+        if (offset + 2 > data.size()) return;
+        m_telemetry.speedKmh = readU16(data, offset) * 0.01;
+        m_telemetry.speedAvailable = true;
+        offset += 2;
+    }
     if (flags & 0x0002) offset += 2;    // Average speed.
     if (flags & 0x0004) {
         if (offset + 2 > data.size()) return;
-        if (peer) peer->cadenceSensor = true;
+        if (peer && !peer->cadenceSensor) {
+            peer->cadenceSensor = true;
+            capabilityChanged = true;
+        }
         m_telemetry.cadenceRpm = qRound(readU16(data, offset) / 2.0);
         m_telemetry.cadenceAvailable = true;
         offset += 2;
@@ -1552,6 +1622,10 @@ void SensorManager::parseIndoorBikeData(Peer *peer, const QByteArray &data)
     if (flags & 0x0020) offset += 2;    // Resistance level.
     if (flags & 0x0040) {
         if (offset + 2 > data.size()) return;
+        if (peer && !peer->powerSensor) {
+            peer->powerSensor = true;
+            capabilityChanged = true;
+        }
         m_telemetry.powerWatts = static_cast<qint16>(readU16(data, offset));
         m_telemetry.powerAvailable = true;
         offset += 2;
@@ -1562,7 +1636,12 @@ void SensorManager::parseIndoorBikeData(Peer *peer, const QByteArray &data)
         if (offset >= data.size()) return;
         m_telemetry.heartRateBpm = static_cast<quint8>(data.at(offset));
         m_telemetry.heartRateAvailable = true;
+        if (peer && !peer->heartRateSensor && m_telemetry.heartRateBpm > 0) {
+            peer->heartRateSensor = true;
+            capabilityChanged = true;
+        }
     }
+    if (capabilityChanged) emit sensorStateChanged();
     publishTelemetry();
 }
 
@@ -1602,11 +1681,17 @@ void SensorManager::reconcileDisconnectedTelemetry()
     bool anyHr = false;
     bool anyPower = false;
     bool anyCadence = false;
+    bool anyTrainer = false;
     for (const auto *peer : m_peers) {
         if (!peer || peer->phase != Peer::Phase::Connected) continue;
         if (peer->heartRateSensor) anyHr = true;
         if (peer->powerSensor || peer->trainer) anyPower = true;
         if (peer->cadenceSensor || peer->trainer) anyCadence = true;
+        if (peer->trainer) anyTrainer = true;
+    }
+    if (!anyTrainer) {
+        m_telemetry.speedAvailable = false;
+        m_telemetry.speedKmh = 0.0;
     }
     if (!anyHr) {
         m_telemetry.heartRateAvailable = false;
@@ -1705,24 +1790,7 @@ void SensorManager::disconnectAllBluetooth()
         peer->userInitiatedDisconnect = true;
         peer->phase = Peer::Phase::Closing;
         if (peer->handshakeTimer) peer->handshakeTimer->stop();
-
-        for (const auto &servicePointer : peer->services) {
-            if (servicePointer) {
-                auto *service = servicePointer.data();
-                QObject::disconnect(service, nullptr, this, nullptr);
-                service->deleteLater();
-            }
-        }
-        peer->services.clear();
-
-        if (peer->controller) {
-            auto *controller = peer->controller.data();
-            QObject::disconnect(controller, nullptr, this, nullptr);
-            if (controller->state() != QLowEnergyController::UnconnectedState) {
-                controller->disconnectFromDevice();
-            }
-            controller->deleteLater();
-        }
+        retireControllerSafely(this, peer->controller, peer->services);
         delete peer;
     }
 
@@ -1854,11 +1922,17 @@ void SensorManager::configureAntPlusNetworkKey(const QString &key)
     setStatus("ANT+ network key saved locally");
 }
 
-void SensorManager::startAntPlusDiscovery()
+void SensorManager::startAntPlusDiscovery(bool restartIfRunning)
 {
     if (!m_antPlusEnabled) return;
-    if (m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning)
+    if (m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning) {
+        if (!restartIfRunning || m_antPlusConnected || !m_activeAntPlusKey.isEmpty()) {
+            emit antPlusDevicesChanged(antPlusDeviceNames());
+            tryAutoConnectRemembered(false);
+            return;
+        }
         stopAntPlus();
+    }
 
     const QString key = QSettings().value("antplus/networkKey").toString();
     if (key.isEmpty()) {

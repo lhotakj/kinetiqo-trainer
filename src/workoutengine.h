@@ -6,9 +6,11 @@
 
 struct WorkoutTelemetry {
     double powerWatts = 0.0;
+    double speedKmh = 0.0;
     int cadenceRpm = 0;
     int heartRateBpm = 0;
     bool powerAvailable = false;
+    bool speedAvailable = false;
     bool cadenceAvailable = false;
     bool heartRateAvailable = false;
 };

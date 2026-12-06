@@ -66,7 +66,9 @@ public:
     bool isConnectingRole(const QString &roleKey) const;
     QString roleStateHint(const QString &roleKey) const;
     void clearRememberedRole(const QString &roleKey);
-    void resetAutoConnectHistory();
+    void resetAutoConnectHistory(bool preserveUserDisconnects = false);
+    void startBackgroundAutoConnect();
+    bool hasPendingBleReconnect() const;
     void disconnectAllBluetooth();
     void disconnectAll();
 
@@ -87,7 +89,7 @@ public:
     bool antPlusNetworkKeyConfigured() const;
     bool isAntPlusRunning() const;
     void configureAntPlusNetworkKey(const QString &key);
-    void startAntPlusDiscovery();
+    void startAntPlusDiscovery(bool restartIfRunning = false);
     bool connectAntPlusDevice(int index);
     void stopAntPlus();
 
@@ -160,7 +162,6 @@ private:
     void scheduleDiscoveryResume(int delayMs);
     void resumeDiscoveryIfWanted();
     bool hasImminentReconnect(int windowMs) const;
-    bool hasPendingBleReconnect() const;
     bool hasMissingRememberedBleRole() const;
     bool shouldContinueBleDiscovery() const;
     void launchBleReconnect(const QString &key);
@@ -216,4 +217,5 @@ private:
     bool m_antPlusSupported = false;
     bool m_bluetoothEnabled = true;
     bool m_antPlusEnabled = true;
+    bool m_backgroundAntAutoConnectPending = false;
 };
