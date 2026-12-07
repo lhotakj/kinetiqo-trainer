@@ -1,4 +1,5 @@
 #include "../src/fitexporter.h"
+#include "../src/garminconnectuploader.h"
 #include "../src/secretstore.h"
 #include "../src/stravaconnectauth.h"
 #include "../src/stravaconnectuploader.h"
