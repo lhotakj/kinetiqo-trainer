@@ -12,6 +12,84 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QUrlQuery>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QEventLoop>
+#include <QTimer>
+#include <functional>
+
+
+namespace {
+struct MockHttpResponse {
+    int status = 200;
+    QByteArray body;
+    QByteArray headers;
+};
+
+class MockStravaServer final : public QObject {
+public:
+    explicit MockStravaServer(QList<MockHttpResponse> responses, QObject *parent = nullptr)
+        : QObject(parent), m_responses(std::move(responses))
+    {
+        QObject::connect(&m_server, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket *socket = m_server.nextPendingConnection()) {
+                QObject::connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
+                    if (socket->property("handled").toBool()) return;
+                    QByteArray data = socket->property("request").toByteArray();
+                    data += socket->readAll();
+                    const qsizetype headerEnd = data.indexOf("\r\n\r\n");
+                    if (headerEnd < 0) {
+                        socket->setProperty("request", data);
+                        return;
+                    }
+                    int contentLength = 0;
+                    const QByteArray headers = data.left(headerEnd);
+                    for (const QByteArray &line : headers.split('\n')) {
+                        if (line.toLower().startsWith("content-length:")) {
+                            contentLength = line.mid(line.indexOf(':') + 1).trimmed().toInt();
+                        }
+                    }
+                    const qsizetype total = headerEnd + 4 + contentLength;
+                    if (data.size() < total) {
+                        socket->setProperty("request", data);
+                        return;
+                    }
+                    socket->setProperty("handled", true);
+                    const QByteArray request = data.left(total);
+                    requests.append(request);
+                    if (onRequest) onRequest(request);
+                    if (m_responses.isEmpty()) return;
+                    const MockHttpResponse response = m_responses.takeFirst();
+                    const QByteArray reason = response.status >= 200 && response.status < 300
+                        ? QByteArrayLiteral("OK") : QByteArrayLiteral("Error");
+                    const QByteArray responseHeaders =
+                        "HTTP/1.1 " + QByteArray::number(response.status) + " " + reason + "\r\n"
+                        "Content-Type: application/json\r\n"
+                        "Content-Length: " + QByteArray::number(response.body.size()) + "\r\n"
+                        + response.headers + "Connection: close\r\n\r\n";
+                    socket->write(responseHeaders + response.body);
+                    socket->flush();
+                    socket->disconnectFromHost();
+                });
+                QObject::connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
+            }
+        });
+    }
+
+    bool listen() { return m_server.listen(QHostAddress::LocalHost, 0); }
+    QUrl apiBaseUrl() const
+    {
+        return QUrl(QStringLiteral("http://127.0.0.1:%1/api/v3").arg(m_server.serverPort()));
+    }
+
+    QList<QByteArray> requests;
+    std::function<void(const QByteArray &)> onRequest;
+
+private:
+    QTcpServer m_server;
+    QList<MockHttpResponse> m_responses;
+};
+} // namespace
 
 #define CHECK(cond, msg)                                                                           \
     do {                                                                                           \
@@ -163,6 +241,141 @@ int main(int argc, char **argv)
         CHECK(FitExporter::encodeActivity(empty, &fitError).isEmpty(),
               "empty activity is rejected before upload");
         CHECK(!fitError.isEmpty(), "empty activity returns a useful validation error");
+    }
+
+    // 3c. End-to-end Strava uploader HTTP tests against a local mock server.
+    {
+        const QByteArray fakeFit = [] {
+            RecordedActivity activity;
+            activity.workoutName = QStringLiteral("Mock upload");
+            activity.startedAtSec = 1700003000;
+            activity.endedAtSec = 1700003060;
+            for (int i = 0; i < 3; ++i) {
+                ActivitySample sample;
+                sample.timestampSec = activity.startedAtSec + i;
+                sample.elapsedSec = i;
+                sample.powerWatts = 200;
+                sample.cadenceRpm = 88;
+                sample.heartRateBpm = 145;
+                sample.hasPower = sample.hasCadence = sample.hasHeartRate = true;
+                activity.samples.append(sample);
+            }
+            return FitExporter::encodeActivity(activity);
+        }();
+        CHECK(GarminConnectUploader::looksLikeFitFile(fakeFit), "mock upload fixture is a valid FIT file");
+
+        // POST multipart -> asynchronous processing -> activity lookup -> privacy verification.
+        {
+            MockStravaServer server({
+                {201, R"({"id":123,"status":"Your activity is still being processed."})", {}},
+                {200, R"({"id":123,"status":"Your activity is ready.","activity_id":555})", {}},
+                {200, R"({"id":555,"private":true})", {}}
+            });
+            CHECK(server.listen(), "mock Strava server listens");
+            StravaConnectUploader uploader(server.apiBaseUrl());
+            QEventLoop loop;
+            bool finished = false, success = false, duplicate = false;
+            QString remoteId, message;
+            QObject::connect(&uploader, &StravaConnectUploader::uploadFinished, &loop,
+                [&](qint64, bool ok, bool dup, const QString &remote, const QString &msg) {
+                    finished = true; success = ok; duplicate = dup; remoteId = remote; message = msg; loop.quit();
+                });
+            QTimer::singleShot(12000, &loop, &QEventLoop::quit);
+            uploader.uploadFit(77, fakeFit, QStringLiteral("mock-access-token"), true,
+                               QStringLiteral("Mock Ride"), 1700003000);
+            loop.exec();
+            CHECK(finished && success && !duplicate, "multipart upload and processing flow succeeds");
+            CHECK(remoteId == QStringLiteral("555"), "remote activity ID captured");
+            CHECK(message.contains(QStringLiteral("Private")), "private visibility verified");
+            CHECK(server.requests.size() == 3, "upload, poll and privacy requests sent");
+            CHECK(server.requests.at(0).startsWith("POST /api/v3/uploads "), "upload endpoint and method correct");
+            CHECK(server.requests.at(0).contains("name=\"data_type\""), "multipart data_type field present");
+            CHECK(server.requests.at(0).contains("name=\"visibility\"") && server.requests.at(0).contains("only_me"),
+                  "private visibility requested in multipart body");
+            CHECK(server.requests.at(0).contains("filename=\"kinetiqo-77.fit\""), "FIT attachment filename present");
+            CHECK(server.requests.at(1).startsWith("GET /api/v3/uploads/123 "), "processing status polled");
+            CHECK(server.requests.at(2).startsWith("GET /api/v3/activities/555 "), "activity privacy verified");
+            CHECK(!server.requests.at(0).contains("mock-access-token"), "access token is not sent in multipart body");
+        }
+
+        // Duplicate response is treated as an idempotent success.
+        {
+            MockStravaServer server({{409, R"({"message":"duplicate","error":"duplicate"})", {}}});
+            CHECK(server.listen(), "duplicate mock server listens");
+            StravaConnectUploader uploader(server.apiBaseUrl());
+            QEventLoop loop;
+            bool finished = false, success = false, duplicate = false;
+            QObject::connect(&uploader, &StravaConnectUploader::uploadFinished, &loop,
+                [&](qint64, bool ok, bool dup, const QString &, const QString &) {
+                    finished = true; success = ok; duplicate = dup; loop.quit();
+                });
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            uploader.uploadFit(78, fakeFit, QStringLiteral("token"), false);
+            loop.exec();
+            CHECK(finished && success && duplicate, "duplicate upload is recognized as idempotent success");
+            CHECK(server.requests.size() == 1, "duplicate does not start polling");
+        }
+
+        // A processing error is terminal and surfaced to the caller.
+        {
+            MockStravaServer server({
+                {201, R"({"id":124,"status":"processing"})", {}},
+                {200, R"({"id":124,"status":"failed","error":"Invalid FIT file"})", {}}
+            });
+            CHECK(server.listen(), "processing-error mock server listens");
+            StravaConnectUploader uploader(server.apiBaseUrl());
+            QEventLoop loop;
+            bool finished = false, success = true;
+            QString message;
+            QObject::connect(&uploader, &StravaConnectUploader::uploadFinished, &loop,
+                [&](qint64, bool ok, bool, const QString &, const QString &msg) {
+                    finished = true; success = ok; message = msg; loop.quit();
+                });
+            QTimer::singleShot(8000, &loop, &QEventLoop::quit);
+            uploader.uploadFit(79, fakeFit, QStringLiteral("token"), false);
+            loop.exec();
+            CHECK(finished && !success && message.contains(QStringLiteral("Invalid FIT")),
+                  "processing error is returned as a failure");
+            CHECK(server.requests.size() == 2, "processing error stops further polling");
+        }
+
+        // 429 includes the server's Retry-After guidance.
+        {
+            MockStravaServer server({{429, R"({"message":"rate limit"})", "Retry-After: 30\r\n"}});
+            CHECK(server.listen(), "rate-limit mock server listens");
+            StravaConnectUploader uploader(server.apiBaseUrl());
+            QEventLoop loop;
+            bool finished = false, success = true;
+            QString message;
+            QObject::connect(&uploader, &StravaConnectUploader::uploadFinished, &loop,
+                [&](qint64, bool ok, bool, const QString &, const QString &msg) {
+                    finished = true; success = ok; message = msg; loop.quit();
+                });
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            uploader.uploadFit(80, fakeFit, QStringLiteral("token"), false);
+            loop.exec();
+            CHECK(finished && !success && message.contains(QStringLiteral("30")),
+                  "429 response exposes Retry-After");
+        }
+
+        // Disconnect/cancel invalidates outstanding callbacks and pending polls.
+        {
+            MockStravaServer server({});
+            CHECK(server.listen(), "cancellation mock server listens");
+            StravaConnectUploader uploader(server.apiBaseUrl());
+            QEventLoop loop;
+            bool uploadFinished = false;
+            QObject::connect(&uploader, &StravaConnectUploader::uploadFinished, &loop,
+                [&](qint64, bool, bool, const QString &, const QString &) { uploadFinished = true; });
+            server.onRequest = [&](const QByteArray &) {
+                uploader.cancelAll();
+                QTimer::singleShot(300, &loop, &QEventLoop::quit);
+            };
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            uploader.uploadFit(81, fakeFit, QStringLiteral("token"), false);
+            loop.exec();
+            CHECK(!uploadFinished, "cancelled upload does not emit a stale completion");
+        }
     }
 
     // 4. Repository preferences, encrypted secrets, upload states & StravaSyncService orchestration
