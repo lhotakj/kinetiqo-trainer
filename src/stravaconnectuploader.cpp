@@ -149,7 +149,11 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
         reply->deleteLater();
 
         QString uploadId, remoteActId, uploadErr, uploadStatus;
-        parseUploadResponse(body, &uploadId, &remoteActId, &uploadErr, &uploadStatus);
+        if (!parseUploadResponse(body, &uploadId, &remoteActId, &uploadErr, &uploadStatus)) {
+            emit uploadFinished(localActivityId, false, false, {},
+                                QStringLiteral("Strava returned an invalid upload response."));
+            return;
+        }
 
         qInfo() << "[StravaUpload] POST response activityId=" << localActivityId
                 << "status=" << status << "netErr=" << netErr
@@ -256,7 +260,11 @@ void StravaConnectUploader::pollUploadStatus(qint64 localActivityId, const QStri
             }
 
             QString parsedId, remoteActId, uploadErr, uploadStatus;
-            parseUploadResponse(body, &parsedId, &remoteActId, &uploadErr, &uploadStatus);
+            if (!parseUploadResponse(body, &parsedId, &remoteActId, &uploadErr, &uploadStatus)) {
+                emit uploadFinished(localActivityId, false, false, {},
+                                    QStringLiteral("Strava returned an invalid upload status response."));
+                return;
+            }
             if (isDuplicateError(uploadErr)) {
                 emit uploadFinished(localActivityId, true, true, remoteActId,
                                     QStringLiteral("Already exists on Strava (duplicate)."));
