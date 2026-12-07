@@ -78,6 +78,30 @@ bool StravaConnectAuth::hasUploadScope(const QString &scope)
     return granted.contains(QStringLiteral("activity:write"));
 }
 
+bool StravaConnectAuth::parseLoopbackRequest(const QByteArray &buffer, QUrl *requestUrl, bool *isComplete)
+{
+    if (isComplete) *isComplete = false;
+    if (buffer.size() > 8192) {
+        if (isComplete) *isComplete = true;
+        return false;
+    }
+    const qsizetype headerEnd = buffer.indexOf("\r\n\r\n");
+    if (headerEnd < 0) return false;
+
+    if (isComplete) *isComplete = true;
+    const qsizetype lineEnd = buffer.indexOf("\r\n");
+    if (lineEnd < 0 || lineEnd > headerEnd) return false;
+    const QList<QByteArray> parts = buffer.left(lineEnd).trimmed().split(' ');
+    if (parts.size() != 3 || parts.at(0) != "GET" || !parts.at(2).startsWith("HTTP/1.")) {
+        return false;
+    }
+
+    const QUrl parsed(QStringLiteral("http://localhost") + QString::fromUtf8(parts.at(1)));
+    if (!parsed.isValid() || !parsed.path().startsWith(QLatin1Char('/'))) return false;
+    if (requestUrl) *requestUrl = parsed;
+    return true;
+}
+
 QUrl StravaConnectAuth::buildAuthorizeUrl(const QString &clientId, const QString &redirectUri, const QString &state)
 {
     QUrl url(kStravaAuthorizeUrl);
@@ -291,19 +315,18 @@ void StravaConnectAuth::handleLoopbackConnection()
             return;
         }
         socket->setProperty("oauthRequestBuffer", buffered);
-        const qsizetype headerEnd = buffered.indexOf("\r\n\r\n");
-        if (headerEnd < 0) return; // TCP may deliver the HTTP request in fragments.
-        socket->setProperty("oauthRequestHandled", true);
-        const QByteArray firstLine = buffered.left(buffered.indexOf("\r\n")).trimmed();
-        const QList<QByteArray> parts = firstLine.split(' ');
-        if (parts.size() != 3 || parts.at(0) != "GET" || !parts.at(2).startsWith("HTTP/1.")) {
+        QUrl reqUrl;
+        bool requestComplete = false;
+        if (!parseLoopbackRequest(buffered, &reqUrl, &requestComplete)) {
+            if (!requestComplete) return; // TCP may deliver the HTTP request in fragments.
+            socket->setProperty("oauthRequestHandled", true);
             writeHttpHtmlResponse(socket, 400, QStringLiteral("Bad Request"),
                                   QStringLiteral("Invalid OAuth Callback"),
                                   QStringLiteral("Malformed HTTP request received."), true);
             return;
         }
-        const QUrl reqUrl(QStringLiteral("http://localhost") + QString::fromUtf8(parts.at(1)));
-        if (!reqUrl.isValid() || reqUrl.path() != QStringLiteral("/callback")) {
+        socket->setProperty("oauthRequestHandled", true);
+        if (reqUrl.path() != QStringLiteral("/callback")) {
             writeHttpHtmlResponse(socket, 404, QStringLiteral("Not Found"),
                                   QStringLiteral("Not Found"),
                                   QStringLiteral("Waiting for Strava OAuth callback."), true);
