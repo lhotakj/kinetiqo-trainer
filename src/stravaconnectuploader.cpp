@@ -2,6 +2,7 @@
 #include "garminconnectuploader.h"
 #include "stravaconnectauth.h"
 #include <QDebug>
+#include <QDateTime>
 #include <QHttpMultiPart>
 #include <QHttpPart>
 #include <QJsonDocument>
@@ -12,7 +13,7 @@
 #include <QUrl>
 
 namespace {
-constexpr int kMaxUploadPollAttempts = 8;
+constexpr qint64 kUploadPollDeadlineMs = 60000;
 constexpr int kUploadPollDelayMs = 1500;
 const QString kStravaUploadsUrl = QStringLiteral("https://www.strava.com/api/v3/uploads");
 const QString kStravaActivitiesUrl = QStringLiteral("https://www.strava.com/api/v3/activities");
@@ -21,6 +22,15 @@ const QString kStravaActivitiesUrl = QStringLiteral("https://www.strava.com/api/
 StravaConnectUploader::StravaConnectUploader(QObject *parent)
     : QObject(parent), m_network(this)
 {
+}
+
+void StravaConnectUploader::cancelAll()
+{
+    ++m_generation;
+    const auto replies = m_network.findChildren<QNetworkReply *>();
+    for (QNetworkReply *reply : replies) {
+        if (reply && reply->isRunning()) reply->abort();
+    }
 }
 
 bool StravaConnectUploader::parseUploadResponse(const QByteArray &jsonBody, QString *outUploadId,
@@ -72,6 +82,7 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
         return;
     }
 
+    const quint64 generation = ++m_generation;
     auto *multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
     auto appendTextPart = [multiPart](const QByteArray &name, const QByteArray &value) {
         QHttpPart part;
@@ -114,7 +125,11 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
     QNetworkReply *reply = m_network.post(req, multiPart);
     multiPart->setParent(reply);
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, localActivityId, accessToken, makePrivate] {
+            [this, reply, localActivityId, accessToken, makePrivate, generation] {
+        if (generation != m_generation) {
+            reply->deleteLater();
+            return;
+        }
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = reply->readAll();
         const auto netErr = reply->error();
@@ -135,10 +150,15 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
         }
         if (netErr != QNetworkReply::NoError || status < 200 || status >= 300) {
             QString msg;
-            if (status == 401 || status == 403) {
-                msg = QStringLiteral("Strava authorization expired or lacks activity:write permission.");
+            if (status == 401) {
+                msg = QStringLiteral("Strava access token is expired or invalid (HTTP 401).");
+            } else if (status == 403) {
+                msg = QStringLiteral("Strava denied the upload (HTTP 403); activity:write permission may be missing.");
             } else if (status == 429) {
-                msg = QStringLiteral("Strava API rate limit reached. Please retry later.");
+                const QByteArray retryAfter = reply->rawHeader("Retry-After");
+                msg = retryAfter.isEmpty()
+                    ? QStringLiteral("Strava API rate limit reached. Please retry later.")
+                    : QStringLiteral("Strava API rate limit reached. Retry after %1 seconds.").arg(QString::fromLatin1(retryAfter));
             } else {
                 msg = StravaConnectAuth::extractStravaErrorMessage(body, status, netErrStr);
             }
@@ -151,11 +171,12 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
             return;
         }
         if (!remoteActId.isEmpty()) {
-            verifyActivityPrivacy(localActivityId, remoteActId, accessToken, makePrivate);
+            verifyActivityPrivacy(localActivityId, remoteActId, accessToken, makePrivate, generation);
             return;
         }
         if (!uploadId.isEmpty()) {
-            pollUploadStatus(localActivityId, uploadId, accessToken, makePrivate, 0);
+            pollUploadStatus(localActivityId, uploadId, accessToken, makePrivate, 0,
+                             QDateTime::currentMSecsSinceEpoch(), generation);
             return;
         }
 
@@ -165,16 +186,19 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
 }
 
 void StravaConnectUploader::pollUploadStatus(qint64 localActivityId, const QString &uploadId,
-                                             const QString &accessToken, bool makePrivate, int attempt)
+                                             const QString &accessToken, bool makePrivate, int attempt,
+                                             qint64 startedAtMs, quint64 generation)
 {
-    if (attempt >= kMaxUploadPollAttempts) {
+    if (generation != m_generation) return;
+    if (QDateTime::currentMSecsSinceEpoch() - startedAtMs >= kUploadPollDeadlineMs) {
         emit uploadFinished(localActivityId, false, false, {},
                             QStringLiteral("Strava is still processing upload %1. Check Strava or retry shortly.").arg(uploadId));
         return;
     }
 
     QTimer::singleShot(kUploadPollDelayMs, this,
-                       [this, localActivityId, uploadId, accessToken, makePrivate, attempt] {
+                       [this, localActivityId, uploadId, accessToken, makePrivate, attempt, startedAtMs, generation] {
+        if (generation != m_generation) return;
         const QUrl statusUrl(kStravaUploadsUrl + QLatin1Char('/') + uploadId);
         qInfo() << "[StravaUpload] Polling upload status attempt=" << (attempt + 1) << "uploadId=" << uploadId;
         QNetworkRequest req(statusUrl);
@@ -183,7 +207,11 @@ void StravaConnectUploader::pollUploadStatus(qint64 localActivityId, const QStri
 
         QNetworkReply *reply = m_network.get(req);
         connect(reply, &QNetworkReply::finished, this,
-                [this, reply, localActivityId, uploadId, accessToken, makePrivate, attempt] {
+                [this, reply, localActivityId, uploadId, accessToken, makePrivate, attempt, startedAtMs, generation] {
+            if (generation != m_generation) {
+                reply->deleteLater();
+                return;
+            }
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             const QByteArray body = reply->readAll();
             const auto netErr = reply->error();
@@ -208,18 +236,21 @@ void StravaConnectUploader::pollUploadStatus(qint64 localActivityId, const QStri
                 return;
             }
             if (!remoteActId.isEmpty()) {
-                verifyActivityPrivacy(localActivityId, remoteActId, accessToken, makePrivate);
+                verifyActivityPrivacy(localActivityId, remoteActId, accessToken, makePrivate, generation);
                 return;
             }
 
-            pollUploadStatus(localActivityId, uploadId, accessToken, makePrivate, attempt + 1);
+            pollUploadStatus(localActivityId, uploadId, accessToken, makePrivate, attempt + 1,
+                             startedAtMs, generation);
         });
     });
 }
 
 void StravaConnectUploader::verifyActivityPrivacy(qint64 localActivityId, const QString &remoteActivityId,
-                                                  const QString &accessToken, bool makePrivate)
+                                                  const QString &accessToken, bool makePrivate,
+                                                  quint64 generation)
 {
+    if (generation != m_generation) return;
     if (!makePrivate) {
         emit uploadFinished(localActivityId, true, false, remoteActivityId,
                             QStringLiteral("Imported to Strava."));
@@ -232,7 +263,11 @@ void StravaConnectUploader::verifyActivityPrivacy(qint64 localActivityId, const 
     req.setTransferTimeout(15000);
 
     QNetworkReply *reply = m_network.get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, localActivityId, remoteActivityId] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, localActivityId, remoteActivityId, generation] {
+        if (generation != m_generation) {
+            reply->deleteLater();
+            return;
+        }
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = reply->readAll();
         const auto netErr = reply->error();
