@@ -315,9 +315,14 @@ int main(int argc, char **argv)
             CHECK(server.requests.at(0).contains("name=\"visibility\"") && server.requests.at(0).contains("only_me"),
                   "private visibility requested in multipart body");
             CHECK(server.requests.at(0).contains("filename=\"kinetiqo-77.fit\""), "FIT attachment filename present");
+            const qsizetype multipartHeaderEnd = server.requests.at(0).indexOf("\r\n\r\n");
+            CHECK(multipartHeaderEnd > 0
+                      && server.requests.at(0).left(multipartHeaderEnd).contains("Authorization: Bearer mock-access-token"),
+                  "access token is sent only in the HTTP authorization header");
+            CHECK(!server.requests.at(0).mid(multipartHeaderEnd + 4).contains("mock-access-token"),
+                  "access token is not leaked into the multipart body");
             CHECK(server.requests.at(1).startsWith("GET /api/v3/uploads/123 "), "processing status polled");
             CHECK(server.requests.at(2).startsWith("GET /api/v3/activities/555 "), "activity privacy verified");
-            CHECK(!server.requests.at(0).contains("mock-access-token"), "access token is not sent in multipart body");
         }
 
         // Duplicate response is treated as an idempotent success.
