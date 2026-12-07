@@ -1233,6 +1233,19 @@ void SensorManager::subscribeNextService(Peer *peer)
                 subscribeNextService(peer);
             });
         };
+        auto controlPointDescriptorPending = std::make_shared<bool>(false);
+        auto enableFtmsControlPoint = [service, peer, advance, controlPointDescriptorPending] {
+            if (!peer->ftmsControlPoint.isValid()) { advance(); return; }
+            const auto controlDescriptor = peer->ftmsControlPoint.descriptor(cccdUuid);
+            if (!controlDescriptor.isValid()) {
+                qWarning() << "[FTMS] Control Point indication descriptor missing on" << peer->info.name();
+                advance();
+                return;
+            }
+            *controlPointDescriptorPending = true;
+            qInfo() << "[FTMS] Enabling Control Point indications on" << peer->info.name();
+            service->writeDescriptor(controlDescriptor, QByteArray::fromHex("0200"));
+        };
 
         connect(service, &QLowEnergyService::stateChanged, this,
                 [this, peer, uuid, service, advance](QLowEnergyService::ServiceState state) {
@@ -1296,18 +1309,6 @@ void SensorManager::subscribeNextService(Peer *peer)
                 publishTelemetry();
             }
 
-            auto enableFtmsControlPoint = [service, peer, advance] {
-                if (!peer->ftmsControlPoint.isValid()) { advance(); return; }
-                const auto controlDescriptor = peer->ftmsControlPoint.descriptor(cccdUuid);
-                if (!controlDescriptor.isValid()) {
-                    qWarning() << "[FTMS] Control Point indication descriptor missing on" << peer->info.name();
-                    advance();
-                    return;
-                }
-                qInfo() << "[FTMS] Enabling Control Point indications on" << peer->info.name();
-                service->writeDescriptor(controlDescriptor, QByteArray::fromHex("0200"));
-            };
-
             const auto descriptor = characteristic.descriptor(cccdUuid);
             if (descriptor.isValid()) {
                 const bool supportsNotify = characteristic.properties().testFlag(QLowEnergyCharacteristic::Notify);
@@ -1322,12 +1323,14 @@ void SensorManager::subscribeNextService(Peer *peer)
         });
 
         connect(service, &QLowEnergyService::descriptorWritten, this,
-                [peer, uuid, enableFtmsControlPoint, advance](const QLowEnergyDescriptor &desc, const QByteArray &val) {
+                [peer, uuid, enableFtmsControlPoint, controlPointDescriptorPending, advance]
+                (const QLowEnergyDescriptor &desc, const QByteArray &val) {
             qInfo() << "[BLE-CCCD-WRITTEN]" << peer->info.name() << desc.uuid().toString() << "val=" << val.toHex();
-            if (uuid == ftmsService && desc.characteristic().uuid() == indoorBikeData) {
+            if (uuid == ftmsService && !*controlPointDescriptorPending) {
                 enableFtmsControlPoint();
                 return;
             }
+            *controlPointDescriptorPending = false;
             advance();
         });
 
