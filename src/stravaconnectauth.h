@@ -1,5 +1,6 @@
 #pragma once
 #include <QJsonObject>
+#include <QByteArray>
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QPair>
@@ -42,6 +43,7 @@ public:
     bool isAwaitingBrowserOAuth() const;
 
     static bool hasUploadScope(const QString &scope);
+    static bool parseLoopbackRequest(const QByteArray &buffer, QUrl *requestUrl, bool *isComplete);
     static QUrl buildAuthorizeUrl(const QString &clientId, const QString &redirectUri, const QString &state);
     static bool parseRateLimitHeader(const QString &headerValue, QPair<int, int> *outPair);
     static QString checkRateLimitWarning(const QString &limitHeader, const QString &usageHeader,
