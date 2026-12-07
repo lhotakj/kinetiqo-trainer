@@ -1723,6 +1723,9 @@ void SensorManager::setTrainerTargetPower(int watts)
         m_lastAntPlusTargetPowerWatts = -2;
         m_lastAntPlusTargetPowerAtMs = 0;
     } else if (m_antPlusProcess && m_antPlusProcess->state() == QProcess::Running) {
+        // Do not switch a connected FE-C trainer into 0 W ERG merely because
+        // the application is idle before a workout has ever started.
+        if (requested < 0 && m_lastAntPlusTargetPowerWatts == -2) return;
         const int antTarget = requested < 0 ? 0 : requested;
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
         if (antTarget != m_lastAntPlusTargetPowerWatts &&
