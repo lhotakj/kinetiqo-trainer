@@ -124,6 +124,46 @@ int main(int argc, char **argv)
               "malformed upload response rejected");
     }
 
+    // 3b. FIT export sanity: the same canonical FIT payload is shared by
+    // both providers, and Strava must never upload an empty/invalid recording.
+    {
+        RecordedActivity activity;
+        activity.workoutName = QStringLiteral("Kinetiqo FIT regression");
+        activity.startedAtSec = 1700003000;
+        activity.endedAtSec = 1700003060;
+        activity.durationSeconds = 60;
+        activity.elapsedSeconds = 60;
+        activity.avgPowerWatts = 210;
+        activity.maxPowerWatts = 340;
+        activity.avgHeartRate = 145;
+        activity.avgCadence = 88;
+        activity.distanceMeters = 520;
+        for (int i = 0; i < 3; ++i) {
+            ActivitySample sample;
+            sample.timestampSec = activity.startedAtSec + i;
+            sample.elapsedSec = i;
+            sample.powerWatts = 200 + i * 10;
+            sample.cadenceRpm = 88;
+            sample.heartRateBpm = 145;
+            sample.speedKmh = 31.2;
+            sample.distanceMeters = i * 8.6;
+            sample.hasPower = true;
+            sample.hasCadence = true;
+            sample.hasHeartRate = true;
+            activity.samples.append(sample);
+        }
+        QString fitError;
+        const QByteArray fit = FitExporter::encodeActivity(activity, &fitError);
+        CHECK(!fit.isEmpty(), fitError);
+        CHECK(GarminConnectUploader::looksLikeFitFile(fit),
+              "Strava FIT export passes FIT header, length and CRC validation");
+
+        RecordedActivity empty;
+        CHECK(FitExporter::encodeActivity(empty, &fitError).isEmpty(),
+              "empty activity is rejected before upload");
+        CHECK(!fitError.isEmpty(), "empty activity returns a useful validation error");
+    }
+
     // 4. Repository preferences, encrypted secrets, upload states & StravaSyncService orchestration
     {
         QString dbPath;
