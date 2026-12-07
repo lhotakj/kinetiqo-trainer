@@ -231,9 +231,27 @@ void StravaConnectUploader::pollUploadStatus(qint64 localActivityId, const QStri
             const QString netErrStr = reply->errorString();
             reply->deleteLater();
 
+            if (status == 429) {
+                bool retryOk = false;
+                const int retrySeconds = reply->rawHeader("Retry-After").toInt(&retryOk);
+                const int retryDelayMs = qBound(1000, (retryOk ? retrySeconds : 5) * 1000, 30000);
+                QTimer::singleShot(retryDelayMs, this,
+                    [this, localActivityId, uploadId, accessToken, makePrivate, attempt, startedAtMs, generation] {
+                        pollUploadStatus(localActivityId, uploadId, accessToken, makePrivate, attempt + 1,
+                                         startedAtMs, generation);
+                    });
+                return;
+            }
             if (netErr != QNetworkReply::NoError || status < 200 || status >= 300) {
-                emit uploadFinished(localActivityId, false, false, {},
-                                    StravaConnectAuth::extractStravaErrorMessage(body, status, netErrStr));
+                QString errorMessage;
+                if (status == 401) {
+                    errorMessage = QStringLiteral("Strava access token is expired or invalid (HTTP 401).");
+                } else if (status == 403) {
+                    errorMessage = QStringLiteral("Strava denied the request (HTTP 403); activity:write or activity:read_all permission may be missing.");
+                } else {
+                    errorMessage = StravaConnectAuth::extractStravaErrorMessage(body, status, netErrStr);
+                }
+                emit uploadFinished(localActivityId, false, false, {}, errorMessage);
                 return;
             }
 
