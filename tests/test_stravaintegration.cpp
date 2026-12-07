@@ -13,6 +13,7 @@
 #include <QStandardPaths>
 #include <QSqlDatabase>
 #include <QSqlQuery>
+#include <QSqlError>
 #include <QUrlQuery>
 #include <QHostAddress>
 #include <QTcpServer>
