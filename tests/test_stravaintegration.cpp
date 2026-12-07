@@ -17,6 +17,7 @@
 #include <QEventLoop>
 #include <QTimer>
 #include <functional>
+#include <utility>
 
 
 namespace {
