@@ -1,4 +1,5 @@
 #include "sensormanager.h"
+#include "ftmscontrol.h"
 
 #include <QBluetoothLocalDevice>
 #include <QCoreApplication>
@@ -1689,7 +1690,7 @@ void SensorManager::setTrainerTargetPower(int watts)
             auto *service = peer->services.value(ftmsService).data();
             if (!service) continue;
             peer->ftmsControlRequestSent = true;
-            service->writeCharacteristic(peer->ftmsControlPoint, QByteArray(1, char(0x00)),
+            service->writeCharacteristic(peer->ftmsControlPoint, FtmsControl::requestControlCommand(),
                                          QLowEnergyService::WriteWithResponse); // Request Control
             qInfo() << "[FTMS] Requested control from" << peer->info.name();
             continue;
@@ -1703,15 +1704,9 @@ void SensorManager::writeFtmsTargetPower(Peer *peer)
     if (!peer || !peer->ftmsControlGranted || !peer->ftmsControlPoint.isValid()) return;
     auto *service = peer->services.value(ftmsService).data();
     if (!service) return;
-    QByteArray command;
-    if (peer->ftmsTargetPowerWatts < 0) {
-        command = QByteArray::fromHex("0801"); // Stop
-    } else {
-        command.append(char(0x05)); // Set Target Power
-        const qint16 target = static_cast<qint16>(peer->ftmsTargetPowerWatts);
-        command.append(static_cast<char>(target & 0xff));
-        command.append(static_cast<char>((static_cast<quint16>(target) >> 8) & 0xff));
-    }
+    const QByteArray command = peer->ftmsTargetPowerWatts < 0
+        ? FtmsControl::stopCommand()
+        : FtmsControl::setTargetPowerCommand(peer->ftmsTargetPowerWatts);
     service->writeCharacteristic(peer->ftmsControlPoint, command, QLowEnergyService::WriteWithResponse);
     qInfo() << "[FTMS] Wrote ERG command" << command.toHex() << "to" << peer->info.name();
 }
