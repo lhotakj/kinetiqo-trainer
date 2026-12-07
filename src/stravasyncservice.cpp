@@ -113,6 +113,7 @@ StravaSyncService::StravaSyncService(WorkoutRepository &repository, QObject *par
         QString dbErr;
         if (!m_repository.saveStravaUploadState(localActivityId, state, &dbErr)) {
             qWarning() << "[Strava] Could not save upload state for activity id=" << localActivityId << ":" << dbErr;
+            emit statusMessageChanged(QStringLiteral("Strava upload finished, but its result could not be saved: %1").arg(dbErr), true);
         }
         m_queuedOrActiveIds.remove(localActivityId);
         emit activityUploadChanged(localActivityId);
@@ -323,8 +324,16 @@ void StravaSyncService::processNextUpload()
 
 void StravaSyncService::dispatchUpload(qint64 activityId)
 {
-    const QStringList grantedScopes = m_auth.scope().split(QLatin1Char(','), Qt::SkipEmptyParts);
-    if (!grantedScopes.contains(QStringLiteral("activity:write"))) {
+    // Re-check consent immediately before the network request: a queued upload
+    // may outlive a change to the user's legal acknowledgement.
+    if (legalAcceptedAt() <= 0) {
+        m_activeUploadId = 0;
+        failQueuedUpload(activityId, QStringLiteral("Strava upload stopped because the upload & data notice is no longer accepted."));
+        processNextUpload();
+        return;
+    }
+
+    if (!StravaConnectAuth::hasUploadScope(m_auth.scope())) {
         m_activeUploadId = 0;
         setAuthState(AuthState::ReauthRequired,
                      QStringLiteral("Strava authorization is missing activity:write permission. Reconnect using Authorize in Browser."),
@@ -362,7 +371,10 @@ void StravaSyncService::failQueuedUpload(qint64 activityId, const QString &messa
     state.status = QStringLiteral("failed");
     state.lastAttemptAt = QDateTime::currentSecsSinceEpoch();
     state.lastError = message;
-    m_repository.saveStravaUploadState(activityId, state);
+    QString saveErr;
+    if (!m_repository.saveStravaUploadState(activityId, state, &saveErr)) {
+        emit statusMessageChanged(QStringLiteral("Could not save failed Strava upload state: %1").arg(saveErr), true);
+    }
     m_queuedOrActiveIds.remove(activityId);
     emit activityUploadChanged(activityId);
     emit uploadCompleted(activityId, false, message);
