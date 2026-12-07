@@ -4254,7 +4254,7 @@ void MainWindow::openIntegrations()
     auto *accountStack = new QStackedWidget(garminBodyHost);
     accountStack->setStyleSheet(QStringLiteral("background:transparent;"));
 
-    // --- Account Stack Page 0: Sign-In SSO / Add Token ---
+    // --- Account Stack Page 0: Garmin SSO sign-in ---
     auto *authInputPage = new QWidget(accountStack);
     authInputPage->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *authInputLayout = new QVBoxLayout(authInputPage);
@@ -4345,10 +4345,6 @@ void MainWindow::openIntegrations()
     ssoLayout->addWidget(mfaBox);
     ssoLayout->addLayout(ssoBtnRow);
     ssoLayout->addStretch(1);
-
-    authModeStack->addWidget(ssoPage);
-    authModeStack->addWidget(tokenPage);
-    authInputLayout->addWidget(authModeStack, 1);
 
     authModeStack->addWidget(ssoPage);
     authInputLayout->addWidget(authModeStack, 1);
