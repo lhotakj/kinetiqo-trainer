@@ -132,6 +132,14 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(test-workout-cadence-import
+        tests/test_workoutcadenceimport.cpp
+        src/zwoimporter.cpp src/zwoimporter.h
+        src/workout.h src/workoutrepository.h
+    )
+    target_link_libraries(test-workout-cadence-import PRIVATE Qt6::Core Qt6::Sql Qt6::Xml)
+    add_test(NAME workout-cadence-import COMMAND test-workout-cadence-import)
+
     add_executable(test-ftms-control tests/test_ftmscontrol.cpp src/ftmscontrol.h)
     target_link_libraries(test-ftms-control PRIVATE Qt6::Core)
     add_test(NAME ftms-control COMMAND test-ftms-control)

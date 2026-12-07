@@ -3,6 +3,29 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QXmlStreamReader>
+namespace {
+void applyCadenceAttributes(const QXmlStreamAttributes &attributes, WorkoutInterval *interval)
+{
+    if (!interval) return;
+    bool targetOk = false, lowOk = false, highOk = false;
+    const int target = attributes.value("Cadence").toInt(&targetOk);
+    const int low = attributes.value("CadenceLow").toInt(&lowOk);
+    const int high = attributes.value("CadenceHigh").toInt(&highOk);
+    const int safeTarget = targetOk && target >= 1 && target <= 250 ? target : 0;
+    const int safeLow = lowOk && low >= 1 && low <= 250 ? low : 0;
+    const int safeHigh = highOk && high >= 1 && high <= 250 ? high : 0;
+    interval->cadenceTargetRpm = safeTarget;
+    interval->cadenceMinRpm = safeLow > 0 ? safeLow : safeTarget;
+    interval->cadenceMaxRpm = safeHigh > 0 ? safeHigh : safeTarget;
+    if (interval->cadenceMinRpm > 0 && interval->cadenceMaxRpm > 0 &&
+        interval->cadenceMinRpm > interval->cadenceMaxRpm) {
+        qSwap(interval->cadenceMinRpm, interval->cadenceMaxRpm);
+    }
+    if (interval->cadenceTargetRpm == 0 && interval->cadenceMinRpm > 0 && interval->cadenceMaxRpm > 0)
+        interval->cadenceTargetRpm = qRound((interval->cadenceMinRpm + interval->cadenceMaxRpm) / 2.0);
+}
+}
+
 bool ZwoImporter::readFile(const QString &path, Workout *workout, QString *error)
 {
     if (!workout) { if(error)*error="No workout output was provided."; return false; }
@@ -31,7 +54,9 @@ bool ZwoImporter::readFile(const QString &path, Workout *workout, QString *error
             const double end=a.value(tag==u"Warmup"?"PowerHigh":tag==u"Cooldown"?"PowerLow":"Power").toDouble(&eOk);
             if(dOk&&duration>0) {
                 const double s=pOk?start:(tag==u"Cooldown"?0.5:0.0);
-                parsed.intervals.append({tag.toString(),duration,s,eOk?end:s,0});
+                WorkoutInterval interval{tag.toString(), duration, s, eOk ? end : s, 0};
+                applyCadenceAttributes(a, &interval);
+                parsed.intervals.append(interval);
             }
         } else if(tag==u"IntervalsT") {
             bool rOk=false,onOk=false,offOk=false;
@@ -42,8 +67,14 @@ bool ZwoImporter::readFile(const QString &path, Workout *workout, QString *error
             const double offPower=a.value("OffPower").toDouble();
             if(rOk&&onOk&&offOk&&repeats>0&&on>0&&off>0&&repeats<100)
                 for(int i=0;i<repeats;++i) {
-                    parsed.intervals.append({"Interval "+QString::number(i+1),on,onPower,onPower,0});
-                    parsed.intervals.append({"Recovery",off,offPower,offPower,0});
+                    {
+                        WorkoutInterval work{"Interval "+QString::number(i+1),on,onPower,onPower,0};
+                        WorkoutInterval recovery{"Recovery",off,offPower,offPower,0};
+                        applyCadenceAttributes(a, &work);
+                        applyCadenceAttributes(a, &recovery);
+                        parsed.intervals.append(work);
+                        parsed.intervals.append(recovery);
+                    }
                 }
         }
     }
