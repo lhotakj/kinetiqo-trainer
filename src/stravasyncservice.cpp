@@ -333,6 +333,13 @@ void StravaSyncService::dispatchUpload(qint64 activityId)
         return;
     }
 
+    if (m_tokenPersistenceFailed) {
+        m_activeUploadId = 0;
+        failQueuedUpload(activityId, QStringLiteral("Strava credentials could not be saved securely. Reconnect in Integrations before uploading."));
+        processNextUpload();
+        return;
+    }
+
     if (!StravaConnectAuth::hasUploadScope(m_auth.scope())) {
         m_activeUploadId = 0;
         setAuthState(AuthState::ReauthRequired,
