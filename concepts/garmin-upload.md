@@ -1,12 +1,65 @@
 # Kinetiqo Trainer — Garmin Connect Upload & Integration Concept
 
 > **Document type:** Concept & architecture proposal  
-> **Status:** Partially implemented — FIT export, unofficial Garmin authentication/upload primitives, encrypted secret persistence and CI builds exist; UI/workflow integration and live Garmin validation remain outstanding.  
+> **Status:** Implemented end-to-end in the current desktop branch for UI, authentication, manual/automatic upload and persisted per-activity status; live Garmin service acceptance remains unverified.  
 > **Primary objective:** Enable Kinetiqo Trainer to authenticate with Garmin Connect, upload recorded indoor cycling `.FIT` activities automatically or manually (with optional **Private** visibility), track per-activity upload outcomes, support re-upload from activity views, and comply with Garmin API, brand, and legal requirements.
 
 ---
 
 > **Implementation note (2026-12-06):** This document distinguishes the original target design from the implementation actually present on `feature/garmin-connect-upload`. The current implementation is an **unofficial Garmin Connect web/mobile-session integration**, not the official Garmin Developer Program OAuth/partner API described in parts of the original proposal. Do not describe it as Garmin-approved or production-validated.
+
+## Current implementation update — 2026-12-07
+
+> This section supersedes stale statements in the original proposal below.
+> The original sections remain useful as design history, but references to
+> missing Integrations UI, missing manual/automatic upload wiring, or
+> repository-only upload primitives no longer describe the current branch.
+
+| Capability | Current state | Implementation |
+|---|---|---|
+| FIT activity export | Implemented | `FitExporter::encodeActivity()` and `writeFile()`; file/device, record, lap, session and activity messages with CRCs |
+| Recorded activity lifecycle | Implemented | Workout telemetry is persisted as `RecordedActivity`; activity list, result view and FIT export are wired in `MainWindow` |
+| Garmin sign-in | Implemented in UI | SSO/CSRF, OAuth1-to-OAuth2, session verification, token refresh and MFA continuation |
+| Garmin credential persistence | Implemented | AES-256-GCM encrypted envelope in local SQLite; embedded-key limitation applies |
+| Garmin upload | Implemented in UI | Manual upload/re-upload and optional auto-upload after recording through `GarminSyncService` |
+| Garmin status | Implemented | Independent per-activity state and provider indicator in Activities list |
+| Strava sign-in/upload | Implemented in UI | Official API v3 OAuth2, browser loopback callback, refresh-token rotation, FIT multipart upload and asynchronous processing |
+| Strava status | Implemented | Independent preferences, credentials, per-activity state, retry and activity indicator |
+| Consent and privacy | Implemented | Provider-specific legal acceptance gate; Private requested/verified where supported |
+| Automated tests | Implemented | Local mock HTTP servers and unit tests; CI matrix targets Windows x64, Linux x64 and Linux ARM64 |
+| Live provider acceptance | Outstanding | Requires owner-authorized Garmin and Strava accounts; CI cannot prove provider-side acceptance |
+
+### Current architecture
+
+- `MainWindow` owns the independent sync services and connects them to the
+  Integrations screen, Activities list, activity result and activity-completion
+  hooks.
+- `GarminSyncService` and `StravaSyncService` serialize upload queues,
+  persist provider state and handle token refresh/retry boundaries.
+- `WorkoutRepository` stores separate provider preferences, encrypted
+  credential bundles and upload states. Disconnecting one provider does not
+  disconnect the other.
+- `FitExporter` is the shared source of FIT activity payloads for local
+  export and provider uploads. `FitImporter` imports supported FIT workouts;
+  `ZwoImporter` imports supported ZWO workouts.
+- The Activities list presents separate Garmin and Strava state indicators
+  and exposes manual upload/re-upload actions.
+
+### Important operational caveats
+
+1. Garmin remains an unofficial private-endpoint integration. It is not the
+   Garmin Partner Activity Upload API and can break without notice.
+2. Strava uses the official API but requires the user's own Strava application
+   credentials and `activity:write` permission.
+3. Application-level AES-256-GCM currently uses an embedded key. It is not
+   equivalent to OS-backed secret storage.
+4. Mock tests do not constitute live account acceptance. No claim of live
+   Garmin/Strava success should be made until an authorized owner completes
+   the acceptance test.
+5. The app records locally first; provider/network failure must not discard the
+   locally saved activity.
+
+---
 
 ## Implementation status — current branch
 
