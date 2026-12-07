@@ -14,6 +14,7 @@
 #include <QUrl>
 #include <QUrlQuery>
 #include <QUuid>
+#include <QTimer>
 
 namespace {
 const QString kStravaTokenUrl = QStringLiteral("https://www.strava.com/oauth/token");
@@ -239,6 +240,12 @@ void StravaConnectAuth::beginBrowserOAuth(const QString &clientId, const QString
     m_retryRefreshOnVerify401 = false;
 
     connect(m_loopbackServer, &QTcpServer::newConnection, this, &StravaConnectAuth::handleLoopbackConnection);
+    QTimer::singleShot(300000, this, [this] {
+        if (m_loopbackServer) {
+            stopLoopbackServer();
+            fail(QStringLiteral("Strava browser authorization timed out. Please try again."));
+        }
+    });
 
     const QUrl authUrl = buildAuthorizeUrl(m_clientId, m_redirectUri, m_oauthState);
     qInfo() << "[StravaAuth] Starting browser OAuth flow on localhost port=" << port;
@@ -302,10 +309,17 @@ void StravaConnectAuth::handleLoopbackConnection()
         const QString code = query.queryItemValue(QStringLiteral("code"));
         const QString state = query.queryItemValue(QStringLiteral("state"));
         const QString scope = query.queryItemValue(QStringLiteral("scope"));
-        if (!scope.isEmpty()) {
-            m_scope = scope;
-        }
 
+        // Validate state before trusting either the authorization code or error.
+        if (state.isEmpty() || state != m_oauthState) {
+            writeHttpHtmlResponse(socket, 400, QStringLiteral("Bad Request"),
+                                  QStringLiteral("State Verification Failed"),
+                                  QStringLiteral("OAuth state parameter did not match. Return to Kinetiqo Trainer and try again."),
+                                  true);
+            fail(QStringLiteral("Strava OAuth state did not match. Please try again."));
+            return;
+        }
+        if (!scope.isEmpty()) m_scope = scope;
         stopLoopbackServer();
 
         if (!err.isEmpty()) {
@@ -314,14 +328,6 @@ void StravaConnectAuth::handleLoopbackConnection()
                                   QStringLiteral("Strava returned: %1. You can close this tab and return to Kinetiqo Trainer.").arg(err),
                                   true);
             fail(QStringLiteral("Strava authorization cancelled (%1).").arg(err));
-            return;
-        }
-        if (state.isEmpty() || state != m_oauthState) {
-            writeHttpHtmlResponse(socket, 400, QStringLiteral("Bad Request"),
-                                  QStringLiteral("State Verification Failed"),
-                                  QStringLiteral("OAuth state parameter did not match. Return to Kinetiqo Trainer and try again."),
-                                  true);
-            fail(QStringLiteral("Strava OAuth state did not match. Please try again."));
             return;
         }
         if (code.isEmpty()) {
