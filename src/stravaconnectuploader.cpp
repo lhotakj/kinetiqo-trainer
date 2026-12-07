@@ -15,13 +15,23 @@
 namespace {
 constexpr qint64 kUploadPollDeadlineMs = 60000;
 constexpr int kUploadPollDelayMs = 1500;
-const QString kStravaUploadsUrl = QStringLiteral("https://www.strava.com/api/v3/uploads");
-const QString kStravaActivitiesUrl = QStringLiteral("https://www.strava.com/api/v3/activities");
+const QUrl kDefaultApiBaseUrl(QStringLiteral("https://www.strava.com/api/v3"));
 } // namespace
 
 StravaConnectUploader::StravaConnectUploader(QObject *parent)
-    : QObject(parent), m_network(this)
+    : StravaConnectUploader(kDefaultApiBaseUrl, parent)
 {
+}
+
+StravaConnectUploader::StravaConnectUploader(const QUrl &apiBaseUrl, QObject *parent)
+    : QObject(parent), m_network(this), m_apiBaseUrl(apiBaseUrl)
+{
+    if (!m_apiBaseUrl.isValid() || m_apiBaseUrl.isEmpty()) m_apiBaseUrl = kDefaultApiBaseUrl;
+    while (m_apiBaseUrl.path().endsWith(QLatin1Char('/'))) {
+        QString path = m_apiBaseUrl.path();
+        path.chop(1);
+        m_apiBaseUrl.setPath(path);
+    }
 }
 
 void StravaConnectUploader::cancelAll()
@@ -118,7 +128,7 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
             << "fitBytes=" << fitPayload.size()
             << "makePrivate=" << makePrivate;
 
-    QNetworkRequest req{QUrl(kStravaUploadsUrl)};
+    QNetworkRequest req{m_apiBaseUrl.resolved(QUrl(QStringLiteral("uploads")))};
     req.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + accessToken.toUtf8());
     req.setTransferTimeout(60000);
 
@@ -199,7 +209,7 @@ void StravaConnectUploader::pollUploadStatus(qint64 localActivityId, const QStri
     QTimer::singleShot(kUploadPollDelayMs, this,
                        [this, localActivityId, uploadId, accessToken, makePrivate, attempt, startedAtMs, generation] {
         if (generation != m_generation) return;
-        const QUrl statusUrl(kStravaUploadsUrl + QLatin1Char('/') + uploadId);
+        const QUrl statusUrl = m_apiBaseUrl.resolved(QUrl(QStringLiteral("uploads/%1").arg(uploadId)));
         qInfo() << "[StravaUpload] Polling upload status attempt=" << (attempt + 1) << "uploadId=" << uploadId;
         QNetworkRequest req(statusUrl);
         req.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + accessToken.toUtf8());
@@ -257,7 +267,7 @@ void StravaConnectUploader::verifyActivityPrivacy(qint64 localActivityId, const 
         return;
     }
 
-    const QUrl actUrl(kStravaActivitiesUrl + QLatin1Char('/') + remoteActivityId);
+    const QUrl actUrl = m_apiBaseUrl.resolved(QUrl(QStringLiteral("activities/%1").arg(remoteActivityId)));
     QNetworkRequest req(actUrl);
     req.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + accessToken.toUtf8());
     req.setTransferTimeout(15000);
