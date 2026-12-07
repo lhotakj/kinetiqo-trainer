@@ -2,10 +2,171 @@
 
 > **Document type:** Concept / architecture proposal / future implementation plan  
 > **Status:** Proposed — not an implementation commitment  
-> **Repository baseline reviewed:** `main` at commit `73b6a42a8c582b6cf1e273f9d60096c5fe054431`  
+> **Repository baseline reviewed:** desktop implementation on `feature/garmin-connect-upload` at commit `a870bf2a657b2b49a002b92c8f60266d0d5a147e` (2026-12-07)  
 > **Primary objective:** Extend Kinetiqo Trainer from its current Windows and Linux desktop products to Android phones/tablets and Google TV / Android TV devices, while preserving a shared workout domain and a consistent product identity.
 
 ---
+
+## Current desktop baseline — reassessed 2026-12-07
+
+This addendum updates the original port concept to the actual desktop
+implementation in the current branch. Where later sections of the original
+proposal still say that trainer control, activity recording/export, or Garmin
+upload do not exist, this addendum supersedes those statements.
+
+| Capability | Current desktop baseline | Android port implication |
+|---|---|---|
+| Workout model/execution | C++20 workout model and timed engine, FTP-relative intervals, pause/resume/stop | Preserve domain behavior; isolate wall-clock/timer and UI dependencies |
+| Workout import | ZWO and supported FIT workout import | Reuse parsers after removing desktop file-dialog assumptions |
+| Activity recording | Timestamped telemetry, activity summaries, laps and local SQLite persistence | Preserve local-first recording and deterministic session recovery |
+| FIT export | Shared FIT activity encoder and file export | Reuse the encoder for local share/export and provider uploads |
+| BLE telemetry | Qt Bluetooth discovery/GATT for FTMS Indoor Bike Data, CSC, Cycling Power and Heart Rate | Reimplement transport/lifecycle with Android BLE APIs or validate Qt Android Bluetooth support on target devices |
+| BLE trainer control | FTMS Fitness Machine Control Point: Request Control, Set Target Power, Stop | Port as a distinct control capability; validate Android GATT write/indication semantics and reconnect safety |
+| ANT+ telemetry/control | Rust USB bridge; supported HR, bicycle power and FE-C; FE-C acknowledged Data Page 49 target power | Existing desktop sidecar is not directly portable; Android USB Host permissions and an NDK/JNI or native Rust integration are a separate feasibility item |
+| Coaching | Power ±10%, cadence target/range, visual cues and optional rate-limited sound | Keep coaching logic shared; adapt audio, accessibility and display presentation |
+| Garmin Connect | UI-integrated but unofficial SSO/MFA and private-endpoint FIT upload; optional auto/manual upload | Do not blindly port password-based unofficial auth; security/legal review and OS credential storage required |
+| Strava | UI-integrated official API v3 OAuth2 and FIT upload; own app credentials and activity:write scope | OAuth browser return must use Android App Links/custom URI handling and secure token storage |
+| Provider state | Separate Garmin/Strava preferences, encrypted credential bundles and per-activity status | Keep provider state independent; migrate to Android Keystore-backed secrets |
+| Desktop presentation | Qt Widgets `MainWindow` and desktop-specific dialogs/tables | Do not reuse the Widgets UI as a phone or TV layout |
+
+**Important correction to the original proposal:** the desktop product now has
+smart-trainer target-power control over Bluetooth FTMS and ANT+ FE-C, local
+activity recording/FIT export, and end-to-end Garmin/Strava integration UI.
+These capabilities still need platform-specific implementation and real-device
+acceptance on Android; desktop success does not prove Android compatibility.
+
+### Updated product and architecture recommendation
+
+Keep one repository and one shared C++ domain, but do not treat Android phone
+and Android TV as one responsive screen. The target products should be:
+
+1. **Android phone/tablet:** touch-first app for library management, sensor
+   setup, workout execution, activity history and provider configuration.
+   Tablet landscape is the primary riding display; phone portrait is optimized
+   for setup and library tasks, with a focused landscape workout HUD.
+2. **Android TV / Google TV:** separate TV launcher experience with a remote-
+   first, ten-foot interface. It is primarily a workout display and session
+   controller, not a full clone of the desktop management UI.
+3. **Optional phone-as-sensor-hub mode:** phone owns BLE connections and
+   relays normalized telemetry/control status to a TV on the local network.
+   This is a fallback for TVs without reliable BLE or adequate simultaneous
+   GATT connections, not a mandatory dependency.
+
+The preferred UI direction remains Qt Quick/QML for new mobile and TV
+presentation targets. Keep the existing Qt Widgets desktop app intact. Extract
+or refactor the shared workout model, interval calculations, coaching rules,
+FIT/ZWO parsing, activity data structures and repository contracts into a
+platform-neutral core before migrating UI code.
+
+### Android phone/tablet connectivity and lifecycle
+
+- Use Android's BLE central APIs (or a validated Qt Android Bluetooth backend)
+  with runtime permission handling for the Android version in use. Account
+  for Android 12+ Bluetooth scan/connect permissions and older-version
+  location permission behavior; request only permissions required by the
+  active feature.
+- Verify concurrent connections to trainer power/cadence, heart-rate strap
+  and separate sensors on physical devices. Android vendor stacks differ;
+  do not infer support from emulator tests.
+- A running workout must be hosted by an appropriately declared foreground
+  service with a persistent notification and the correct foreground-service
+  type/permissions for the target SDK. Handle notification permission,
+  process death, screen-off, battery optimization and Bluetooth reconnects.
+- Use a monotonic clock for workout elapsed time. Persist session checkpoints
+  and samples transactionally; never depend on a UI timer continuing while
+  the activity is backgrounded.
+- Keep the screen awake only during an active riding display, with a user-
+  visible setting and correct restoration when the workout ends.
+- Android Keystore should protect refresh tokens and other secrets. The current
+  embedded-key desktop AES-GCM approach must not be copied as the mobile
+  credential-security design.
+- Prefer Android document-picker/Storage Access Framework for ZWO/FIT import
+  and FIT export/share. Do not request broad filesystem access for ordinary
+  import/export.
+
+### Android TV product requirements
+
+- Publish a dedicated Android TV launcher entry and manifest capability
+  declarations; do not require touchscreen hardware.
+- Design for 10-foot viewing: very large current/target watts, cadence, heart
+  rate, interval countdown and workout progress; high contrast and limited
+  secondary text.
+- Every interactive element must be reachable and visibly focused using
+  D-pad/remote only. Define deterministic focus order, Back behavior and
+  confirmation for stop/delete/disconnect actions.
+- The workout screen should be the primary TV surface. Setup, credentials and
+  long text entry should be completed on the phone where possible, with a
+  QR-code/pairing handoff if a companion mode is delivered.
+- Before committing to direct TV sensor ownership, validate BLE central support,
+  radio coexistence, concurrent GATT connections, device vendor firmware and
+  standby/resume behavior on representative Google TV hardware. Some TV
+  devices may expose no BLE adapter or may have poor BLE antenna placement.
+- A TV app must never imply that the TV itself can connect to sensors unless
+  that model's BLE hardware and Android build have been verified.
+
+### Phone-to-TV companion transport
+
+If direct TV BLE is unreliable, the phone can own the sensors and workout
+session while the TV renders a read-only or limited-control display.
+
+- Pair explicitly (QR code or short-lived one-time code); bind both endpoints
+  to the same local network and require user confirmation.
+- Use an authenticated local transport (for example TLS WebSocket) with
+  short-lived pairing credentials. Do not expose an unauthenticated control
+  socket on the LAN.
+- Send normalized, timestamped telemetry, interval/target state, workout
+  lifecycle events and sensor freshness/connection state. Avoid streaming raw
+  BLE packets or personal credentials.
+- Define authority clearly: one device owns the workout clock, recording and
+  trainer control. The TV is a display/remote unless an explicit ownership
+  transfer protocol is implemented.
+- Handle Wi-Fi loss, stale samples, phone app termination, TV standby and
+  reconnection without duplicate workouts or unintended trainer commands.
+- Do not require cloud relay or an internet account for local phone-to-TV
+  operation.
+
+### Porting integrations and data migration
+
+- Reuse the FIT encoder and provider service contracts, but keep upload optional
+  and independent from local recording. A failed network upload must never
+  discard a completed local activity.
+- Strava OAuth should use the system browser and an Android App Link/custom
+  redirect with state verification. Never embed a personal Client Secret in
+  the public application package; define the supported user-supplied app
+  credential model and review Strava's current developer requirements.
+- Garmin's current desktop implementation uses unofficial private endpoints
+  and a password/MFA session. Do not ship this on Android without a separate
+  legal, policy and security review. Prefer an official Garmin partner route
+  if access is granted; otherwise keep Garmin upload disabled on mobile until
+  a safe, supportable authorization design is approved.
+- Migrate local workouts and activity history with a versioned database
+  migration or explicit export/import format. Do not copy desktop secret
+  blobs to Android. Provider credentials must be re-authorized or securely
+  migrated through a user-approved flow.
+
+### Updated delivery sequence
+
+1. **Core extraction and characterization:** build platform-neutral C++ targets
+   and tests for workout execution, interval math, coaching, ZWO/FIT parsing,
+   FIT encoding and activity serialization.
+2. **Android tablet proof of concept:** pin Qt/Android SDK/NDK/JDK versions;
+   build/install a minimal app; validate BLE telemetry and a foreground workout
+   service on physical hardware.
+3. **Android workout MVP:** library/import, FTP, BLE sensor roles, recording,
+   coaching, local persistence, FIT export and reliable screen-off behavior.
+4. **Android trainer control:** implement FTMS control with explicit granted/
+   rejected states and safety stop behavior; then separately investigate
+   ANT+ USB Host feasibility.
+5. **Android phone UX and data portability:** complete responsive portrait/
+   landscape layouts, Android document picker, migration and accessibility.
+6. **Android TV MVP:** dedicated Leanback/TV launcher, remote-only navigation,
+   large workout HUD and physical-device BLE capability validation.
+7. **Phone-to-TV companion (optional):** authenticated local telemetry relay
+   when direct TV sensor support is missing or unreliable.
+8. **Provider integrations:** Strava Android OAuth and Keystore storage;
+   Garmin only after a separate approval/security decision.
+9. **Store readiness:** Play policy review, privacy disclosures, signing,
+   crash/ANR monitoring, device matrix and staged rollout.
 
 ## 1. Executive summary
 
