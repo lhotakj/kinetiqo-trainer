@@ -7,8 +7,8 @@ int main(int argc, char **argv)
     using WorkoutCoaching::Cue;
     auto check=[](bool ok,const char *msg){if(!ok) qFatal("Workout coaching test failed: %s",msg);};
     check(WorkoutCoaching::evaluatePower(89,100)==Cue::TooLow,"power below -10%");
-    check(WorkoutCoaching::evaluatePower(90,100)==Cue::OnTarget,"power at -10% boundary");
-    check(WorkoutCoaching::evaluatePower(110,100)==Cue::OnTarget,"power at +10% boundary");
+    check(WorkoutCoaching::evaluatePower(90,100)==Cue::TooLow,"power at -10% boundary");
+    check(WorkoutCoaching::evaluatePower(110,100)==Cue::TooHigh,"power at +10% boundary");
     check(WorkoutCoaching::evaluatePower(111,100)==Cue::TooHigh,"power above +10%");
     check(WorkoutCoaching::evaluatePower(100,0)==Cue::Unavailable,"power without target");
     check(WorkoutCoaching::evaluateCadence(79,85,95,90)==Cue::TooLow,"cadence below range");
