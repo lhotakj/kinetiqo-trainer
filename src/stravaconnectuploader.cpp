@@ -148,21 +148,16 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
         const QByteArray body = reply->readAll();
         const auto netErr = reply->error();
         const QString netErrStr = reply->errorString();
+        const QByteArray retryAfter = reply->rawHeader("Retry-After");
         reply->deleteLater();
 
-        QString uploadId, remoteActId, uploadErr, uploadStatus;
-        if (!parseUploadResponse(body, &uploadId, &remoteActId, &uploadErr, &uploadStatus)) {
-            emit uploadFinished(localActivityId, false, false, {},
-                                QStringLiteral("Strava returned an invalid upload response."));
-            return;
-        }
-
         qInfo() << "[StravaUpload] POST response activityId=" << localActivityId
-                << "status=" << status << "netErr=" << netErr
-                << "uploadId=" << uploadId << "remoteActId=" << remoteActId;
+                << "status=" << status << "netErr=" << netErr;
 
-        if (status == 409 || isDuplicateError(uploadErr)) {
-            emit uploadFinished(localActivityId, true, true, remoteActId,
+        // Classify HTTP failures before parsing a success payload. Error pages
+        // and empty bodies are common for 401/403/429 responses.
+        if (status == 409) {
+            emit uploadFinished(localActivityId, true, true, {},
                                 QStringLiteral("Already exists on Strava (duplicate)."));
             return;
         }
@@ -173,7 +168,6 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
             } else if (status == 403) {
                 msg = QStringLiteral("Strava denied the upload (HTTP 403); activity:write permission may be missing.");
             } else if (status == 429) {
-                const QByteArray retryAfter = reply->rawHeader("Retry-After");
                 msg = retryAfter.isEmpty()
                     ? QStringLiteral("Strava API rate limit reached. Please retry later.")
                     : QStringLiteral("Strava API rate limit reached. Retry after %1 seconds.").arg(QString::fromLatin1(retryAfter));
@@ -181,6 +175,20 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
                 msg = StravaConnectAuth::extractStravaErrorMessage(body, status, netErrStr);
             }
             emit uploadFinished(localActivityId, false, false, {}, msg);
+            return;
+        }
+
+        QString uploadId, remoteActId, uploadErr, uploadStatus;
+        if (!parseUploadResponse(body, &uploadId, &remoteActId, &uploadErr, &uploadStatus)) {
+            emit uploadFinished(localActivityId, false, false, {},
+                                QStringLiteral("Strava returned an invalid upload response."));
+            return;
+        }
+        qInfo() << "[StravaUpload] POST response IDs uploadId=" << uploadId
+                << "remoteActId=" << remoteActId;
+        if (isDuplicateError(uploadErr)) {
+            emit uploadFinished(localActivityId, true, true, remoteActId,
+                                QStringLiteral("Already exists on Strava (duplicate)."));
             return;
         }
 
@@ -241,11 +249,12 @@ void StravaConnectUploader::pollUploadStatus(qint64 localActivityId, const QStri
             const QByteArray body = reply->readAll();
             const auto netErr = reply->error();
             const QString netErrStr = reply->errorString();
+            const QByteArray retryAfter = reply->rawHeader("Retry-After");
             reply->deleteLater();
 
             if (status == 429) {
                 bool retryOk = false;
-                const int retrySeconds = reply->rawHeader("Retry-After").toInt(&retryOk);
+                const int retrySeconds = retryAfter.toInt(&retryOk);
                 const int retryDelayMs = qBound(1000, (retryOk ? retrySeconds : 5) * 1000, 30000);
                 QTimer::singleShot(retryDelayMs, this,
                     [this, localActivityId, uploadId, accessToken, makePrivate, attempt, startedAtMs, generation] {
