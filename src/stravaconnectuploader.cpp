@@ -13,6 +13,8 @@
 #include <QUrl>
 
 namespace {
+// Strava uploads are asynchronous. Poll gently for up to one minute and
+// preserve the upload ID in the timeout message so the user can check it later.
 constexpr qint64 kUploadPollDeadlineMs = 60000;
 constexpr int kUploadPollDelayMs = 1500;
 const QUrl kDefaultApiBaseUrl(QStringLiteral("https://www.strava.com/api/v3"));
