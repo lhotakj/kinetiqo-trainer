@@ -264,6 +264,8 @@ void StravaSyncService::uploadActivity(qint64 activityId)
     state.lastAttemptAt = QDateTime::currentSecsSinceEpoch();
     state.lastError.clear();
     state.isPrivate = uploadPrivate();
+    // Persist the queue intent before any network request; never upload an
+    // activity whose retry/status state cannot be recovered after a restart.
     QString saveErr;
     if (!m_repository.saveStravaUploadState(activityId, state, &saveErr)) {
         emit statusMessageChanged(QStringLiteral("Could not queue Strava upload because its state could not be saved: %1").arg(saveErr), true);
