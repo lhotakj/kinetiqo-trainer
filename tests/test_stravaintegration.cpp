@@ -54,6 +54,14 @@ int main(int argc, char **argv)
         CHECK(q.queryItemValue(QStringLiteral("scope")).contains(QStringLiteral("activity:write")), "authorize scope includes activity:write");
         CHECK(q.queryItemValue(QStringLiteral("redirect_uri")) == QStringLiteral("http://localhost:51234/callback"), "authorize redirect_uri");
         CHECK(q.queryItemValue(QStringLiteral("state")) == QStringLiteral("st-xyz"), "authorize state");
+        CHECK(q.queryItemValue(QStringLiteral("scope")) == QStringLiteral("read,activity:read_all,activity:write"),
+              "authorize requests least-privilege upload and verification scopes");
+        CHECK(StravaConnectAuth::hasUploadScope(QStringLiteral("read,activity:write,activity:read_all")),
+              "activity:write scope recognized");
+        CHECK(!StravaConnectAuth::hasUploadScope(QStringLiteral("read,activity:read_all")),
+              "missing activity:write scope rejected");
+        CHECK(!StravaConnectAuth::hasUploadScope(QString()),
+              "unknown scope rejected safely");
 
         QPair<int, int> rl;
         CHECK(StravaConnectAuth::parseRateLimitHeader(QStringLiteral(" 100 , 1000 "), &rl)
@@ -111,6 +119,9 @@ int main(int argc, char **argv)
 
         CHECK(StravaConnectUploader::isDuplicateError(QStringLiteral("activity.fit duplicate of activity 123")),
               "duplicate error detected");
+        CHECK(!StravaConnectUploader::parseUploadResponse(QByteArrayLiteral("not-json"),
+                                                            &uploadId, &actId, &upErr, &status),
+              "malformed upload response rejected");
     }
 
     // 4. Repository preferences, encrypted secrets, upload states & StravaSyncService orchestration
@@ -188,6 +199,16 @@ int main(int argc, char **argv)
             sync.loadFromRepository();
             CHECK(sync.isConnected() && sync.displayName() == QStringLiteral("Strava Rider"),
                   "StravaSyncService restores connected state from encrypted secrets");
+
+            // Legal acceptance is checked at the upload boundary even when credentials
+            // are already present and the caller bypasses the Integrations UI.
+            sync.uploadActivity(actId);
+            ActivityUploadState consentState;
+            CHECK(repo.stravaUploadState(actId, &consentState, &err), err);
+            CHECK(consentState.status == QStringLiteral("failed")
+                      && consentState.lastError.contains(QStringLiteral("Accept the Strava upload")),
+                  "manual upload blocked when legal acceptance has been withdrawn");
+
             sync.disconnectAccount();
             CHECK(!sync.isConnected() && !sync.hasCredentials(), "disconnect clears Strava credentials and state");
         }
