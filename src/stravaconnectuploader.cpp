@@ -125,7 +125,7 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
     filePart.setBody(fitPayload);
     multiPart->append(filePart);
 
-    qInfo() << "[StravaUpload] POST" << kStravaUploadsUrl
+    qInfo() << "[StravaUpload] POST" << uploadsUrl.toString()
             << "activityId=" << localActivityId
             << "fitBytes=" << fitPayload.size()
             << "makePrivate=" << makePrivate;
