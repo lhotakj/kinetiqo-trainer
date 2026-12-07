@@ -296,6 +296,8 @@ void StravaSyncService::setAuthState(AuthState state, const QString &statusMsg, 
 
 bool StravaSyncService::persistTokens(const QJsonObject &tokens)
 {
+    // Strava invalidates the previous refresh token when rotating it. Callers
+    // must stop upload dispatch if this durable write fails.
     QString err;
     if (!m_repository.saveStravaSecrets(tokens, &err)) {
         qWarning() << "[Strava] Failed to persist encrypted tokens:" << err;
