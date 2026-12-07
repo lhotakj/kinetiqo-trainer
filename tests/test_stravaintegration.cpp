@@ -21,10 +21,19 @@
 #include <QEventLoop>
 #include <QTimer>
 #include <functional>
+#include <cstdio>
 #include <utility>
 
 
 namespace {
+void testMessageHandler(QtMsgType, const QMessageLogContext &, const QString &message)
+{
+    const QByteArray line = message.toLocal8Bit();
+    std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stderr);
+    std::fwrite("\\n", 1, 1, stderr);
+    std::fflush(stderr);
+}
+
 struct MockHttpResponse {
     int status = 200;
     QByteArray body;
@@ -107,6 +116,7 @@ private:
 
 int main(int argc, char **argv)
 {
+    qInstallMessageHandler(testMessageHandler);
     QStandardPaths::setTestModeEnabled(true);
     QCoreApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("KinetiqoTest"));
