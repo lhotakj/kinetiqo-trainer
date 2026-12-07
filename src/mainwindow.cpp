@@ -41,6 +41,8 @@
 #include <QPixmap>
 #include <QStackedWidget>
 #include <QTimer>
+#include <QTransform>
+#include <memory>
 #include <QVariant>
 #include <QFrame>
 #include <QDialog>
@@ -6159,7 +6161,7 @@ static void setProviderStatusCell(QTableWidget *table, int row, int col,
         : state == ProviderCellState::Syncing ? QColor("#65d8ff")
         : state == ProviderCellState::Disabled ? QColor("#5a6472") : brandTint,
         state)));
-    button->setEnabled(state != ProviderCellState::Disabled && state != ProviderCellState::Syncing && bool(onClick));
+    button->setEnabled(state != ProviderCellState::Disabled);
     if (onClick && state != ProviderCellState::Syncing && state != ProviderCellState::Disabled) {
         QObject::connect(button, &QPushButton::clicked, table, onClick);
     }
