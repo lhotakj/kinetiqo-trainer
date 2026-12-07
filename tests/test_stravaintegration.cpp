@@ -12,6 +12,7 @@
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QUrlQuery>
+#include <QHostAddress>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QEventLoop>
