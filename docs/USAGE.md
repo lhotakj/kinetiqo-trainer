@@ -198,6 +198,9 @@ Disconnecting a provider clears its locally stored credentials. It does not
 delete activities already uploaded to that provider; manage those on the
 provider's own service.
 
+For the detailed Strava OAuth, token lifecycle, processing and rate-limit
+behavior, see [Strava API integration](STRAVA_API.md).
+
 ## 9. Local data and privacy
 
 Workout definitions, FTP, recorded activities, provider preferences, upload
