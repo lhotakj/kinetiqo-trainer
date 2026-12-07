@@ -6096,6 +6096,89 @@ static void setTableActionCell(QTableWidget *table,
     table->setCellWidget(row, col, host);
 }
 
+enum class ProviderCellState { Synced, Error, Syncing, NotSynced, Disabled };
+
+static QPixmap providerStatusPixmap(const QString &logoPath, const QSize &size,
+                                    const QColor &tint, ProviderCellState state, qreal angle = 0.0)
+{
+    QPixmap logo = tintedIconPixmap(logoPath, size, tint);
+    if (state == ProviderCellState::Syncing && !logo.isNull()) {
+        logo = logo.transformed(QTransform().rotate(angle), Qt::SmoothTransformation)
+                   .scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    QPixmap canvas(size);
+    canvas.fill(Qt::transparent);
+    QPainter painter(&canvas);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    if (!logo.isNull()) painter.drawPixmap((size.width() - logo.width()) / 2,
+                                           (size.height() - logo.height()) / 2, logo);
+    QString mark;
+    QColor badge;
+    switch (state) {
+    case ProviderCellState::Synced: mark = QStringLiteral("✓"); badge = QColor("#35d07f"); break;
+    case ProviderCellState::Error: mark = QStringLiteral("!"); badge = QColor("#ff4f5e"); break;
+    case ProviderCellState::Syncing: mark = QStringLiteral("·"); badge = QColor("#65d8ff"); break;
+    case ProviderCellState::NotSynced: break;
+    case ProviderCellState::Disabled: break;
+    }
+    if (!mark.isEmpty()) {
+        const int diameter = qMax(13, qRound(qMin(size.width(), size.height()) * 0.40));
+        const QRect badgeRect(size.width() - diameter, size.height() - diameter, diameter, diameter);
+        painter.setPen(QPen(QColor("#101318"), 1.5));
+        painter.setBrush(badge);
+        painter.drawEllipse(badgeRect);
+        if (mark != QStringLiteral("·")) {
+            QFont font = painter.font();
+            font.setBold(true);
+            font.setPixelSize(qMax(10, qRound(diameter * 0.72)));
+            painter.setFont(font);
+            painter.setPen(QColor("#101318"));
+            painter.drawText(badgeRect, Qt::AlignCenter, mark);
+        }
+    }
+    return canvas;
+}
+
+static void setProviderStatusCell(QTableWidget *table, int row, int col,
+                                  const QString &logoPath, int iconSize, const QString &tip,
+                                  ProviderCellState state, const QColor &brandTint,
+                                  const std::function<void()> &onClick = {})
+{
+    auto *host = new QWidget(table);
+    host->setAttribute(Qt::WA_TranslucentBackground);
+    host->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *layout = new QHBoxLayout(host);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setAlignment(Qt::AlignCenter);
+    auto *button = makeFullscreenIconButton(logoPath, iconSize, tip, host);
+    button->setIconSize(QSize(iconSize, iconSize));
+    button->setIcon(QIcon(providerStatusPixmap(
+        logoPath, QSize(iconSize, iconSize),
+        state == ProviderCellState::Synced ? QColor("#69ff94")
+        : state == ProviderCellState::Error ? QColor("#ff647c")
+        : state == ProviderCellState::Syncing ? QColor("#65d8ff")
+        : state == ProviderCellState::Disabled ? QColor("#5a6472") : brandTint,
+        state)));
+    button->setEnabled(state != ProviderCellState::Disabled && state != ProviderCellState::Syncing && bool(onClick));
+    if (onClick && state != ProviderCellState::Syncing && state != ProviderCellState::Disabled) {
+        QObject::connect(button, &QPushButton::clicked, table, onClick);
+    }
+    if (state == ProviderCellState::Syncing) {
+        auto *timer = new QTimer(button);
+        timer->setInterval(100);
+        auto angle = std::make_shared<qreal>(0.0);
+        QObject::connect(timer, &QTimer::timeout, button, [button, logoPath, iconSize, angle] {
+            *angle = std::fmod(*angle + 24.0, 360.0);
+            button->setIcon(QIcon(providerStatusPixmap(
+                logoPath, QSize(iconSize, iconSize), QColor("#65d8ff"),
+                ProviderCellState::Syncing, *angle)));
+        });
+        timer->start();
+    }
+    layout->addWidget(button);
+    table->setCellWidget(row, col, host);
+}
+
 void MainWindow::refreshWorkouts()
 {
     m_workoutTable->setRowCount(0);
@@ -6196,38 +6279,38 @@ void MainWindow::refreshActivities()
 
     auto populateProviderCell = [&](int row, int col, qint64 activityId, const QString &providerLabel,
                                     const ActivityUploadState &uploadState, bool inFlight, bool providerReady,
+                                    const QString &logoPath, const QColor &brandTint,
                                     const std::function<void(bool)> &triggerUpload) {
+        ProviderCellState state = ProviderCellState::NotSynced;
+        QString tip;
+        std::function<void()> action;
         if (inFlight) {
-            setTableActionCell(m_activityTable, row, col, QStringLiteral(":/icons/reload.png"), rowBtnIconSize,
-                               QStringLiteral("Uploading to %1…").arg(providerLabel),
-                               [] {},
-                               QColor("#65d8ff"));
+            state = ProviderCellState::Syncing;
+            tip = QStringLiteral("Uploading to %1…").arg(providerLabel);
         } else if (uploadState.status == QStringLiteral("uploaded")) {
+            state = ProviderCellState::Synced;
             const QString vis = uploadState.isPrivate ? QStringLiteral("Private") : QStringLiteral("Default visibility");
             const QString when = uploadState.uploadedAt > 0
                 ? QDateTime::fromSecsSinceEpoch(uploadState.uploadedAt).toString(QStringLiteral("yyyy-MM-dd HH:mm"))
                 : QStringLiteral("—");
-            QString tip = QStringLiteral("Uploaded to %1 (%2) · %3 — Click to re-upload").arg(providerLabel, vis, when);
-            if (!uploadState.lastError.isEmpty()) {
-                tip += QStringLiteral("\nNote: %1").arg(uploadState.lastError);
-            }
-            setTableActionCell(m_activityTable, row, col, QStringLiteral(":/icons/ok.png"), rowBtnIconSize,
-                               tip,
-                               [triggerUpload] { triggerUpload(true); },
-                               QColor("#69ff94"));
+            tip = QStringLiteral("Synced to %1 (%2) · %3 — Click to re-upload").arg(providerLabel, vis, when);
+            if (!uploadState.lastError.isEmpty()) tip += QStringLiteral("\nNote: %1").arg(uploadState.lastError);
+            action = [triggerUpload] { triggerUpload(true); };
         } else if (uploadState.status == QStringLiteral("failed")) {
-            const QString tip = QStringLiteral("%1 upload failed: %2\nClick to retry.")
+            state = ProviderCellState::Error;
+            tip = QStringLiteral("%1 upload failed: %2\nClick to retry.")
                 .arg(providerLabel, uploadState.lastError.isEmpty() ? QStringLiteral("Unknown error") : uploadState.lastError);
-            setTableActionCell(m_activityTable, row, col, QStringLiteral(":/icons/reload.png"), rowBtnIconSize,
-                               tip,
-                               [triggerUpload] { triggerUpload(false); },
-                               QColor("#ff647c"));
-        } else if (providerReady) {
-            setTableActionCell(m_activityTable, row, col, QStringLiteral(":/icons/button_upload.png"), rowBtnIconSize,
-                               QStringLiteral("Not uploaded to %1 — click to upload").arg(providerLabel),
-                               [triggerUpload] { triggerUpload(false); },
-                               providerLabel == QStringLiteral("Strava") ? QColor("#FC4C02") : QColor("#9ea9ba"));
+            action = [triggerUpload] { triggerUpload(false); };
+        } else if (!providerReady) {
+            state = ProviderCellState::Disabled;
+            tip = QStringLiteral("%1 is not connected. Open Integrations to connect it.").arg(providerLabel);
+        } else {
+            state = ProviderCellState::NotSynced;
+            tip = QStringLiteral("Not synced to %1 — click to upload").arg(providerLabel);
+            action = [triggerUpload] { triggerUpload(false); };
         }
+        setProviderStatusCell(m_activityTable, row, col, logoPath, rowBtnIconSize, tip,
+                              state, brandTint, action);
     };
 
     for (const auto &a : items) {
@@ -6249,6 +6332,7 @@ void MainWindow::refreshActivities()
             || garminState.status == QStringLiteral("uploading")
             || garminState.status == QStringLiteral("pending");
         populateProviderCell(row, 3, activityId, QStringLiteral("Garmin Connect"), garminState, garminInFlight, garminReady,
+                             QStringLiteral(":/icons/garmin_logo.png"), QColor("#00a3e0"),
                              [this, activityId](bool confirmReupload) { uploadActivityToGarmin(activityId, confirmReupload); });
 
         const ActivityUploadState stravaState = stravaUploadStates.value(activityId);
@@ -6256,6 +6340,7 @@ void MainWindow::refreshActivities()
             || stravaState.status == QStringLiteral("uploading")
             || stravaState.status == QStringLiteral("pending");
         populateProviderCell(row, 4, activityId, QStringLiteral("Strava"), stravaState, stravaInFlight, stravaReady,
+                             QStringLiteral(":/icons/strava_logo.png"), QColor("#FC4C02"),
                              [this, activityId](bool confirmReupload) { uploadActivityToStrava(activityId, confirmReupload); });
 
         setTableActionCell(m_activityTable, row, 5, QStringLiteral(":/icons/button_download.png"), rowBtnIconSize,
