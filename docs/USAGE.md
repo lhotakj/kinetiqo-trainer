@@ -127,8 +127,16 @@ The network key is stored locally in the application's user settings and is pass
 5. Select **Stop** to end the session and return to the ready state.
 
 The execution screen shows the interval countdown, target power, current power,
-cadence and heart rate when those measurements are available. Power targets
-are calculated from the FTP configured in the library. When a compatible
+cadence and heart rate when those measurements are available. When a workout
+step contains a cadence target, the app displays the target range and gives
+live coaching: a red upward cue means spin faster; a red downward cue means
+reduce cadence. A single cadence target is treated as a ±5 RPM coaching band. Power targets
+are calculated from the FTP configured in the library. During a running interval,
+power is considered on target within ±10% of the planned watts. Below 90% the
+power readout turns red with an upward “ride harder” cue; above 110% it turns
+red with a downward “ease off” cue. Optional audio coaching can be enabled or
+disabled with the **Audio coach** checkbox on the workout screen. Alerts are
+rate-limited and require a sustained deviation to avoid repeated beeps. When a compatible
 Bluetooth FTMS trainer grants control, the app sends each interval target
 power automatically; pause/stop sends the FTMS Stop command. The app does not
 attempt to control trainers that expose telemetry only. ANT+ FE-C ERG control

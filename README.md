@@ -52,6 +52,7 @@ For systems without FUSE support, try launching with
 - **ZWO import** — import the basic Zwift workout structure and executable intervals.
 - **Workout execution** — start, pause, resume and stop sessions with elapsed and interval countdowns.
 - **Power targets** — calculate FTP-relative targets and interpolate ramp intervals.
+- **Live workout coaching** — visual ±10% power feedback and cadence target cues, with optional rate-limited audio alerts.
 - **Workout profile** — see the interval sequence and power profile while riding.
 - **Bluetooth sensors** — discover and connect compatible BLE devices.
 - **ANT+ sensors** — scan USB ANT+ receivers for supported power, heart-rate and FE-C devices.

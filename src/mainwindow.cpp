@@ -2,6 +2,7 @@
 #include "fitexporter.h"
 #include "fitimporter.h"
 #include "zwoimporter.h"
+#include "workoutcoaching.h"
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
@@ -1920,6 +1921,16 @@ public:
             onStop();
         });
 
+        m_audioCoachCheck = new QCheckBox(QStringLiteral("Audio coach"), m_hudContent);
+        m_audioCoachCheck->setChecked(QSettings().value(QStringLiteral("workout/audioCoaching"), true).toBool());
+        m_audioCoachCheck->setStyleSheet(QStringLiteral(
+            "QCheckBox{color:#b8c5d6;font-size:14px;font-weight:600;background:transparent;spacing:8px;}"
+            "QCheckBox::indicator{width:18px;height:18px;border:1px solid #718096;border-radius:4px;background:#171c24;}"
+            "QCheckBox::indicator:checked{background:#35d07f;border:1px solid #35d07f;}"));
+        connect(m_audioCoachCheck, &QCheckBox::toggled, this, [](bool enabled) {
+            QSettings().setValue(QStringLiteral("workout/audioCoaching"), enabled);
+        });
+
         m_postRideStatusLabel = new QLabel(m_hudContent);
         m_postRideStatusLabel->setWordWrap(true);
         m_postRideStatusLabel->setStyleSheet(
@@ -1928,6 +1939,7 @@ public:
         m_postRideStatusLabel->hide();
 
         bottomBar->addWidget(m_postRideStatusLabel, 1, Qt::AlignVCenter);
+        bottomBar->addWidget(m_audioCoachCheck, 0, Qt::AlignVCenter);
         bottomBar->addWidget(m_playBtn);
         bottomBar->addWidget(m_pauseBtn);
         bottomBar->addWidget(m_stopBtn);
@@ -2213,12 +2225,55 @@ public:
 
             m_expectedIntensityLabel->setText(QString("Target  %1 W").arg(targetW));
             QString sub = QString("%1% FTP").arg(pctFtp);
-            if (iv.cadenceTargetRpm > 0) sub += QString("  ·  %1 rpm").arg(iv.cadenceTargetRpm);
-            if (s.telemetry.powerAvailable && s.state == WorkoutSnapshot::State::Running) {
-                const int diff = qRound(s.telemetry.powerWatts) - targetW;
-                sub += QString("  ·  %1%2 W").arg(diff >= 0 ? QStringLiteral("+") : QString()).arg(diff);
+            int cadenceMin = iv.cadenceMinRpm;
+            int cadenceMax = iv.cadenceMaxRpm;
+            if (iv.cadenceTargetRpm > 0 && (cadenceMin <= 0 || cadenceMax <= 0)) {
+                cadenceMin = qMax(1, iv.cadenceTargetRpm - 5);
+                cadenceMax = iv.cadenceTargetRpm + 5;
             }
+            if (iv.cadenceTargetRpm > 0) {
+                sub += QString("  ·  Cadence %1–%2 rpm").arg(cadenceMin).arg(cadenceMax);
+            }
+
+            const auto powerCue = s.telemetry.powerAvailable && s.state == WorkoutSnapshot::State::Running
+                ? WorkoutCoaching::evaluatePower(s.telemetry.powerWatts, targetW)
+                : WorkoutCoaching::Cue::Unavailable;
+            const auto cadenceCue = s.telemetry.cadenceAvailable && s.state == WorkoutSnapshot::State::Running
+                ? WorkoutCoaching::evaluateCadence(s.telemetry.cadenceRpm, cadenceMin, cadenceMax, iv.cadenceTargetRpm)
+                : WorkoutCoaching::Cue::Unavailable;
+
+            const QString powerArrow = powerCue == WorkoutCoaching::Cue::TooLow ? QStringLiteral("↑ POWER TOO LOW · RIDE HARDER")
+                : powerCue == WorkoutCoaching::Cue::TooHigh ? QStringLiteral("↓ POWER TOO HIGH · EASE OFF") : QString();
+            const QString cadenceArrow = cadenceCue == WorkoutCoaching::Cue::TooLow ? QStringLiteral("↑ SPIN FASTER")
+                : cadenceCue == WorkoutCoaching::Cue::TooHigh ? QStringLiteral("↓ SLOW CADENCE") : QString();
+            if (!powerArrow.isEmpty()) sub += QString("  ·  %1").arg(powerArrow);
+            if (!cadenceArrow.isEmpty()) sub += QString("  ·  %1").arg(cadenceArrow);
+
+            const QColor powerColor = (powerCue == WorkoutCoaching::Cue::TooLow || powerCue == WorkoutCoaching::Cue::TooHigh)
+                ? QColor("#ff4f5e") : (powerCue == WorkoutCoaching::Cue::OnTarget ? QColor("#69ff94") : QColor("#f5bd4f"));
+            const QColor cadenceColor = (cadenceCue == WorkoutCoaching::Cue::TooLow || cadenceCue == WorkoutCoaching::Cue::TooHigh)
+                ? QColor("#ff4f5e") : (cadenceCue == WorkoutCoaching::Cue::OnTarget ? QColor("#69ff94") : QColor("#35d07f"));
+            const int powerFontPx = qMax(24, m_powerVal->font().pixelSize() > 0 ? m_powerVal->font().pixelSize() : 42);
+            const int cadenceFontPx = qMax(24, m_cadenceVal->font().pixelSize() > 0 ? m_cadenceVal->font().pixelSize() : 42);
+            m_powerVal->setStyleSheet(QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;").arg(powerFontPx).arg(powerColor.name()));
+            m_cadenceVal->setStyleSheet(QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;").arg(cadenceFontPx).arg(cadenceColor.name()));
+            const QColor cueColor = (!powerArrow.isEmpty() || !cadenceArrow.isEmpty()) ? QColor("#ff647c") : QColor("#b8c5d6");
+            const int subFontPx = qMax(13, m_expectedSubLabel->font().pixelSize() > 0 ? m_expectedSubLabel->font().pixelSize() : 20);
+            m_expectedSubLabel->setStyleSheet(QString("font-size:%1px;font-weight:700;color:%2;background:transparent;border:0;").arg(subFontPx).arg(cueColor.name()));
             m_expectedSubLabel->setText(sub);
+
+            const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+            const bool deviating = !powerArrow.isEmpty() || !cadenceArrow.isEmpty();
+            if (s.state == WorkoutSnapshot::State::Running && deviating) {
+                if (m_coachDeviationSinceMs == 0) m_coachDeviationSinceMs = nowMs;
+                if (m_audioCoachCheck && m_audioCoachCheck->isChecked() &&
+                    nowMs - m_coachDeviationSinceMs >= 3000 && nowMs - m_lastCoachSoundMs >= 8000) {
+                    playEmbeddedSoundAsync(QStringLiteral(":/sounds/countdown_go.wav"));
+                    m_lastCoachSoundMs = nowMs;
+                }
+            } else {
+                m_coachDeviationSinceMs = 0;
+            }
             m_intervalLeftLabel->setText(clockText(s.intervalRemainingSeconds));
 
             const double remRatio = (iv.durationSeconds > 0)
@@ -2370,6 +2425,8 @@ private:
         m_distanceMeters = 0.0;
         m_totalWorkKj = 0.0;
         m_lastHighlightedIndex = -2;
+        m_coachDeviationSinceMs = 0;
+        m_lastCoachSoundMs = 0;
         if (m_energyVal) m_energyVal->setText(QStringLiteral("0 kcal"));
         if (m_distVal) m_distVal->setText(QStringLiteral("0.00 km"));
     }
@@ -2728,6 +2785,9 @@ private:
     QPushButton *m_pauseBtn = nullptr;
     QPushButton *m_stopBtn = nullptr;
     QLabel *m_postRideStatusLabel = nullptr;
+    QCheckBox *m_audioCoachCheck = nullptr;
+    qint64 m_coachDeviationSinceMs = 0;
+    qint64 m_lastCoachSoundMs = 0;
     int m_currentHrBpm = 0;
     QColor m_activeHrColor = QColor("#ff647c");
     QTimer *m_hrBeatTimer = nullptr;
