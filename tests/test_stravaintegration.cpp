@@ -63,11 +63,12 @@ public:
                     const MockHttpResponse response = m_responses.takeFirst();
                     const QByteArray reason = response.status >= 200 && response.status < 300
                         ? QByteArrayLiteral("OK") : QByteArrayLiteral("Error");
-                    const QByteArray responseHeaders =
-                        "HTTP/1.1 " + QByteArray::number(response.status) + " " + reason + "\r\n"
-                        "Content-Type: application/json\r\n"
-                        "Content-Length: " + QByteArray::number(response.body.size()) + "\r\n"
-                        + response.headers + "Connection: close\r\n\r\n";
+                    QByteArray responseHeaders = QByteArrayLiteral("HTTP/1.1 ")
+                        + QByteArray::number(response.status) + QByteArrayLiteral(" ") + reason
+                        + QByteArrayLiteral("\r\nContent-Type: application/json\r\nContent-Length: ")
+                        + QByteArray::number(response.body.size()) + QByteArrayLiteral("\r\n");
+                    responseHeaders += response.headers;
+                    responseHeaders += QByteArrayLiteral("Connection: close\r\n\r\n");
                     socket->write(responseHeaders + response.body);
                     socket->flush();
                     socket->disconnectFromHost();
