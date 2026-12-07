@@ -141,6 +141,12 @@ void StravaSyncService::loadFromRepository()
 
     m_auth.restoreTokens(secrets);
     if (m_auth.isAuthenticated() || m_auth.hasRefreshCredentials()) {
+        if (!StravaConnectAuth::hasUploadScope(m_auth.scope())) {
+            setAuthState(AuthState::ReauthRequired,
+                         QStringLiteral("Saved Strava authorization is missing activity:write. Reconnect using Authorize in Browser."),
+                         true);
+            return;
+        }
         const QString name = m_auth.displayName();
         setAuthState(AuthState::Connected,
                      name.isEmpty()
