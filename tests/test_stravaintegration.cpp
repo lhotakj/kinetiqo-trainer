@@ -336,7 +336,7 @@ int main(int argc, char **argv)
             CHECK(server.requests.at(0).contains("filename=\"kinetiqo-77.fit\""), "FIT attachment filename present");
             const qsizetype multipartHeaderEnd = server.requests.at(0).indexOf("\r\n\r\n");
             CHECK(multipartHeaderEnd > 0
-                      && server.requests.at(0).left(multipartHeaderEnd).contains("Authorization: Bearer mock-access-token"),
+                      && server.requests.at(0).left(multipartHeaderEnd).toLower().contains("authorization: bearer mock-access-token"),
                   "access token is sent only in the HTTP authorization header");
             CHECK(!server.requests.at(0).mid(multipartHeaderEnd + 4).contains("mock-access-token"),
                   "access token is not leaked into the multipart body");
