@@ -75,4 +75,5 @@ private:
     qint64 m_activeUploadId = 0;
     bool m_waitingForRefreshToUpload = false;
     bool m_retriedRefreshForActiveUpload = false;
+    bool m_tokenPersistenceFailed = false;
 };
