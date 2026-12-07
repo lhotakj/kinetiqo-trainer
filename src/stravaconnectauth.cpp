@@ -258,9 +258,13 @@ void StravaConnectAuth::beginBrowserOAuth(const QString &clientId, const QString
 
 void StravaConnectAuth::cancelBrowserOAuth()
 {
-    if (!m_loopbackServer) return;
+    if (!m_loopbackServer && !m_busy) return;
     stopLoopbackServer();
     m_busy = false;
+    const auto replies = m_network.findChildren<QNetworkReply *>();
+    for (QNetworkReply *reply : replies) {
+        if (reply && reply->isRunning()) reply->abort();
+    }
     qInfo() << "[StravaAuth] Browser OAuth flow cancelled";
     emit authenticationFailed(QStringLiteral("Strava browser authorization cancelled."));
 }
@@ -347,6 +351,14 @@ void StravaConnectAuth::handleLoopbackConnection()
         qInfo() << "[StravaAuth] Received OAuth callback code; exchanging for tokens";
         exchangeToken(QStringLiteral("authorization_code"), code);
     });
+    QTimer::singleShot(10000, socket, [socket] {
+        if (socket && !socket->property("oauthRequestHandled").toBool()) {
+            socket->setProperty("oauthRequestHandled", true);
+            writeHttpHtmlResponse(socket, 408, QStringLiteral("Request Timeout"),
+                                  QStringLiteral("OAuth Callback Timed Out"),
+                                  QStringLiteral("The local callback request was incomplete. Please retry authorization."), true);
+        }
+    });
     connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);
 }
 
@@ -368,6 +380,10 @@ void StravaConnectAuth::exchangeToken(const QString &grantType, const QString &c
 
     QNetworkReply *reply = m_network.post(req, params.toString(QUrl::FullyEncoded).toUtf8());
     connect(reply, &QNetworkReply::finished, this, [this, reply, grantType] {
+        if (!m_busy) {
+            reply->deleteLater();
+            return;
+        }
         observeRateLimits(reply);
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = reply->readAll();
@@ -452,6 +468,10 @@ void StravaConnectAuth::fetchAthleteProfile()
 
     QNetworkReply *reply = m_network.get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        if (!m_busy) {
+            reply->deleteLater();
+            return;
+        }
         observeRateLimits(reply);
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = reply->readAll();
