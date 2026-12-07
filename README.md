@@ -56,6 +56,7 @@ For systems without FUSE support, try launching with
 - **Bluetooth sensors** — discover and connect compatible BLE devices.
 - **ANT+ sensors** — scan USB ANT+ receivers for supported power, heart-rate and FE-C devices.
 - **Live telemetry** — read trainer power, cadence and heart rate from supported services.
+- **Bluetooth FTMS ERG control** — send workout target power to compatible smart trainers that expose the Fitness Machine Control Point.
 - **Personal FTP** — configure the FTP value used to calculate workout targets.
 
 ## Getting started
@@ -78,7 +79,7 @@ The current implementation supports:
 - Bluetooth CSC cadence sensors, using crank-event cadence calculation.
 - Bluetooth Heart Rate Service, including 8-bit and 16-bit heart-rate values.
 
-ANT+ support requires a compatible USB receiver and an ANT+ network key from the ANT+ Adopter programme. The key is entered in the app and stored in local user settings; it must never be committed or shared. The initial ANT+ integration reads heart-rate, bicycle-power and FE-C fitness-equipment telemetry. Standalone ANT+ speed/cadence profiles, trainer resistance control, workout recording and Garmin upload are not implemented. Kinetiqo Trainer currently reads sensor telemetry; it does not control resistance on a smart trainer.
+ANT+ support requires a compatible USB receiver and an ANT+ network key from the ANT+ Adopter programme. The key is entered in the app and stored in local user settings; it must never be committed or shared. The initial ANT+ integration reads heart-rate, bicycle-power and FE-C fitness-equipment telemetry. ANT+ FE-C resistance control is not implemented. Bluetooth FTMS ERG control is available only when the trainer exposes a writable Fitness Machine Control Point and grants control; telemetry-only trainers continue to work without ERG.
 
 ## Build from source
 

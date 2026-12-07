@@ -94,6 +94,10 @@ public:
     bool connectAntPlusDevice(int index);
     void stopAntPlus();
 
+    // Set an ERG target in watts for connected Bluetooth FTMS trainers.
+    // Pass a negative value to stop trainer control.
+    void setTrainerTargetPower(int watts);
+
 signals:
     void devicesChanged(const QStringList &devices);
     void statusChanged(const QString &status);
@@ -132,6 +136,10 @@ private:
         bool cadenceSensor = false;
         bool heartRateSensor = false;
         bool telemetryLogged = false;
+        QLowEnergyCharacteristic ftmsControlPoint;
+        bool ftmsControlGranted = false;
+        bool ftmsControlRequestSent = false;
+        int ftmsTargetPowerWatts = -1;
         QString preferredRole;
         QList<QBluetoothUuid> pendingServices;
         QPointer<QTimer> handshakeTimer;
@@ -190,6 +198,8 @@ private:
     void reconcileDisconnectedTelemetry();
     bool hasPendingConnection() const;
     void parseIndoorBikeData(Peer *peer, const QByteArray &data);
+    void writeFtmsTargetPower(Peer *peer);
+    void handleFtmsControlPointResponse(Peer *peer, const QByteArray &data);
     void parseCyclingPowerMeasurement(Peer *peer, const QByteArray &data);
     void parseCscMeasurement(Peer *peer, const QByteArray &data);
     void parseHeartRate(Peer *peer, const QByteArray &data);
