@@ -12,7 +12,21 @@ StravaSyncService::StravaSyncService(WorkoutRepository &repository, QObject *par
     });
 
     connect(&m_auth, &StravaConnectAuth::tokensUpdated, this, [this](const QJsonObject &tokens) {
-        persistTokens(tokens);
+        m_tokenPersistenceFailed = !persistTokens(tokens);
+        if (m_tokenPersistenceFailed) {
+            setAuthState(AuthState::ReauthRequired,
+                         QStringLiteral("Strava rotated its refresh token, but the new credentials could not be saved. Reconnect in Integrations before uploading."),
+                         true);
+            if (m_waitingForRefreshToUpload && m_activeUploadId > 0) {
+                const qint64 failedId = m_activeUploadId;
+                m_waitingForRefreshToUpload = false;
+                m_activeUploadId = 0;
+                m_retriedRefreshForActiveUpload = false;
+                failQueuedUpload(failedId, QStringLiteral("New Strava credentials could not be saved; upload was stopped to avoid losing the rotated refresh token."));
+                processNextUpload();
+            }
+            return;
+        }
         if (m_waitingForRefreshToUpload && m_activeUploadId > 0) {
             m_waitingForRefreshToUpload = false;
             setAuthState(AuthState::Connected,
@@ -25,7 +39,7 @@ StravaSyncService::StravaSyncService(WorkoutRepository &repository, QObject *par
     });
 
     connect(&m_auth, &StravaConnectAuth::authenticated, this, [this](const QString &name, const QString &) {
-        persistTokens(m_auth.tokens());
+        if (m_tokenPersistenceFailed) return;
         const QString msg = name.trimmed().isEmpty()
             ? QStringLiteral("Connected to Strava.")
             : QStringLiteral("Connected to Strava as %1.").arg(name.trimmed());
@@ -58,9 +72,7 @@ StravaSyncService::StravaSyncService(WorkoutRepository &repository, QObject *par
             [this](qint64 localActivityId, bool success, bool isDuplicate,
                    const QString &remoteActivityId, const QString &message) {
         if (!success && !m_retriedRefreshForActiveUpload && m_auth.hasRefreshCredentials()
-            && (message.contains(QStringLiteral("expired"), Qt::CaseInsensitive)
-                || message.contains(QStringLiteral("denied"), Qt::CaseInsensitive)
-                || message.contains(QStringLiteral("401"), Qt::CaseInsensitive))) {
+            && message.contains(QStringLiteral("HTTP 401"), Qt::CaseInsensitive)) {
             m_retriedRefreshForActiveUpload = true;
             m_waitingForRefreshToUpload = true;
             m_auth.refresh();
@@ -195,6 +207,7 @@ void StravaSyncService::testConnection()
 
 void StravaSyncService::disconnectAccount()
 {
+    m_uploader.cancelAll();
     m_uploadQueue.clear();
     m_queuedOrActiveIds.clear();
     m_activeUploadId = 0;
@@ -225,6 +238,13 @@ void StravaSyncService::uploadActivity(qint64 activityId)
     if (activityId <= 0) return;
     if (m_queuedOrActiveIds.contains(activityId)) return;
 
+    // Consent is a hard boundary, not just an Integrations-screen checkbox.
+    // Re-check it for both manual and automatic uploads immediately before queueing.
+    if (legalAcceptedAt() <= 0) {
+        failQueuedUpload(activityId, QStringLiteral("Accept the Strava upload & data notice in Integrations before uploading."));
+        return;
+    }
+
     if (!m_auth.hasAnyToken()) {
         failQueuedUpload(activityId, QStringLiteral("Connect your Strava account in Integrations first."));
         return;
@@ -237,7 +257,12 @@ void StravaSyncService::uploadActivity(qint64 activityId)
     state.lastAttemptAt = QDateTime::currentSecsSinceEpoch();
     state.lastError.clear();
     state.isPrivate = uploadPrivate();
-    m_repository.saveStravaUploadState(activityId, state);
+    QString saveErr;
+    if (!m_repository.saveStravaUploadState(activityId, state, &saveErr)) {
+        emit statusMessageChanged(QStringLiteral("Could not queue Strava upload because its state could not be saved: %1").arg(saveErr), true);
+        emit uploadCompleted(activityId, false, QStringLiteral("Could not save upload state: %1").arg(saveErr));
+        return;
+    }
 
     m_queuedOrActiveIds.insert(activityId);
     m_uploadQueue.enqueue(activityId);
@@ -262,13 +287,15 @@ void StravaSyncService::setAuthState(AuthState state, const QString &statusMsg, 
     }
 }
 
-void StravaSyncService::persistTokens(const QJsonObject &tokens)
+bool StravaSyncService::persistTokens(const QJsonObject &tokens)
 {
     QString err;
     if (!m_repository.saveStravaSecrets(tokens, &err)) {
         qWarning() << "[Strava] Failed to persist encrypted tokens:" << err;
         emit statusMessageChanged(QStringLiteral("Could not persist encrypted Strava tokens: %1").arg(err), true);
+        return false;
     }
+    return true;
 }
 
 void StravaSyncService::processNextUpload()
@@ -296,6 +323,17 @@ void StravaSyncService::processNextUpload()
 
 void StravaSyncService::dispatchUpload(qint64 activityId)
 {
+    const QStringList grantedScopes = m_auth.scope().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    if (!grantedScopes.contains(QStringLiteral("activity:write"))) {
+        m_activeUploadId = 0;
+        setAuthState(AuthState::ReauthRequired,
+                     QStringLiteral("Strava authorization is missing activity:write permission. Reconnect using Authorize in Browser."),
+                     true);
+        failQueuedUpload(activityId, QStringLiteral("Strava authorization is missing activity:write permission. Reconnect using Authorize in Browser."));
+        processNextUpload();
+        return;
+    }
+
     RecordedActivity activity;
     QString err;
     if (!m_repository.activityById(activityId, &activity, &err)) {
