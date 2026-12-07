@@ -7176,6 +7176,10 @@ void MainWindow::updateSensorReadouts(const WorkoutTelemetry &telemetry)
 
 void MainWindow::updateExecution(const WorkoutSnapshot &s)
 {
+    // Compatible Bluetooth FTMS trainers automatically follow the workout's ERG target.
+    // Telemetry-only trainers and ANT+ sensors are unaffected.
+    m_sensors.setTrainerTargetPower(
+        s.state == WorkoutSnapshot::State::Running ? qRound(s.targetPowerWatts) : -1);
     if (m_activityPage) {
         m_activityPage->applySnapshot(s);
     }

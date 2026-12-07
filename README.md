@@ -56,6 +56,7 @@ For systems without FUSE support, try launching with
 - **Bluetooth sensors** — discover and connect compatible BLE devices.
 - **ANT+ sensors** — scan USB ANT+ receivers for supported power, heart-rate and FE-C devices.
 - **Live telemetry** — read trainer power, cadence and heart rate from supported services.
+- **Bluetooth FTMS ERG control** — send workout target power to compatible smart trainers exposing the Fitness Machine Control Point.
 - **Bluetooth FTMS ERG control** — send workout target power to compatible smart trainers that expose the Fitness Machine Control Point.
 - **Personal FTP** — configure the FTP value used to calculate workout targets.
 

@@ -132,6 +132,10 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(test-ftms-control tests/test_ftmscontrol.cpp src/ftmscontrol.h)
+    target_link_libraries(test-ftms-control PRIVATE Qt6::Core)
+    add_test(NAME ftms-control COMMAND test-ftms-control)
+
     add_executable(test-garmin-secret-store
         tests/test_garminsecretstore.cpp
         src/secretstore.cpp
