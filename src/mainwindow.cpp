@@ -4657,8 +4657,6 @@ void MainWindow::openIntegrations()
 
         connectGarminBtn->setEnabled(!busy);
         verifyMfaBtn->setEnabled(!busy);
-        saveTokenBtn->setEnabled(!busy);
-        loadTokenFileBtn->setEnabled(!busy);
         testConnBtn->setEnabled(!busy);
         disconnectBtn->setEnabled(!busy);
         refreshBtn->setEnabled(!busy);
@@ -4808,7 +4806,7 @@ void MainWindow::openHelp()
         {
             QStringLiteral("#007CC3"),
             QStringLiteral("Garmin Connect integration"),
-            QStringLiteral("Open Integrations from the top bar to connect Garmin Connect via email/password (+ MFA) or by pasting an OAuth token JSON / Bearer token directly in the GUI. Enable Automatically upload to Garmin once activity completes and Private as preferred.\n\nActivities list and Activity result pages display upload status and let you upload, retry failed uploads, or re-upload anytime. GARMIN® and the Garmin logo are registered trademarks of Garmin Ltd. Kinetiqo Trainer is an independent application and is not affiliated with or endorsed by Garmin Ltd.")
+            QStringLiteral("Open Integrations from the top bar to connect Garmin Connect using your email and password, with MFA when requested. Enable automatic upload and Private visibility as preferred.\n\nActivities list and Activity result pages display upload status and let you upload, retry failed uploads, or re-upload anytime. GARMIN® and the Garmin logo are registered trademarks of Garmin Ltd. Kinetiqo Trainer is an independent application and is not affiliated with or endorsed by Garmin Ltd.")
         },
         {
             QStringLiteral("#ff647c"),
