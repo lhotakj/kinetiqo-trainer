@@ -1767,8 +1767,7 @@ void SensorManager::handleFtmsControlPointResponse(Peer *peer, const QByteArray 
     qInfo() << "[FTMS] Control Point response" << peer->info.name()
             << "request=" << requestOpcode << "result=" << resultCode;
     if (requestOpcode == 0x00) {
-        peer->ftmsControlRequestSent = false;
-        peer->ftmsControlGranted = (resultCode == 0x01);
+        peer->ftmsControlGranted = FtmsControl::isSuccessfulResponse(data, 0x00);
         if (peer->ftmsControlGranted) writeFtmsTargetPower(peer);
         else {
             qWarning() << "[FTMS] Trainer rejected control request on" << peer->info.name()

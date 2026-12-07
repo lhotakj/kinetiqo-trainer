@@ -1883,6 +1883,7 @@ public:
         m_expectedIntensityLabel = new QLabel(QStringLiteral("Target — W"), rightCard);
         m_expectedIntensityLabel->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(targetPx));
         m_expectedSubLabel = new QLabel(QStringLiteral("Press Start to begin interval"), rightCard);
+        m_expectedSubLabel->setWordWrap(true);
         m_expectedSubLabel->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#b8c5d6;background:transparent;border:0;").arg(metricAvgPx + 3));
         targetTextCol->addWidget(m_expectedIntensityLabel);
         targetTextCol->addWidget(m_expectedSubLabel);

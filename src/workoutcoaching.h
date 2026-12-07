@@ -7,8 +7,8 @@ enum class Cue { Unavailable, OnTarget, TooLow, TooHigh };
 inline Cue evaluatePower(double actualWatts, double targetWatts)
 {
     if (actualWatts < 0.0 || targetWatts <= 0.0) return Cue::Unavailable;
-    if (actualWatts <= targetWatts * 0.90) return Cue::TooLow;
-    if (actualWatts >= targetWatts * 1.10) return Cue::TooHigh;
+    if (actualWatts * 10.0 <= targetWatts * 9.0) return Cue::TooLow;
+    if (actualWatts * 10.0 >= targetWatts * 11.0) return Cue::TooHigh;
     return Cue::OnTarget;
 }
 
