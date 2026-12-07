@@ -30,7 +30,7 @@ void testMessageHandler(QtMsgType, const QMessageLogContext &, const QString &me
 {
     const QByteArray line = message.toLocal8Bit();
     std::fwrite(line.constData(), 1, static_cast<size_t>(line.size()), stderr);
-    std::fwrite("\\n", 1, 1, stderr);
+    std::fwrite("\n", 1, 1, stderr);
     std::fflush(stderr);
 }
 
