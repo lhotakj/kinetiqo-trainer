@@ -1707,6 +1707,34 @@ void SensorManager::setTrainerTargetPower(int watts)
         }
         writeFtmsTargetPower(peer);
     }
+
+    // ANT+ FE-C uses acknowledged Data Page 49 (Target Power, 0.25 W units).
+    // Send to connected FE-C trainers only; other ANT+ sensors remain read-only.
+    bool antTrainerConnected = false;
+    for (const auto &session : m_antPlusSessions) {
+        if (session.connected &&
+            (session.preferredRole == QStringLiteral("trainer") ||
+             antPlusKeyMatchesRole(session.key, QStringLiteral("trainer")))) {
+            antTrainerConnected = true;
+            break;
+        }
+    }
+    if (!antTrainerConnected) {
+        m_lastAntPlusTargetPowerWatts = -2;
+        m_lastAntPlusTargetPowerAtMs = 0;
+    } else if (m_antPlusProcess && m_antPlusProcess->state() == QProcess::Running) {
+        const int antTarget = requested < 0 ? 0 : requested;
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (antTarget != m_lastAntPlusTargetPowerWatts &&
+            (m_lastAntPlusTargetPowerAtMs == 0 || nowMs - m_lastAntPlusTargetPowerAtMs >= 1000)) {
+            const QJsonObject command{{QStringLiteral("command"), QStringLiteral("setTargetPower")},
+                                      {QStringLiteral("watts"), antTarget}};
+            m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\\n');
+            m_lastAntPlusTargetPowerWatts = antTarget;
+            m_lastAntPlusTargetPowerAtMs = nowMs;
+            qInfo() << "[ANT-FEC] Requested target power" << antTarget << "W";
+        }
+    }
 }
 
 void SensorManager::writeFtmsTargetPower(Peer *peer)

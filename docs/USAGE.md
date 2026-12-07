@@ -75,11 +75,12 @@ Current BLE data support:
 - Heart Rate Service (HRS): 8-bit and 16-bit heart-rate measurements.
 
 A device may connect successfully but provide only the measurements supported
-by its advertised BLE services. Compatible Bluetooth FTMS smart trainers can
-also receive workout target power through the FTMS Fitness Machine Control
-Point (ERG mode). The trainer must expose the writable Control Point and grant
-control. Otherwise Kinetiqo Trainer remains in telemetry-only mode. ANT+ FE-C
-resistance control is not yet implemented.
+by its advertised BLE services. Compatible Bluetooth FTMS smart trainers can also receive workout target power through
+the FTMS Fitness Machine Control Point (ERG mode). The trainer must expose the
+writable Control Point and grant control. ANT+ FE-C fitness equipment receives
+target power through acknowledged Data Page 49. Other ANT+ sensors remain
+telemetry-only. If a trainer does not support or accept control, the app keeps
+showing telemetry without claiming ERG is active.
 
 If a device is not discovered, check that it is awake, not exclusively
 connected to another application, and within Bluetooth range. On Linux, also
@@ -138,9 +139,7 @@ red with a downward “ease off” cue. Optional audio coaching can be enabled o
 disabled with the **Audio coach** checkbox on the workout screen. Alerts are
 rate-limited and require a sustained deviation to avoid repeated beeps. When a compatible
 Bluetooth FTMS trainer grants control, the app sends each interval target
-power automatically; pause/stop sends the FTMS Stop command. The app does not
-attempt to control trainers that expose telemetry only. ANT+ FE-C ERG control
-is not currently supported.
+power automatically; pause/stop sends the FTMS Stop command. The app does not attempt to control trainers that expose telemetry only.
 
 ## 7. Local data
 
@@ -189,7 +188,7 @@ without starting the GUI.
 ## Current limitations
 
 - ANT+ standalone speed/cadence profiles are not yet parsed; the initial integration supports heart rate, bicycle power and FE-C fitness equipment.
-- ANT+ FE-C smart-trainer resistance control is not implemented; ERG control currently requires Bluetooth FTMS Control Point support.
+- Smart-trainer control requires Bluetooth FTMS Control Point support or an ANT+ FE-C fitness-equipment connection. Other sensor profiles are telemetry-only.
 - Workout recording/export and Garmin upload are not implemented.
 - Compatibility depends on the BLE services and characteristics exposed by
   the connected hardware.

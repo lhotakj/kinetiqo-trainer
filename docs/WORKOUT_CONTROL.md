@@ -20,8 +20,13 @@ The control sequence is:
 
 A trainer that does not expose a writable Control Point, or rejects the control
 request, remains telemetry-only. The app does not force control or silently
-pretend ERG is active. ANT+ FE-C currently supplies telemetry only; FE-C
-resistance control is not implemented yet.
+pretend ERG is active.
+
+ANT+ FE-C trainers receive acknowledged Data Page 49 (Target Power). The
+requested watt value is encoded in quarter-watt units in the final two bytes.
+Commands are sent to paired Fitness Equipment channels, rate-limited to one
+per second, and zero watts is sent on pause/stop. ANT+ sensors using other
+profiles remain telemetry-only.
 
 ## Cadence targets
 
@@ -59,9 +64,9 @@ fluctuations.
 
 ## Test coverage and hardware acceptance
 
-Automated tests cover FTMS command byte encoding, successful/rejected control
-responses, power/cadence coaching boundaries, ZWO cadence import and cadence
-range persistence. CI compiles and runs the test suite on supported build
+Automated tests cover FTMS command byte encoding, ANT+ FE-C page 49 encoding,
+successful/rejected FTMS control responses, power/cadence coaching boundaries,
+ZWO cadence import and cadence range persistence. CI compiles and runs the test suite on supported build
 platforms.
 
 A real smart-trainer acceptance test is still required to confirm that the

@@ -244,4 +244,6 @@ private:
     bool m_bluetoothEnabled = true;
     bool m_antPlusEnabled = true;
     bool m_backgroundAntAutoConnectPending = false;
+    int m_lastAntPlusTargetPowerWatts = -2;
+    qint64 m_lastAntPlusTargetPowerAtMs = 0;
 };
