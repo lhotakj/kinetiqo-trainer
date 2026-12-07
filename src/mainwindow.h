@@ -1,5 +1,6 @@
 #pragma once
 #include "garminsyncservice.h"
+#include "stravasyncservice.h"
 #include "sensormanager.h"
 #include "workoutengine.h"
 #include "workoutrepository.h"
@@ -32,6 +33,7 @@ private:
     void openActivityResult(qint64 activityId);
     void downloadActivityFit(qint64 activityId);
     void uploadActivityToGarmin(qint64 activityId, bool confirmReupload = true);
+    void uploadActivityToStrava(qint64 activityId, bool confirmReupload = true);
     void showLibraryConfirmOverlay(const QString &promptText, const std::function<void()> &onConfirm);
     void dismissLibraryConfirmOverlay();
     void finishCurrentActivity(bool returnToLibrary);
@@ -46,6 +48,7 @@ private:
     Workout m_displayWorkout;
     WorkoutRepository m_repository;
     GarminSyncService m_garminSync;
+    StravaSyncService m_stravaSync;
     WorkoutEngine m_engine;
     SensorManager m_sensors;
     QStackedWidget *m_pages = nullptr;

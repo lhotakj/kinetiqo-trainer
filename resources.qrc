@@ -50,6 +50,7 @@
     <file alias="reload.png">design/white/reload.png</file>
     <file alias="settings.png">design/white/settings.png</file>
     <file alias="speed.png">design/white/speed.png</file>
+    <file alias="strava_logo.png">design/white/strava_logo.png</file>
     <file alias="time.png">design/white/time.png</file>
     <file alias="toggle_off.png">design/white/toggle_off.png</file>
     <file alias="toggle_on.png">design/white/toggle_on.png</file>

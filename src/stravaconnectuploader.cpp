@@ -1,0 +1,255 @@
+#include "stravaconnectuploader.h"
+#include "garminconnectuploader.h"
+#include "stravaconnectauth.h"
+#include <QDebug>
+#include <QHttpMultiPart>
+#include <QHttpPart>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QTimer>
+#include <QUrl>
+
+namespace {
+constexpr int kMaxUploadPollAttempts = 8;
+constexpr int kUploadPollDelayMs = 1500;
+const QString kStravaUploadsUrl = QStringLiteral("https://www.strava.com/api/v3/uploads");
+const QString kStravaActivitiesUrl = QStringLiteral("https://www.strava.com/api/v3/activities");
+} // namespace
+
+StravaConnectUploader::StravaConnectUploader(QObject *parent)
+    : QObject(parent), m_network(this)
+{
+}
+
+bool StravaConnectUploader::parseUploadResponse(const QByteArray &jsonBody, QString *outUploadId,
+                                                QString *outActivityId, QString *outError, QString *outStatus)
+{
+    const QJsonDocument doc = QJsonDocument::fromJson(jsonBody);
+    if (!doc.isObject()) return false;
+    const QJsonObject obj = doc.object();
+    if (outUploadId) {
+        QString idStr = obj.value(QStringLiteral("id_str")).toString().trimmed();
+        if (idStr.isEmpty()) {
+            const qint64 idNum = obj.value(QStringLiteral("id")).toVariant().toLongLong();
+            if (idNum > 0) idStr = QString::number(idNum);
+        }
+        *outUploadId = idStr;
+    }
+    if (outActivityId) {
+        const qint64 actId = obj.value(QStringLiteral("activity_id")).toVariant().toLongLong();
+        *outActivityId = actId > 0 ? QString::number(actId) : QString();
+    }
+    if (outError) {
+        *outError = obj.value(QStringLiteral("error")).toString().trimmed();
+    }
+    if (outStatus) {
+        *outStatus = obj.value(QStringLiteral("status")).toString().trimmed();
+    }
+    return true;
+}
+
+bool StravaConnectUploader::isDuplicateError(const QString &errorText)
+{
+    return errorText.contains(QStringLiteral("duplicate"), Qt::CaseInsensitive);
+}
+
+void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &fitPayload,
+                                      const QString &accessToken, bool makePrivate,
+                                      const QString &activityName, qint64 activityStartedAtSec)
+{
+    if (localActivityId <= 0) {
+        emit uploadFinished(localActivityId, false, false, {}, QStringLiteral("Invalid local activity ID."));
+        return;
+    }
+    if (accessToken.trimmed().isEmpty()) {
+        emit uploadFinished(localActivityId, false, false, {}, QStringLiteral("Strava authorization is missing."));
+        return;
+    }
+    if (!GarminConnectUploader::looksLikeFitFile(fitPayload)) {
+        emit uploadFinished(localActivityId, false, false, {}, QStringLiteral("The generated FIT file has an invalid header or length."));
+        return;
+    }
+
+    auto *multiPart = new QHttpMultiPart(QHttpMultiPart::FormDataType);
+    auto appendTextPart = [multiPart](const QByteArray &name, const QByteArray &value) {
+        QHttpPart part;
+        part.setHeader(QNetworkRequest::ContentDispositionHeader,
+                       QVariant(QStringLiteral("form-data; name=\"%1\"").arg(QString::fromLatin1(name))));
+        part.setBody(value);
+        multiPart->append(part);
+    };
+
+    appendTextPart("data_type", "fit");
+    appendTextPart("trainer", "1");
+    const QString resolvedName = activityName.trimmed().isEmpty()
+        ? QStringLiteral("Kinetiqo Trainer Ride")
+        : activityName.trimmed();
+    appendTextPart("name", resolvedName.toUtf8());
+    const QString externalId = QStringLiteral("kinetiqo-trainer-%1-%2")
+        .arg(localActivityId)
+        .arg(activityStartedAtSec > 0 ? activityStartedAtSec : localActivityId);
+    appendTextPart("external_id", externalId.toUtf8());
+    if (makePrivate) {
+        appendTextPart("visibility", "only_me");
+    }
+
+    QHttpPart filePart;
+    filePart.setHeader(QNetworkRequest::ContentDispositionHeader,
+                       QVariant(QStringLiteral("form-data; name=\"file\"; filename=\"kinetiqo-%1.fit\"").arg(localActivityId)));
+    filePart.setHeader(QNetworkRequest::ContentTypeHeader, QVariant(QStringLiteral("application/octet-stream")));
+    filePart.setBody(fitPayload);
+    multiPart->append(filePart);
+
+    qInfo() << "[StravaUpload] POST" << kStravaUploadsUrl
+            << "activityId=" << localActivityId
+            << "fitBytes=" << fitPayload.size()
+            << "makePrivate=" << makePrivate;
+
+    QNetworkRequest req{QUrl(kStravaUploadsUrl)};
+    req.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + accessToken.toUtf8());
+    req.setTransferTimeout(60000);
+
+    QNetworkReply *reply = m_network.post(req, multiPart);
+    multiPart->setParent(reply);
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, localActivityId, accessToken, makePrivate] {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray body = reply->readAll();
+        const auto netErr = reply->error();
+        const QString netErrStr = reply->errorString();
+        reply->deleteLater();
+
+        QString uploadId, remoteActId, uploadErr, uploadStatus;
+        parseUploadResponse(body, &uploadId, &remoteActId, &uploadErr, &uploadStatus);
+
+        qInfo() << "[StravaUpload] POST response activityId=" << localActivityId
+                << "status=" << status << "netErr=" << netErr
+                << "uploadId=" << uploadId << "remoteActId=" << remoteActId;
+
+        if (status == 409 || isDuplicateError(uploadErr)) {
+            emit uploadFinished(localActivityId, true, true, remoteActId,
+                                QStringLiteral("Already exists on Strava (duplicate)."));
+            return;
+        }
+        if (netErr != QNetworkReply::NoError || status < 200 || status >= 300) {
+            QString msg;
+            if (status == 401 || status == 403) {
+                msg = QStringLiteral("Strava authorization expired or lacks activity:write permission.");
+            } else if (status == 429) {
+                msg = QStringLiteral("Strava API rate limit reached. Please retry later.");
+            } else {
+                msg = StravaConnectAuth::extractStravaErrorMessage(body, status, netErrStr);
+            }
+            emit uploadFinished(localActivityId, false, false, {}, msg);
+            return;
+        }
+
+        if (!uploadErr.isEmpty()) {
+            emit uploadFinished(localActivityId, false, false, {}, uploadErr);
+            return;
+        }
+        if (!remoteActId.isEmpty()) {
+            verifyActivityPrivacy(localActivityId, remoteActId, accessToken, makePrivate);
+            return;
+        }
+        if (!uploadId.isEmpty()) {
+            pollUploadStatus(localActivityId, uploadId, accessToken, makePrivate, 0);
+            return;
+        }
+
+        emit uploadFinished(localActivityId, false, false, {},
+                            QStringLiteral("Strava accepted the upload but returned no upload ID."));
+    });
+}
+
+void StravaConnectUploader::pollUploadStatus(qint64 localActivityId, const QString &uploadId,
+                                             const QString &accessToken, bool makePrivate, int attempt)
+{
+    if (attempt >= kMaxUploadPollAttempts) {
+        emit uploadFinished(localActivityId, false, false, {},
+                            QStringLiteral("Strava is still processing upload %1. Check Strava or retry shortly.").arg(uploadId));
+        return;
+    }
+
+    QTimer::singleShot(kUploadPollDelayMs, this,
+                       [this, localActivityId, uploadId, accessToken, makePrivate, attempt] {
+        const QUrl statusUrl(kStravaUploadsUrl + QLatin1Char('/') + uploadId);
+        qInfo() << "[StravaUpload] Polling upload status attempt=" << (attempt + 1) << "uploadId=" << uploadId;
+        QNetworkRequest req(statusUrl);
+        req.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + accessToken.toUtf8());
+        req.setTransferTimeout(15000);
+
+        QNetworkReply *reply = m_network.get(req);
+        connect(reply, &QNetworkReply::finished, this,
+                [this, reply, localActivityId, uploadId, accessToken, makePrivate, attempt] {
+            const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            const QByteArray body = reply->readAll();
+            const auto netErr = reply->error();
+            const QString netErrStr = reply->errorString();
+            reply->deleteLater();
+
+            if (netErr != QNetworkReply::NoError || status < 200 || status >= 300) {
+                emit uploadFinished(localActivityId, false, false, {},
+                                    StravaConnectAuth::extractStravaErrorMessage(body, status, netErrStr));
+                return;
+            }
+
+            QString parsedId, remoteActId, uploadErr, uploadStatus;
+            parseUploadResponse(body, &parsedId, &remoteActId, &uploadErr, &uploadStatus);
+            if (isDuplicateError(uploadErr)) {
+                emit uploadFinished(localActivityId, true, true, remoteActId,
+                                    QStringLiteral("Already exists on Strava (duplicate)."));
+                return;
+            }
+            if (!uploadErr.isEmpty()) {
+                emit uploadFinished(localActivityId, false, false, {}, uploadErr);
+                return;
+            }
+            if (!remoteActId.isEmpty()) {
+                verifyActivityPrivacy(localActivityId, remoteActId, accessToken, makePrivate);
+                return;
+            }
+
+            pollUploadStatus(localActivityId, uploadId, accessToken, makePrivate, attempt + 1);
+        });
+    });
+}
+
+void StravaConnectUploader::verifyActivityPrivacy(qint64 localActivityId, const QString &remoteActivityId,
+                                                  const QString &accessToken, bool makePrivate)
+{
+    if (!makePrivate) {
+        emit uploadFinished(localActivityId, true, false, remoteActivityId,
+                            QStringLiteral("Imported to Strava."));
+        return;
+    }
+
+    const QUrl actUrl(kStravaActivitiesUrl + QLatin1Char('/') + remoteActivityId);
+    QNetworkRequest req(actUrl);
+    req.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + accessToken.toUtf8());
+    req.setTransferTimeout(15000);
+
+    QNetworkReply *reply = m_network.get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, localActivityId, remoteActivityId] {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray body = reply->readAll();
+        const auto netErr = reply->error();
+        reply->deleteLater();
+
+        if (netErr == QNetworkReply::NoError && status >= 200 && status < 300) {
+            const QJsonDocument doc = QJsonDocument::fromJson(body);
+            const QJsonObject obj = doc.object();
+            const bool isPriv = obj.value(QStringLiteral("private")).toBool(false)
+                || obj.value(QStringLiteral("visibility")).toString().compare(QStringLiteral("only_me"), Qt::CaseInsensitive) == 0;
+            if (isPriv) {
+                emit uploadFinished(localActivityId, true, false, remoteActivityId,
+                                    QStringLiteral("Imported to Strava and marked Private."));
+                return;
+            }
+        }
+        emit uploadFinished(localActivityId, true, false, remoteActivityId,
+                            QStringLiteral("Uploaded to Strava, but Private visibility could not be confirmed. Please verify visibility in Strava."));
+    });
+}

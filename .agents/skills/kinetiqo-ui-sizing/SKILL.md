@@ -46,8 +46,9 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
   - **Top 20% safe zone:** `7%` icon + bold white title on the left; `7%`
     primary actions and `:/icons/left-arrow.png` Back button on the far right.
   - **Middle 60% centered zone:** Primary task content centered horizontally
-    (`~72%` of screen width) and vertically. Lists show vertical scrollbars when
-    item count reaches `10` or exceeds the middle band.
+    (`~80%` of screen width, with default left/right outer margins tightened by
+    `30%` to `29px` across screens) and vertically. Lists show vertical
+    scrollbars when item count reaches `10` or exceeds the middle band.
   - **Bottom 20% safe zone:** Secondary actions aligned bottom-right and concise
     contextual status on the bottom-left.
 

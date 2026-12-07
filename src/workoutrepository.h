@@ -43,7 +43,25 @@ public:
     bool saveGarminUploadState(qint64 activityId, const ActivityUploadState &state, QString *error = nullptr);
     bool garminUploadState(qint64 activityId, ActivityUploadState *state, QString *error = nullptr) const;
     QHash<qint64, ActivityUploadState> garminUploadStatesByActivity(QString *error = nullptr) const;
+
+    bool setStravaPreferences(bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error = nullptr);
+    bool stravaAutoUpload() const;
+    bool stravaUploadPrivate() const;
+    qint64 stravaLegalAcceptedAt() const;
+    bool saveStravaSecrets(const QJsonObject &secrets, QString *error = nullptr);
+    bool loadStravaSecrets(QJsonObject *secrets, QString *error = nullptr) const;
+    bool clearStravaSecrets(QString *error = nullptr);
+    bool saveStravaUploadState(qint64 activityId, const ActivityUploadState &state, QString *error = nullptr);
+    bool stravaUploadState(qint64 activityId, ActivityUploadState *state, QString *error = nullptr) const;
+    QHash<qint64, ActivityUploadState> stravaUploadStatesByActivity(QString *error = nullptr) const;
 private:
+    bool setProviderPreferences(const QString &prefix, bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error);
+    bool saveProviderSecrets(const QString &key, const QByteArray &aad, const QByteArray &formatTag, const QJsonObject &secrets, QString *error);
+    bool loadProviderSecrets(const QString &key, const QByteArray &aad, const QByteArray &formatTag, QJsonObject *secrets, QString *error) const;
+    bool clearProviderSecrets(const QString &key, QString *error);
+    bool saveProviderUploadState(const QString &provider, qint64 activityId, const ActivityUploadState &state, QString *error);
+    bool providerUploadState(const QString &provider, qint64 activityId, ActivityUploadState *state, QString *error) const;
+    QHash<qint64, ActivityUploadState> providerUploadStatesByActivity(const QString &provider, QString *error) const;
     bool openAndRecover();
     bool initialize(QString *error);
     bool verifyIntegrity(QString *error);

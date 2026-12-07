@@ -1,5 +1,6 @@
 #include "workoutrepository.h"
 #include "garminsecretstore.h"
+#include "secretstore.h"
 #include <QJsonDocument>
 #include <QDir>
 #include <QFile>
@@ -498,16 +499,23 @@ bool WorkoutRepository::setFtp(int watts, QString *error)
     return false;
 }
 
-bool WorkoutRepository::setGarminPreferences(bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error)
+static QString readProviderSetting(const QSqlDatabase &db, const QString &key, const QString &fallback = QString())
+{
+    QSqlQuery q(db); q.prepare("SELECT value FROM settings WHERE key=?"); q.addBindValue(key);
+    return q.exec() && q.next() ? q.value(0).toString() : fallback;
+}
+
+bool WorkoutRepository::setProviderPreferences(const QString &prefix, bool autoUpload, bool uploadPrivate,
+                                             qint64 legalAcceptedAt, QString *error)
 {
     if (!m_db.isOpen()) { if (error) *error = m_db.lastError().text(); return false; }
     if (!m_db.transaction()) { if (error) *error = m_db.lastError().text(); return false; }
     QSqlQuery q(m_db);
     q.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
     const QList<QPair<QString, QString>> values = {
-        {QStringLiteral("garmin/auto_upload"), autoUpload ? QStringLiteral("1") : QStringLiteral("0")},
-        {QStringLiteral("garmin/upload_private"), uploadPrivate ? QStringLiteral("1") : QStringLiteral("0")},
-        {QStringLiteral("garmin/legal_accepted_at"), QString::number(legalAcceptedAt)}
+        {prefix + QStringLiteral("/auto_upload"), autoUpload ? QStringLiteral("1") : QStringLiteral("0")},
+        {prefix + QStringLiteral("/upload_private"), uploadPrivate ? QStringLiteral("1") : QStringLiteral("0")},
+        {prefix + QStringLiteral("/legal_accepted_at"), QString::number(legalAcceptedAt)}
     };
     for (const auto &v : values) {
         q.bindValue(0, v.first); q.bindValue(1, v.second);
@@ -516,31 +524,41 @@ bool WorkoutRepository::setGarminPreferences(bool autoUpload, bool uploadPrivate
     if (!m_db.commit()) { if (error) *error = m_db.lastError().text(); m_db.rollback(); return false; }
     return true;
 }
-static QString readGarminSetting(const QSqlDatabase &db, const QString &key, const QString &fallback = QString())
+
+bool WorkoutRepository::setGarminPreferences(bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error)
 {
-    QSqlQuery q(db); q.prepare("SELECT value FROM settings WHERE key=?"); q.addBindValue(key);
-    return q.exec() && q.next() ? q.value(0).toString() : fallback;
+    return setProviderPreferences(QStringLiteral("garmin"), autoUpload, uploadPrivate, legalAcceptedAt, error);
 }
-bool WorkoutRepository::garminAutoUpload() const { return readGarminSetting(m_db, QStringLiteral("garmin/auto_upload"), QStringLiteral("0")) == QStringLiteral("1"); }
-bool WorkoutRepository::garminUploadPrivate() const { return readGarminSetting(m_db, QStringLiteral("garmin/upload_private"), QStringLiteral("1")) != QStringLiteral("0"); }
-qint64 WorkoutRepository::garminLegalAcceptedAt() const { return readGarminSetting(m_db, QStringLiteral("garmin/legal_accepted_at"), QStringLiteral("0")).toLongLong(); }
-bool WorkoutRepository::saveGarminUploadState(qint64 activityId, const ActivityUploadState &state, QString *error)
+bool WorkoutRepository::garminAutoUpload() const { return readProviderSetting(m_db, QStringLiteral("garmin/auto_upload"), QStringLiteral("0")) == QStringLiteral("1"); }
+bool WorkoutRepository::garminUploadPrivate() const { return readProviderSetting(m_db, QStringLiteral("garmin/upload_private"), QStringLiteral("1")) != QStringLiteral("0"); }
+qint64 WorkoutRepository::garminLegalAcceptedAt() const { return readProviderSetting(m_db, QStringLiteral("garmin/legal_accepted_at"), QStringLiteral("0")).toLongLong(); }
+
+bool WorkoutRepository::setStravaPreferences(bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error)
+{
+    return setProviderPreferences(QStringLiteral("strava"), autoUpload, uploadPrivate, legalAcceptedAt, error);
+}
+bool WorkoutRepository::stravaAutoUpload() const { return readProviderSetting(m_db, QStringLiteral("strava/auto_upload"), QStringLiteral("0")) == QStringLiteral("1"); }
+bool WorkoutRepository::stravaUploadPrivate() const { return readProviderSetting(m_db, QStringLiteral("strava/upload_private"), QStringLiteral("1")) != QStringLiteral("0"); }
+qint64 WorkoutRepository::stravaLegalAcceptedAt() const { return readProviderSetting(m_db, QStringLiteral("strava/legal_accepted_at"), QStringLiteral("0")).toLongLong(); }
+
+bool WorkoutRepository::saveProviderUploadState(const QString &provider, qint64 activityId, const ActivityUploadState &state, QString *error)
 {
     if (activityId <= 0 || !m_db.isOpen()) { if (error) *error = QStringLiteral("Invalid activity or database is not open."); return false; }
     QSqlQuery q(m_db);
-    q.prepare("INSERT INTO activity_uploads(activity_id,provider,status,remote_activity_id,is_private,attempt_count,last_error,last_attempt_at,uploaded_at) VALUES(?,'garmin',?,?,?,?,?,?,?) ON CONFLICT(activity_id,provider) DO UPDATE SET status=excluded.status,remote_activity_id=excluded.remote_activity_id,is_private=excluded.is_private,attempt_count=excluded.attempt_count,last_error=excluded.last_error,last_attempt_at=excluded.last_attempt_at,uploaded_at=excluded.uploaded_at");
-    q.addBindValue(activityId); q.addBindValue(nonNullText(state.status)); q.addBindValue(nonNullText(state.remoteActivityId));
+    q.prepare("INSERT INTO activity_uploads(activity_id,provider,status,remote_activity_id,is_private,attempt_count,last_error,last_attempt_at,uploaded_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(activity_id,provider) DO UPDATE SET status=excluded.status,remote_activity_id=excluded.remote_activity_id,is_private=excluded.is_private,attempt_count=excluded.attempt_count,last_error=excluded.last_error,last_attempt_at=excluded.last_attempt_at,uploaded_at=excluded.uploaded_at");
+    q.addBindValue(activityId); q.addBindValue(provider);
+    q.addBindValue(nonNullText(state.status)); q.addBindValue(nonNullText(state.remoteActivityId));
     q.addBindValue(state.isPrivate ? 1 : 0); q.addBindValue(state.attemptCount); q.addBindValue(nonNullText(state.lastError));
     q.addBindValue(state.lastAttemptAt); q.addBindValue(state.uploadedAt);
     if (q.exec()) return true;
     if (error) *error = q.lastError().text();
     return false;
 }
-bool WorkoutRepository::garminUploadState(qint64 activityId, ActivityUploadState *state, QString *error) const
+bool WorkoutRepository::providerUploadState(const QString &provider, qint64 activityId, ActivityUploadState *state, QString *error) const
 {
     if (!state || activityId <= 0) { if (error) *error = QStringLiteral("Invalid activity or output."); return false; }
-    QSqlQuery q(m_db); q.prepare("SELECT status,remote_activity_id,is_private,attempt_count,last_error,last_attempt_at,uploaded_at FROM activity_uploads WHERE activity_id=? AND provider='garmin'");
-    q.addBindValue(activityId);
+    QSqlQuery q(m_db); q.prepare("SELECT status,remote_activity_id,is_private,attempt_count,last_error,last_attempt_at,uploaded_at FROM activity_uploads WHERE activity_id=? AND provider=?");
+    q.addBindValue(activityId); q.addBindValue(provider);
     if (!q.exec()) { if (error) *error = q.lastError().text(); return false; }
     if (!q.next()) { *state = ActivityUploadState{}; return true; }
     state->status=q.value(0).toString(); state->remoteActivityId=q.value(1).toString();
@@ -548,7 +566,7 @@ bool WorkoutRepository::garminUploadState(qint64 activityId, ActivityUploadState
     state->lastError=q.value(4).toString(); state->lastAttemptAt=q.value(5).toLongLong();
     state->uploadedAt=q.value(6).toLongLong(); return true;
 }
-QHash<qint64, ActivityUploadState> WorkoutRepository::garminUploadStatesByActivity(QString *error) const
+QHash<qint64, ActivityUploadState> WorkoutRepository::providerUploadStatesByActivity(const QString &provider, QString *error) const
 {
     QHash<qint64, ActivityUploadState> result;
     if (!m_db.isOpen()) {
@@ -556,8 +574,10 @@ QHash<qint64, ActivityUploadState> WorkoutRepository::garminUploadStatesByActivi
         return result;
     }
     QSqlQuery q(m_db);
-    if (!q.exec("SELECT activity_id,status,remote_activity_id,is_private,attempt_count,last_error,last_attempt_at,uploaded_at "
-                "FROM activity_uploads WHERE provider='garmin'")) {
+    q.prepare("SELECT activity_id,status,remote_activity_id,is_private,attempt_count,last_error,last_attempt_at,uploaded_at "
+              "FROM activity_uploads WHERE provider=?");
+    q.addBindValue(provider);
+    if (!q.exec()) {
         if (error) *error = q.lastError().text();
         return result;
     }
@@ -576,47 +596,110 @@ QHash<qint64, ActivityUploadState> WorkoutRepository::garminUploadStatesByActivi
     return result;
 }
 
+bool WorkoutRepository::saveGarminUploadState(qint64 activityId, const ActivityUploadState &state, QString *error)
+{
+    return saveProviderUploadState(QStringLiteral("garmin"), activityId, state, error);
+}
+bool WorkoutRepository::garminUploadState(qint64 activityId, ActivityUploadState *state, QString *error) const
+{
+    return providerUploadState(QStringLiteral("garmin"), activityId, state, error);
+}
+QHash<qint64, ActivityUploadState> WorkoutRepository::garminUploadStatesByActivity(QString *error) const
+{
+    return providerUploadStatesByActivity(QStringLiteral("garmin"), error);
+}
+
+bool WorkoutRepository::saveStravaUploadState(qint64 activityId, const ActivityUploadState &state, QString *error)
+{
+    return saveProviderUploadState(QStringLiteral("strava"), activityId, state, error);
+}
+bool WorkoutRepository::stravaUploadState(qint64 activityId, ActivityUploadState *state, QString *error) const
+{
+    return providerUploadState(QStringLiteral("strava"), activityId, state, error);
+}
+QHash<qint64, ActivityUploadState> WorkoutRepository::stravaUploadStatesByActivity(QString *error) const
+{
+    return providerUploadStatesByActivity(QStringLiteral("strava"), error);
+}
 
 namespace {
 const QByteArray kGarminSecretsAad("kinetiqo-trainer:garmin:account:primary:v1");
+const QByteArray kGarminFormatTag("GCT1");
+const QByteArray kStravaSecretsAad("kinetiqo-trainer:strava:account:primary:v1");
+const QByteArray kStravaFormatTag("STR1");
 }
-bool WorkoutRepository::saveGarminSecrets(const QJsonObject &secrets, QString *error)
+
+bool WorkoutRepository::saveProviderSecrets(const QString &key, const QByteArray &aad, const QByteArray &formatTag,
+                                            const QJsonObject &secrets, QString *error)
 {
     if (!m_db.isOpen()) { if (error) *error = m_db.lastError().text(); return false; }
     const QByteArray plain = QJsonDocument(secrets).toJson(QJsonDocument::Compact);
-    const QByteArray encrypted = GarminSecretStore::encrypt(plain, kGarminSecretsAad, error);
+    const QByteArray encrypted = SecretStore::encrypt(plain, aad, formatTag, error);
     if (encrypted.isEmpty()) return false;
     QSqlQuery q(m_db);
-    q.prepare("INSERT INTO settings(key,value) VALUES('garmin/credentials_v1',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+    q.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+    q.addBindValue(key);
     q.addBindValue(QString::fromLatin1(encrypted.toBase64()));
     if (q.exec()) return true;
     if (error) *error = q.lastError().text();
     return false;
 }
-bool WorkoutRepository::loadGarminSecrets(QJsonObject *secrets, QString *error) const
+
+bool WorkoutRepository::loadProviderSecrets(const QString &key, const QByteArray &aad, const QByteArray &formatTag,
+                                            QJsonObject *secrets, QString *error) const
 {
     if (!secrets || !m_db.isOpen()) { if (error) *error = QStringLiteral("Invalid output or database is not open."); return false; }
     QSqlQuery q(m_db);
-    q.prepare("SELECT value FROM settings WHERE key='garmin/credentials_v1'");
+    q.prepare("SELECT value FROM settings WHERE key=?");
+    q.addBindValue(key);
     if (!q.exec()) { if (error) *error = q.lastError().text(); return false; }
     if (!q.next()) { *secrets = QJsonObject{}; return true; }
     const QByteArray envelope = QByteArray::fromBase64(q.value(0).toString().toLatin1());
-    const QByteArray plain = GarminSecretStore::decrypt(envelope, kGarminSecretsAad, error);
+    const QByteArray plain = SecretStore::decrypt(envelope, aad, formatTag, error);
     if (plain.isEmpty()) return false;
     QJsonParseError parseError;
     const QJsonDocument doc = QJsonDocument::fromJson(plain, &parseError);
     if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-        if (error) *error = QStringLiteral("Stored Garmin credentials are not valid JSON.");
+        if (error) *error = QStringLiteral("Stored credentials are not valid JSON.");
         return false;
     }
     *secrets = doc.object();
     return true;
 }
-bool WorkoutRepository::clearGarminSecrets(QString *error)
+
+bool WorkoutRepository::clearProviderSecrets(const QString &key, QString *error)
 {
     if (!m_db.isOpen()) { if (error) *error = m_db.lastError().text(); return false; }
     QSqlQuery q(m_db);
-    if (q.exec("DELETE FROM settings WHERE key='garmin/credentials_v1'")) return true;
+    q.prepare("DELETE FROM settings WHERE key=?");
+    q.addBindValue(key);
+    if (q.exec()) return true;
     if (error) *error = q.lastError().text();
     return false;
+}
+
+bool WorkoutRepository::saveGarminSecrets(const QJsonObject &secrets, QString *error)
+{
+    return saveProviderSecrets(QStringLiteral("garmin/credentials_v1"), kGarminSecretsAad, kGarminFormatTag, secrets, error);
+}
+bool WorkoutRepository::loadGarminSecrets(QJsonObject *secrets, QString *error) const
+{
+    return loadProviderSecrets(QStringLiteral("garmin/credentials_v1"), kGarminSecretsAad, kGarminFormatTag, secrets, error);
+}
+bool WorkoutRepository::clearGarminSecrets(QString *error)
+{
+    return clearProviderSecrets(QStringLiteral("garmin/credentials_v1"), error);
+}
+
+bool WorkoutRepository::saveStravaSecrets(const QJsonObject &secrets, QString *error)
+{
+    return saveProviderSecrets(QStringLiteral("strava/credentials_v1"), kStravaSecretsAad, kStravaFormatTag, secrets, error);
+}
+bool WorkoutRepository::loadStravaSecrets(QJsonObject *secrets, QString *error) const
+{
+    return loadProviderSecrets(QStringLiteral("strava/credentials_v1"), kStravaSecretsAad, kStravaFormatTag, secrets, error);
+}
+bool WorkoutRepository::clearStravaSecrets(QString *error)
+{
+    return clearProviderSecrets(QStringLiteral("strava/credentials_v1"), error);
 }

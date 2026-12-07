@@ -34,8 +34,12 @@ qt_add_executable(kinetiqo-trainer
     src/fitexporter.cpp src/fitexporter.h
     src/garminconnectuploader.cpp src/garminconnectuploader.h
     src/garminconnectauth.cpp src/garminconnectauth.h
+    src/secretstore.cpp src/secretstore.h
     src/garminsecretstore.cpp src/garminsecretstore.h
     src/garminsyncservice.cpp src/garminsyncservice.h
+    src/stravaconnectuploader.cpp src/stravaconnectuploader.h
+    src/stravaconnectauth.cpp src/stravaconnectauth.h
+    src/stravasyncservice.cpp src/stravasyncservice.h
     src/fitimporter.cpp src/fitimporter.h
     src/zwoimporter.cpp src/zwoimporter.h
     src/workoutengine.cpp src/workoutengine.h
@@ -130,6 +134,8 @@ include(CTest)
 if(BUILD_TESTING)
     add_executable(test-garmin-secret-store
         tests/test_garminsecretstore.cpp
+        src/secretstore.cpp
+        src/secretstore.h
         src/garminsecretstore.cpp
         src/garminsecretstore.h
     )
@@ -148,6 +154,8 @@ if(BUILD_TESTING)
         src/garminconnectauth.h
         src/garminconnectuploader.cpp
         src/garminconnectuploader.h
+        src/secretstore.cpp
+        src/secretstore.h
         src/garminsecretstore.cpp
         src/garminsecretstore.h
         src/garminsyncservice.cpp
@@ -165,4 +173,32 @@ if(BUILD_TESTING)
         target_link_libraries(test-garmin-integration PRIVATE OpenSSL::Crypto)
     endif()
     add_test(NAME garmin-integration COMMAND test-garmin-integration)
+
+    add_executable(test-strava-integration
+        tests/test_stravaintegration.cpp
+        src/garminconnectuploader.cpp
+        src/garminconnectuploader.h
+        src/stravaconnectauth.cpp
+        src/stravaconnectauth.h
+        src/stravaconnectuploader.cpp
+        src/stravaconnectuploader.h
+        src/secretstore.cpp
+        src/secretstore.h
+        src/garminsecretstore.cpp
+        src/garminsecretstore.h
+        src/stravasyncservice.cpp
+        src/stravasyncservice.h
+        src/fitexporter.cpp
+        src/fitexporter.h
+        src/workoutrepository.cpp
+        src/workoutrepository.h
+        src/workout.h
+    )
+    target_link_libraries(test-strava-integration PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql)
+    if(WIN32)
+        target_link_libraries(test-strava-integration PRIVATE bcrypt)
+    else()
+        target_link_libraries(test-strava-integration PRIVATE OpenSSL::Crypto)
+    endif()
+    add_test(NAME strava-integration COMMAND test-strava-integration)
 endif()
