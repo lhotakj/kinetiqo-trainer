@@ -253,10 +253,11 @@ It has a version-resolution job followed by three platform jobs:
   it builds the GUI, deploys a curated Qt runtime with `windeployqt`, prunes unused plugins/modules, stages the ANT+ sidecar,
   checks version metadata and validates the ZIP contents.
 
-Each Linux job runs the ANT+ bridge tests/build, configures and compiles the
-Qt application, and performs an offscreen startup smoke test before packaging
-the self-contained AppImage. The Windows job runs the bridge self-test after
-packaging.
+Each Linux job runs the Rust ANT+ bridge tests/build, configures and compiles
+the Qt application, runs the C++ integration/unit suite with CTest, and performs
+an offscreen startup smoke test before packaging the self-contained AppImage.
+The Windows job runs the Rust bridge tests/build, compiles the Qt application,
+runs the same C++ CTest suite, then packages and verifies the Windows runtime.
 
 Successful jobs upload:
 - `kinetiqo-trainer-linux-x64` (AppImage)
