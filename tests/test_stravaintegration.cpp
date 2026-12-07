@@ -488,6 +488,7 @@ int main(int argc, char **argv)
                 failDb.close();
             }
             QSqlDatabase::removeDatabase(failConnection);
+            err.clear();
             CHECK(!repo.saveStravaSecrets(rotatedSecrets, &err) && !err.isEmpty(),
                   "Strava credential persistence failure is reported");
             {
