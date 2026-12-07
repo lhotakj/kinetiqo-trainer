@@ -1,8 +1,8 @@
 # Kinetiqo Trainer — FIT Training Plans & Activity Export
 
 > **Document type:** Reference & concept proposal  
- > **Status:** FIT workout import and FIT activity recording/export implemented; provider upload consumes the same FIT encoder  
-> **Primary objective:** Support standard Garmin/ANT+ `.fit` training plan files for structured workouts (implemented via `FitImporter`), and define the future binary `.fit` Activity export pipeline (`WorkoutRecorder` + `FitWriter`).
+ > **Status:** FIT workout import and FIT activity recording/export are implemented; provider upload reuses the same FIT encoder.  
+> **Primary objective:** Document the implemented FIT workout import and FIT activity recording/export pipeline, including reuse of the FIT encoder by Garmin and Strava uploads.
 
 ---
 
@@ -71,7 +71,7 @@ A valid `.fit` Activity file consists of three sequential sections:
 
 ---
 
-## 3. Proposed Integration in Kinetiqo Trainer
+## 3. Original integration proposal (historical; implementation status above supersedes this section)
 
 ### 3.1 Session Recorder (`WorkoutRecorder`)
 - Attaches to `WorkoutEngine::updated` and `WorkoutEngine::finished`.
