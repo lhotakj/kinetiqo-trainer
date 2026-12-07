@@ -188,6 +188,12 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
             emit uploadFinished(localActivityId, false, false, {}, uploadErr);
             return;
         }
+        if (uploadStatus.contains(QStringLiteral("failed"), Qt::CaseInsensitive)
+            || uploadStatus.contains(QStringLiteral("error"), Qt::CaseInsensitive)) {
+            emit uploadFinished(localActivityId, false, false, {},
+                                QStringLiteral("Strava upload processing failed: %1").arg(uploadStatus));
+            return;
+        }
         if (!remoteActId.isEmpty()) {
             verifyActivityPrivacy(localActivityId, remoteActId, accessToken, makePrivate, generation);
             return;
@@ -274,6 +280,12 @@ void StravaConnectUploader::pollUploadStatus(qint64 localActivityId, const QStri
             }
             if (!uploadErr.isEmpty()) {
                 emit uploadFinished(localActivityId, false, false, {}, uploadErr);
+                return;
+            }
+            if (uploadStatus.contains(QStringLiteral("failed"), Qt::CaseInsensitive)
+                || uploadStatus.contains(QStringLiteral("error"), Qt::CaseInsensitive)) {
+                emit uploadFinished(localActivityId, false, false, {},
+                                    QStringLiteral("Strava upload processing failed: %1").arg(uploadStatus));
                 return;
             }
             if (!remoteActId.isEmpty()) {
