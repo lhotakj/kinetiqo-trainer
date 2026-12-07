@@ -1,0 +1,69 @@
+# Workout control and live coaching
+
+## Smart-trainer ERG control
+
+When a workout is running, Kinetiqo Trainer sends the current FTP-derived target
+power to connected Bluetooth smart trainers that expose the Bluetooth Fitness
+Machine Service (FTMS) Fitness Machine Control Point (UUID 0x2AD9). The trainer
+must support Control Point writes and indications and must grant the application
+control.
+
+The control sequence is:
+
+1. Subscribe to Indoor Bike Data and Control Point indications.
+2. Send FTMS Request Control (0x00).
+3. Wait for a successful Control Point indication.
+4. Send Set Target Power (0x05) with target watts as a signed 16-bit
+   little-endian value.
+5. Send the latest ramp/interval target at most once per second to avoid
+   flooding the trainer. Stop sends FTMS Stop (0x08 0x01).
+
+A trainer that does not expose a writable Control Point, or rejects the control
+request, remains telemetry-only. The app does not force control or silently
+pretend ERG is active. ANT+ FE-C currently supplies telemetry only; FE-C
+resistance control is not implemented yet.
+
+## Cadence targets
+
+Workout intervals store a target cadence and optional minimum/maximum RPM.
+
+- ZWO import reads Cadence and optional CadenceLow / CadenceHigh attributes
+  on supported workout steps.
+- FIT workout import reads cadence target type and custom low/high targets,
+  including secondary targets.
+- A single cadence target is coached with a default tolerance of ±5 RPM.
+- An explicit FIT/ZWO range is used as-is.
+
+When cadence is below the target range, the HUD shows an upward red cue to spin
+faster. Above the range, it shows a downward red cue to reduce cadence.
+
+## Power coaching
+
+While a workout interval is running and power telemetry is available:
+
+- At or below 90% of target watts, the HUD marks power red and shows an upward
+  cue to ride harder.
+- At or above 110% of target watts, the HUD marks power red and shows a
+  downward cue to ease off.
+- Between those boundaries, the power readout is green.
+- No power cue is shown for zero-watt/rest targets or when power telemetry is
+  unavailable.
+
+## Audio coaching
+
+The Audio coach checkbox on the workout screen enables or disables audio
+alerts. It is enabled by default and the preference is saved locally. Alerts
+require a deviation to persist for three seconds and are rate-limited to one
+sound every eight seconds. This avoids repeated sounds during short telemetry
+fluctuations.
+
+## Test coverage and hardware acceptance
+
+Automated tests cover FTMS command byte encoding, successful/rejected control
+responses, power/cadence coaching boundaries, ZWO cadence import and cadence
+range persistence. CI compiles and runs the test suite on supported build
+platforms.
+
+A real smart-trainer acceptance test is still required to confirm that the
+specific trainer grants FTMS control and responds correctly to target-power
+commands. No physical trainer is required for the automated tests.

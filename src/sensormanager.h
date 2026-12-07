@@ -138,6 +138,8 @@ private:
         bool ftmsControlGranted = false;
         bool ftmsControlRequestSent = false;
         int ftmsTargetPowerWatts = -1;
+        int ftmsLastWrittenTargetPowerWatts = -2;
+        qint64 ftmsLastCommandAtMs = 0;
         QString preferredRole;
         QList<QBluetoothUuid> pendingServices;
         QPointer<QTimer> handshakeTimer;

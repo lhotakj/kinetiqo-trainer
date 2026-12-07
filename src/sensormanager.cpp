@@ -1678,7 +1678,7 @@ void SensorManager::setTrainerTargetPower(int watts)
     const int requested = watts < 0 ? -1 : qBound(0, watts, 2000);
     for (auto *peer : m_peers) {
         if (!peer || peer->phase != Peer::Phase::Connected || !peer->trainer ||
-            !peer->ftmsControlPoint.isValid() || peer->ftmsTargetPowerWatts == requested) continue;
+            !peer->ftmsControlPoint.isValid()) continue;
         peer->ftmsTargetPowerWatts = requested;
         if (!peer->ftmsControlGranted) {
             if (peer->ftmsControlRequestSent) continue;
@@ -1703,11 +1703,18 @@ void SensorManager::writeFtmsTargetPower(Peer *peer)
 {
     if (!peer || !peer->ftmsControlGranted || !peer->ftmsControlPoint.isValid()) return;
     auto *service = peer->services.value(ftmsService).data();
-    if (!service) return;
+    if (!service || peer->ftmsTargetPowerWatts == peer->ftmsLastWrittenTargetPowerWatts) return;
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    // Avoid flooding the trainer while a ramp is interpolating; keep the latest target
+    // and send it at most once per second. Stop sends FTMS Stop immediately.
+    if (peer->ftmsTargetPowerWatts >= 0 && peer->ftmsLastCommandAtMs > 0 &&
+        nowMs - peer->ftmsLastCommandAtMs < 1000) return;
     const QByteArray command = peer->ftmsTargetPowerWatts < 0
         ? FtmsControl::stopCommand()
         : FtmsControl::setTargetPowerCommand(peer->ftmsTargetPowerWatts);
     service->writeCharacteristic(peer->ftmsControlPoint, command, QLowEnergyService::WriteWithResponse);
+    peer->ftmsLastWrittenTargetPowerWatts = peer->ftmsTargetPowerWatts;
+    peer->ftmsLastCommandAtMs = nowMs;
     qInfo() << "[FTMS] Wrote ERG command" << command.toHex() << "to" << peer->info.name();
 }
 
