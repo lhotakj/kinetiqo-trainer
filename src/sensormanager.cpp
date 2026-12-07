@@ -1235,10 +1235,17 @@ void SensorManager::subscribeNextService(Peer *peer)
         };
         auto controlPointDescriptorPending = std::make_shared<bool>(false);
         auto enableFtmsControlPoint = [service, peer, advance, controlPointDescriptorPending] {
-            if (!peer->ftmsControlPoint.isValid()) { advance(); return; }
+            if (!peer->ftmsControlPoint.isValid() ||
+                !peer->ftmsControlPoint.properties().testFlag(QLowEnergyCharacteristic::Indicate)) {
+                qWarning() << "[FTMS] Control Point indications are not supported on" << peer->info.name();
+                peer->ftmsControlPoint = QLowEnergyCharacteristic();
+                advance();
+                return;
+            }
             const auto controlDescriptor = peer->ftmsControlPoint.descriptor(cccdUuid);
             if (!controlDescriptor.isValid()) {
                 qWarning() << "[FTMS] Control Point indication descriptor missing on" << peer->info.name();
+                peer->ftmsControlPoint = QLowEnergyCharacteristic();
                 advance();
                 return;
             }
