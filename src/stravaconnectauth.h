@@ -41,6 +41,7 @@ public:
     bool isBusy() const;
     bool isAwaitingBrowserOAuth() const;
 
+    static bool hasUploadScope(const QString &scope);
     static QUrl buildAuthorizeUrl(const QString &clientId, const QString &redirectUri, const QString &state);
     static bool parseRateLimitHeader(const QString &headerValue, QPair<int, int> *outPair);
     static QString checkRateLimitWarning(const QString &limitHeader, const QString &usageHeader,
