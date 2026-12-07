@@ -155,7 +155,8 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
                 << "status=" << status << "netErr=" << netErr;
 
         // Classify HTTP failures before parsing a success payload. Error pages
-        // and empty bodies are common for 401/403/429 responses.
+        // and empty bodies are common for 401/403/429 responses; in particular,
+        // never turn an expired-token response into a generic malformed-JSON error.
         if (status == 409) {
             emit uploadFinished(localActivityId, true, true, {},
                                 QStringLiteral("Already exists on Strava (duplicate)."));
