@@ -59,7 +59,7 @@ signals:
 
 private:
     void setAuthState(AuthState state, const QString &statusMsg = QString(), bool isError = false);
-    void persistTokens(const QJsonObject &tokens);
+    bool persistTokens(const QJsonObject &tokens);
     void processNextUpload();
     void dispatchUpload(qint64 activityId);
     void failQueuedUpload(qint64 activityId, const QString &message);
