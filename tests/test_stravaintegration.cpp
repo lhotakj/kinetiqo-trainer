@@ -399,7 +399,8 @@ int main(int argc, char **argv)
                 {QStringLiteral("access_token"), QStringLiteral("atok")},
                 {QStringLiteral("expires_at"), QDateTime::currentSecsSinceEpoch() + 3600},
                 {QStringLiteral("display_name"), QStringLiteral("Strava Rider")},
-                {QStringLiteral("athlete_id"), QStringLiteral("777")}
+                {QStringLiteral("athlete_id"), QStringLiteral("777")},
+                {QStringLiteral("scope"), QStringLiteral("read,activity:read_all,activity:write")}
             };
             CHECK(repo.saveStravaSecrets(secrets, &err), err);
             QJsonObject loaded;
