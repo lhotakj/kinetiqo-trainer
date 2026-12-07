@@ -80,6 +80,8 @@ bool StravaConnectAuth::hasUploadScope(const QString &scope)
 
 bool StravaConnectAuth::parseLoopbackRequest(const QByteArray &buffer, QUrl *requestUrl, bool *isComplete)
 {
+    // Parse only after the complete HTTP header arrives; localhost TCP reads
+    // are not guaranteed to align with request-line or header boundaries.
     if (isComplete) *isComplete = false;
     if (buffer.size() > 8192) {
         if (isComplete) *isComplete = true;
