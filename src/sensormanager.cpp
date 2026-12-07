@@ -1693,7 +1693,9 @@ void SensorManager::setTrainerTargetPower(int watts)
         bleFtmsControlCandidate = true;
         peer->ftmsTargetPowerWatts = requested;
         if (!peer->ftmsControlGranted) {
-            if (peer->ftmsControlRequestSent) continue;
+            // Do not request trainer control while the app is idle. If a
+            // request is already in flight, its eventual grant will be stopped.
+            if (requested < 0 || peer->ftmsControlRequestSent) continue;
             const auto props = peer->ftmsControlPoint.properties();
             if (!props.testFlag(QLowEnergyCharacteristic::Write)) {
                 qWarning() << "[FTMS] Control Point is not writable on" << peer->info.name();
