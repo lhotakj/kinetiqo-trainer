@@ -3956,7 +3956,10 @@ void MainWindow::openProfile()
     auto *columnsHost = new QWidget(page.middleZone());
     columnsHost->setAttribute(Qt::WA_TranslucentBackground);
     columnsHost->setStyleSheet("background:transparent;");
-    columnsHost->setFixedWidth(m.contentWidth);
+    // The two-provider Integrations screen benefits from a wider working area;
+    // preserve a responsive 3% outer margin while using up to 90% of the screen.
+    columnsHost->setFixedWidth(qMin(qRound(m.screenW * 0.90),
+                                    m.screenW - qMax(58, qRound(m.screenW * 0.06))));
     auto *columnsLayout = new QHBoxLayout(columnsHost);
     columnsLayout->setContentsMargins(0, 0, 0, 0);
     columnsLayout->setSpacing(colGap);
@@ -4769,7 +4772,7 @@ void MainWindow::openIntegrations()
                                                QString(), stravaLineEditCss, &stravaClientSecretEdit);
 
     QLineEdit *stravaRefreshTokenEdit = nullptr;
-    auto *stravaTokenRow = makeSecretInputRow(stravaAuthPage, QStringLiteral("Strava Refresh Token (or authorize in browser)"),
+    auto *stravaTokenRow = makeSecretInputRow(stravaAuthPage, QStringLiteral("Advanced: Strava Refresh Token (optional)"),
                                               QString(), stravaLineEditCss, &stravaRefreshTokenEdit);
 
     auto *stravaBtnRow = new QHBoxLayout();
@@ -4777,12 +4780,14 @@ void MainWindow::openIntegrations()
     auto *connectStravaBtn = new QPushButton(QStringLiteral("Connect Strava"), stravaAuthPage);
     auto *authorizeStravaBtn = new QPushButton(QStringLiteral("Authorize in Browser"), stravaAuthPage);
     auto *cancelStravaAuthBtn = new QPushButton(QStringLiteral("Cancel"), stravaAuthPage);
-    styleActionBtn(connectStravaBtn, QStringLiteral("#FC4C02"), QStringLiteral("#ff6422"), QStringLiteral("#ffffff"), QStringLiteral("#ff7e47"));
-    styleActionBtn(authorizeStravaBtn, QStringLiteral("rgba(252,76,2,28)"), QStringLiteral("rgba(252,76,2,52)"), QStringLiteral("#ffa278"), QStringLiteral("rgba(252,76,2,140)"));
+    // Browser OAuth is the recommended and least error-prone path. Manual
+    // refresh-token entry remains available as a secondary/advanced workflow.
+    styleActionBtn(connectStravaBtn, QStringLiteral("rgba(255,255,255,12)"), QStringLiteral("rgba(255,255,255,24)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,55)"));
+    styleActionBtn(authorizeStravaBtn, QStringLiteral("#FC4C02"), QStringLiteral("#ff6422"), QStringLiteral("#ffffff"), QStringLiteral("#ff7e47"));
     styleActionBtn(cancelStravaAuthBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,24)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
     cancelStravaAuthBtn->hide();
-    stravaBtnRow->addWidget(connectStravaBtn);
     stravaBtnRow->addWidget(authorizeStravaBtn);
+    stravaBtnRow->addWidget(connectStravaBtn);
     stravaBtnRow->addWidget(cancelStravaAuthBtn);
     stravaBtnRow->addStretch(1);
 
@@ -4893,7 +4898,7 @@ void MainWindow::openIntegrations()
     stravaOuter->addWidget(stravaScroll, 1);
 
     columnsLayout->addWidget(garminCard, 1);
-    columnsLayout->addWidget(stravaCard, 1);
+    columnsLayout->addWidget(stravaCard, 1.08);
     page.middleLayout()->addWidget(columnsHost, 0, Qt::AlignHCenter);
     page.middleLayout()->addStretch(1);
 
