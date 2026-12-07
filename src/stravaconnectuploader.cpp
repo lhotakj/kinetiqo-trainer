@@ -125,13 +125,13 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
     filePart.setBody(fitPayload);
     multiPart->append(filePart);
 
+    QUrl uploadsUrl = m_apiBaseUrl;
+    uploadsUrl.setPath(m_apiBaseUrl.path() + QStringLiteral("/uploads"));
+
     qInfo() << "[StravaUpload] POST" << uploadsUrl.toString()
             << "activityId=" << localActivityId
             << "fitBytes=" << fitPayload.size()
             << "makePrivate=" << makePrivate;
-
-    QUrl uploadsUrl = m_apiBaseUrl;
-    uploadsUrl.setPath(m_apiBaseUrl.path() + QStringLiteral("/uploads"));
     QNetworkRequest req{uploadsUrl};
     req.setRawHeader("Authorization", QByteArrayLiteral("Bearer ") + accessToken.toUtf8());
     req.setTransferTimeout(60000);
