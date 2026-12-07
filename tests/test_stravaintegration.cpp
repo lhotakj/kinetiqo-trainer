@@ -359,6 +359,44 @@ int main(int argc, char **argv)
                   "429 response exposes Retry-After");
         }
 
+        // 401 is classified as refreshable expiry; 403 is a permission failure
+        // and must not be mistaken for an expired access token.
+        {
+            MockStravaServer server({{401, R"({"message":"Authorization Error"})", {}}});
+            CHECK(server.listen(), "401 mock server listens");
+            StravaConnectUploader uploader(server.apiBaseUrl());
+            QEventLoop loop;
+            bool finished = false, success = true;
+            QString message;
+            QObject::connect(&uploader, &StravaConnectUploader::uploadFinished, &loop,
+                [&](qint64, bool ok, bool, const QString &, const QString &msg) {
+                    finished = true; success = ok; message = msg; loop.quit();
+                });
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            uploader.uploadFit(82, fakeFit, QStringLiteral("token"), false);
+            loop.exec();
+            CHECK(finished && !success && message.contains(QStringLiteral("HTTP 401")),
+                  "401 is distinguished for a single token-refresh retry");
+        }
+        {
+            MockStravaServer server({{403, R"({"message":"Insufficient scope"})", {}}});
+            CHECK(server.listen(), "403 mock server listens");
+            StravaConnectUploader uploader(server.apiBaseUrl());
+            QEventLoop loop;
+            bool finished = false, success = true;
+            QString message;
+            QObject::connect(&uploader, &StravaConnectUploader::uploadFinished, &loop,
+                [&](qint64, bool ok, bool, const QString &, const QString &msg) {
+                    finished = true; success = ok; message = msg; loop.quit();
+                });
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            uploader.uploadFit(83, fakeFit, QStringLiteral("token"), false);
+            loop.exec();
+            CHECK(finished && !success && message.contains(QStringLiteral("HTTP 403"))
+                      && message.contains(QStringLiteral("activity:write")),
+                  "403 is distinguished as a scope/permission failure");
+        }
+
         // Disconnect/cancel invalidates outstanding callbacks and pending polls.
         {
             MockStravaServer server({});
