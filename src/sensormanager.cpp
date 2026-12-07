@@ -1686,9 +1686,11 @@ void SensorManager::cancelAllReconnects()
 void SensorManager::setTrainerTargetPower(int watts)
 {
     const int requested = watts < 0 ? -1 : qBound(0, watts, 2000);
+    bool bleFtmsControlCandidate = false;
     for (auto *peer : m_peers) {
         if (!peer || peer->phase != Peer::Phase::Connected || !peer->trainer ||
             !peer->ftmsControlPoint.isValid()) continue;
+        bleFtmsControlCandidate = true;
         peer->ftmsTargetPowerWatts = requested;
         if (!peer->ftmsControlGranted) {
             if (peer->ftmsControlRequestSent) continue;
@@ -1719,7 +1721,9 @@ void SensorManager::setTrainerTargetPower(int watts)
             break;
         }
     }
-    if (!antTrainerConnected) {
+    if (!antTrainerConnected || bleFtmsControlCandidate) {
+        // Prefer a connected BLE FTMS Control Point over ANT+ to avoid two
+        // simultaneous control channels trying to drive the same trainer.
         m_lastAntPlusTargetPowerWatts = -2;
         m_lastAntPlusTargetPowerAtMs = 0;
     } else if (m_antPlusProcess && m_antPlusProcess->state() == QProcess::Running) {
@@ -1729,7 +1733,7 @@ void SensorManager::setTrainerTargetPower(int watts)
         const int antTarget = requested < 0 ? 0 : requested;
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
         if (antTarget != m_lastAntPlusTargetPowerWatts &&
-            (m_lastAntPlusTargetPowerAtMs == 0 || nowMs - m_lastAntPlusTargetPowerAtMs >= 1000)) {
+            (requested < 0 || m_lastAntPlusTargetPowerAtMs == 0 || nowMs - m_lastAntPlusTargetPowerAtMs >= 1000)) {
             const QJsonObject command{{QStringLiteral("command"), QStringLiteral("setTargetPower")},
                                       {QStringLiteral("watts"), antTarget}};
             m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\\n');
