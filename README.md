@@ -79,7 +79,8 @@ documentation before enabling either provider.
 See the [User guide](docs/USAGE.md) for setup, workouts, activity history and
 provider configuration. [Workout control and coaching](docs/WORKOUT_CONTROL.md)
 describes ERG commands and coaching thresholds. [Garmin integration notes](docs/GARMIN_UNOFFICIAL_UPLOAD.md)
-explain the unofficial endpoint and its limitations.
+explain the unofficial endpoint and its limitations. The [Strava API guide](docs/STRAVA_API.md)
+documents OAuth, upload processing and rate-limit behavior.
 
 ## Connectivity and compatibility
 
