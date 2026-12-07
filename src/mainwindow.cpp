@@ -4249,7 +4249,7 @@ void MainWindow::openIntegrations()
     garminBodyHost->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *garminBodyLayout = new QVBoxLayout(garminBodyHost);
     garminBodyLayout->setContentsMargins(0, 2, 6, 2);
-    garminBodyLayout->setSpacing(10);
+    garminBodyLayout->setSpacing(qMax(14, qRound(m.screenH * 0.018)));
 
     auto *accountStack = new QStackedWidget(garminBodyHost);
     accountStack->setStyleSheet(QStringLiteral("background:transparent;"));
@@ -4259,22 +4259,7 @@ void MainWindow::openIntegrations()
     authInputPage->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *authInputLayout = new QVBoxLayout(authInputPage);
     authInputLayout->setContentsMargins(0, 0, 0, 0);
-    authInputLayout->setSpacing(10);
-
-    auto *modeTabsRow = new QHBoxLayout();
-    modeTabsRow->setSpacing(8);
-    auto *ssoTabBtn = new QPushButton(QStringLiteral("Sign In (SSO)"), authInputPage);
-    auto *tokenTabBtn = new QPushButton(QStringLiteral("Add / Import Token"), authInputPage);
-    auto *backToSummaryBtn = new QPushButton(QStringLiteral("Cancel"), authInputPage);
-    styleActionBtn(ssoTabBtn, QStringLiteral("#007CC3"), QStringLiteral("#0d8fd9"), QStringLiteral("#ffffff"), QStringLiteral("#2ea0e6"));
-    styleActionBtn(tokenTabBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,26)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
-    styleActionBtn(backToSummaryBtn, QStringLiteral("transparent"), QStringLiteral("rgba(255,255,255,16)"), QStringLiteral("#9ea9ba"), QStringLiteral("rgba(255,255,255,30)"));
-    backToSummaryBtn->hide();
-    modeTabsRow->addWidget(ssoTabBtn);
-    modeTabsRow->addWidget(tokenTabBtn);
-    modeTabsRow->addStretch(1);
-    modeTabsRow->addWidget(backToSummaryBtn);
-    authInputLayout->addLayout(modeTabsRow);
+    authInputLayout->setSpacing(qMax(14, qRound(m.screenH * 0.018)));
 
     auto *authModeStack = new QStackedWidget(authInputPage);
     authModeStack->setStyleSheet(QStringLiteral("background:transparent;"));
@@ -4284,7 +4269,7 @@ void MainWindow::openIntegrations()
     ssoPage->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *ssoLayout = new QVBoxLayout(ssoPage);
     ssoLayout->setContentsMargins(0, 4, 0, 0);
-    ssoLayout->setSpacing(9);
+    ssoLayout->setSpacing(qMax(16, qRound(m.screenH * 0.020)));
 
     auto *emailEdit = new QLineEdit(m_garminSync.email(), ssoPage);
     emailEdit->setPlaceholderText(QStringLiteral("Garmin Connect email"));
@@ -4292,7 +4277,7 @@ void MainWindow::openIntegrations()
     emailEdit->setStyleSheet(lineEditCss);
 
     auto *pwRow = new QHBoxLayout();
-    pwRow->setSpacing(8);
+    pwRow->setSpacing(12);
     auto *passwordEdit = new QLineEdit(ssoPage);
     passwordEdit->setPlaceholderText(QStringLiteral("Garmin Connect password (never saved)"));
     passwordEdit->setEchoMode(QLineEdit::Password);
@@ -4310,7 +4295,7 @@ void MainWindow::openIntegrations()
     pwRow->addWidget(showPwBtn);
 
     auto *domainRow = new QHBoxLayout();
-    domainRow->setSpacing(10);
+    domainRow->setSpacing(14);
     auto *domainLbl = new QLabel(QStringLiteral("Region"), ssoPage);
     domainLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#b8c5d6;background:transparent;border:0;").arg(bodyPx));
     auto *domainCombo = new QComboBox(ssoPage);
@@ -4329,12 +4314,12 @@ void MainWindow::openIntegrations()
         .arg(qMax(10, inputRadius)));
     auto *mfaLayout = new QVBoxLayout(mfaBox);
     mfaLayout->setContentsMargins(12, 10, 12, 10);
-    mfaLayout->setSpacing(8);
+    mfaLayout->setSpacing(12);
     auto *mfaTitle = new QLabel(QStringLiteral("Two-step verification required — enter your Garmin MFA code:"), mfaBox);
     mfaTitle->setWordWrap(true);
     mfaTitle->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#f5bd4f;background:transparent;border:0;").arg(bodyPx));
     auto *mfaInputRow = new QHBoxLayout();
-    mfaInputRow->setSpacing(8);
+    mfaInputRow->setSpacing(12);
     auto *mfaCodeEdit = new QLineEdit(mfaBox);
     mfaCodeEdit->setPlaceholderText(QStringLiteral("6-digit verification code"));
     mfaCodeEdit->setFixedHeight(inputHeight);
@@ -4361,54 +4346,11 @@ void MainWindow::openIntegrations()
     ssoLayout->addLayout(ssoBtnRow);
     ssoLayout->addStretch(1);
 
-    // Mode 1: Add / Import Token directly in GUI
-    auto *tokenPage = new QWidget(authModeStack);
-    tokenPage->setStyleSheet(QStringLiteral("background:transparent;"));
-    auto *tokenLayout = new QVBoxLayout(tokenPage);
-    tokenLayout->setContentsMargins(0, 4, 0, 0);
-    tokenLayout->setSpacing(9);
-
-    auto *tokenHint = new QLabel(
-        QStringLiteral("Paste Garmin OAuth token JSON ({oauth1_token, oauth2_token}), a garth token export, or a Bearer access token:"),
-        tokenPage);
-    tokenHint->setWordWrap(true);
-    tokenHint->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#c4d0e0;background:transparent;border:0;").arg(smallPx));
-
-    auto *tokenEdit = new QPlainTextEdit(tokenPage);
-    tokenEdit->setPlaceholderText(QStringLiteral("{\"oauth1_token\": {\"oauth_token\": \"...\", \"oauth_token_secret\": \"...\"}, \"oauth2_token\": {\"access_token\": \"...\"}}"));
-    tokenEdit->setMinimumHeight(qBound(74, qRound(m.screenH * 0.11), 130));
-    tokenEdit->setMaximumHeight(qBound(96, qRound(m.screenH * 0.15), 160));
-    tokenEdit->setStyleSheet(textEditCss);
-
-    auto *tokenDomainRow = new QHBoxLayout();
-    tokenDomainRow->setSpacing(10);
-    auto *tokenDomainLbl = new QLabel(QStringLiteral("Region"), tokenPage);
-    tokenDomainLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#b8c5d6;background:transparent;border:0;").arg(bodyPx));
-    auto *tokenDomainCombo = new QComboBox(tokenPage);
-    tokenDomainCombo->addItem(QStringLiteral("garmin.com (Global)"), QStringLiteral("garmin.com"));
-    tokenDomainCombo->addItem(QStringLiteral("garmin.cn (China)"), QStringLiteral("garmin.cn"));
-    tokenDomainCombo->setCurrentIndex(domainCombo->currentIndex());
-    tokenDomainCombo->setStyleSheet(comboCss);
-    tokenDomainRow->addWidget(tokenDomainLbl);
-    tokenDomainRow->addWidget(tokenDomainCombo, 1);
-
-    auto *tokenBtnRow = new QHBoxLayout();
-    tokenBtnRow->setSpacing(10);
-    auto *loadTokenFileBtn = new QPushButton(QStringLiteral("Load File…"), tokenPage);
-    auto *saveTokenBtn = new QPushButton(QStringLiteral("Verify & Save Token"), tokenPage);
-    styleActionBtn(loadTokenFileBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,26)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
-    styleActionBtn(saveTokenBtn, QStringLiteral("#007CC3"), QStringLiteral("#0e8ed6"), QStringLiteral("#ffffff"), QStringLiteral("#3aa7e8"));
-    tokenBtnRow->addWidget(loadTokenFileBtn);
-    tokenBtnRow->addWidget(saveTokenBtn, 1);
-
-    tokenLayout->addWidget(tokenHint);
-    tokenLayout->addWidget(tokenEdit);
-    tokenLayout->addLayout(tokenDomainRow);
-    tokenLayout->addLayout(tokenBtnRow);
-    tokenLayout->addStretch(1);
-
     authModeStack->addWidget(ssoPage);
     authModeStack->addWidget(tokenPage);
+    authInputLayout->addWidget(authModeStack, 1);
+
+    authModeStack->addWidget(ssoPage);
     authInputLayout->addWidget(authModeStack, 1);
 
     // --- Account Stack Page 1: Connected Summary ---
@@ -4441,13 +4383,10 @@ void MainWindow::openIntegrations()
     auto *connectedBtnsRow = new QHBoxLayout();
     connectedBtnsRow->setSpacing(10);
     auto *testConnBtn = new QPushButton(QStringLiteral("Test Connection"), connectedPage);
-    auto *updateTokenBtn = new QPushButton(QStringLiteral("Update Token"), connectedPage);
     auto *disconnectBtn = new QPushButton(QStringLiteral("Disconnect"), connectedPage);
     styleActionBtn(testConnBtn, QStringLiteral("#007CC3"), QStringLiteral("#0e8ed6"), QStringLiteral("#ffffff"), QStringLiteral("#3aa7e8"));
-    styleActionBtn(updateTokenBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,26)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
     styleActionBtn(disconnectBtn, QStringLiteral("rgba(255,100,124,28)"), QStringLiteral("rgba(255,100,124,52)"), QStringLiteral("#ff8a9c"), QStringLiteral("rgba(255,100,124,140)"));
     connectedBtnsRow->addWidget(testConnBtn);
-    connectedBtnsRow->addWidget(updateTokenBtn);
     connectedBtnsRow->addWidget(disconnectBtn);
 
     auto *connectedNote = new QLabel(
@@ -4629,8 +4568,6 @@ void MainWindow::openIntegrations()
     page.bottomBar()->addWidget(refreshBtn);
     page.bottomBar()->addWidget(helpBtn);
 
-    bool forceAuthEditor = false;
-    int selectedMode = 0; // 0 = SSO, 1 = Token
 
     auto setBottomStatus = [&](const QString &msg, bool isError, bool isSuccess = false) {
         const QString color = isError ? QStringLiteral("#ff647c")
@@ -4640,17 +4577,6 @@ void MainWindow::openIntegrations()
                                        .arg(statusFontPx)
                                        .arg(isError ? 700 : 500)
                                        .arg(color));
-    };
-
-    auto applyModeTabs = [&] {
-        authModeStack->setCurrentIndex(selectedMode);
-        if (selectedMode == 0) {
-            styleActionBtn(ssoTabBtn, QStringLiteral("#007CC3"), QStringLiteral("#0d8fd9"), QStringLiteral("#ffffff"), QStringLiteral("#2ea0e6"));
-            styleActionBtn(tokenTabBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,26)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
-        } else {
-            styleActionBtn(ssoTabBtn, QStringLiteral("rgba(255,255,255,14)"), QStringLiteral("rgba(255,255,255,26)"), QStringLiteral("#dce5f2"), QStringLiteral("rgba(255,255,255,40)"));
-            styleActionBtn(tokenTabBtn, QStringLiteral("#007CC3"), QStringLiteral("#0d8fd9"), QStringLiteral("#ffffff"), QStringLiteral("#2ea0e6"));
-        }
     };
 
     auto syncUiState = [&] {
@@ -4701,7 +4627,7 @@ void MainWindow::openIntegrations()
             "background:%1;color:%2;border:1px solid %3;border-radius:%4px;padding:5px 14px;font-size:%5px;font-weight:700;")
             .arg(pillBg, pillColor, pillBorder).arg(qMax(12, btnHeight / 3)).arg(smallPx));
 
-        if (connected && !forceAuthEditor) {
+        if (connected) {
             accountStack->setCurrentIndex(1);
             const QString dName = m_garminSync.displayName();
             accountNameLbl->setText(dName.isEmpty()
@@ -4726,7 +4652,6 @@ void MainWindow::openIntegrations()
             }
         } else {
             accountStack->setCurrentIndex(0);
-            backToSummaryBtn->setVisible(connected && forceAuthEditor);
             mfaBox->setVisible(st == GarminSyncService::AuthState::MfaRequired);
         }
 
@@ -4737,7 +4662,6 @@ void MainWindow::openIntegrations()
         testConnBtn->setEnabled(!busy);
         disconnectBtn->setEnabled(!busy);
         refreshBtn->setEnabled(!busy);
-        applyModeTabs();
     };
 
     auto savePreferencesNow = [&] {
@@ -4759,34 +4683,6 @@ void MainWindow::openIntegrations()
         }
     });
 
-    connect(domainCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [&](int idx) {
-        if (tokenDomainCombo->currentIndex() != idx) tokenDomainCombo->setCurrentIndex(idx);
-        m_garminSync.setDomain(domainCombo->currentData().toString());
-    });
-    connect(tokenDomainCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [&](int idx) {
-        if (domainCombo->currentIndex() != idx) domainCombo->setCurrentIndex(idx);
-        m_garminSync.setDomain(tokenDomainCombo->currentData().toString());
-    });
-
-    connect(ssoTabBtn, &QPushButton::clicked, &page, [&] {
-        selectedMode = 0;
-        applyModeTabs();
-    });
-    connect(tokenTabBtn, &QPushButton::clicked, &page, [&] {
-        selectedMode = 1;
-        applyModeTabs();
-    });
-    connect(backToSummaryBtn, &QPushButton::clicked, &page, [&] {
-        forceAuthEditor = false;
-        syncUiState();
-    });
-    connect(updateTokenBtn, &QPushButton::clicked, &page, [&] {
-        forceAuthEditor = true;
-        selectedMode = 1;
-        syncUiState();
-        tokenEdit->setFocus();
-    });
-
     auto triggerSsoLogin = [&] {
         if (!legalCheck->isChecked()) {
             setBottomStatus(QStringLiteral("Accept the Garmin upload & data notice on the right before connecting."), true);
@@ -4804,32 +4700,6 @@ void MainWindow::openIntegrations()
     connect(verifyMfaBtn, &QPushButton::clicked, &page, triggerMfaSubmit);
     connect(mfaCodeEdit, &QLineEdit::returnPressed, &page, triggerMfaSubmit);
 
-    connect(loadTokenFileBtn, &QPushButton::clicked, &page, [&] {
-        const QString filePath = QFileDialog::getOpenFileName(
-            &page,
-            QStringLiteral("Load Garmin OAuth token file"),
-            {},
-            QStringLiteral("Token files (*.json *.txt);;All files (*)"));
-        if (filePath.isEmpty()) return;
-        QFile f(filePath);
-        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-            showAppError(&page, QStringLiteral("File error"), QStringLiteral("Could not open token file."));
-            return;
-        }
-        tokenEdit->setPlainText(QString::fromUtf8(f.readAll()));
-        setBottomStatus(QStringLiteral("Loaded token from %1 — click Verify & Save Token.").arg(QFileInfo(filePath).fileName()), false);
-    });
-
-    connect(saveTokenBtn, &QPushButton::clicked, &page, [&] {
-        if (!legalCheck->isChecked()) {
-            setBottomStatus(QStringLiteral("Accept the Garmin upload & data notice on the right before adding a token."), true);
-            return;
-        }
-        forceAuthEditor = false;
-        m_garminSync.setDomain(tokenDomainCombo->currentData().toString());
-        m_garminSync.importToken(tokenEdit->toPlainText());
-    });
-
     connect(testConnBtn, &QPushButton::clicked, &page, [&] {
         m_garminSync.testConnection();
     });
@@ -4845,10 +4715,8 @@ void MainWindow::openIntegrations()
         if (!showAppConfirm(&page, QStringLiteral("Disconnect your Garmin Connect account? Saved local activities will remain on this device."))) {
             return;
         }
-        forceAuthEditor = false;
         passwordEdit->clear();
         mfaCodeEdit->clear();
-        tokenEdit->clear();
         m_garminSync.disconnectAccount();
     });
 
@@ -4887,8 +4755,8 @@ void MainWindow::openIntegrations()
             },
             {
                 QStringLiteral("#69ff94"),
-                QStringLiteral("Option 2 — Add / Import an existing token"),
-                QStringLiteral("If Garmin SSO blocks sign-in with anti-bot checks or you already have a session from garth / python-garminconnect, switch to the Add / Import Token tab. Paste either:\n• A JSON object with oauth1_token and/or oauth2_token\n• A garth JSON token list [oauth1, oauth2]\n• A raw OAuth2 JSON object or Bearer access token\nClick Verify & Save Token to validate against Garmin Connect and store it encrypted.")
+                QStringLiteral("Sign-in troubleshooting"),
+                QStringLiteral("Use the Garmin Connect region that matches your account. If Garmin requests two-step verification, enter the current MFA code in the yellow prompt. If sign-in is blocked by Garmin security checks, retry later using the official Garmin Connect sign-in flow; token JSON is not accepted or edited in this screen.")
             },
             {
                 QStringLiteral("#f5bd4f"),
@@ -4901,10 +4769,8 @@ void MainWindow::openIntegrations()
 
     connect(&m_garminSync, &GarminSyncService::authStateChanged, &page, [&] {
         if (m_garminSync.authState() == GarminSyncService::AuthState::Connected) {
-            forceAuthEditor = false;
             passwordEdit->clear();
             mfaCodeEdit->clear();
-            tokenEdit->clear();
         }
         syncUiState();
         if (m_garminSync.authState() == GarminSyncService::AuthState::MfaRequired) {
@@ -4941,7 +4807,7 @@ void MainWindow::openHelp()
         },
         {
             QStringLiteral("#007CC3"),
-            QStringLiteral("Garmin Connect integration & token import"),
+            QStringLiteral("Garmin Connect integration"),
             QStringLiteral("Open Integrations from the top bar to connect Garmin Connect via email/password (+ MFA) or by pasting an OAuth token JSON / Bearer token directly in the GUI. Enable Automatically upload to Garmin once activity completes and Private as preferred.\n\nActivities list and Activity result pages display upload status and let you upload, retry failed uploads, or re-upload anytime. GARMIN® and the Garmin logo are registered trademarks of Garmin Ltd. Kinetiqo Trainer is an independent application and is not affiliated with or endorsed by Garmin Ltd.")
         },
         {
