@@ -3,11 +3,14 @@
 #include <QNetworkAccessManager>
 #include <QObject>
 #include <QString>
+#include <QUrl>
 
 class StravaConnectUploader final : public QObject {
     Q_OBJECT
 public:
     explicit StravaConnectUploader(QObject *parent = nullptr);
+    // Injectable API root keeps HTTP behavior testable against a local mock server.
+    explicit StravaConnectUploader(const QUrl &apiBaseUrl, QObject *parent = nullptr);
 
     void cancelAll();
     void uploadFit(qint64 localActivityId, const QByteArray &fitPayload,
@@ -31,4 +34,5 @@ private:
 
     QNetworkAccessManager m_network;
     quint64 m_generation = 0;
+    QUrl m_apiBaseUrl;
 };
