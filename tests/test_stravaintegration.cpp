@@ -11,6 +11,8 @@
 #include <QFile>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QUrlQuery>
 #include <QHostAddress>
 #include <QTcpServer>
@@ -465,6 +467,45 @@ int main(int argc, char **argv)
             CHECK(repo.loadStravaSecrets(&loaded, &err), err);
             CHECK(loaded.value(QStringLiteral("refresh_token")).toString() == QStringLiteral("rtok"),
                   "encrypted Strava secrets round-trip");
+
+            // Verify that a rotated refresh token is durable and that DB write
+            // failures are surfaced rather than silently treated as success.
+            QJsonObject rotatedSecrets = secrets;
+            rotatedSecrets.insert(QStringLiteral("refresh_token"), QStringLiteral("rtok-rotated"));
+            const QString failConnection = QStringLiteral("strava-write-failure-injection");
+            {
+                QSqlDatabase failDb = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), failConnection);
+                failDb.setDatabaseName(dbPath);
+                CHECK(failDb.open(), QStringLiteral("open secondary SQLite connection for failure injection"));
+                {
+                    QSqlQuery query(failDb);
+                    CHECK(query.exec(QStringLiteral(
+                        "CREATE TRIGGER fail_strava_secret_write BEFORE INSERT ON settings "
+                        "WHEN NEW.key='strava/credentials_v1' "
+                        "BEGIN SELECT RAISE(FAIL, 'injected Strava secret persistence failure'); END")),
+                        query.lastError().text());
+                }
+                failDb.close();
+            }
+            QSqlDatabase::removeDatabase(failConnection);
+            CHECK(!repo.saveStravaSecrets(rotatedSecrets, &err) && !err.isEmpty(),
+                  "Strava credential persistence failure is reported");
+            {
+                QSqlDatabase cleanupDb = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), failConnection);
+                cleanupDb.setDatabaseName(dbPath);
+                CHECK(cleanupDb.open(), QStringLiteral("reopen SQLite connection to remove failure trigger"));
+                {
+                    QSqlQuery query(cleanupDb);
+                    CHECK(query.exec(QStringLiteral("DROP TRIGGER fail_strava_secret_write")),
+                          query.lastError().text());
+                }
+                cleanupDb.close();
+            }
+            QSqlDatabase::removeDatabase(failConnection);
+            CHECK(repo.saveStravaSecrets(rotatedSecrets, &err), err);
+            CHECK(repo.loadStravaSecrets(&loaded, &err)
+                      && loaded.value(QStringLiteral("refresh_token")).toString() == QStringLiteral("rtok-rotated"),
+                  "rotated Strava refresh token persists after a transient database failure");
 
             RecordedActivity act;
             act.workoutName = QStringLiteral("Strava Repo Ride");
