@@ -278,10 +278,10 @@ void StravaConnectAuth::handleLoopbackConnection()
             return;
         }
         socket->setProperty("oauthRequestBuffer", buffered);
-        const qsizetype headerEnd = buffered.indexOf("\\r\\n\\r\\n");
+        const qsizetype headerEnd = buffered.indexOf("\r\n\r\n");
         if (headerEnd < 0) return; // TCP may deliver the HTTP request in fragments.
         socket->setProperty("oauthRequestHandled", true);
-        const QByteArray firstLine = buffered.left(buffered.indexOf("\\r\\n")).trimmed();
+        const QByteArray firstLine = buffered.left(buffered.indexOf("\r\n")).trimmed();
         const QList<QByteArray> parts = firstLine.split(' ');
         if (parts.size() != 3 || parts.at(0) != "GET" || !parts.at(2).startsWith("HTTP/1.")) {
             writeHttpHtmlResponse(socket, 400, QStringLiteral("Bad Request"),
