@@ -9,6 +9,7 @@ class StravaConnectUploader final : public QObject {
 public:
     explicit StravaConnectUploader(QObject *parent = nullptr);
 
+    void cancelAll();
     void uploadFit(qint64 localActivityId, const QByteArray &fitPayload,
                    const QString &accessToken, bool makePrivate = true,
                    const QString &activityName = {}, qint64 activityStartedAtSec = 0);
@@ -23,9 +24,11 @@ signals:
 
 private:
     void pollUploadStatus(qint64 localActivityId, const QString &uploadId,
-                          const QString &accessToken, bool makePrivate, int attempt);
+                          const QString &accessToken, bool makePrivate, int attempt,
+                          qint64 startedAtMs, quint64 generation);
     void verifyActivityPrivacy(qint64 localActivityId, const QString &remoteActivityId,
-                               const QString &accessToken, bool makePrivate);
+                               const QString &accessToken, bool makePrivate, quint64 generation);
 
     QNetworkAccessManager m_network;
+    quint64 m_generation = 0;
 };
