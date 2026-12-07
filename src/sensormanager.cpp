@@ -1236,8 +1236,9 @@ void SensorManager::subscribeNextService(Peer *peer)
         auto controlPointDescriptorPending = std::make_shared<bool>(false);
         auto enableFtmsControlPoint = [service, peer, advance, controlPointDescriptorPending] {
             if (!peer->ftmsControlPoint.isValid() ||
-                !peer->ftmsControlPoint.properties().testFlag(QLowEnergyCharacteristic::Indicate)) {
-                qWarning() << "[FTMS] Control Point indications are not supported on" << peer->info.name();
+                !peer->ftmsControlPoint.properties().testFlag(QLowEnergyCharacteristic::Indicate) ||
+                !peer->ftmsControlPoint.properties().testFlag(QLowEnergyCharacteristic::Write)) {
+                qWarning() << "[FTMS] Control Point write/indication support is not available on" << peer->info.name();
                 peer->ftmsControlPoint = QLowEnergyCharacteristic();
                 advance();
                 return;
