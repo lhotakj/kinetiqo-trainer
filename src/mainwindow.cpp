@@ -4350,17 +4350,19 @@ void MainWindow::openIntegrations()
     const int cardRadius = qBound(14, qRound(cardHeight * 0.032), 22);
     // Slightly larger type improves readability; the small +1px steps keep
     // the dense provider forms from feeling oversized.
-    const int sectionTitlePx = qMax(21, qRound(m.regularTextPx * 0.57));
-    const int labelPx = qMax(15, qRound(m.screenH * 0.020) + 1);
-    const int bodyPx = qMax(14, qRound(m.screenH * 0.018) + 1);
-    const int smallPx = qMax(13, qRound(m.screenH * 0.016) + 1);
-    const int inputHeight = qBound(36, qRound(m.screenH * 0.042), 50);
+    const int sectionTitlePx = qMax(22, qRound(m.regularTextPx * 0.60));
+    const int labelPx = qMax(16, qRound(m.screenH * 0.021) + 1);
+    const int bodyPx = qMax(15, qRound(m.screenH * 0.019) + 1);
+    const int smallPx = qMax(14, qRound(m.screenH * 0.017) + 1);
+    const int inputHeight = qBound(38, qRound(m.screenH * 0.045), 54);
     const int inputRadius = qMax(9, qRound(inputHeight * 0.24));
-    const int btnHeight = qBound(38, qRound(m.screenH * 0.044), 52);
+    const int btnHeight = qBound(40, qRound(m.screenH * 0.047), 56);
     const int btnRadius = qMax(10, qRound(btnHeight * 0.26));
-    const int statusFontPx = qMax(16, qRound(m.screenH * 0.023) + 1);
-    const int toggleH = qMax(24, qRound(m.screenH * 0.032));
-    const int logoH = qMax(24, qRound(m.screenH * 0.034));
+    const int statusFontPx = qMax(17, qRound(m.screenH * 0.024) + 1);
+    const int toggleH = qMax(26, qRound(m.screenH * 0.034));
+    const int logoH = qMax(36, qRound(m.screenH * 0.052));
+    const int boxPadX = qMax(20, qRound(m.screenH * 0.020));
+    const int boxPadY = qMax(14, qRound(m.screenH * 0.015));
 
     auto *columnsHost = new QWidget(page.middleZone());
     columnsHost->setAttribute(Qt::WA_TranslucentBackground);
@@ -4483,8 +4485,8 @@ void MainWindow::openIntegrations()
             .arg(cardRadius));
         row->setCursor(Qt::PointingHandCursor);
         auto *rl = new QHBoxLayout(row);
-        rl->setContentsMargins(14, 9, 14, 9);
-        rl->setSpacing(12);
+        rl->setContentsMargins(boxPadX, boxPadY, boxPadX, boxPadY);
+        rl->setSpacing(14);
 
         auto *textCol = new QVBoxLayout();
         textCol->setSpacing(4);
@@ -4573,8 +4575,9 @@ void MainWindow::openIntegrations()
     // Garmin Page 0: SSO Login + MFA
     auto *authInputPage = new QWidget(accountStack);
     authInputPage->setStyleSheet(QStringLiteral("background:transparent;"));
+    const int stackBottomPad = qMax(10, qRound(m.screenH * 0.012));
     auto *ssoLayout = new QVBoxLayout(authInputPage);
-    ssoLayout->setContentsMargins(0, 0, 0, 0);
+    ssoLayout->setContentsMargins(0, 0, 0, stackBottomPad);
     ssoLayout->setSpacing(qMax(10, qRound(m.screenH * 0.012)));
 
     auto *emailEdit = new QLineEdit(m_garminSync.email(), authInputPage);
@@ -4604,8 +4607,8 @@ void MainWindow::openIntegrations()
         "QFrame#insetCard{background:rgba(245,189,79,18);border:1px solid rgba(245,189,79,120);border-radius:%1px;}")
         .arg(qMax(10, inputRadius)));
     auto *mfaLayout = new QVBoxLayout(mfaBox);
-    mfaLayout->setContentsMargins(14, 10, 14, 10);
-    mfaLayout->setSpacing(8);
+    mfaLayout->setContentsMargins(boxPadX, boxPadY, boxPadX, boxPadY);
+    mfaLayout->setSpacing(10);
     auto *mfaTitle = new QLabel(mfaBox);
     setSpacedLabelText(mfaTitle, QStringLiteral("Two-step verification required — enter your Garmin MFA code:"), 118);
     mfaTitle->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#f5bd4f;background:transparent;border:0;").arg(bodyPx));
@@ -4640,15 +4643,15 @@ void MainWindow::openIntegrations()
     auto *connectedPage = new QWidget(accountStack);
     connectedPage->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *connectedLayout = new QVBoxLayout(connectedPage);
-    connectedLayout->setContentsMargins(0, 0, 0, 0);
+    connectedLayout->setContentsMargins(0, 0, 0, stackBottomPad);
     connectedLayout->setSpacing(10);
 
     auto *accountSummaryCard = new QFrame(connectedPage);
     accountSummaryCard->setObjectName(QStringLiteral("insetCard"));
     accountSummaryCard->setStyleSheet(insetCss);
     auto *summaryLayout = new QVBoxLayout(accountSummaryCard);
-    summaryLayout->setContentsMargins(14, 11, 14, 11);
-    summaryLayout->setSpacing(6);
+    summaryLayout->setContentsMargins(boxPadX, boxPadY, boxPadX, boxPadY);
+    summaryLayout->setSpacing(7);
 
     auto *accountNameLbl = new QLabel(accountSummaryCard);
     accountNameLbl->setWordWrap(true);
@@ -4669,19 +4672,17 @@ void MainWindow::openIntegrations()
     auto *disconnectBtn = new QPushButton(QStringLiteral("Disconnect"), connectedPage);
     styleActionBtn(testConnBtn, QStringLiteral("#007CC3"), QStringLiteral("#0e8ed6"), QStringLiteral("#ffffff"), QStringLiteral("#3aa7e8"));
     styleActionBtn(disconnectBtn, QStringLiteral("rgba(255,100,124,28)"), QStringLiteral("rgba(255,100,124,52)"), QStringLiteral("#ff8a9c"), QStringLiteral("rgba(255,100,124,140)"));
+    const int connBtnPadH = btnHeight + qMax(10, qRound(m.screenH * 0.012));
+    const QString symBtnPad = QStringLiteral("padding:10px 18px;");
+    testConnBtn->setMinimumHeight(connBtnPadH);
+    disconnectBtn->setMinimumHeight(connBtnPadH);
+    testConnBtn->setStyleSheet(testConnBtn->styleSheet() + QStringLiteral("QPushButton{%1}").arg(symBtnPad));
+    disconnectBtn->setStyleSheet(disconnectBtn->styleSheet() + QStringLiteral("QPushButton{%1}").arg(symBtnPad));
     connectedBtnsRow->addWidget(testConnBtn);
     connectedBtnsRow->addWidget(disconnectBtn);
 
-    auto *connectedNote = new QLabel(connectedPage);
-    setSpacedLabelText(
-        connectedNote,
-        QStringLiteral("Tokens are encrypted with AES-256-GCM before being stored in your local SQLite database. Your Garmin password is never stored."),
-        120);
-    connectedNote->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#8f9db0;background:transparent;border:0;").arg(smallPx));
-
     connectedLayout->addWidget(accountSummaryCard);
     connectedLayout->addLayout(connectedBtnsRow);
-    connectedLayout->addWidget(connectedNote);
 
     accountStack->addWidget(authInputPage);
     accountStack->addWidget(connectedPage);
@@ -4708,8 +4709,8 @@ void MainWindow::openIntegrations()
     legalCard->setObjectName(QStringLiteral("insetCard"));
     legalCard->setStyleSheet(insetCss);
     auto *legalLayout = new QVBoxLayout(legalCard);
-    legalLayout->setContentsMargins(14, 10, 14, 10);
-    legalLayout->setSpacing(7);
+    legalLayout->setContentsMargins(boxPadX, boxPadY, boxPadX, boxPadY);
+    legalLayout->setSpacing(9);
 
     auto *legalCheck = new QCheckBox(
         QStringLiteral("I understand and accept the Garmin Connect upload & data notice"),
@@ -4774,7 +4775,7 @@ void MainWindow::openIntegrations()
     auto *stravaAuthPage = new QWidget(stravaAccountStack);
     stravaAuthPage->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *stravaAuthLayout = new QVBoxLayout(stravaAuthPage);
-    stravaAuthLayout->setContentsMargins(0, 0, 0, 0);
+    stravaAuthLayout->setContentsMargins(0, 0, 0, stackBottomPad);
     stravaAuthLayout->setSpacing(qMax(10, qRound(m.screenH * 0.012)));
 
     auto *stravaClientIdEdit = new QLineEdit(m_stravaSync.clientId(), stravaAuthPage);
@@ -4815,15 +4816,15 @@ void MainWindow::openIntegrations()
     auto *stravaConnectedPage = new QWidget(stravaAccountStack);
     stravaConnectedPage->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *stravaConnectedLayout = new QVBoxLayout(stravaConnectedPage);
-    stravaConnectedLayout->setContentsMargins(0, 0, 0, 0);
+    stravaConnectedLayout->setContentsMargins(0, 0, 0, stackBottomPad);
     stravaConnectedLayout->setSpacing(10);
 
     auto *stravaSummaryCard = new QFrame(stravaConnectedPage);
     stravaSummaryCard->setObjectName(QStringLiteral("insetCard"));
     stravaSummaryCard->setStyleSheet(insetCss);
     auto *stravaSummaryLayout = new QVBoxLayout(stravaSummaryCard);
-    stravaSummaryLayout->setContentsMargins(14, 11, 14, 11);
-    stravaSummaryLayout->setSpacing(6);
+    stravaSummaryLayout->setContentsMargins(boxPadX, boxPadY, boxPadX, boxPadY);
+    stravaSummaryLayout->setSpacing(7);
 
     auto *stravaAccountNameLbl = new QLabel(stravaSummaryCard);
     stravaAccountNameLbl->setWordWrap(true);
@@ -4844,19 +4845,16 @@ void MainWindow::openIntegrations()
     auto *disconnectStravaBtn = new QPushButton(QStringLiteral("Disconnect"), stravaConnectedPage);
     styleActionBtn(testStravaBtn, QStringLiteral("#FC4C02"), QStringLiteral("#ff6422"), QStringLiteral("#ffffff"), QStringLiteral("#ff7e47"));
     styleActionBtn(disconnectStravaBtn, QStringLiteral("rgba(255,100,124,28)"), QStringLiteral("rgba(255,100,124,52)"), QStringLiteral("#ff8a9c"), QStringLiteral("rgba(255,100,124,140)"));
+    const int stravaConnBtnPadH = btnHeight + qMax(10, qRound(m.screenH * 0.012));
+    testStravaBtn->setMinimumHeight(stravaConnBtnPadH);
+    disconnectStravaBtn->setMinimumHeight(stravaConnBtnPadH);
+    testStravaBtn->setStyleSheet(testStravaBtn->styleSheet() + QStringLiteral("QPushButton{%1}").arg(symBtnPad));
+    disconnectStravaBtn->setStyleSheet(disconnectStravaBtn->styleSheet() + QStringLiteral("QPushButton{%1}").arg(symBtnPad));
     stravaConnectedBtnsRow->addWidget(testStravaBtn);
     stravaConnectedBtnsRow->addWidget(disconnectStravaBtn);
 
-    auto *stravaConnectedNote = new QLabel(stravaConnectedPage);
-    setSpacedLabelText(
-        stravaConnectedNote,
-        QStringLiteral("Client secret, access token, and rotated Strava refresh tokens are encrypted with AES-256-GCM before being saved in your local SQLite database."),
-        120);
-    stravaConnectedNote->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#8f9db0;background:transparent;border:0;").arg(smallPx));
-
     stravaConnectedLayout->addWidget(stravaSummaryCard);
     stravaConnectedLayout->addLayout(stravaConnectedBtnsRow);
-    stravaConnectedLayout->addWidget(stravaConnectedNote);
 
     stravaAccountStack->addWidget(stravaAuthPage);
     stravaAccountStack->addWidget(stravaConnectedPage);
@@ -4883,8 +4881,8 @@ void MainWindow::openIntegrations()
     stravaLegalCard->setObjectName(QStringLiteral("insetCard"));
     stravaLegalCard->setStyleSheet(insetCss);
     auto *stravaLegalLayout = new QVBoxLayout(stravaLegalCard);
-    stravaLegalLayout->setContentsMargins(14, 10, 14, 10);
-    stravaLegalLayout->setSpacing(7);
+    stravaLegalLayout->setContentsMargins(boxPadX, boxPadY, boxPadX, boxPadY);
+    stravaLegalLayout->setSpacing(9);
 
     auto *stravaLegalCheck = new QCheckBox(
         QStringLiteral("I understand and accept the Strava API upload & data notice"),
