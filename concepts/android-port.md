@@ -225,7 +225,7 @@ The Android application is intended to let a user:
 
 The phone and tablet experiences should be responsive variants of one Android product, not separate codebases. The tablet is the primary target for actual indoor training. The phone is useful for setup, library management and training where the screen size is sufficient.
 
-**Initial functional boundary:** preserve the current telemetry-consumer behavior. The current desktop application reads supported sensor data; it does not implement smart-trainer resistance control. The Android port must not advertise ERG mode, simulation control or automatic resistance changes until a separate FTMS control-point implementation has been designed, tested and delivered.
+**Initial port boundary:** preserve the current desktop workout behavior where it can be safely shared, but reimplement Android-specific lifecycle, permissions, BLE and trainer-control transports. The desktop baseline already supports FTMS and ANT+ FE-C target-power control, local activity recording/FIT export, coaching, and Garmin/Strava uploads. None of those desktop capabilities should be advertised as Android-supported until the corresponding Android implementation and physical-device acceptance tests pass.
 
 ### 2.2 Google TV / Android TV application
 
@@ -295,13 +295,13 @@ The existing CMake project currently builds one Qt Widgets executable and stages
 
 The current user guide and source establish these product boundaries:
 
-- BLE support includes FTMS Indoor Bike Data, Cycling Speed and Cadence (CSC), and Heart Rate Service.
-- ANT+ currently supports heart-rate, bicycle-power and FE-C fitness-equipment telemetry, subject to the supported USB receiver and ANT+ network key.
-- Standalone ANT+ speed/cadence profiles are not implemented.
-- Smart-trainer resistance control is not implemented.
-- Workout recording/export and Garmin upload are not implemented.
-- The current workout library and FTP setting are local; there is no cloud synchronization.
-- The current ANT+ implementation is a separate process launched by the desktop application.
+- BLE support includes FTMS Indoor Bike Data, Cycling Speed and Cadence (CSC), Cycling Power and Heart Rate services; FTMS Fitness Machine Control Point is used for trainer target-power control when granted.
+- ANT+ supports heart-rate, bicycle-power and FE-C fitness-equipment telemetry/control, subject to the supported USB receiver and user-supplied ANT+ network key. Standalone ANT+ speed/cadence profiles are not currently supported.
+- Workout execution records timestamped telemetry and activity summaries locally; FIT activity export is implemented. ZWO and supported FIT workout import are available.
+- Power and cadence coaching provide visual cues and optional rate-limited audio.
+- Garmin Connect upload is wired end-to-end in the desktop UI but uses unofficial private endpoints. Strava uses official API v3 OAuth2. Both have manual/re-upload and optional auto-upload workflows with separate persisted state.
+- The workout library and activity history are local-first. Provider uploads are opt-in; there is no general cloud synchronization of the library.
+- The ANT+ implementation is a Rust USB sidecar launched by the desktop application; this process model is not directly portable to Android.
 
 The Android and TV plans must preserve these boundaries unless the relevant feature is separately implemented and tested.
 
@@ -798,22 +798,20 @@ Important constraints:
 - The Android app must handle USB detach while scanning or connected.
 - Google TV support is optional and device-specific.
 
-### 7.6 Future trainer control
+### 7.6 Existing desktop trainer control and Android port requirements
 
-Telemetry reception and resistance control are different capabilities.
+The desktop baseline already sends target power through Bluetooth FTMS and ANT+ FE-C. The Android port must reproduce this as a dedicated platform control service rather than assuming that the desktop SensorManager or USB sidecar can be reused unchanged.
 
-A future control feature would require a separate design for:
+Port requirements:
 
-- FTMS Fitness Machine Control Point.
-- ANT+ FE-C control, if implemented.
-- Target power/resistance command mapping.
-- Ownership arbitration when another app controls the trainer.
-- Safe start/stop behavior and emergency disengagement.
-- Control acknowledgement, timeout and failure handling.
-- Device-specific conformance tests.
-- User-visible indication of whether the trainer is in controllable mode.
+- FTMS Fitness Machine Control Point Request Control, Set Target Power, indication handling and Stop semantics.
+- ANT+ FE-C Data Page 49 only if Android USB Host, receiver support, licensing and a maintainable native bridge are validated.
+- Target-power conversion, rate limiting, one-control-channel arbitration and trainer ownership handling.
+- Explicit states for unsupported, permission denied, request rejected, control granted, command failed and disconnected.
+- Safe stop/disengagement on pause, stop, session loss and service teardown; never leave stale target power active after losing ownership.
+- Protocol tests plus physical trainer acceptance for each supported Android device/OS combination.
 
-Do not make the workout engine directly write BLE characteristics. A dedicated trainer-control service should own the control protocol and safety rules.
+The workout engine should publish target changes; a dedicated trainer-control service owns BLE/ANT+ writes, acknowledgement, timeouts and safety rules.
 
 ---
 
@@ -1563,7 +1561,7 @@ Tasks:
 7. Keep desktop release pipeline independent and healthy.
 8. Publish release notes with platform-specific changes.
 9. Maintain migration and rollback guidance.
-10. Reassess smart-trainer control only as a separate safety-focused project.
+10. Port the already implemented desktop trainer-control behavior as a separate Android safety-focused service; verify it independently on physical trainers and supported Android builds.
 
 **Exit criteria:**
 
