@@ -1,10 +1,39 @@
 # Kinetiqo Trainer — FIT Training Plans & Activity Export
 
 > **Document type:** Reference & concept proposal  
-> **Status:** FIT workout import (`.fit` training plans) implemented; FIT activity recording/export proposed  
+ > **Status:** FIT workout import and FIT activity recording/export implemented; provider upload consumes the same FIT encoder  
 > **Primary objective:** Support standard Garmin/ANT+ `.fit` training plan files for structured workouts (implemented via `FitImporter`), and define the future binary `.fit` Activity export pipeline (`WorkoutRecorder` + `FitWriter`).
 
 ---
+
+## Implementation update — 2026-12-07
+
+The original proposal below is retained as design history. Its sections
+describing `WorkoutRecorder`, `FitWriter`, activity persistence and
+"Save .FIT As…" as future work are superseded by the implementation status
+here.
+
+- **FIT workout import:** `FitImporter::readFile()` parses supported FIT
+  Workout files into the shared workout model, including supported duration,
+  repeat, power and cadence targets.
+- **ZWO import:** `ZwoImporter::readFile()` parses supported ZWO steps and
+  cadence targets/ranges.
+- **Activity recording:** the workout execution flow captures timestamped
+  power, cadence, heart-rate and other available telemetry into
+  `RecordedActivity`, including interval/lap and summary metrics.
+- **FIT activity encoding:** `FitExporter::encodeActivity()` produces the
+  in-memory FIT payload; `FitExporter::writeFile()` saves it to disk.
+- **Provider reuse:** Garmin and Strava upload services use the shared FIT
+  encoder rather than maintaining separate provider-specific activity
+  serializers.
+- **Persistence/UI:** completed activities are stored in SQLite and exposed
+  through the Activities list and activity result view, with FIT export and
+  independent provider upload actions.
+
+Automated tests cover selected FIT import/export and cadence behavior, but an
+independent FIT SDK/profile validation and live acceptance on Garmin/Strava
+remain valuable additional checks. Do not equate a syntactically valid local
+FIT file or a passing mock upload test with provider acceptance.
 
 ## 1. Overview
 
