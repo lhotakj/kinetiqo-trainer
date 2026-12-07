@@ -143,8 +143,14 @@ int main(int argc, char **argv)
               "authorize requests least-privilege upload and verification scopes");
         CHECK(StravaConnectAuth::hasUploadScope(QStringLiteral("read,activity:write,activity:read_all")),
               "activity:write scope recognized");
+        CHECK(StravaConnectAuth::hasUploadScope(QStringLiteral("activity:read_all activity:write read")),
+              "space-delimited activity:write scope recognized");
+        CHECK(StravaConnectAuth::hasUploadScope(QStringLiteral("read+activity:write+activity:read_all")),
+              "plus-delimited activity:write scope recognized");
         CHECK(!StravaConnectAuth::hasUploadScope(QStringLiteral("read,activity:read_all")),
               "missing activity:write scope rejected");
+        CHECK(!StravaConnectAuth::hasUploadScope(QStringLiteral("read activity:read_all")),
+              "space-delimited missing activity:write scope rejected");
         CHECK(!StravaConnectAuth::hasUploadScope(QString()),
               "unknown scope rejected safely");
 
@@ -155,11 +161,13 @@ int main(int argc, char **argv)
                   && !requestComplete,
               "fragmented OAuth callback waits for the remaining HTTP headers");
         const QByteArray completeCallback = callbackPrefix
-            + QByteArrayLiteral(" HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            + QByteArrayLiteral("&scope=read%2Cactivity%3Aread_all%2Cactivity%3Awrite HTTP/1.1\r\nHost: localhost\r\n\r\n");
         CHECK(StravaConnectAuth::parseLoopbackRequest(completeCallback, &callbackUrl, &requestComplete)
                   && requestComplete && callbackUrl.path() == QStringLiteral("/callback")
-                  && QUrlQuery(callbackUrl).queryItemValue(QStringLiteral("code")) == QStringLiteral("abc"),
-              "fragmented OAuth callback parses once the full request arrives");
+                  && QUrlQuery(callbackUrl).queryItemValue(QStringLiteral("code"), QUrl::FullyDecoded) == QStringLiteral("abc")
+                  && StravaConnectAuth::hasUploadScope(
+                      QUrlQuery(callbackUrl).queryItemValue(QStringLiteral("scope"), QUrl::FullyDecoded)),
+              "fragmented OAuth callback parses and decodes percent-encoded scopes");
         CHECK(!StravaConnectAuth::parseLoopbackRequest(
                   QByteArrayLiteral("POST /callback HTTP/1.1\r\n\r\n"), &callbackUrl, &requestComplete)
                   && requestComplete,

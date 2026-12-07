@@ -9,6 +9,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRandomGenerator>
+#include <QRegularExpression>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QUrl>
@@ -74,7 +75,8 @@ StravaConnectAuth::~StravaConnectAuth()
 
 bool StravaConnectAuth::hasUploadScope(const QString &scope)
 {
-    const QStringList granted = scope.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    static const QRegularExpression kScopeSeparator(QStringLiteral("[,\\s+]+"));
+    const QStringList granted = scope.split(kScopeSeparator, Qt::SkipEmptyParts);
     return granted.contains(QStringLiteral("activity:write"));
 }
 
@@ -336,10 +338,10 @@ void StravaConnectAuth::handleLoopbackConnection()
         }
 
         const QUrlQuery query(reqUrl);
-        const QString err = query.queryItemValue(QStringLiteral("error"));
-        const QString code = query.queryItemValue(QStringLiteral("code"));
-        const QString state = query.queryItemValue(QStringLiteral("state"));
-        const QString scope = query.queryItemValue(QStringLiteral("scope"));
+        const QString err = query.queryItemValue(QStringLiteral("error"), QUrl::FullyDecoded);
+        const QString code = query.queryItemValue(QStringLiteral("code"), QUrl::FullyDecoded);
+        const QString state = query.queryItemValue(QStringLiteral("state"), QUrl::FullyDecoded);
+        const QString scope = query.queryItemValue(QStringLiteral("scope"), QUrl::FullyDecoded);
 
         // Validate state before trusting either the authorization code or error.
         if (state.isEmpty() || state != m_oauthState) {
