@@ -7176,10 +7176,6 @@ void MainWindow::updateSensorReadouts(const WorkoutTelemetry &telemetry)
 
 void MainWindow::updateExecution(const WorkoutSnapshot &s)
 {
-    // BLE FTMS trainers enter ERG control automatically when the workout runs.
-    // Other trainers/sensors remain telemetry-only.
-    m_sensors.setTrainerTargetPower(
-        s.state == WorkoutSnapshot::State::Running ? qRound(s.targetPowerWatts) : -1);
     if (m_activityPage) {
         m_activityPage->applySnapshot(s);
     }

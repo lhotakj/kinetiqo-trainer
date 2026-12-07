@@ -1,0 +1,196 @@
+#pragma once
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QList>
+#include <QString>
+
+struct WorkoutInterval {
+    QString name = QStringLiteral("");
+    int durationSeconds = 0;
+    double startPowerFraction = 0.0;
+    double endPowerFraction = 0.0;
+    int cadenceTargetRpm = 0;
+    QJsonObject toJson() const {
+        return {{"name", name}, {"duration", durationSeconds}, {"startPower", startPowerFraction},
+                {"endPower", endPowerFraction}, {"cadence", cadenceTargetRpm}};
+    }
+    static WorkoutInterval fromJson(const QJsonObject &o) {
+        return {o.value("name").toString(), o.value("duration").toInt(),
+                o.value("startPower").toDouble(), o.value("endPower").toDouble(),
+                o.value("cadence").toInt()};
+    }
+};
+
+struct Workout {
+    qint64 id = 0;
+    QString name = QStringLiteral("");
+    QString description = QStringLiteral("");
+    QString sourcePath = QStringLiteral("");
+    int durationSeconds = 0;
+    QList<WorkoutInterval> intervals;
+    QJsonArray intervalsToJson() const {
+        QJsonArray result;
+        for (const auto &interval : intervals) result.append(interval.toJson());
+        return result;
+    }
+    static QList<WorkoutInterval> intervalsFromJson(const QString &json) {
+        QList<WorkoutInterval> result;
+        const auto array = QJsonDocument::fromJson(json.toUtf8()).array();
+        for (const auto &value : array)
+            if (value.isObject()) result.append(WorkoutInterval::fromJson(value.toObject()));
+        return result;
+    }
+};
+
+struct ActivitySample {
+    qint64 timestampSec = 0;
+    int elapsedSec = 0;
+    int intervalIndex = -1;
+    double powerWatts = 0.0;
+    double targetPowerWatts = 0.0;
+    int cadenceRpm = 0;
+    int heartRateBpm = 0;
+    double speedKmh = 0.0;
+    double distanceMeters = 0.0;
+    double caloriesKcal = 0.0;
+    bool hasPower = false;
+    bool hasCadence = false;
+    bool hasHeartRate = false;
+
+    QJsonObject toJson() const {
+        return {{"ts", static_cast<double>(timestampSec)},
+                {"el", elapsedSec},
+                {"iv", intervalIndex},
+                {"p", powerWatts},
+                {"tp", targetPowerWatts},
+                {"c", cadenceRpm},
+                {"hr", heartRateBpm},
+                {"spd", speedKmh},
+                {"dist", distanceMeters},
+                {"kcal", caloriesKcal},
+                {"hp", hasPower},
+                {"hc", hasCadence},
+                {"hh", hasHeartRate}};
+    }
+    static ActivitySample fromJson(const QJsonObject &o) {
+        ActivitySample s;
+        s.timestampSec = static_cast<qint64>(o.value("ts").toDouble());
+        s.elapsedSec = o.value("el").toInt();
+        s.intervalIndex = o.value("iv").toInt(-1);
+        s.powerWatts = o.value("p").toDouble();
+        s.targetPowerWatts = o.value("tp").toDouble();
+        s.cadenceRpm = o.value("c").toInt();
+        s.heartRateBpm = o.value("hr").toInt();
+        s.speedKmh = o.value("spd").toDouble();
+        s.distanceMeters = o.value("dist").toDouble();
+        s.caloriesKcal = o.value("kcal").toDouble();
+        s.hasPower = o.value("hp").toBool();
+        s.hasCadence = o.value("hc").toBool();
+        s.hasHeartRate = o.value("hh").toBool();
+        return s;
+    }
+};
+
+struct ActivityLap {
+    int lapIndex = 0;
+    QString name = QStringLiteral("");
+    qint64 startTimeSec = 0;
+    int totalElapsedSec = 0;
+    int totalTimerSec = 0;
+    double distanceMeters = 0.0;
+    double avgPowerWatts = 0.0;
+    double maxPowerWatts = 0.0;
+    int avgHeartRate = 0;
+    int maxHeartRate = 0;
+    int avgCadence = 0;
+    int maxCadence = 0;
+    double avgSpeedKmh = 0.0;
+    double maxSpeedKmh = 0.0;
+
+    QJsonObject toJson() const {
+        return {{"idx", lapIndex},
+                {"name", name},
+                {"st", static_cast<double>(startTimeSec)},
+                {"el", totalElapsedSec},
+                {"tm", totalTimerSec},
+                {"dist", distanceMeters},
+                {"ap", avgPowerWatts},
+                {"mp", maxPowerWatts},
+                {"ahr", avgHeartRate},
+                {"mhr", maxHeartRate},
+                {"ac", avgCadence},
+                {"mc", maxCadence},
+                {"aspd", avgSpeedKmh},
+                {"mspd", maxSpeedKmh}};
+    }
+    static ActivityLap fromJson(const QJsonObject &o) {
+        ActivityLap l;
+        l.lapIndex = o.value("idx").toInt();
+        l.name = o.value("name").toString();
+        l.startTimeSec = static_cast<qint64>(o.value("st").toDouble());
+        l.totalElapsedSec = o.value("el").toInt();
+        l.totalTimerSec = o.value("tm").toInt();
+        l.distanceMeters = o.value("dist").toDouble();
+        l.avgPowerWatts = o.value("ap").toDouble();
+        l.maxPowerWatts = o.value("mp").toDouble();
+        l.avgHeartRate = o.value("ahr").toInt();
+        l.maxHeartRate = o.value("mhr").toInt();
+        l.avgCadence = o.value("ac").toInt();
+        l.maxCadence = o.value("mc").toInt();
+        l.avgSpeedKmh = o.value("aspd").toDouble();
+        l.maxSpeedKmh = o.value("mspd").toDouble();
+        return l;
+    }
+};
+
+struct RecordedActivity {
+    qint64 id = 0;
+    qint64 workoutId = 0;
+    QString workoutName = QStringLiteral("");
+    qint64 startedAtSec = 0;
+    qint64 endedAtSec = 0;
+    int durationSeconds = 0;
+    int elapsedSeconds = 0;
+    int ftpWatts = 200;
+    double avgPowerWatts = 0.0;
+    double maxPowerWatts = 0.0;
+    double normalizedPowerWatts = 0.0;
+    double intensityFactor = 0.0;
+    double tss = 0.0;
+    double totalWorkKj = 0.0;
+    int avgHeartRate = 0;
+    int maxHeartRate = 0;
+    int avgCadence = 0;
+    int maxCadence = 0;
+    double avgSpeedKmh = 0.0;
+    double maxSpeedKmh = 0.0;
+    double distanceMeters = 0.0;
+    QList<ActivitySample> samples;
+    QList<ActivityLap> laps;
+
+    QJsonArray samplesToJson() const {
+        QJsonArray result;
+        for (const auto &s : samples) result.append(s.toJson());
+        return result;
+    }
+    static QList<ActivitySample> samplesFromJson(const QString &json) {
+        QList<ActivitySample> result;
+        const auto array = QJsonDocument::fromJson(json.toUtf8()).array();
+        for (const auto &v : array)
+            if (v.isObject()) result.append(ActivitySample::fromJson(v.toObject()));
+        return result;
+    }
+    QJsonArray lapsToJson() const {
+        QJsonArray result;
+        for (const auto &l : laps) result.append(l.toJson());
+        return result;
+    }
+    static QList<ActivityLap> lapsFromJson(const QString &json) {
+        QList<ActivityLap> result;
+        const auto array = QJsonDocument::fromJson(json.toUtf8()).array();
+        for (const auto &v : array)
+            if (v.isObject()) result.append(ActivityLap::fromJson(v.toObject()));
+        return result;
+    }
+};

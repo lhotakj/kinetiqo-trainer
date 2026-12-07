@@ -1,0 +1,306 @@
+#include "mainwindow.h"
+#include <QApplication>
+#include <QCommandLineOption>
+#include <QCommandLineParser>
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QFont>
+#include <QFontDatabase>
+#include <QIcon>
+#include <QLoggingCategory>
+#include <QMutex>
+#include <QMutexLocker>
+#include <QStandardPaths>
+#include <QTextStream>
+#include <cstdio>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+namespace {
+enum class LogLevel {
+    Debug = 0,
+    Info = 1,
+    Warn = 2,
+    Error = 3,
+    Off = 4
+};
+
+QMutex g_logMutex;
+QString g_logPath;
+LogLevel g_minLogLevel = LogLevel::Debug;
+
+int msgRank(QtMsgType type)
+{
+    switch (type) {
+    case QtDebugMsg: return static_cast<int>(LogLevel::Debug);
+    case QtInfoMsg: return static_cast<int>(LogLevel::Info);
+    case QtWarningMsg: return static_cast<int>(LogLevel::Warn);
+    case QtCriticalMsg: return static_cast<int>(LogLevel::Error);
+    case QtFatalMsg: return static_cast<int>(LogLevel::Off);
+    }
+    return static_cast<int>(LogLevel::Info);
+}
+
+bool parseLogLevel(const QString &raw, LogLevel *outLevel, QString *canonicalName)
+{
+    const QString normalized = raw.trimmed().toUpper();
+    if (normalized == QStringLiteral("DEBUG") || normalized == QStringLiteral("DBG")) {
+        *outLevel = LogLevel::Debug;
+        *canonicalName = QStringLiteral("DEBUG");
+        return true;
+    }
+    if (normalized == QStringLiteral("INFO")) {
+        *outLevel = LogLevel::Info;
+        *canonicalName = QStringLiteral("INFO");
+        return true;
+    }
+    if (normalized == QStringLiteral("WARN") || normalized == QStringLiteral("WARNING")) {
+        *outLevel = LogLevel::Warn;
+        *canonicalName = QStringLiteral("WARN");
+        return true;
+    }
+    if (normalized == QStringLiteral("ERROR") || normalized == QStringLiteral("ERR") ||
+        normalized == QStringLiteral("CRITICAL") || normalized == QStringLiteral("CRIT")) {
+        *outLevel = LogLevel::Error;
+        *canonicalName = QStringLiteral("ERROR");
+        return true;
+    }
+    if (normalized == QStringLiteral("OFF") || normalized == QStringLiteral("NONE")) {
+        *outLevel = LogLevel::Off;
+        *canonicalName = QStringLiteral("OFF");
+        return true;
+    }
+    return false;
+}
+
+void logMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &msg)
+{
+    if (type != QtFatalMsg && msgRank(type) < static_cast<int>(g_minLogLevel)) {
+        return;
+    }
+
+    const char *level = "INFO";
+    switch (type) {
+    case QtDebugMsg: level = "DBG "; break;
+    case QtInfoMsg: level = "INFO"; break;
+    case QtWarningMsg: level = "WARN"; break;
+    case QtCriticalMsg: level = "ERROR"; break;
+    case QtFatalMsg: level = "FATAL"; break;
+    }
+    const QString line = QString("%1 [%2] %3%4\n")
+        .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz")),
+             QString::fromLatin1(level),
+             context.category && qstrcmp(context.category, "default") != 0
+                 ? QString("[%1] ").arg(QString::fromLatin1(context.category))
+                 : QString(),
+             msg);
+
+    QMutexLocker locker(&g_logMutex);
+    if (!g_logPath.isEmpty()) {
+        QFile file(g_logPath);
+        if (file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+            file.write(line.toUtf8());
+        }
+    }
+}
+
+QString resolveLogPath(bool createDir = true)
+{
+    QString logDir;
+#ifdef Q_OS_WIN
+    logDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + QStringLiteral("/logs");
+#elif defined(Q_OS_MACOS)
+    logDir = QDir::homePath() + QStringLiteral("/Library/Logs/Kinetiqo Trainer");
+#else
+    const QString systemLogDir = QStringLiteral("/var/log/kinetiqo-trainer");
+    const QFileInfo sysInfo(systemLogDir);
+    if (sysInfo.exists() && sysInfo.isDir() && sysInfo.isWritable()) {
+        logDir = systemLogDir;
+    } else {
+        QString stateHome = qEnvironmentVariable("XDG_STATE_HOME");
+        if (stateHome.isEmpty()) {
+            stateHome = QDir::homePath() + QStringLiteral("/.local/state");
+        }
+        logDir = stateHome + QStringLiteral("/kinetiqo-trainer");
+    }
+#endif
+    if (createDir) {
+        QDir().mkpath(logDir);
+    }
+    return logDir + QStringLiteral("/kinetiqo-trainer.log");
+}
+
+QString resolveDatabasePath()
+{
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return dataDir + QStringLiteral("/kinetiqo-trainer.sqlite");
+}
+
+void initFileLogger(const QString &requestedLevel)
+{
+    LogLevel parsedLevel = LogLevel::Debug;
+    QString canonicalLevel = QStringLiteral("DEBUG");
+    const bool validLevel = requestedLevel.isEmpty()
+        ? true
+        : parseLogLevel(requestedLevel, &parsedLevel, &canonicalLevel);
+    g_minLogLevel = parsedLevel;
+    qputenv("KINETIQO_LOG_LEVEL", canonicalLevel.toUtf8());
+
+    if (parsedLevel == LogLevel::Off) {
+        g_logPath.clear();
+    } else {
+        g_logPath = resolveLogPath(true);
+
+        // Keep log bounded across sessions by rotating if it exceeds 2 MB.
+        QFileInfo info(g_logPath);
+        if (info.exists() && info.size() > 2 * 1024 * 1024) {
+            QFile::remove(g_logPath + QStringLiteral(".old"));
+            QFile::rename(g_logPath, g_logPath + QStringLiteral(".old"));
+        }
+    }
+
+    if (parsedLevel == LogLevel::Debug) {
+        QLoggingCategory::setFilterRules(QStringLiteral(
+            "qt.bluetooth.debug=true\n"
+            "qt.bluetooth.windows.debug=true\n"
+            "qt.bluetooth.bluez.debug=true"));
+    } else {
+        QLoggingCategory::setFilterRules(QStringLiteral(
+            "qt.bluetooth.debug=false\n"
+            "qt.bluetooth.windows.debug=false\n"
+            "qt.bluetooth.bluez.debug=false"));
+    }
+
+    qInstallMessageHandler(logMessageHandler);
+    if (!validLevel) {
+        qWarning() << "Unrecognized log level" << requestedLevel << "- falling back to DEBUG";
+    }
+    qInfo() << "Kinetiqo Trainer started; version=" << KINETIQO_TRAINER_VERSION
+            << "logLevel=" << canonicalLevel << "log=" << g_logPath
+            << "db=" << resolveDatabasePath();
+}
+void writeCliOutput(FILE *stream, const QString &text)
+{
+#ifdef Q_OS_WIN
+    const DWORD stdId = (stream == stderr) ? STD_ERROR_HANDLE : STD_OUTPUT_HANDLE;
+    HANDLE h = GetStdHandle(stdId);
+    if (h == nullptr || h == INVALID_HANDLE_VALUE) {
+        if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+            FILE *dummy = nullptr;
+            freopen_s(&dummy, "CONOUT$", "w", stdout);
+            freopen_s(&dummy, "CONOUT$", "w", stderr);
+        }
+    }
+#endif
+    const QByteArray bytes = text.toLocal8Bit();
+    std::fwrite(bytes.constData(), 1, static_cast<size_t>(bytes.size()), stream);
+    std::fflush(stream);
+}
+
+struct CliOptions {
+    QCommandLineOption help;
+    QCommandLineOption version;
+    QCommandLineOption info;
+    QCommandLineOption logLevel;
+
+    CliOptions()
+        : help(QStringLiteral("help"))
+        , version(QStringLiteral("version"))
+        , info(QStringLiteral("info"),
+               QStringLiteral("Show database and log file locations without starting the GUI."))
+        , logLevel(QStringList{QStringLiteral("log-level"), QStringLiteral("loglevel")},
+                   QStringLiteral("Set log verbosity (DEBUG, INFO, WARN, ERROR, OFF). Default: DEBUG."),
+                   QStringLiteral("level"))
+    {}
+};
+
+void configureCliParser(QCommandLineParser &parser, CliOptions &opts)
+{
+    parser.setApplicationDescription(QStringLiteral("Kinetiqo Trainer — structured indoor cycling companion"));
+    opts.help = parser.addHelpOption();
+    opts.version = parser.addVersionOption();
+    parser.addOption(opts.info);
+    parser.addOption(opts.logLevel);
+}
+}
+
+int main(int argc, char *argv[])
+{
+    QCoreApplication::setOrganizationName("Kinetiqo");
+    QCoreApplication::setApplicationName("Kinetiqo Trainer");
+    QCoreApplication::setApplicationVersion(KINETIQO_TRAINER_VERSION);
+
+    QStringList rawArgs;
+    rawArgs.reserve(argc);
+    for (int i = 0; i < argc; ++i) {
+        rawArgs.append(QString::fromLocal8Bit(argv[i]));
+    }
+
+    {
+        QCommandLineParser preParser;
+        CliOptions preOpts;
+        configureCliParser(preParser, preOpts);
+
+        const bool parseOk = preParser.parse(rawArgs);
+        if (!parseOk || preParser.isSet(preOpts.help) ||
+            preParser.isSet(preOpts.version) || preParser.isSet(preOpts.info)) {
+            QCoreApplication cliApp(argc, argv);
+            QCommandLineParser parser;
+            CliOptions opts;
+            configureCliParser(parser, opts);
+            if (!parser.parse(cliApp.arguments())) {
+                writeCliOutput(stderr, parser.errorText() + QLatin1Char('\n') + parser.helpText());
+                return 1;
+            }
+            if (parser.isSet(opts.help)) {
+                writeCliOutput(stdout, parser.helpText());
+                return 0;
+            }
+            if (parser.isSet(opts.version)) {
+                writeCliOutput(stdout, QString("%1 %2\n")
+                    .arg(QCoreApplication::applicationName(), QCoreApplication::applicationVersion()));
+                return 0;
+            }
+            if (parser.isSet(opts.info)) {
+                const QString dbPath = QDir::toNativeSeparators(resolveDatabasePath());
+                const QString logPath = QDir::toNativeSeparators(resolveLogPath(false));
+                const QString out = QString("Kinetiqo Trainer %1\nDatabase: %2\nLog file: %3\n")
+                    .arg(QCoreApplication::applicationVersion(), dbPath, logPath);
+                writeCliOutput(stdout, out);
+                return 0;
+            }
+        }
+    }
+
+    QApplication app(argc, argv);
+    QCommandLineParser parser;
+    CliOptions opts;
+    configureCliParser(parser, opts);
+    parser.parse(app.arguments());
+
+    QString requestedLevel = parser.isSet(opts.logLevel)
+        ? parser.value(opts.logLevel)
+        : qEnvironmentVariable("KINETIQO_LOG_LEVEL", QStringLiteral("DEBUG"));
+
+    initFileLogger(requestedLevel);
+    for (const QString &fontRes : {
+             QStringLiteral(":/fonts/Inter-Regular.ttf"),
+             QStringLiteral(":/fonts/Inter-Medium.ttf"),
+             QStringLiteral(":/fonts/Inter-SemiBold.ttf"),
+             QStringLiteral(":/fonts/Inter-Bold.ttf"),
+             QStringLiteral(":/fonts/Inter-ExtraBold.ttf")}) {
+        QFontDatabase::addApplicationFont(fontRes);
+    }
+    app.setFont(QFont(QStringLiteral("Inter")));
+    app.setWindowIcon(QIcon(":/branding/kinetiqo-logo.png"));
+    MainWindow window;
+    window.showFullScreen();
+    const int exitCode = app.exec();
+    qInfo() << "Kinetiqo Trainer exiting; exitCode=" << exitCode;
+    return exitCode;
+}

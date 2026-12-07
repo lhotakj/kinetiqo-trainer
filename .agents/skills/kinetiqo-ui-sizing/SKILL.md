@@ -1,0 +1,191 @@
+---
+name: kinetiqo-ui-sizing
+description: >-
+  MANDATORY default UI design guideline for Kinetiqo Trainer. Always read and
+  follow this skill before designing, building, or updating any screen, widget,
+  dialog, typography, font, icon, button, layout, or UI behavior in
+  kinetiqo-trainer.
+---
+
+# Kinetiqo Trainer — Unified UI & Design Guideline
+
+This is the single authoritative design specification for Kinetiqo Trainer. All
+screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
+
+## 1. Typography & Bundled Font
+
+- **Primary Font:** **Inter** (bundled in `fonts/Inter-Regular.ttf`,
+  `Inter-Medium.ttf`, `Inter-SemiBold.ttf`, `Inter-Bold.ttf`,
+  `Inter-ExtraBold.ttf` under `:/fonts/` and loaded at startup via
+  `QFontDatabase` in `src/main.cpp`). Never default to `Arial` or generic
+  `Sans Serif`.
+- All sizes below are expressed relative to the active screen height
+  (`screenHeight` in pixels, from `QScreen::geometry().height()`):
+
+| Element | Constant | Formula |
+|---|---|---|
+| Page header font size | `7%` of screen height | `qRound(screenHeight * 0.07)` px |
+| Page header icon size | `7%` of screen height | `qRound(screenHeight * 0.07)` px |
+| Action / navigation button icon size | `7%` of screen height | `qRound(screenHeight * 0.07)` px |
+| Centered scanning / empty-state text | `7%` of screen height | `qRound(screenHeight * 0.07)` px |
+| Regular text font size (cards / list titles) | `5%` of screen height | `qRound(screenHeight * 0.05)` px |
+
+## 2. Shared Visual Language & Safe Zones
+
+- **Window:** The application runs fullscreen; pages fill the central widget or
+  use `FullscreenAmbientPage` (`Qt::Window | Qt::FramelessWindowHint`). Never
+  hide fullscreen behind compact desktop modal dialogs.
+- **Background:** Reuse `AmbientDialog` (`#000000` base with slow, ultra-dark,
+  Bayer-dithered multi-color ambient clouds). Never replace it with a static
+  gradient or competing background animation.
+- **Surfaces:** `rgba(16, 16, 16, 195)` translucent cards with
+  `border: 1px solid rgba(255, 255, 255, 38)` and `20%` rounded corners
+  (`qRound(boxHeight * 0.20)`). Content must stay legible across every phase of
+  the ambient animation.
+- **Three-Zone Skeleton (`FullscreenAmbientPage`):**
+  - **Top 20% safe zone:** `7%` icon + bold white title on the left; `7%`
+    primary actions and `:/icons/left-arrow.png` Back button on the far right.
+  - **Middle 60% centered zone:** Primary task content centered horizontally
+    (`~80%` of screen width, with default left/right outer margins tightened by
+    `30%` to `29px` across screens) and vertically. Lists show vertical
+    scrollbars when item count reaches `10` or exceeds the middle band.
+  - **Bottom 20% safe zone:** Secondary actions aligned bottom-right and concise
+    contextual status on the bottom-left.
+
+## 3. Icons & `button_*` Behavior
+
+- **Icons:** White icon assets from `design/white/` embedded in `resources.qrc`
+  under `:/icons/` (`set(CMAKE_AUTORCC ON)` in `CMakeLists.txt`). Do not
+  substitute Unicode glyphs when a matching resource exists.
+- **`button_*` Prefix Convention:**
+  - Icons whose filename starts with `button_` (`:/icons/button_*.png`) are
+    dedicated circular button icons.
+  - Render `button_*` buttons with a **transparent background** (no rectangular
+    or circular CSS hover backdrop) and apply a white **on-hover glow**
+    (`QGraphicsDropShadowEffect`) via `ButtonGlowController`.
+  - **Non-stateful `button_*` buttons** (e.g., `button_settings.png`,
+    `button_question.png`, `button_user.png`, `button_quit.png`,
+    `button_upload.png`, `button_reload.png`, `button_play.png`) stay white at
+    rest and show **only** the white mouse-hover glow.
+  - **Stateful `button_*` buttons** (e.g., `button_bluetooth.png` and
+    `button_ant.png` in Device setup) display a persistent **green glow**
+    (`#69ff94`) when active/connected, render white with the white on-hover
+    glow when inactive/disabled, and render dimmed grey (`#5a5a5a`) without
+    glow when unsupported.
+- Keep non-prefixed icons (`settings.png`, `bluetooth.png`, `ant.png`, `hr.png`,
+  `power.png`, `cadence.png`, `speed.png`, `trainer.png`, `time.png`,
+  `activity.png`, etc.) for headers, metric cards, list rows, and status
+  indicators.
+- Every icon-only action must have a descriptive tooltip and a large hit target.
+- Clicking any enabled button, clickable icon action, or interactive row plays
+  the embedded click sound (`:/sounds/click.wav`, converted from
+  `sounds/click.m4a`).
+
+## 4. Screen Specifications
+
+### 4.1 Home / Workout Library
+- **Header left:** Kinetiqo logo, application title, and the live
+  connected-device status strip: pulsing colored heart + live `bpm`, glowing
+  power + live `W`, glowing cadence + live `rpm`, and glowing trainer icon when
+  connected (each icon appears grayed out when disconnected).
+- **Header right (right to left):** Quit (`:/icons/button_quit.png`, also
+  triggered by `Esc` on the home screen — opens the blurred semi-transparent
+  confirmation overlay `"Are you sure to exit the application?"` with
+  `:/icons/ok.png` and `:/icons/cancel.png`), Device setup
+  (`:/icons/button_settings.png`), and User profile (`:/icons/button_user.png`).
+- **Main content:** Pure transparent, borderless, headerless workout list
+  directly over the ambient background with comfortable padding around the table
+  and vertical spacing between rows (no outer box, no section title, no sensor
+  hint, no persistent selected-row highlight, and zero borders/lines between
+  cells). Hovering a row highlights the entire row without changing font size.
+  Each row includes workout name, duration, interval count, an optional
+  `:/icons/activity.png` result button when a recorded activity exists (opens
+  the recorded summary + `.fit` export), a `:/icons/button_play.png` button
+  (opens Activity ready/idle), and a trailing `:/icons/delete.png` button (opens
+  blurred confirmation `"Are you sure to delete this workout plan?"` with
+  `:/icons/ok.png` / `:/icons/cancel.png`). Clicking a row (or pressing Enter)
+  opens **Workout detail**. Vertical scrolling activates automatically when
+  needed.
+- **Footer right:** `:/icons/button_upload.png` (upload `.fit` or `.zwo`
+  training plans) and `:/icons/button_question.png` (Help & FIT guide). No
+  library workout counter and no bottom window status bar.
+
+### 4.2 Workout Detail
+- **Layout sizing:** Expanded horizontally (`30%` tighter left/right margins and
+  gaps) with `20%` reduced top/bottom safe-zone and card padding so the intervals
+  and workout profile chart use maximum screen area.
+- **Top bar:** `:/icons/trainer.png` + `"Workout"` on the left;
+  `:/icons/left-arrow.png` (Back) only on the top-right.
+- **Two-column middle layout:**
+  - **Left (~30%):** Translucent card with `"Intervals"` title and scrollable
+    zone-colored interval pills (label/watts + duration).
+  - **Right (~70%):** Translucent card with click-to-edit workout title (switches
+    to a bordered editable textbox; `Enter` or focus-out saves immediately, `Esc`
+    restores the original title without closing the screen), computed **IF**
+    (Intensity Factor), **TSS** (Training Stress Score), and **Duration**
+    (`:/icons/time.png`), full zone-colored `WorkoutProfileWidget` (bars +
+    sloped ramps + dashed FTP line), optional description (no `"Designed by"`
+    line, no heart/copy/Schedule controls), and an `FTP` `-` / `+` control.
+- **Bottom bar:** Status hint on the left; `:/icons/button_reload.png`
+  (recalculate plan for current FTP, save, and refresh) and
+  `:/icons/button_play.png` (Start workout — placed **only on the bottom**) on
+  the bottom-right.
+
+### 4.3 Start Activity / Workout Execution
+- **Top bar:** `:/icons/trainer.png` + bold workout title and elapsed/total
+  duration on the left; `:/icons/button_settings.png` (Device setup) and
+  `:/icons/left-arrow.png` (Back) on the top-right. Never show a `READY`
+  lozenge. Sensors must stay connected across all screen transitions and when
+  opening Device setup.
+- **6-box live telemetry row:** Six borderless translucent cards across the
+  top (`Speed`, `Cadence`, `Power`, `Heart rate`, `Energy`, `Distance`) with
+  very light semi-transparent accent-tinted fills and subtle darker morphing
+  accent shapes inside each card (`:/icons/speed.png`, `:/icons/cadence.png`,
+  `:/icons/power.png`, `:/icons/hr.png` pulsing when live HR is active,
+  `:/icons/flame.png`, and `:/icons/distance.png`). The first four show large
+  current values + smaller `AVG` values below; `Energy` (`kcal`) and `Distance`
+  (`km`) show totals only.
+- **Two-column body:**
+  - **Left (~30%):** Scrollable structured interval list — completed segments
+    marked with green checkmarks (`:/icons/ok.png`), ongoing segment with a
+    glowing border and live countdown, and upcoming segments with durations.
+  - **Right (~70%):** Large expected target intensity (`TARGET W` + `% FTP` /
+    cadence cue) and a second-by-second shortening progress bar for the active
+    interval, above the full-workout `ActivityChartWidget` (planned zone bars,
+    time-based moving gray vertical playhead, thick white live power trace, and
+    red dotted HR trace).
+- **Manual first-start countdown overlay:** Entering the Activity screen from
+  the workout list or Workout Detail opens it ready/idle (never auto-starts).
+  Clicking the Activity Start button the first time triggers the `30%`
+  semi-transparent dark backdrop over a `30%` blurred HUD with large shadowless
+  centered `3`, `2`, `1` numbers at `40%` of screen height and `10%`
+  transparency (`90%` opacity), synchronized with embedded audio tones
+  (`:/sounds/countdown_3.wav`, `countdown_2.wav`, `countdown_1.wav`, and
+  `countdown_go.wav`) before starting the timer.
+- **Keyboard & exit confirmation:** `Esc` on any secondary or activity screen
+  behaves identically to its Back button. Clicking Back (or pressing `Esc`) on
+  an active workout automatically pauses it and opens the blurred confirmation
+  overlay asking `"Are you sure to exit current workout?"` with
+  `:/icons/ok.png` (exit to home) and `:/icons/cancel.png` (dismiss overlay and
+  resume). `Space` toggles Pause/Resume while in an active or paused ride.
+- **Bottom bar:** `:/icons/button_play.png` (glows green while active),
+  `:/icons/button_pause.png` (glows amber while paused), and
+  `:/icons/button_stop.png` aligned bottom-right with normalized uniform circle
+  sizes and no distance/kJ footer text. Stopping finishes and saves the 1 Hz
+  activity record into SQLite (`activities` table) per Garmin FIT fields and
+  returns to the main screen.
+
+### 4.4 Device Setup, Sensor Picker, Adapters, User Profile & Help
+- **Device setup:** 2x2 role cards (`Heart rate`, `Cadence`, `Power meter`,
+  `Trainer`) with live values and pulsing HR icon; bottom-right
+  `button_bluetooth.png`, `button_ant.png`, `button_settings.png` (Adapters),
+  and `button_question.png` (Connectivity help).
+- **User profile:** Rider card (Name, narrowed `FTP`/`Height`/`Weight`/`Maximum HR`,
+  default Max HR `180`) + 6-row HR Zones card (widened percentages, defaults
+  `50, 60, 70, 80, 90, 100`), auto-saving edits, with `button_reload.png` in
+  the bottom-right to reset HR zones to defaults.
+
+## 5. Verification Checklist
+- Bundle and verify **Inter** font across all labels, cards, charts, and tables.
+- Preserve responsive sizing, tooltips, keyboard navigation, and safe zones.
+- Verify Linux x64, Linux ARM64, and Windows x64 compilation cleanly.
