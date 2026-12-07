@@ -145,6 +145,23 @@ int main(int argc, char **argv)
         CHECK(!StravaConnectAuth::hasUploadScope(QString()),
               "unknown scope rejected safely");
 
+        bool requestComplete = false;
+        QUrl callbackUrl;
+        const QByteArray callbackPrefix = QByteArrayLiteral("GET /callback?code=abc");
+        CHECK(!StravaConnectAuth::parseLoopbackRequest(callbackPrefix, &callbackUrl, &requestComplete)
+                  && !requestComplete,
+              "fragmented OAuth callback waits for the remaining HTTP headers");
+        const QByteArray completeCallback = callbackPrefix
+            + QByteArrayLiteral(" HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        CHECK(StravaConnectAuth::parseLoopbackRequest(completeCallback, &callbackUrl, &requestComplete)
+                  && requestComplete && callbackUrl.path() == QStringLiteral("/callback")
+                  && QUrlQuery(callbackUrl).queryItemValue(QStringLiteral("code")) == QStringLiteral("abc"),
+              "fragmented OAuth callback parses once the full request arrives");
+        CHECK(!StravaConnectAuth::parseLoopbackRequest(
+                  QByteArrayLiteral("POST /callback HTTP/1.1\r\n\r\n"), &callbackUrl, &requestComplete)
+                  && requestComplete,
+              "non-GET OAuth callback requests are rejected");
+
         QPair<int, int> rl;
         CHECK(StravaConnectAuth::parseRateLimitHeader(QStringLiteral(" 100 , 1000 "), &rl)
                   && rl.first == 100 && rl.second == 1000,
