@@ -4337,20 +4337,30 @@ void MainWindow::openIntegrations()
                                });
     const FullscreenMetrics &m = page.metrics();
 
+    // Give the two provider panels a little more room without losing the
+    // fullscreen safe areas: reduce the page's outer horizontal/vertical
+    // padding by 20% specifically for Integrations.
+    const int originalHorizontalMargin = qMax(18, (m.screenW - m.contentWidth) / 2);
+    page.applyCompactDetailSpacing(qMax(18, qRound(originalHorizontalMargin * 0.80)),
+                                   qRound(24 * 0.80),
+                                   qMax(120, qRound(m.screenH * 0.16)));
+
     const int colGap = qMax(16, qRound(m.screenH * 0.020));
     const int cardHeight = m.maxMiddleHeight;
     const int cardRadius = qBound(22, qRound(cardHeight * 0.072), 42);
     const int cardPadX = qMax(18, qRound(m.screenH * 0.022));
     const int cardPadY = qMax(14, qRound(m.screenH * 0.018));
-    const int sectionTitlePx = qMax(20, qRound(m.regularTextPx * 0.56));
-    const int labelPx = qMax(14, qRound(m.screenH * 0.020));
-    const int bodyPx = qMax(13, qRound(m.screenH * 0.018));
-    const int smallPx = qMax(12, qRound(m.screenH * 0.016));
-    const int inputHeight = qBound(34, qRound(m.screenH * 0.041), 48);
+    // Slightly larger type improves readability; the small +1px steps keep
+    // the dense provider forms from feeling oversized.
+    const int sectionTitlePx = qMax(21, qRound(m.regularTextPx * 0.57));
+    const int labelPx = qMax(15, qRound(m.screenH * 0.020) + 1);
+    const int bodyPx = qMax(14, qRound(m.screenH * 0.018) + 1);
+    const int smallPx = qMax(13, qRound(m.screenH * 0.016) + 1);
+    const int inputHeight = qBound(36, qRound(m.screenH * 0.042), 50);
     const int inputRadius = qMax(9, qRound(inputHeight * 0.24));
-    const int btnHeight = qBound(36, qRound(m.screenH * 0.043), 50);
+    const int btnHeight = qBound(38, qRound(m.screenH * 0.044), 52);
     const int btnRadius = qMax(10, qRound(btnHeight * 0.26));
-    const int statusFontPx = qMax(15, qRound(m.screenH * 0.023));
+    const int statusFontPx = qMax(16, qRound(m.screenH * 0.023) + 1);
     const int toggleH = qMax(24, qRound(m.screenH * 0.032));
     const int logoH = qMax(24, qRound(m.screenH * 0.034));
 
@@ -4470,11 +4480,11 @@ void MainWindow::openIntegrations()
             .arg(qMax(12, cardRadius / 2)));
         row->setCursor(Qt::PointingHandCursor);
         auto *rl = new QHBoxLayout(row);
-        rl->setContentsMargins(14, 9, 14, 9);
+        rl->setContentsMargins(14, 10, 14, 10);
         rl->setSpacing(12);
 
         auto *textCol = new QVBoxLayout();
-        textCol->setSpacing(2);
+        textCol->setSpacing(3);
         auto *tLbl = new QLabel(titleText, row);
         tLbl->setWordWrap(true);
         tLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#ffffff;background:transparent;border:0;").arg(labelPx));
@@ -4533,7 +4543,7 @@ void MainWindow::openIntegrations()
     garminCard->setStyleSheet(cardCss);
     auto *garminOuter = new QVBoxLayout(garminCard);
     garminOuter->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
-    garminOuter->setSpacing(qMax(10, qRound(m.screenH * 0.012)));
+    garminOuter->setSpacing(qMax(11, qRound(m.screenH * 0.013)));
 
     QLabel *connPill = nullptr;
     garminOuter->addLayout(makeProviderHeader(garminCard, QStringLiteral(":/icons/garmin_logo.png"),
@@ -4552,7 +4562,7 @@ void MainWindow::openIntegrations()
     garminBodyHost->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *garminBodyLayout = new QVBoxLayout(garminBodyHost);
     garminBodyLayout->setContentsMargins(0, 2, 6, 2);
-    garminBodyLayout->setSpacing(qMax(10, qRound(m.screenH * 0.013)));
+    garminBodyLayout->setSpacing(qMax(11, qRound(m.screenH * 0.0145)));
 
     auto *accountStack = new QStackedWidget(garminBodyHost);
     accountStack->setStyleSheet(QStringLiteral("background:transparent;"));
@@ -4562,7 +4572,7 @@ void MainWindow::openIntegrations()
     authInputPage->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *ssoLayout = new QVBoxLayout(authInputPage);
     ssoLayout->setContentsMargins(0, 2, 0, 0);
-    ssoLayout->setSpacing(qMax(10, qRound(m.screenH * 0.013)));
+    ssoLayout->setSpacing(qMax(11, qRound(m.screenH * 0.0145)));
 
     auto *emailEdit = new QLineEdit(m_garminSync.email(), authInputPage);
     emailEdit->setPlaceholderText(QStringLiteral("Garmin Connect email"));
@@ -4635,7 +4645,7 @@ void MainWindow::openIntegrations()
     accountSummaryCard->setStyleSheet(insetCss);
     auto *summaryLayout = new QVBoxLayout(accountSummaryCard);
     summaryLayout->setContentsMargins(14, 12, 14, 12);
-    summaryLayout->setSpacing(5);
+    summaryLayout->setSpacing(6);
 
     auto *accountNameLbl = new QLabel(accountSummaryCard);
     accountNameLbl->setWordWrap(true);
@@ -4695,7 +4705,7 @@ void MainWindow::openIntegrations()
     legalCard->setStyleSheet(insetCss);
     auto *legalLayout = new QVBoxLayout(legalCard);
     legalLayout->setContentsMargins(14, 10, 14, 10);
-    legalLayout->setSpacing(6);
+    legalLayout->setSpacing(7);
 
     auto *legalCheck = new QCheckBox(
         QStringLiteral("I understand and accept the Garmin Connect upload & data notice"),
@@ -4731,7 +4741,7 @@ void MainWindow::openIntegrations()
     stravaCard->setStyleSheet(cardCss);
     auto *stravaOuter = new QVBoxLayout(stravaCard);
     stravaOuter->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
-    stravaOuter->setSpacing(qMax(10, qRound(m.screenH * 0.012)));
+    stravaOuter->setSpacing(qMax(11, qRound(m.screenH * 0.013)));
 
     QLabel *stravaConnPill = nullptr;
     stravaOuter->addLayout(makeProviderHeader(stravaCard, QStringLiteral(":/icons/strava_logo.png"),
@@ -4750,7 +4760,7 @@ void MainWindow::openIntegrations()
     stravaBodyHost->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *stravaBodyLayout = new QVBoxLayout(stravaBodyHost);
     stravaBodyLayout->setContentsMargins(0, 2, 6, 2);
-    stravaBodyLayout->setSpacing(qMax(10, qRound(m.screenH * 0.013)));
+    stravaBodyLayout->setSpacing(qMax(11, qRound(m.screenH * 0.0145)));
 
     auto *stravaAccountStack = new QStackedWidget(stravaBodyHost);
     stravaAccountStack->setStyleSheet(QStringLiteral("background:transparent;"));
@@ -4760,7 +4770,7 @@ void MainWindow::openIntegrations()
     stravaAuthPage->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *stravaAuthLayout = new QVBoxLayout(stravaAuthPage);
     stravaAuthLayout->setContentsMargins(0, 2, 0, 0);
-    stravaAuthLayout->setSpacing(qMax(10, qRound(m.screenH * 0.013)));
+    stravaAuthLayout->setSpacing(qMax(11, qRound(m.screenH * 0.0145)));
 
     auto *stravaClientIdEdit = new QLineEdit(m_stravaSync.clientId(), stravaAuthPage);
     stravaClientIdEdit->setPlaceholderText(QStringLiteral("Strava API Client ID"));
@@ -4808,7 +4818,7 @@ void MainWindow::openIntegrations()
     stravaSummaryCard->setStyleSheet(insetCss);
     auto *stravaSummaryLayout = new QVBoxLayout(stravaSummaryCard);
     stravaSummaryLayout->setContentsMargins(14, 12, 14, 12);
-    stravaSummaryLayout->setSpacing(5);
+    stravaSummaryLayout->setSpacing(6);
 
     auto *stravaAccountNameLbl = new QLabel(stravaSummaryCard);
     stravaAccountNameLbl->setWordWrap(true);
@@ -4868,7 +4878,7 @@ void MainWindow::openIntegrations()
     stravaLegalCard->setStyleSheet(insetCss);
     auto *stravaLegalLayout = new QVBoxLayout(stravaLegalCard);
     stravaLegalLayout->setContentsMargins(14, 10, 14, 10);
-    stravaLegalLayout->setSpacing(6);
+    stravaLegalLayout->setSpacing(7);
 
     auto *stravaLegalCheck = new QCheckBox(
         QStringLiteral("I understand and accept the Strava API upload & data notice"),
