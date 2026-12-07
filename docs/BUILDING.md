@@ -391,6 +391,9 @@ the gate so documentation cannot silently drift.
 - `docker/Dockerfile` — single multi-architecture Linux Qt builder image
 - `.github/workflows/build-and-publish.yml` — verifies and publishes the image
 - `.github/workflows/build-app.yml` — builds and packages all application targets
+- `.github/workflows/documentation-validation.yml` — checks documentation coverage and local links on pushes and pull requests
+- `scripts/check_documentation.py` — local/CI documentation validator
+- `.agents/skills/documentation-maintenance/SKILL.md` — required coding-agent documentation workflow
 - `docs/BUILDING.md` — this guide
 
 
