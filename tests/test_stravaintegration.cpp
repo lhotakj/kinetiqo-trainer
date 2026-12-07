@@ -361,7 +361,7 @@ int main(int argc, char **argv)
 
         // 429 includes the server's Retry-After guidance.
         {
-            MockStravaServer server({{429, R"({"message":"rate limit"})", "Retry-After: 30\r\n"}});
+            MockStravaServer server({{429, QByteArray(), "Retry-After: 30\r\n"}});
             CHECK(server.listen(), "rate-limit mock server listens");
             StravaConnectUploader uploader(server.apiBaseUrl());
             QEventLoop loop;
@@ -381,7 +381,7 @@ int main(int argc, char **argv)
         // 401 is classified as refreshable expiry; 403 is a permission failure
         // and must not be mistaken for an expired access token.
         {
-            MockStravaServer server({{401, R"({"message":"Authorization Error"})", {}}});
+            MockStravaServer server({{401, QByteArray(), {}}});
             CHECK(server.listen(), "401 mock server listens");
             StravaConnectUploader uploader(server.apiBaseUrl());
             QEventLoop loop;
@@ -398,7 +398,7 @@ int main(int argc, char **argv)
                   "401 is distinguished for a single token-refresh retry");
         }
         {
-            MockStravaServer server({{403, R"({"message":"Insufficient scope"})", {}}});
+            MockStravaServer server({{403, QByteArray(), {}}});
             CHECK(server.listen(), "403 mock server listens");
             StravaConnectUploader uploader(server.apiBaseUrl());
             QEventLoop loop;
