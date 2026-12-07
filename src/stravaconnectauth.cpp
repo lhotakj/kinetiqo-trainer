@@ -19,7 +19,8 @@ namespace {
 const QString kStravaTokenUrl = QStringLiteral("https://www.strava.com/oauth/token");
 const QString kStravaAuthorizeUrl = QStringLiteral("https://www.strava.com/oauth/authorize");
 const QString kStravaAthleteUrl = QStringLiteral("https://www.strava.com/api/v3/athlete");
-const QString kStravaScopes = QStringLiteral("read,activity:read_all,profile:read_all,activity:write");
+// Least privilege for athlete identity, private-activity verification and uploads.
+const QString kStravaScopes = QStringLiteral("read,activity:read_all,activity:write");
 constexpr qint64 kRefreshSkewSeconds = 120; // Matches Python StravaClient._get_access_token
 
 QString summarizeHtmlOrJson(const QByteArray &body)
@@ -68,6 +69,12 @@ StravaConnectAuth::StravaConnectAuth(QObject *parent)
 StravaConnectAuth::~StravaConnectAuth()
 {
     stopLoopbackServer();
+}
+
+bool StravaConnectAuth::hasUploadScope(const QString &scope)
+{
+    const QStringList granted = scope.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    return granted.contains(QStringLiteral("activity:write"));
 }
 
 QUrl StravaConnectAuth::buildAuthorizeUrl(const QString &clientId, const QString &redirectUri, const QString &state)
@@ -188,6 +195,7 @@ void StravaConnectAuth::beginConnectWithTokens(const QString &clientId, const QS
     m_clientId = cid;
     m_clientSecret = csec;
     m_refreshToken = rtok;
+    m_scope.clear();
     m_accessToken.clear();
     m_expiresAt = 0;
     m_busy = true;
@@ -223,6 +231,7 @@ void StravaConnectAuth::beginBrowserOAuth(const QString &clientId, const QString
     const quint16 port = m_loopbackServer->serverPort();
     m_clientId = cid;
     m_clientSecret = csec;
+    m_scope.clear();
     m_oauthState = QUuid::createUuid().toString(QUuid::WithoutBraces);
     m_redirectUri = QStringLiteral("http://localhost:%1/callback").arg(port);
     m_busy = true;
@@ -255,18 +264,33 @@ void StravaConnectAuth::handleLoopbackConnection()
     QTcpSocket *socket = m_loopbackServer->nextPendingConnection();
     if (!socket) return;
 
+    socket->setProperty("oauthRequestBuffer", QByteArray());
+    socket->setProperty("oauthRequestHandled", false);
     connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
-        const QByteArray raw = socket->readAll();
-        const QByteArray firstLine = raw.split('\n').value(0).trimmed();
+        if (socket->property("oauthRequestHandled").toBool()) return;
+        QByteArray buffered = socket->property("oauthRequestBuffer").toByteArray();
+        buffered += socket->readAll();
+        if (buffered.size() > 8192) {
+            socket->setProperty("oauthRequestHandled", true);
+            writeHttpHtmlResponse(socket, 413, QStringLiteral("Payload Too Large"),
+                                  QStringLiteral("Invalid OAuth Callback"),
+                                  QStringLiteral("The local callback request was unexpectedly large."), true);
+            return;
+        }
+        socket->setProperty("oauthRequestBuffer", buffered);
+        const qsizetype headerEnd = buffered.indexOf("\\r\\n\\r\\n");
+        if (headerEnd < 0) return; // TCP may deliver the HTTP request in fragments.
+        socket->setProperty("oauthRequestHandled", true);
+        const QByteArray firstLine = buffered.left(buffered.indexOf("\\r\\n")).trimmed();
         const QList<QByteArray> parts = firstLine.split(' ');
-        if (parts.size() < 2) {
+        if (parts.size() != 3 || parts.at(0) != "GET" || !parts.at(2).startsWith("HTTP/1.")) {
             writeHttpHtmlResponse(socket, 400, QStringLiteral("Bad Request"),
                                   QStringLiteral("Invalid OAuth Callback"),
                                   QStringLiteral("Malformed HTTP request received."), true);
             return;
         }
         const QUrl reqUrl(QStringLiteral("http://localhost") + QString::fromUtf8(parts.at(1)));
-        if (reqUrl.path() != QStringLiteral("/callback")) {
+        if (!reqUrl.isValid() || reqUrl.path() != QStringLiteral("/callback")) {
             writeHttpHtmlResponse(socket, 404, QStringLiteral("Not Found"),
                                   QStringLiteral("Not Found"),
                                   QStringLiteral("Waiting for Strava OAuth callback."), true);
@@ -362,6 +386,8 @@ void StravaConnectAuth::exchangeToken(const QString &grantType, const QString &c
             return;
         }
         const QJsonObject obj = doc.object();
+        const QString returnedScope = obj.value(QStringLiteral("scope")).toString().trimmed();
+        if (!returnedScope.isEmpty()) m_scope = returnedScope;
         const QString access = obj.value(QStringLiteral("access_token")).toString().trimmed();
         if (access.isEmpty()) {
             fail(QStringLiteral("Strava token response did not include an access token."));
@@ -391,6 +417,13 @@ void StravaConnectAuth::exchangeToken(const QString &grantType, const QString &c
             const QString last = ath.value(QStringLiteral("lastname")).toString().trimmed();
             const QString combined = QStringLiteral("%1 %2").arg(first, last).trimmed();
             if (!combined.isEmpty()) m_displayName = combined;
+        }
+
+        if (!hasUploadScope(m_scope)) {
+            // Persist the rotated refresh token before asking the user to re-authorize.
+            emit tokensUpdated(tokens());
+            fail(QStringLiteral("Strava authorization is missing activity:write. Reconnect using Authorize in Browser and grant upload permission."));
+            return;
         }
 
         qInfo() << "[StravaAuth] Token exchange succeeded expiresAt=" << m_expiresAt;
