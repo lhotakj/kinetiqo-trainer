@@ -240,8 +240,10 @@ void StravaConnectAuth::beginBrowserOAuth(const QString &clientId, const QString
     m_retryRefreshOnVerify401 = false;
 
     connect(m_loopbackServer, &QTcpServer::newConnection, this, &StravaConnectAuth::handleLoopbackConnection);
-    QTimer::singleShot(300000, this, [this] {
-        if (m_loopbackServer) {
+    QTcpServer *serverForTimeout = m_loopbackServer;
+    QTimer::singleShot(300000, this, [this, serverForTimeout] {
+        // An older OAuth attempt must never time out a newer browser session.
+        if (m_loopbackServer == serverForTimeout) {
             stopLoopbackServer();
             fail(QStringLiteral("Strava browser authorization timed out. Please try again."));
         }
