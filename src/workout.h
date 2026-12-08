@@ -8,13 +8,15 @@
 struct WorkoutInterval {
     QString name = QStringLiteral("");
     int durationSeconds = 0;
+    // Distance-based FIT steps use metres and advance from measured trainer speed.
+    double durationMeters = 0.0;
     double startPowerFraction = 0.0;
     double endPowerFraction = 0.0;
     int cadenceTargetRpm = 0;
     int cadenceMinRpm = 0;
     int cadenceMaxRpm = 0;
     QJsonObject toJson() const {
-        return {{"name", name}, {"duration", durationSeconds}, {"startPower", startPowerFraction},
+        return {{"name", name}, {"duration", durationSeconds}, {"distance", durationMeters}, {"startPower", startPowerFraction},
                 {"endPower", endPowerFraction}, {"cadence", cadenceTargetRpm},
                 {"cadenceMin", cadenceMinRpm}, {"cadenceMax", cadenceMaxRpm}};
     }
@@ -22,6 +24,7 @@ struct WorkoutInterval {
         WorkoutInterval interval;
         interval.name = o.value("name").toString();
         interval.durationSeconds = o.value("duration").toInt();
+        interval.durationMeters = o.value("distance").toDouble();
         interval.startPowerFraction = o.value("startPower").toDouble();
         interval.endPowerFraction = o.value("endPower").toDouble();
         interval.cadenceTargetRpm = o.value("cadence").toInt();
