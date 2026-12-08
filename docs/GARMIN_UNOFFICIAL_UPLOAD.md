@@ -131,3 +131,8 @@ If Kinetiqo Trainer obtains access to Garmin's official Partner Activity Upload
 API, implement it as a separate supported transport with Garmin-approved
 authorization and scopes. Do not silently relabel or merge the current private
 endpoint implementation with an official integration.
+
+
+### Activity matching timestamps
+
+Garmin Connect `startTimeGMT` values without an explicit UTC offset are treated as UTC clock values, not local times. Explicit ISO offsets remain honored, so duplicate matching is independent of the computer's local time zone.
