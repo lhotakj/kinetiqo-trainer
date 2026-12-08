@@ -156,6 +156,10 @@ action to save a standard FIT activity file outside the application. FIT import
 is also supported for compatible structured workout files; it is not a general
 purpose FIT activity viewer.
 
+The displayed/exported calorie value is an estimate based on accumulated
+mechanical work (approximately 1 kcal per kJ). It is not a measured metabolic
+calorie value and can differ from Garmin Connect's own calorie estimate.
+
 ## 8. Garmin Connect and Strava integrations
 
 Open **Integrations** from the library navigation to configure each provider
