@@ -33,7 +33,7 @@
 #include <QtMath>
 #include <QPushButton>
 #include <QScrollBar>
-#include <QStatusBar>
+#include <QStatusBar>\n#include <QSplashScreen>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QVBoxLayout>
