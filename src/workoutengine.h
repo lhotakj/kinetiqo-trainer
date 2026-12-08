@@ -9,7 +9,6 @@ struct WorkoutTelemetry {
     double speedKmh = 0.0;
     int cadenceRpm = 0;
     int heartRateBpm = 0;
-    QList<double> rrIntervalsMs;
     double respirationRateBrpm = 0.0;
     bool respirationRateAvailable = false;
     bool powerAvailable = false;
@@ -43,6 +42,8 @@ public:
     void resume();
     void stop();
     void setTelemetry(const WorkoutTelemetry &telemetry);
+    void addRrIntervals(const QList<double> &intervals);
+    QList<double> takeRrIntervals();
     WorkoutSnapshot snapshot() const;
 signals:
     void updated(const WorkoutSnapshot &snapshot);
@@ -53,6 +54,7 @@ private:
     void publish();
     Workout m_workout;
     WorkoutTelemetry m_telemetry;
+    QList<double> m_pendingRrIntervals;
     QTimer m_timer;
     QElapsedTimer m_clock;
     WorkoutSnapshot::State m_state = WorkoutSnapshot::State::Idle;

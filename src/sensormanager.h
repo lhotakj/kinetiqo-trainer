@@ -100,10 +100,13 @@ signals:
     void devicesChanged(const QStringList &devices);
     void statusChanged(const QString &status);
     void telemetryChanged(const WorkoutTelemetry &telemetry);
+    void rrIntervalsReceived(const QList<double> &intervals);
     void antPlusDevicesChanged(const QStringList &devices);
     void sensorStateChanged();
 
 private:
+    friend class RrRecordingTest;
+
     struct BleDeviceEntry {
         QBluetoothDeviceInfo info;
         qint64 lastSeenMs = 0;

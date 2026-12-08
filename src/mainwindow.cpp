@@ -2142,7 +2142,7 @@ public:
         m_postRideStatusLabel->hide();
     }
 
-    void applySnapshot(const WorkoutSnapshot &s)
+    void applySnapshot(const WorkoutSnapshot &s, WorkoutEngine &engine)
     {
         const double currentSpeedKmh = (s.telemetry.speedAvailable && s.telemetry.speedKmh > 0.1)
             ? s.telemetry.speedKmh
@@ -2157,8 +2157,10 @@ public:
             }
             while (m_lastRecordedElapsedSec < s.elapsedSeconds) {
                 ++m_lastRecordedElapsedSec;
-                recordOneSecondSample(m_lastRecordedElapsedSec, s, currentSpeedKmh);
+                recordOneSecondSample(m_lastRecordedElapsedSec, s, currentSpeedKmh, engine);
             }
+        } else {
+            flushPendingRrIntervals(engine);
         }
 
         // Update top clock.
@@ -2301,6 +2303,12 @@ public:
         }
 
         m_chart->setLiveTrace(m_samples, s.elapsedSeconds, true);
+    }
+
+    void flushPendingRrIntervals(WorkoutEngine &engine)
+    {
+        const auto intervals = engine.takeRrIntervals();
+        if (!m_samples.isEmpty()) m_samples.last().rrIntervalsMs.append(intervals);
     }
 
     RecordedActivity buildRecordedActivity() const
@@ -2478,7 +2486,7 @@ private:
         if (m_onPlay) m_onPlay();
     }
 
-    void recordOneSecondSample(int elapsedSec, const WorkoutSnapshot &s, double speedKmh)
+    void recordOneSecondSample(int elapsedSec, const WorkoutSnapshot &s, double speedKmh, WorkoutEngine &engine)
     {
         const qint64 ts = m_startedAtSec + elapsedSec;
         const double watts = s.telemetry.powerAvailable ? qMax(0.0, s.telemetry.powerWatts) : 0.0;
@@ -2499,7 +2507,7 @@ private:
         sample.hasPower = s.telemetry.powerAvailable;
         sample.hasCadence = s.telemetry.cadenceAvailable;
         sample.hasHeartRate = s.telemetry.heartRateAvailable && s.telemetry.heartRateBpm > 0;
-        sample.rrIntervalsMs = s.telemetry.rrIntervalsMs;
+        sample.rrIntervalsMs = engine.takeRrIntervals();
         sample.respirationRateBrpm = s.telemetry.respirationRateBrpm;
         sample.hasRespirationRate = s.telemetry.respirationRateAvailable;
         m_samples.append(sample);
@@ -2941,6 +2949,7 @@ MainWindow::MainWindow(QWidget *parent)
     loadEmbeddedAudio(QStringLiteral(":/sounds/click.wav"));
     connect(&m_engine,&WorkoutEngine::updated,this,&MainWindow::updateExecution);
     connect(&m_sensors,&SensorManager::telemetryChanged,&m_engine,&WorkoutEngine::setTelemetry);
+    connect(&m_sensors,&SensorManager::rrIntervalsReceived,&m_engine,&WorkoutEngine::addRrIntervals);
     connect(&m_sensors,&SensorManager::telemetryChanged,this,&MainWindow::updateSensorReadouts);
     connect(&m_sensors,&SensorManager::sensorStateChanged,this,[this]{updateSensorReadouts(m_engine.snapshot().telemetry);});
     connect(&m_sensors,&SensorManager::devicesChanged,this,[this](const QStringList &devices){m_sensorDevices->clear();m_sensorDevices->addItems(devices);});
@@ -6597,6 +6606,7 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
 void MainWindow::finishCurrentActivity(bool returnToLibrary)
 {
     if (m_activityPage && m_activityPage->hasRecordedData()) {
+        m_activityPage->flushPendingRrIntervals(m_engine);
         const RecordedActivity recorded = m_activityPage->buildRecordedActivity();
         qint64 insertedId = 0;
         QString err;
@@ -7373,6 +7383,6 @@ void MainWindow::updateExecution(const WorkoutSnapshot &s)
     m_sensors.setTrainerTargetPower(
         s.state == WorkoutSnapshot::State::Running ? qRound(s.targetPowerWatts) : -1);
     if (m_activityPage) {
-        m_activityPage->applySnapshot(s);
+        m_activityPage->applySnapshot(s, m_engine);
     }
 }

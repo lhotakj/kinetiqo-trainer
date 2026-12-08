@@ -144,6 +144,15 @@ if(BUILD_TESTING)
     target_link_libraries(test-workout-coaching PRIVATE Qt6::Core)
     add_test(NAME workout-coaching COMMAND test-workout-coaching)
 
+    add_executable(test-rr-recording
+        tests/test_rrrecording.cpp
+        src/sensormanager.cpp src/sensormanager.h
+        src/workoutengine.cpp src/workoutengine.h
+        src/fitexporter.cpp src/fitexporter.h
+    )
+    target_link_libraries(test-rr-recording PRIVATE Qt6::Core Qt6::Bluetooth)
+    add_test(NAME rr-recording COMMAND test-rr-recording)
+
     add_executable(test-ftms-control tests/test_ftmscontrol.cpp src/ftmscontrol.h)
     target_link_libraries(test-ftms-control PRIVATE Qt6::Core)
     add_test(NAME ftms-control COMMAND test-ftms-control)

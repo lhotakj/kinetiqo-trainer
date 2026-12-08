@@ -14,6 +14,7 @@ void WorkoutEngine::loadWorkout(const Workout &workout, int ftpWatts)
     m_workout = workout;
     m_ftpWatts = std::clamp(ftpWatts, 1, 2000);
     m_elapsedBeforeStart = 0;
+    m_pendingRrIntervals.clear();
     m_state = WorkoutSnapshot::State::Idle;
     qInfo() << "[ENGINE] Loaded workout" << m_workout.name
             << "durationSec=" << m_workout.durationSeconds
@@ -24,7 +25,10 @@ void WorkoutEngine::loadWorkout(const Workout &workout, int ftpWatts)
 void WorkoutEngine::start()
 {
     if (m_workout.intervals.isEmpty() || m_state == WorkoutSnapshot::State::Running) return;
-    if (m_state == WorkoutSnapshot::State::Finished) m_elapsedBeforeStart = 0;
+    if (m_state == WorkoutSnapshot::State::Finished) {
+        m_elapsedBeforeStart = 0;
+        m_pendingRrIntervals.clear();
+    }
     m_clock.start();
     m_state = WorkoutSnapshot::State::Running;
     m_timer.start();
@@ -53,6 +57,7 @@ void WorkoutEngine::stop()
 {
     m_timer.stop();
     m_elapsedBeforeStart = 0;
+    m_pendingRrIntervals.clear();
     if (m_state != WorkoutSnapshot::State::Idle) {
         qInfo() << "[ENGINE] Stopped workout" << m_workout.name;
     }
@@ -63,6 +68,16 @@ void WorkoutEngine::setTelemetry(const WorkoutTelemetry &telemetry)
 {
     m_telemetry = telemetry;
     publish();
+}
+void WorkoutEngine::addRrIntervals(const QList<double> &intervals)
+{
+    if (m_state == WorkoutSnapshot::State::Running) m_pendingRrIntervals.append(intervals);
+}
+QList<double> WorkoutEngine::takeRrIntervals()
+{
+    QList<double> intervals;
+    intervals.swap(m_pendingRrIntervals);
+    return intervals;
 }
 WorkoutSnapshot WorkoutEngine::snapshot() const
 {
