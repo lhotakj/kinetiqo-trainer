@@ -3136,7 +3136,7 @@ void MainWindow::buildUi()
     connect(userBtn, &QPushButton::clicked, this, [this] { openProfile(); });
     connect(m_integrationsBtn, &QPushButton::clicked, this, [this] { openIntegrations(); });
     connect(deviceSetupBtn, &QPushButton::clicked, this, [this] { openDeviceSetup(); });
-    connect(setupBtn, &QPushButton::clicked, this, [this] { openSettings(); });
+    connect(setupBtn, &QPushButton::clicked, this, [this] { openSetup(); });
     connect(quitBtn, &QPushButton::clicked, this, requestQuitConfirm);
     header->addWidget(m_workoutsNavBtn);
     header->addWidget(m_activitiesNavBtn);
