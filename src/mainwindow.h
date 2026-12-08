@@ -18,7 +18,8 @@ class QSplashScreen;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    explicit MainWindow(QSplashScreen *startupSplash = nullptr, QWidget *parent = nullptr);
+    explicit MainWindow(QWidget *parent = nullptr);
+    MainWindow(QSplashScreen *startupSplash, QWidget *parent);
     QWidget *activeOverlayBlurTarget() const;
 private:
     void buildUi();
