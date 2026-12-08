@@ -5475,7 +5475,8 @@ void MainWindow::openSettings()
     auto *hint = new QLabel(QStringLiteral("Applies to in-activity presentation of raw data. Original recorded telemetry and FIT exports remain unchanged."),card);
     hint->setWordWrap(true); hint->setStyleSheet(QStringLiteral("color:#9aa6b5;background:transparent;")); layout->addWidget(hint);
     connect(combo,qOverload<int>(&QComboBox::currentIndexChanged),&page,[combo,&settings](int){settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"),combo->currentData().toInt());});
-    auto *host = new QVBoxLayout(page.middleZone()); host->setContentsMargins(0,0,0,0); host->addWidget(card,0,Qt::AlignCenter);
+    page.middleLayout()->addWidget(card, 0, Qt::AlignCenter);
+    page.middleLayout()->addStretch(1);
     page.exec();
 }
 
