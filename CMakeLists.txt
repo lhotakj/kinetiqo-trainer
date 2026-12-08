@@ -140,6 +140,14 @@ if(BUILD_TESTING)
     target_link_libraries(test-fit-importer PRIVATE Qt6::Core)
     add_test(NAME fit-importer COMMAND test-fit-importer)
 
+    add_executable(test-workoutengine-distance
+        tests/test_workoutengine_distance.cpp
+        src/workoutengine.cpp src/workoutengine.h
+        src/workout.h
+    )
+    target_link_libraries(test-workoutengine-distance PRIVATE Qt6::Core)
+    add_test(NAME workoutengine-distance COMMAND test-workoutengine-distance)
+
     add_executable(test-workout-cadence-import
         tests/test_workoutcadenceimport.cpp
         src/zwoimporter.cpp src/zwoimporter.h
