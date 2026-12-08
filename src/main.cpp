@@ -374,7 +374,7 @@ int main(int argc, char *argv[])
                         QStringLiteral("Workout library loaded"), QStringLiteral("Preparing sensors and integrations")},
                        QStringLiteral("Finishing startup…"));
     window.showFullScreen();
-    const int minimumSplashMs = 1100;
+    const int minimumSplashMs = 2000;
     if (startupTimer.elapsed() < minimumSplashMs)
         QThread::msleep(static_cast<unsigned long>(minimumSplashMs - startupTimer.elapsed()));
     splash.finish(&window);
