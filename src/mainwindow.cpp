@@ -3030,6 +3030,10 @@ static void applyNavIconHighlight(QPushButton *btn, const QString &iconPath, int
     }
 }
 
+MainWindow::MainWindow(QWidget *parent)
+    : MainWindow(nullptr, parent)
+{}
+
 MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     : QMainWindow(parent), m_garminSync(m_repository, this), m_stravaSync(m_repository, this)
 {
