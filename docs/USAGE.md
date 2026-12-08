@@ -158,8 +158,10 @@ Completed sessions are stored in the local SQLite database and appear in the
 **Activities** list. The activity workflow includes a summary, recorded
 telemetry/laps where available, FIT export, and delete actions. Use the export
 action to save a standard FIT activity file outside the application. FIT import
-is also supported for compatible structured workout files; it is not a general
-purpose FIT activity viewer.
+supports structured workout files with time- or distance-based steps and
+repeat-until-steps-complete blocks. Distance steps advance from live speed
+telemetry; the estimated duration shown in library summaries is only a layout
+estimate. This is not a general-purpose FIT activity viewer.
 
 The displayed/exported calorie value is an estimate based on accumulated
 mechanical work (approximately 1 kcal per kJ). It is not a measured metabolic
