@@ -8,12 +8,17 @@ WorkoutEngine::WorkoutEngine(QObject *parent) : QObject(parent)
     m_timer.setInterval(250);
     connect(&m_timer, &QTimer::timeout, this, &WorkoutEngine::tick);
 }
+
 void WorkoutEngine::loadWorkout(const Workout &workout, int ftpWatts)
 {
     m_timer.stop();
     m_workout = workout;
     m_ftpWatts = std::clamp(ftpWatts, 1, 2000);
     m_elapsedBeforeStart = 0;
+    m_intervalIndex = 0;
+    m_intervalElapsedMs = 0;
+    m_intervalDistanceMeters = 0.0;
+    m_lastTickMs = 0;
     m_pendingRrIntervals.clear();
     m_state = WorkoutSnapshot::State::Idle;
     qInfo() << "[ENGINE] Loaded workout" << m_workout.name
@@ -22,19 +27,25 @@ void WorkoutEngine::loadWorkout(const Workout &workout, int ftpWatts)
             << "ftp=" << m_ftpWatts;
     publish();
 }
+
 void WorkoutEngine::start()
 {
     if (m_workout.intervals.isEmpty() || m_state == WorkoutSnapshot::State::Running) return;
     if (m_state == WorkoutSnapshot::State::Finished) {
         m_elapsedBeforeStart = 0;
+        m_intervalIndex = 0;
+        m_intervalElapsedMs = 0;
+        m_intervalDistanceMeters = 0.0;
         m_pendingRrIntervals.clear();
     }
     m_clock.start();
+    m_lastTickMs = 0;
     m_state = WorkoutSnapshot::State::Running;
     m_timer.start();
     qInfo() << "[ENGINE] Started workout" << m_workout.name;
     publish();
 }
+
 void WorkoutEngine::pause()
 {
     if (m_state != WorkoutSnapshot::State::Running) return;
@@ -44,41 +55,51 @@ void WorkoutEngine::pause()
     qInfo() << "[ENGINE] Paused workout" << m_workout.name << "elapsedSec=" << m_elapsedBeforeStart;
     publish();
 }
+
 void WorkoutEngine::resume()
 {
     if (m_state != WorkoutSnapshot::State::Paused) return;
     m_clock.restart();
+    m_lastTickMs = 0;
     m_state = WorkoutSnapshot::State::Running;
     m_timer.start();
     qInfo() << "[ENGINE] Resumed workout" << m_workout.name << "elapsedSec=" << m_elapsedBeforeStart;
     publish();
 }
+
 void WorkoutEngine::stop()
 {
     m_timer.stop();
     m_elapsedBeforeStart = 0;
+    m_intervalIndex = 0;
+    m_intervalElapsedMs = 0;
+    m_intervalDistanceMeters = 0.0;
+    m_lastTickMs = 0;
     m_pendingRrIntervals.clear();
-    if (m_state != WorkoutSnapshot::State::Idle) {
+    if (m_state != WorkoutSnapshot::State::Idle)
         qInfo() << "[ENGINE] Stopped workout" << m_workout.name;
-    }
     m_state = WorkoutSnapshot::State::Idle;
     publish();
 }
+
 void WorkoutEngine::setTelemetry(const WorkoutTelemetry &telemetry)
 {
     m_telemetry = telemetry;
     publish();
 }
+
 void WorkoutEngine::addRrIntervals(const QList<double> &intervals)
 {
     if (m_state == WorkoutSnapshot::State::Running) m_pendingRrIntervals.append(intervals);
 }
+
 QList<double> WorkoutEngine::takeRrIntervals()
 {
     QList<double> intervals;
     intervals.swap(m_pendingRrIntervals);
     return intervals;
 }
+
 WorkoutSnapshot WorkoutEngine::snapshot() const
 {
     WorkoutSnapshot s;
@@ -86,38 +107,72 @@ WorkoutSnapshot WorkoutEngine::snapshot() const
     s.telemetry = m_telemetry;
     s.elapsedSeconds = m_elapsedBeforeStart +
         (m_state == WorkoutSnapshot::State::Running ? static_cast<int>(m_clock.elapsed() / 1000) : 0);
-    int offset = 0;
-    for (int i = 0; i < m_workout.intervals.size(); ++i) {
-        const auto &interval = m_workout.intervals.at(i);
-        const int end = offset + interval.durationSeconds;
-        if (s.elapsedSeconds < end || i == m_workout.intervals.size() - 1) {
-            s.intervalIndex = i;
-            s.interval = interval;
-            s.intervalElapsedSeconds = std::clamp(s.elapsedSeconds - offset, 0, interval.durationSeconds);
+    s.intervalIndex = m_intervalIndex;
+    if (m_intervalIndex >= 0 && m_intervalIndex < m_workout.intervals.size()) {
+        const auto &interval = m_workout.intervals.at(m_intervalIndex);
+        s.interval = interval;
+        if (interval.durationMeters > 0.0) {
+            s.intervalRemainingMeters = std::max(0.0, interval.durationMeters - m_intervalDistanceMeters);
+            s.intervalProgress = std::clamp(m_intervalDistanceMeters / interval.durationMeters, 0.0, 1.0);
+            const double speed = m_telemetry.speedAvailable ? m_telemetry.speedKmh : 0.0;
+            s.intervalRemainingSeconds = speed > 0.1
+                ? qRound(s.intervalRemainingMeters / (speed / 3.6))
+                : std::max(0, interval.durationSeconds - m_intervalElapsedMs / 1000);
+        } else {
+            s.intervalElapsedSeconds = m_intervalElapsedMs / 1000;
             s.intervalRemainingSeconds = std::max(0, interval.durationSeconds - s.intervalElapsedSeconds);
-            const double p = interval.durationSeconds > 0
-                ? static_cast<double>(s.intervalElapsedSeconds) / interval.durationSeconds : 0.0;
-            s.targetPowerFraction = interval.startPowerFraction +
-                (interval.endPowerFraction - interval.startPowerFraction) * p;
-            s.targetPowerWatts = s.targetPowerFraction * m_ftpWatts;
-            break;
+            s.intervalProgress = interval.durationSeconds > 0
+                ? std::clamp(static_cast<double>(s.intervalElapsedSeconds) / interval.durationSeconds, 0.0, 1.0) : 0.0;
         }
-        offset = end;
+        s.targetPowerFraction = interval.startPowerFraction +
+            (interval.endPowerFraction - interval.startPowerFraction) * s.intervalProgress;
+        s.targetPowerWatts = s.targetPowerFraction * m_ftpWatts;
     }
     s.remainingSeconds = std::max(0, m_workout.durationSeconds - s.elapsedSeconds);
     return s;
 }
+
 void WorkoutEngine::tick()
 {
-    const auto s = snapshot();
-    if (s.remainingSeconds <= 0) {
+    const qint64 nowMs = m_clock.elapsed();
+    const qint64 deltaMs = m_lastTickMs == 0 ? 0 : std::max<qint64>(0, nowMs - m_lastTickMs);
+    m_lastTickMs = nowMs;
+    if (m_intervalIndex >= m_workout.intervals.size()) {
         m_timer.stop();
         m_state = WorkoutSnapshot::State::Finished;
-        qInfo() << "[ENGINE] Finished workout" << m_workout.name << "elapsedSec=" << s.elapsedSeconds;
+        publish();
+        emit finished();
+        return;
+    }
+
+    auto &interval = m_workout.intervals[m_intervalIndex];
+    if (interval.durationMeters > 0.0) {
+        if (m_telemetry.speedAvailable && m_telemetry.speedKmh > 0.1)
+            m_intervalDistanceMeters += m_telemetry.speedKmh / 3.6 * (static_cast<double>(deltaMs) / 1000.0);
+        m_intervalElapsedMs += static_cast<int>(deltaMs);
+        if (m_intervalDistanceMeters >= interval.durationMeters) {
+            ++m_intervalIndex;
+            m_intervalElapsedMs = 0;
+            m_intervalDistanceMeters = 0.0;
+        }
+    } else {
+        m_intervalElapsedMs += static_cast<int>(deltaMs);
+        if (m_intervalElapsedMs >= interval.durationSeconds * 1000) {
+            ++m_intervalIndex;
+            m_intervalElapsedMs = 0;
+            m_intervalDistanceMeters = 0.0;
+        }
+    }
+
+    if (m_intervalIndex >= m_workout.intervals.size()) {
+        m_timer.stop();
+        m_state = WorkoutSnapshot::State::Finished;
+        qInfo() << "[ENGINE] Finished workout" << m_workout.name;
         publish();
         emit finished();
         return;
     }
     publish();
 }
+
 void WorkoutEngine::publish() { emit updated(snapshot()); }
