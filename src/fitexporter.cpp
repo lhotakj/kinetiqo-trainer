@@ -241,6 +241,15 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
         for (quint16 value : rr) appendU16LE(payload, value);
     }
 
+    // Respiration Rate global message 297. Values are breaths/minute, scale 100.
+    for (const auto &sample : activity.samples) {
+        if (!sample.hasRespirationRate || sample.respirationRateBrpm <= 0.0 || sample.respirationRateBrpm > 100.0) continue;
+        appendDefinition(payload, 9, 297, {{253,4,0x86},{1,2,0x84}});
+        appendU8(payload, 0x09);
+        appendU32LE(payload, toFitTimestamp(sample.timestampSec));
+        appendU16LE(payload, static_cast<quint16>(qBound(1, qRound(sample.respirationRateBrpm * 100.0), 10000)));
+    }
+
     // 5. lap (global 19)
     QList<ActivityLap> laps = activity.laps;
     if (laps.isEmpty()) {
