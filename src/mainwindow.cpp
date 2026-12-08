@@ -3105,7 +3105,8 @@ void MainWindow::buildUi()
     connect(m_activitiesNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(1); });
     connect(userBtn, &QPushButton::clicked, this, [this] { openProfile(); });
     connect(m_integrationsBtn, &QPushButton::clicked, this, [this] { openIntegrations(); });
-    connect(settingsBtn, &QPushButton::clicked, this, [this] { openDeviceSetup(); });
+    settingsBtn->setToolTip(QStringLiteral("Settings"));
+    connect(settingsBtn, &QPushButton::clicked, this, [this] { openSettings(); });
     connect(quitBtn, &QPushButton::clicked, this, requestQuitConfirm);
     header->addWidget(m_workoutsNavBtn);
     header->addWidget(m_activitiesNavBtn);
@@ -5434,6 +5435,32 @@ void MainWindow::openHelp()
         }
     };
     showFullscreenGuidePage(this, QStringLiteral(":/icons/button_question.png"), QStringLiteral("Kinetiqo Trainer Help"), entries);
+}
+
+void MainWindow::openSettings()
+{
+    QSettings settings;
+    FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_settings.png"), QStringLiteral("Settings"), [&page] { page.accept(); });
+    auto *card = new QFrame(page.middleZone());
+    card->setStyleSheet(QStringLiteral("QFrame{background:rgba(16,16,16,210);border:1px solid rgba(255,255,255,45);border-radius:24px;}"));
+    card->setFixedWidth(qMin(760, qRound(page.metrics().screenW * 0.72)));
+    auto *layout = new QVBoxLayout(card);
+    layout->setContentsMargins(32,28,32,28); layout->setSpacing(16);
+    auto *heading = new QLabel(QStringLiteral("Activity presentation"), card);
+    heading->setStyleSheet(QStringLiteral("font-size:22px;font-weight:700;color:white;background:transparent;"));
+    layout->addWidget(heading);
+    auto *label = new QLabel(QStringLiteral("Data smoothing interval"), card);
+    layout->addWidget(label);
+    auto *combo = new QComboBox(card);
+    for (int seconds : {2,3,4,5}) combo->addItem(QStringLiteral("%1 seconds").arg(seconds), seconds);
+    combo->setCurrentIndex(qMax(0, combo->findData(settings.value(QStringLiteral("presentation/dataSmoothingSeconds"),3).toInt())));
+    combo->setMinimumHeight(48);
+    layout->addWidget(combo);
+    auto *hint = new QLabel(QStringLiteral("Applies to in-activity presentation of raw data. Original recorded telemetry and FIT exports remain unchanged."),card);
+    hint->setWordWrap(true); hint->setStyleSheet(QStringLiteral("color:#9aa6b5;background:transparent;")); layout->addWidget(hint);
+    connect(combo,qOverload<int>(&QComboBox::currentIndexChanged),&page,[combo,&settings](int){settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"),combo->currentData().toInt());});
+    auto *host = new QVBoxLayout(page.middleZone()); host->setContentsMargins(0,0,0,0); host->addWidget(card,0,Qt::AlignCenter);
+    page.exec();
 }
 
 void MainWindow::openDeviceSetup()
