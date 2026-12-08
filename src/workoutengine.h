@@ -10,6 +10,8 @@ struct WorkoutTelemetry {
     int cadenceRpm = 0;
     int heartRateBpm = 0;
     QList<double> rrIntervalsMs;
+    double respirationRateBrpm = 0.0;
+    bool respirationRateAvailable = false;
     bool powerAvailable = false;
     bool speedAvailable = false;
     bool cadenceAvailable = false;
