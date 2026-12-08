@@ -3394,7 +3394,10 @@ public:
         topBar->addWidget(title);
         topBar->addStretch(1);
 
-        auto *leaveBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), m_metrics.buttonIconSize, QStringLiteral("Back"), topZone);
+        // One shared fixed-size back control for every fullscreen page.
+        auto *leaveBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"),
+                                                  m_metrics.buttonIconSize,
+                                                  QStringLiteral("Back"), topZone);
         if (m_onBack) {
             QObject::connect(leaveBtn, &QPushButton::clicked, this, m_onBack);
         } else {
@@ -3440,9 +3443,13 @@ public:
     void applyCompactDetailSpacing(int horizMargin, int topBottomPad, int safeHeight)
     {
         if (m_topZone) {
+            // Keep the shared page header anchored consistently. Compact detail
+            // layouts may change the content margins, but never move or resize
+            // the back button relative to the screen edges.
             m_topZone->setFixedHeight(safeHeight);
             if (auto *tl = qobject_cast<QVBoxLayout *>(m_topZone->layout())) {
-                tl->setContentsMargins(horizMargin, topBottomPad, horizMargin, 0);
+                const int headerMarginX = qMax(18, qRound(42 * 0.70));
+                tl->setContentsMargins(headerMarginX, 24, headerMarginX, 0);
             }
         }
         if (m_middleLayout) {
