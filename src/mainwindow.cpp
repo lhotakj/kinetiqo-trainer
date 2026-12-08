@@ -5618,18 +5618,18 @@ void MainWindow::openSetup()
 
         sectionLayout->addWidget(controls);
         controls->setEnabled(style->enabled);
-        connect(toggle, &QCheckBox::toggled, &page, [style, controls, saveStyle](bool enabled) {
+        connect(toggle, &QCheckBox::toggled, &page, [this, style, controls, saveStyle](bool enabled) {
             style->enabled = enabled;
             controls->setEnabled(enabled);
             QString error;
-            if (!saveStyle(*style, &error)) showAppError(nullptr, QStringLiteral("Could not save chart settings"), error);
+            if (!saveStyle(*style, &error)) showAppError(this, QStringLiteral("Could not save chart settings"), error);
         });
-        connect(styleCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [style, styleCombo, saveStyle] {
+        connect(styleCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [this, style, styleCombo, saveStyle] {
             style->style = styleCombo->currentData().toString();
             QString error;
             if (!saveStyle(*style, &error)) showAppError(nullptr, QStringLiteral("Could not save chart settings"), error);
         });
-        connect(sizeCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [style, sizeCombo, saveStyle] {
+        connect(sizeCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [this, style, sizeCombo, saveStyle] {
             style->size = sizeCombo->currentData().toString();
             QString error;
             if (!saveStyle(*style, &error)) showAppError(nullptr, QStringLiteral("Could not save chart settings"), error);
