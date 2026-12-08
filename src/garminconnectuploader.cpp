@@ -134,6 +134,7 @@ QString GarminConnectUploader::findMatchingActivityId(const QByteArray &searchJs
 
     qint64 bestDiff = 121;
     QString bestId;
+    int bestMatchCount = 0;
     for (const QJsonValue &val : doc.array()) {
         const QJsonObject obj = val.toObject();
         const QString actId = obj.value(QStringLiteral("activityId")).toVariant().toString();
@@ -160,9 +161,15 @@ QString GarminConnectUploader::findMatchingActivityId(const QByteArray &searchJs
         if (diff < bestDiff) {
             bestDiff = diff;
             bestId = actId;
+            bestMatchCount = 1;
+        } else if (diff == bestDiff && diff <= 120) {
+            // Several activities can share the same start time (for example,
+            // a native Garmin recording and a Kinetiqo-imported copy). Never
+            // guess which remote activity belongs to this upload.
+            ++bestMatchCount;
         }
     }
-    return bestId;
+    return bestMatchCount == 1 ? bestId : QString();
 }
 
 void GarminConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &fitPayload,
