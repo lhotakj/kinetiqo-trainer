@@ -421,7 +421,7 @@ void GarminConnectUploader::lookupUploadedActivity(qint64 localActivityId, const
     }
     if (attempt >= kMaxImportPollAttempts) {
         emit uploadFinished(localActivityId, false, false, {},
-            QStringLiteral("Garmin accepted the file (upload %1), but it did not appear in recent activities yet. Check Garmin Connect or retry.").arg(uploadId));
+            QStringLiteral("Garmin accepted the file (upload %1), but Kinetiqo could not reliably identify its activity in recent activities. It may still be processing, or multiple activities may share the same start time. Check Garmin Connect before retrying.").arg(uploadId));
         return;
     }
 
