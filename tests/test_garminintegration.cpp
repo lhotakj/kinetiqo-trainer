@@ -77,7 +77,7 @@ private:
     {
         m_request += socket->readAll();
         if (m_responded) return;
-        const qsizetype headerEnd = m_request.indexOf("\\r\\n\\r\\n");
+        const qsizetype headerEnd = m_request.indexOf("\r\n\r\n");
         if (headerEnd < 0) return;
         const QByteArray headers = m_request.left(headerEnd);
         static const QRegularExpression contentLengthRe(QStringLiteral("Content-Length\\s*:\\s*(\\d+)"),
@@ -89,9 +89,9 @@ private:
         }
         m_responded = true;
         const QByteArray responseBody = R"({"detailedImportResult":{"successes":[{"internalId":12345}]}})";
-        QByteArray response = "HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: ";
+        QByteArray response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ";
         response += QByteArray::number(responseBody.size());
-        response += "\\r\\nConnection: close\\r\\n\\r\\n";
+        response += "\r\nConnection: close\r\n\r\n";
         response += responseBody;
         socket->write(response);
         socket->flush();
