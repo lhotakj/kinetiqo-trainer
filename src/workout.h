@@ -25,10 +25,8 @@ struct WorkoutInterval {
         interval.startPowerFraction = o.value("startPower").toDouble();
         interval.endPowerFraction = o.value("endPower").toDouble();
         interval.cadenceTargetRpm = o.value("cadence").toInt();
-        interval.cadenceMinRpm = o.value("cadenceMin").toInt(interval.cadenceTargetRpm);
-        interval.cadenceMaxRpm = o.value("cadenceMax").toInt(interval.cadenceTargetRpm);
-        if (interval.cadenceTargetRpm > 0 && interval.cadenceMinRpm <= 0) interval.cadenceMinRpm = interval.cadenceTargetRpm;
-        if (interval.cadenceTargetRpm > 0 && interval.cadenceMaxRpm <= 0) interval.cadenceMaxRpm = interval.cadenceTargetRpm;
+        interval.cadenceMinRpm = o.value("cadenceMin").toInt();
+        interval.cadenceMaxRpm = o.value("cadenceMax").toInt();
         return interval;
     }
 };

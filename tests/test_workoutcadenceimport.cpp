@@ -1,5 +1,6 @@
 #include "../src/workout.h"
 #include "../src/zwoimporter.h"
+#include "../src/workoutcoaching.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryFile>
@@ -20,8 +21,13 @@ int main(int argc, char **argv)
         qFatal("ZWO import failed: %s", qPrintable(error));
     if (workout.intervals.size() != 5) qFatal("unexpected interval count");
     const auto steady = workout.intervals.at(0);
-    if (steady.cadenceTargetRpm != 92 || steady.cadenceMinRpm != 92 || steady.cadenceMaxRpm != 92)
-        qFatal("steady-state cadence target not imported");
+    if (steady.cadenceTargetRpm != 92 || steady.cadenceMinRpm != 0 || steady.cadenceMaxRpm != 0)
+        qFatal("target-only cadence should retain target without creating an exact range");
+    if (WorkoutCoaching::evaluateCadence(87, steady.cadenceMinRpm, steady.cadenceMaxRpm, steady.cadenceTargetRpm)
+            != WorkoutCoaching::Cue::OnTarget
+        || WorkoutCoaching::evaluateCadence(86, steady.cadenceMinRpm, steady.cadenceMaxRpm, steady.cadenceTargetRpm)
+            != WorkoutCoaching::Cue::TooLow)
+        qFatal("target-only cadence should use the +/-5 RPM coaching tolerance");
     const auto interval = workout.intervals.at(1);
     if (interval.cadenceTargetRpm != 90 || interval.cadenceMinRpm != 85 || interval.cadenceMaxRpm != 95)
         qFatal("cadence range not imported");

@@ -4780,8 +4780,8 @@ void MainWindow::openIntegrations()
         legalCard);
     legalCheck->setChecked(m_garminSync.legalAcceptedAt() > 0);
     legalCheck->setCursor(Qt::PointingHandCursor);
-    legalCheck->setFocusPolicy(Qt::NoFocus);
-    legalCheck->setStyleSheet(checkCss);
+    legalCheck->setFocusPolicy(Qt::StrongFocus);
+    legalCheck->setStyleSheet(checkCss + QStringLiteral(" QCheckBox:focus { border: 1px solid #65d8ff; border-radius: 4px; }"));
 
     auto *legalSummary = new QLabel(legalCard);
     setSpacedLabelText(
@@ -4952,8 +4952,8 @@ void MainWindow::openIntegrations()
         stravaLegalCard);
     stravaLegalCheck->setChecked(m_stravaSync.legalAcceptedAt() > 0);
     stravaLegalCheck->setCursor(Qt::PointingHandCursor);
-    stravaLegalCheck->setFocusPolicy(Qt::NoFocus);
-    stravaLegalCheck->setStyleSheet(checkCss);
+    stravaLegalCheck->setFocusPolicy(Qt::StrongFocus);
+    stravaLegalCheck->setStyleSheet(checkCss + QStringLiteral(" QCheckBox:focus { border: 1px solid #65d8ff; border-radius: 4px; }"));
 
     auto *stravaLegalSummary = new QLabel(stravaLegalCard);
     setSpacedLabelText(

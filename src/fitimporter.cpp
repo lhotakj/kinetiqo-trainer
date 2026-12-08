@@ -142,12 +142,11 @@ void extractCadenceRange(int targetType, bool hasTargetVal, quint32 targetVal,
     int lo = 0, hi = 0;
     if (hasLow && low > 0 && low <= 250) lo = static_cast<int>(low);
     if (hasHigh && high > 0 && high <= 250) hi = static_cast<int>(high);
-    if (hasTargetVal && targetVal > 0 && targetVal <= 250) {
-        if (lo == 0) lo = static_cast<int>(targetVal);
-        if (hi == 0) hi = static_cast<int>(targetVal);
-    }
-    if (lo > 0 && hi == 0) hi = lo;
-    if (hi > 0 && lo == 0) lo = hi;
+    Q_UNUSED(hasTargetVal);
+    Q_UNUSED(targetVal);
+    // Only explicit lower+upper bounds form a range. A target-only cadence
+    // uses the coaching layer's documented +/-5 RPM tolerance.
+    if (!hasLow || !hasHigh) return;
     if (lo > hi && hi > 0) std::swap(lo, hi);
     if (lo > 0 && hi > 0) { *minRpm = lo; *maxRpm = hi; }
 }
@@ -378,6 +377,9 @@ bool FitImporter::readFile(const QString &path, int ftpWatts, Workout *workout, 
 
         int cadenceMinRpm = 0;
         int cadenceMaxRpm = 0;
+        int cadenceRpm = 0;
+        if (step.targetType == 3 && step.hasTargetValue && step.targetValue > 0 && step.targetValue <= 250)
+            cadenceRpm = static_cast<int>(step.targetValue);
         extractCadenceRange(step.targetType, step.hasTargetValue, step.targetValue,
                             step.hasCustomLow, step.customLow, step.hasCustomHigh, step.customHigh,
                             &cadenceMinRpm, &cadenceMaxRpm);
@@ -386,9 +388,12 @@ bool FitImporter::readFile(const QString &path, int ftpWatts, Workout *workout, 
                                 step.hasSecondaryCustomLow, step.secondaryCustomLow,
                                 step.hasSecondaryCustomHigh, step.secondaryCustomHigh,
                                 &cadenceMinRpm, &cadenceMaxRpm);
+            if (cadenceRpm == 0 && step.secondaryTargetType == 3 && step.hasSecondaryTargetValue
+                && step.secondaryTargetValue > 0 && step.secondaryTargetValue <= 250)
+                cadenceRpm = static_cast<int>(step.secondaryTargetValue);
         }
-        const int cadenceRpm = cadenceMinRpm > 0
-            ? qRound((cadenceMinRpm + cadenceMaxRpm) / 2.0) : 0;
+        if (cadenceRpm == 0 && cadenceMinRpm > 0)
+            cadenceRpm = qRound((cadenceMinRpm + cadenceMaxRpm) / 2.0);
 
         const QString stepName = step.name.isEmpty() ? intensityLabel(step.intensity, i) : step.name;
         WorkoutInterval interval{stepName, durationSeconds, powerFraction, powerFraction, cadenceRpm};

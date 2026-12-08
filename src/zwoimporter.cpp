@@ -15,8 +15,8 @@ void applyCadenceAttributes(const QXmlStreamAttributes &attributes, WorkoutInter
     const int safeLow = lowOk && low >= 1 && low <= 250 ? low : 0;
     const int safeHigh = highOk && high >= 1 && high <= 250 ? high : 0;
     interval->cadenceTargetRpm = safeTarget;
-    interval->cadenceMinRpm = safeLow > 0 ? safeLow : safeTarget;
-    interval->cadenceMaxRpm = safeHigh > 0 ? safeHigh : safeTarget;
+    interval->cadenceMinRpm = safeLow > 0 && safeHigh > 0 ? safeLow : 0;
+    interval->cadenceMaxRpm = safeLow > 0 && safeHigh > 0 ? safeHigh : 0;
     if (interval->cadenceMinRpm > 0 && interval->cadenceMaxRpm > 0 &&
         interval->cadenceMinRpm > interval->cadenceMaxRpm) {
         qSwap(interval->cadenceMinRpm, interval->cadenceMaxRpm);
