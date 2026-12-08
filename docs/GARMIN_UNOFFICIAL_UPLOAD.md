@@ -67,8 +67,10 @@ that local save and is queued only when auto-upload is enabled or the user
 explicitly selects upload/re-upload.
 
 The uploader validates the FIT envelope (header, declared data length and
-CRCs), submits it as multipart data, classifies provider errors and extracts
-the remote import/activity identifier where available. When Private visibility
+CRCs). Both legacy 12-byte FIT headers (no header CRC) and 14-byte headers
+(with header CRC) are accepted; the trailing file CRC is always checked. It
+submits the file as multipart data, classifies provider errors and extracts the
+remote import/activity identifier where available. When Private visibility
 is selected, it attempts the corresponding metadata update. A successful
 transport response is not proof of durable Garmin-side processing; the
 integration must continue to represent provider errors and incomplete results
@@ -77,8 +79,11 @@ rather than marking an unconfirmed upload as successful.
 The Activities list has a dedicated Garmin indicator. The indicator distinguishes
 disabled, not uploaded, uploading, uploaded and failed/retry states. The upload
 state is stored per local activity and is independent of the current connection
-state. Disconnecting Garmin removes locally stored credentials; it does not
-delete remote activities.
+state. On startup, persisted `uploading` or `pending` rows are converted to
+failed/retryable states rather than being left stuck; the user is told to check
+Garmin Connect for a possible duplicate before manually retrying. Disconnecting
+Garmin cancels in-flight local requests and removes locally stored credentials;
+it does not delete remote activities.
 
 ## Configuration and consent
 

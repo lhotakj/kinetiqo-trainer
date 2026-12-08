@@ -36,8 +36,9 @@ Workout intervals store a target cadence and optional minimum/maximum RPM.
   on supported workout steps.
 - FIT workout import reads cadence target type and custom low/high targets,
   including secondary targets.
-- A single cadence target is coached with a default tolerance of ±5 RPM.
-- An explicit FIT/ZWO range is used as-is.
+- A single cadence target is stored without synthetic min/max bounds and is
+  coached with a default tolerance of ±5 RPM.
+- Only an explicit FIT/ZWO lower-and-upper range is used as-is.
 
 When cadence is below the target range, the HUD shows an upward red cue to spin
 faster. Above the range, it shows a downward red cue to reduce cadence.

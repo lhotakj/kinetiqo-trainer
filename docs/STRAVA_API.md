@@ -46,9 +46,12 @@ The authorization client:
 6. Refreshes expired access tokens with the refresh token and persists the
    rotated refresh token before proceeding.
 
-A cancelled or invalid callback is surfaced as an authorization failure.
-Disconnect clears locally stored Strava credentials and resets the in-memory
-session. It does not delete activities already uploaded to Strava.
+A cancelled or invalid callback is surfaced as an authorization failure. An
+incomplete TCP callback is timed out after ten seconds and fails the current
+attempt immediately, allowing the user to retry without waiting for the overall
+browser-flow timeout. Disconnect clears locally stored Strava credentials and
+resets the in-memory session. It does not delete activities already uploaded to
+Strava.
 
 ## FIT upload lifecycle
 
@@ -58,12 +61,16 @@ upload/re-upload. The uploader validates the FIT payload, sends multipart
 content, polls the returned upload ID for processing completion, and then
 verifies the resulting activity's privacy when requested.
 
-HTTP 401 is treated as an expired/invalid access-token case and can trigger a
-single refresh/retry at the sync-service boundary. HTTP 403 is a permission or
-scope problem and must not be misreported as token expiry. HTTP 429 reports
-Strava's Retry-After guidance and rate-limit headers. Duplicate uploads are
-handled as idempotent outcomes. Upload cancellation invalidates outstanding
-callbacks so a stale request cannot later overwrite a newer state.
+HTTP 401 from upload, processing polling or visibility verification is treated
+as an expired/invalid access-token case and can trigger a single refresh/retry
+at the sync-service boundary. HTTP 403 is a permission or scope problem and
+must not be misreported as token expiry. Upload, poll and visibility responses
+all feed Strava's rate-limit headers into the UI warning path; HTTP 429 reports
+Retry-After guidance. Duplicate uploads are handled as idempotent outcomes.
+Upload cancellation invalidates outstanding callbacks so a stale request cannot
+later overwrite a newer state. On startup, stale `uploading` or `pending` rows
+are marked failed/retryable instead of remaining stuck; the user should check
+Strava for a possible duplicate before manually retrying.
 
 ## Local persistence and security
 
