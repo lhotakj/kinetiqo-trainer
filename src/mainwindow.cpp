@@ -1768,7 +1768,7 @@ public:
         titleCol->addWidget(m_workoutTitle);
         titleCol->addWidget(m_clockLabel);
 
-        auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), m.buttonIconSize, QStringLiteral("Device setup"), m_hudContent);
+        auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_device_setup.png"), m.buttonIconSize, QStringLiteral("Device setup"), m_hudContent);
         auto *backBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), m.buttonIconSize, QStringLiteral("Back to workouts"), m_hudContent);
         connect(setupBtn, &QPushButton::clicked, this, onOpenSetup);
         connect(backBtn, &QPushButton::clicked, this, [this] { handleBackRequested(); });
@@ -3097,7 +3097,7 @@ void MainWindow::buildUi()
     library->setLayers(m_libraryContent, m_libraryConfirmOverlay);
 
     // Top navigation: brand + live connected device status strip on the left,
-    // user profile, device setup, and quit buttons on the right.
+    // user profile, device setup, application setup, and quit buttons on the right.
     auto *header = new QHBoxLayout();
     header->setSpacing(16);
     auto *logoLabel = new QLabel(m_libraryContent);
@@ -3121,27 +3121,30 @@ void MainWindow::buildUi()
         });
     };
 
-    // Top-right buttons ordered right-to-left: quit, settings, integrations, user profile,
+    // Top-right buttons ordered right-to-left: quit, setup, integrations, device setup, user profile,
     // preceded by section navigation: workouts, activities.
     m_libraryNavIconSize = mainButtonIconSize;
     m_workoutsNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_workouts.png"), mainButtonIconSize, QStringLiteral("Workouts"), m_libraryContent);
     m_activitiesNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_results.png"), mainButtonIconSize, QStringLiteral("Activities"), m_libraryContent);
     auto *userBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_user.png"), mainButtonIconSize, QStringLiteral("User profile"), m_libraryContent);
     m_integrationsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_integration.png"), mainButtonIconSize, QStringLiteral("Integrations"), m_libraryContent);
-    auto *settingsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), mainButtonIconSize, QStringLiteral("Settings"), m_libraryContent);
+    auto *deviceSetupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_device_setup.png"), mainButtonIconSize, QStringLiteral("Device setup"), m_libraryContent);
+    auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), mainButtonIconSize, QStringLiteral("Setup"), m_libraryContent);
     auto *quitBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_quit.png"), mainButtonIconSize, QStringLiteral("Quit Kinetiqo Trainer"), m_libraryContent);
     connect(m_workoutsNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(0); });
     connect(m_activitiesNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(1); });
     connect(userBtn, &QPushButton::clicked, this, [this] { openProfile(); });
     connect(m_integrationsBtn, &QPushButton::clicked, this, [this] { openIntegrations(); });
-    connect(settingsBtn, &QPushButton::clicked, this, [this] { openSettings(); });
+    connect(deviceSetupBtn, &QPushButton::clicked, this, [this] { openDeviceSetup(); });
+    connect(setupBtn, &QPushButton::clicked, this, [this] { openSettings(); });
     connect(quitBtn, &QPushButton::clicked, this, requestQuitConfirm);
     header->addWidget(m_workoutsNavBtn);
     header->addWidget(m_activitiesNavBtn);
     header->addSpacing(qMax(12, qRound(activeScreenH * 0.016)));
     header->addWidget(userBtn);
     header->addWidget(m_integrationsBtn);
-    header->addWidget(settingsBtn);
+    header->addWidget(deviceSetupBtn);
+    header->addWidget(setupBtn);
     header->addWidget(quitBtn);
     layout->addLayout(header);
 
@@ -5468,7 +5471,7 @@ void MainWindow::openHelp()
 void MainWindow::openSettings()
 {
     QSettings settings;
-    FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_settings.png"), QStringLiteral("Settings"), [&page] { page.accept(); });
+    FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_settings.png"), QStringLiteral("Setup"), [&page] { page.accept(); });
     auto *card = new QFrame(page.middleZone());
     card->setStyleSheet(QStringLiteral("QFrame{background:rgba(16,16,16,210);border:1px solid rgba(255,255,255,45);border-radius:24px;}"));
     card->setFixedWidth(qMin(page.metrics().screenW - 58,
@@ -5499,21 +5502,12 @@ void MainWindow::openSettings()
     hint->setWordWrap(true); hint->setStyleSheet(QStringLiteral("font-size:%1px;color:#9aa6b5;background:transparent;").arg(hintPx)); layout->addWidget(hint);
     connect(combo,qOverload<int>(&QComboBox::currentIndexChanged),&page,[combo,&settings](int){settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"),combo->currentData().toInt());});
     page.middleLayout()->addWidget(card, 0, Qt::AlignCenter);
-    page.middleLayout()->addStretch(1);
-    auto *deviceLabel = new QLabel(QStringLiteral("Device setup"), page.bottomZone());
-    deviceLabel->setStyleSheet(QString("font-size:%1px;color:white;background:transparent;").arg(page.metrics().regularTextPx));
-    auto *deviceBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), page.metrics().buttonIconSize,
-                                               QStringLiteral("Device setup"), page.bottomZone());
-    connect(deviceBtn, &QPushButton::clicked, this, [this] { openDeviceSetup(); });
-    page.bottomBar()->addStretch(1);
-    page.bottomBar()->addWidget(deviceLabel);
-    page.bottomBar()->addWidget(deviceBtn);
     page.execFullscreen();
 }
 
 void MainWindow::openDeviceSetup()
 {
-    FullscreenAmbientPage dialog(this, QStringLiteral(":/icons/settings.png"), QStringLiteral("Device setup"),
+    FullscreenAmbientPage dialog(this, QStringLiteral(":/icons/button_device_setup.png"), QStringLiteral("Device setup"),
                                  [&dialog] { dialog.accept(); });
     const FullscreenMetrics &m = dialog.metrics();
 
