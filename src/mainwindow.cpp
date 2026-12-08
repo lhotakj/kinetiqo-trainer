@@ -5534,7 +5534,12 @@ void MainWindow::openSetup()
     const TelemetryLineStyle initialStyle = m_repository.heartRateLineStyle();
     auto *showHr = new QCheckBox(QStringLiteral("Show HR"), card);
     showHr->setChecked(initialStyle.enabled);
-    showHr->setStyleSheet(QStringLiteral("QCheckBox{font-size:%1px;color:white;background:transparent;spacing:14px;} QCheckBox::indicator{width:30px;height:30px;}").arg(controlPx));
+    showHr->setStyleSheet(QStringLiteral(
+        "QCheckBox{font-size:%1px;color:white;background:transparent;spacing:14px;}"
+        "QCheckBox::indicator{width:54px;height:30px;border-radius:15px;background:#39414b;border:1px solid rgba(255,255,255,55);}"
+        "QCheckBox::indicator:checked{background:#65d8ff;border:1px solid #65d8ff;}"
+        "QCheckBox::indicator:disabled{background:#252a31;border:1px solid #353b44;}")
+        .arg(controlPx));
     layout->addWidget(showHr);
 
     auto *lineControls = new QWidget(card);
