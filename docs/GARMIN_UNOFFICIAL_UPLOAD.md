@@ -136,3 +136,8 @@ endpoint implementation with an official integration.
 ### Activity matching timestamps
 
 Garmin Connect `startTimeGMT` values without an explicit UTC offset are treated as UTC clock values, not local times. Explicit ISO offsets remain honored, so duplicate matching is independent of the computer's local time zone.
+
+
+### HTTP integration testing
+
+The uploader accepts an injectable API root for tests. The Garmin integration test runs a local HTTP server, verifies the multipart POST path, bearer header and exact FIT payload, and exercises the successful import response without contacting Garmin Connect. This mock does not replace live account acceptance or physical trainer validation.
