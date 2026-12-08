@@ -14,10 +14,10 @@ class QWidget;
 class DeviceStatusStrip;
 class ActivitySessionWidget;
 class ConfirmOverlay;
-class MainWindow : public QMainWindow {
+class QSplashScreen;\nclass MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(QSplashScreen *startupSplash = nullptr, QWidget *parent = nullptr);
     QWidget *activeOverlayBlurTarget() const;
 private:
     void buildUi();
