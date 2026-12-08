@@ -67,6 +67,8 @@ struct ActivitySample {
     bool hasCadence = false;
     bool hasHeartRate = false;
     QList<double> rrIntervalsMs;
+    double respirationRateBrpm = 0.0;
+    bool hasRespirationRate = false;
 
     QJsonObject toJson() const {
         return {{"ts", static_cast<double>(timestampSec)},
@@ -82,7 +84,8 @@ struct ActivitySample {
                 {"hp", hasPower},
                 {"hc", hasCadence},
                 {"hh", hasHeartRate},
-                {"rr", [&] { QJsonArray a; for (double v : rrIntervalsMs) a.append(v); return a; }()}};
+                {"rr", [&] { QJsonArray a; for (double v : rrIntervalsMs) a.append(v); return a; }()},
+                {"resp", respirationRateBrpm}, {"hresp", hasRespirationRate}};
     }
     static ActivitySample fromJson(const QJsonObject &o) {
         ActivitySample s;
@@ -100,6 +103,8 @@ struct ActivitySample {
         s.hasCadence = o.value("hc").toBool();
         s.hasHeartRate = o.value("hh").toBool();
         for (const auto &v : o.value("rr").toArray()) if (v.isDouble() && v.toDouble() >= 250.0 && v.toDouble() <= 2500.0) s.rrIntervalsMs.append(v.toDouble());
+        s.respirationRateBrpm = o.value("resp").toDouble();
+        s.hasRespirationRate = o.value("hresp").toBool();
         return s;
     }
 };
