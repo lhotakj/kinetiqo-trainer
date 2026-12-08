@@ -34,8 +34,10 @@ public:
     QHash<qint64, qint64> latestActivityIdsByWorkout(QString *error = nullptr) const;
     TelemetryLineStyle heartRateLineStyle() const;
     TelemetryLineStyle powerLineStyle() const;
+    TelemetryLineStyle hrvLineStyle() const;
     bool setHeartRateLineStyle(const TelemetryLineStyle &style, QString *error = nullptr);
     bool setPowerLineStyle(const TelemetryLineStyle &style, QString *error = nullptr);
+    bool setHrvLineStyle(const TelemetryLineStyle &style, QString *error = nullptr);
     int ftp() const;
     bool setFtp(int watts, QString *error = nullptr);
     bool setGarminPreferences(bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error = nullptr);
