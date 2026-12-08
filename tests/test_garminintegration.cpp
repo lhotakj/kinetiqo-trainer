@@ -275,6 +275,17 @@ int main(int argc, char **argv)
               "uploader sends bearer authorization header");
         CHECK(mockServer.request().contains(fit), "multipart body contains the exact FIT payload");
 
+        const QByteArray isoSearchJson = R"([
+            {"activityId": 333333, "startTimeGMT": "2026-12-06T20:24:10.000Z"}
+        ])";
+        CHECK(GarminConnectUploader::findMatchingActivityId(isoSearchJson, expectedStart) == QStringLiteral("333333"),
+              "findMatchingActivityId accepts ISO timestamps with milliseconds");
+
+        const QByteArray isoNoMillisSearchJson = R"([
+            {"activityId": 444444, "startTimeGMT": "2026-12-06T20:24:10Z"}
+        ])";
+        CHECK(GarminConnectUploader::findMatchingActivityId(isoNoMillisSearchJson, expectedStart) == QStringLiteral("444444"),
+              "findMatchingActivityId accepts ISO timestamps without milliseconds");
     }
 
     // 4. Repository preferences, encrypted secrets & upload states

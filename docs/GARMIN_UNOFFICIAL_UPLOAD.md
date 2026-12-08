@@ -76,6 +76,11 @@ transport response is not proof of durable Garmin-side processing; the
 integration must continue to represent provider errors and incomplete results
 rather than marking an unconfirmed upload as successful.
 
+When Garmin's upload response omits the activity ID, the uploader matches the
+recent activity by its GMT start time. It accepts Garmin's space-separated
+timestamp and ISO 8601 timestamps with or without milliseconds, and only
+accepts a match within 120 seconds of the local activity start.
+
 The Activities list has a dedicated Garmin indicator. The indicator distinguishes
 disabled, not uploaded, uploading, uploaded and failed/retry states. The upload
 state is stored per local activity and is independent of the current connection
