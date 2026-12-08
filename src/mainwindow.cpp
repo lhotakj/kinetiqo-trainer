@@ -2292,11 +2292,15 @@ public:
             } else {
                 m_coachDeviationSinceMs = 0;
             }
-            m_intervalLeftLabel->setText(clockText(s.intervalRemainingSeconds));
+            m_intervalLeftLabel->setText(iv.durationMeters > 0.0
+                ? QString("%1 m").arg(qRound(s.intervalRemainingMeters))
+                : clockText(s.intervalRemainingSeconds));
 
-            const double remRatio = (iv.durationSeconds > 0)
-                ? static_cast<double>(s.intervalRemainingSeconds) / static_cast<double>(iv.durationSeconds)
-                : 0.0;
+            const double remRatio = iv.durationMeters > 0.0
+                ? 1.0 - s.intervalProgress
+                : (iv.durationSeconds > 0
+                    ? static_cast<double>(s.intervalRemainingSeconds) / static_cast<double>(iv.durationSeconds)
+                    : 0.0);
             m_intervalBar->setState(remRatio, zoneColor);
             updateSegmentHighlight(s.intervalIndex, s.intervalRemainingSeconds);
             m_stepCounterLabel->setText(QString("%1 / %2").arg(s.intervalIndex + 1).arg(m_workout.intervals.size()));
@@ -2606,7 +2610,7 @@ private:
 
             auto *nameLbl = new QLabel(labelText, row);
             nameLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#eef2f8;background:transparent;border:0;").arg(m_segFontPx));
-            auto *timeLbl = new QLabel(clockText(iv.durationSeconds), row);
+            auto *timeLbl = new QLabel(iv.durationMeters > 0.0 ? QString("%1 m").arg(qRound(iv.durationMeters)) : clockText(iv.durationSeconds), row);
             timeLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             timeLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#d6deeb;background:transparent;border:0;").arg(m_segFontPx));
 
@@ -7230,7 +7234,7 @@ void MainWindow::openWorkoutDetail(qint64 workoutId)
 
             auto *leftLbl = new QLabel(leftText, pill);
             leftLbl->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(pillFontPx));
-            auto *rightLbl = new QLabel(formatStepDuration(iv.durationSeconds), pill);
+            auto *rightLbl = new QLabel(iv.durationMeters > 0.0 ? QString("%1 m").arg(qRound(iv.durationMeters)) : formatStepDuration(iv.durationSeconds), pill);
             rightLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             rightLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#e6eef8;background:transparent;border:0;").arg(pillFontPx));
 
