@@ -2500,6 +2500,8 @@ private:
         sample.hasCadence = s.telemetry.cadenceAvailable;
         sample.hasHeartRate = s.telemetry.heartRateAvailable && s.telemetry.heartRateBpm > 0;
         sample.rrIntervalsMs = s.telemetry.rrIntervalsMs;
+        sample.respirationRateBrpm = s.telemetry.respirationRateBrpm;
+        sample.hasRespirationRate = s.telemetry.respirationRateAvailable;
         m_samples.append(sample);
 
         if (sample.hasPower) {
