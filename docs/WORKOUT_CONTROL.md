@@ -47,11 +47,9 @@ faster. Above the range, it shows a downward red cue to reduce cadence.
 
 While a workout interval is running and power telemetry is available:
 
-- At or below 90% of target watts, the HUD marks power red and shows an upward
-  cue to ride harder.
-- At or above 110% of target watts, the HUD marks power red and shows a
-  downward cue to ease off.
-- Between those boundaries, the power readout is green.
+- Below 90% or above 110% of target watts, the HUD marks power red and shows a directional cue.
+- The 90–95% and 105–110% bands are amber; the central 95–105% band is green.
+- Coaching uses the smoothed in-activity power presentation; raw samples remain authoritative for activity statistics and FIT export.
 - No power cue is shown for zero-watt/rest targets or when power telemetry is
   unavailable.
 
@@ -73,3 +71,7 @@ platforms.
 A real smart-trainer acceptance test is still required to confirm that the
 specific trainer grants FTMS control and responds correctly to target-power
 commands. No physical trainer is required for the automated tests.
+
+## Data smoothing and advanced heart-rate telemetry
+
+The Settings page exposes a 2, 3, 4 or 5 second moving-average interval (default 3 seconds). Smoothing is applied to a chart-only copy of power samples and never mutates recorded activity telemetry. BLE Heart Rate Measurement RR intervals are captured when the sensor sets the RR-Interval flag, persisted with the corresponding activity sample, and exported as FIT HRV global message 78. A sensor that reports BPM only cannot provide HRV. Respiratory rate is not present in the standard BLE Heart Rate Measurement characteristic; it requires a separately supported sensor characteristic or vendor protocol and is not synthesized.
