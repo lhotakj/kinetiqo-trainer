@@ -11,14 +11,23 @@ struct WorkoutInterval {
     double startPowerFraction = 0.0;
     double endPowerFraction = 0.0;
     int cadenceTargetRpm = 0;
+    int cadenceMinRpm = 0;
+    int cadenceMaxRpm = 0;
     QJsonObject toJson() const {
         return {{"name", name}, {"duration", durationSeconds}, {"startPower", startPowerFraction},
-                {"endPower", endPowerFraction}, {"cadence", cadenceTargetRpm}};
+                {"endPower", endPowerFraction}, {"cadence", cadenceTargetRpm},
+                {"cadenceMin", cadenceMinRpm}, {"cadenceMax", cadenceMaxRpm}};
     }
     static WorkoutInterval fromJson(const QJsonObject &o) {
-        return {o.value("name").toString(), o.value("duration").toInt(),
-                o.value("startPower").toDouble(), o.value("endPower").toDouble(),
-                o.value("cadence").toInt()};
+        WorkoutInterval interval;
+        interval.name = o.value("name").toString();
+        interval.durationSeconds = o.value("duration").toInt();
+        interval.startPowerFraction = o.value("startPower").toDouble();
+        interval.endPowerFraction = o.value("endPower").toDouble();
+        interval.cadenceTargetRpm = o.value("cadence").toInt();
+        interval.cadenceMinRpm = o.value("cadenceMin").toInt();
+        interval.cadenceMaxRpm = o.value("cadenceMax").toInt();
+        return interval;
     }
 };
 

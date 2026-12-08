@@ -1,4 +1,5 @@
 #include "sensormanager.h"
+#include "ftmscontrol.h"
 
 #include <QBluetoothLocalDevice>
 #include <QCoreApplication>
@@ -20,6 +21,7 @@
 namespace {
 const QBluetoothUuid ftmsService(QStringLiteral("00001826-0000-1000-8000-00805f9b34fb"));
 const QBluetoothUuid indoorBikeData(QStringLiteral("00002ad2-0000-1000-8000-00805f9b34fb"));
+const QBluetoothUuid ftmsControlPointUuid(QStringLiteral("00002ad9-0000-1000-8000-00805f9b34fb"));
 const QBluetoothUuid cyclingPowerService(QStringLiteral("00001818-0000-1000-8000-00805f9b34fb"));
 const QBluetoothUuid cyclingPowerMeasurement(QStringLiteral("00002a63-0000-1000-8000-00805f9b34fb"));
 const QBluetoothUuid cscService(QStringLiteral("00001816-0000-1000-8000-00805f9b34fb"));
@@ -1231,9 +1233,30 @@ void SensorManager::subscribeNextService(Peer *peer)
                 subscribeNextService(peer);
             });
         };
+        auto controlPointDescriptorPending = std::make_shared<bool>(false);
+        auto enableFtmsControlPoint = [service, peer, advance, controlPointDescriptorPending] {
+            if (!peer->ftmsControlPoint.isValid() ||
+                !peer->ftmsControlPoint.properties().testFlag(QLowEnergyCharacteristic::Indicate) ||
+                !peer->ftmsControlPoint.properties().testFlag(QLowEnergyCharacteristic::Write)) {
+                qWarning() << "[FTMS] Control Point write/indication support is not available on" << peer->info.name();
+                peer->ftmsControlPoint = QLowEnergyCharacteristic();
+                advance();
+                return;
+            }
+            const auto controlDescriptor = peer->ftmsControlPoint.descriptor(cccdUuid);
+            if (!controlDescriptor.isValid()) {
+                qWarning() << "[FTMS] Control Point indication descriptor missing on" << peer->info.name();
+                peer->ftmsControlPoint = QLowEnergyCharacteristic();
+                advance();
+                return;
+            }
+            *controlPointDescriptorPending = true;
+            qInfo() << "[FTMS] Enabling Control Point indications on" << peer->info.name();
+            service->writeDescriptor(controlDescriptor, QByteArray::fromHex("0200"));
+        };
 
         connect(service, &QLowEnergyService::stateChanged, this,
-                [this, peer, uuid, service, advance](QLowEnergyService::ServiceState state) {
+                [this, peer, uuid, service, advance, enableFtmsControlPoint](QLowEnergyService::ServiceState state) {
             if (!m_peers.contains(peer)) return;
             qInfo() << "[BLE-SVC-STATE]" << peer->info.name() << uuid.toString() << "state=" << state;
             if (state != QLowEnergyService::ServiceDiscovered) return;
@@ -1241,6 +1264,12 @@ void SensorManager::subscribeNextService(Peer *peer)
             QBluetoothUuid characteristicUuid;
             if (uuid == ftmsService) {
                 peer->trainer = true;
+                peer->ftmsControlPoint = service->characteristic(ftmsControlPointUuid);
+                if (peer->ftmsControlPoint.isValid()) {
+                    qInfo() << "[FTMS] Control Point available on" << peer->info.name();
+                } else {
+                    qInfo() << "[FTMS] Telemetry-only trainer; no Control Point on" << peer->info.name();
+                }
                 characteristicUuid = indoorBikeData;
             } else if (uuid == cyclingPowerService) {
                 peer->powerSensor = true;
@@ -1271,7 +1300,8 @@ void SensorManager::subscribeNextService(Peer *peer)
                     peer->telemetryLogged = true;
                     qInfo() << "[BLE-DATA]" << peer->info.name() << changed.uuid().toString() << "hex=" << value.toHex();
                 }
-                if (changed.uuid() == indoorBikeData) parseIndoorBikeData(peer, value);
+                if (changed.uuid() == ftmsControlPointUuid) handleFtmsControlPointResponse(peer, value);
+                else if (changed.uuid() == indoorBikeData) parseIndoorBikeData(peer, value);
                 else if (changed.uuid() == cyclingPowerMeasurement) parseCyclingPowerMeasurement(peer, value);
                 else if (changed.uuid() == cscMeasurement) parseCscMeasurement(peer, value);
                 else if (changed.uuid() == heartRateMeasurement) parseHeartRate(peer, value);
@@ -1295,13 +1325,20 @@ void SensorManager::subscribeNextService(Peer *peer)
                 service->writeDescriptor(descriptor, cccdValue);
             } else {
                 qWarning() << "[BLE-CCCD-MISSING]" << peer->info.name() << characteristicUuid.toString();
-                advance();
+                if (uuid == ftmsService) enableFtmsControlPoint();
+                else advance();
             }
         });
 
         connect(service, &QLowEnergyService::descriptorWritten, this,
-                [peer, advance](const QLowEnergyDescriptor &desc, const QByteArray &val) {
+                [peer, uuid, enableFtmsControlPoint, controlPointDescriptorPending, advance]
+                (const QLowEnergyDescriptor &desc, const QByteArray &val) {
             qInfo() << "[BLE-CCCD-WRITTEN]" << peer->info.name() << desc.uuid().toString() << "val=" << val.toHex();
+            if (uuid == ftmsService && !*controlPointDescriptorPending) {
+                enableFtmsControlPoint();
+                return;
+            }
+            *controlPointDescriptorPending = false;
             advance();
         });
 
@@ -1645,6 +1682,110 @@ void SensorManager::cancelAllReconnects()
         }
     }
     m_reconnects.clear();
+}
+
+void SensorManager::setTrainerTargetPower(int watts)
+{
+    const int requested = watts < 0 ? -1 : qBound(0, watts, 2000);
+    bool bleFtmsControlCandidate = false;
+    for (auto *peer : m_peers) {
+        if (!peer || peer->phase != Peer::Phase::Connected || !peer->trainer ||
+            !peer->ftmsControlPoint.isValid()) continue;
+        bleFtmsControlCandidate = true;
+        peer->ftmsTargetPowerWatts = requested;
+        if (!peer->ftmsControlGranted) {
+            // Do not request trainer control while the app is idle. If a
+            // request is already in flight, its eventual grant will be stopped.
+            if (requested < 0 || peer->ftmsControlRequestSent) continue;
+            const auto props = peer->ftmsControlPoint.properties();
+            if (!props.testFlag(QLowEnergyCharacteristic::Write)) {
+                qWarning() << "[FTMS] Control Point is not writable on" << peer->info.name();
+                continue;
+            }
+            auto *service = peer->services.value(ftmsService).data();
+            if (!service) continue;
+            peer->ftmsControlRequestSent = true;
+            service->writeCharacteristic(peer->ftmsControlPoint, FtmsControl::requestControlCommand(),
+                                         QLowEnergyService::WriteWithResponse); // Request Control
+            qInfo() << "[FTMS] Requested control from" << peer->info.name();
+            continue;
+        }
+        writeFtmsTargetPower(peer);
+    }
+
+    // ANT+ FE-C uses acknowledged Data Page 49 (Target Power, 0.25 W units).
+    // Send to connected FE-C trainers only; other ANT+ sensors remain read-only.
+    bool antTrainerConnected = false;
+    for (const auto &session : m_antPlusSessions) {
+        if (session.connected &&
+            (session.preferredRole == QStringLiteral("trainer") ||
+             antPlusKeyMatchesRole(session.key, QStringLiteral("trainer")))) {
+            antTrainerConnected = true;
+            break;
+        }
+    }
+    if (!antTrainerConnected || bleFtmsControlCandidate) {
+        // Prefer a connected BLE FTMS Control Point over ANT+ to avoid two
+        // simultaneous control channels trying to drive the same trainer.
+        m_lastAntPlusTargetPowerWatts = -2;
+        m_lastAntPlusTargetPowerAtMs = 0;
+    } else if (m_antPlusProcess && m_antPlusProcess->state() == QProcess::Running) {
+        // Do not switch a connected FE-C trainer into 0 W ERG merely because
+        // the application is idle before a workout has ever started.
+        if (requested < 0 && m_lastAntPlusTargetPowerWatts == -2) return;
+        const int antTarget = requested < 0 ? 0 : requested;
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (antTarget != m_lastAntPlusTargetPowerWatts &&
+            (requested < 0 || m_lastAntPlusTargetPowerAtMs == 0 || nowMs - m_lastAntPlusTargetPowerAtMs >= 1000)) {
+            const QJsonObject command{{QStringLiteral("command"), QStringLiteral("setTargetPower")},
+                                      {QStringLiteral("watts"), antTarget}};
+            m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\\n');
+            m_lastAntPlusTargetPowerWatts = antTarget;
+            m_lastAntPlusTargetPowerAtMs = nowMs;
+            qInfo() << "[ANT-FEC] Requested target power" << antTarget << "W";
+        }
+    }
+}
+
+void SensorManager::writeFtmsTargetPower(Peer *peer)
+{
+    if (!peer || !peer->ftmsControlGranted || !peer->ftmsControlPoint.isValid()) return;
+    auto *service = peer->services.value(ftmsService).data();
+    if (!service || peer->ftmsTargetPowerWatts == peer->ftmsLastWrittenTargetPowerWatts) return;
+    const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    // Avoid flooding the trainer while a ramp is interpolating; keep the latest target
+    // and send it at most once per second. Stop sends FTMS Stop immediately.
+    if (peer->ftmsTargetPowerWatts >= 0 && peer->ftmsLastCommandAtMs > 0 &&
+        nowMs - peer->ftmsLastCommandAtMs < 1000) return;
+    const QByteArray command = peer->ftmsTargetPowerWatts < 0
+        ? FtmsControl::stopCommand()
+        : FtmsControl::setTargetPowerCommand(peer->ftmsTargetPowerWatts);
+    service->writeCharacteristic(peer->ftmsControlPoint, command, QLowEnergyService::WriteWithResponse);
+    peer->ftmsLastWrittenTargetPowerWatts = peer->ftmsTargetPowerWatts;
+    peer->ftmsLastCommandAtMs = nowMs;
+    qInfo() << "[FTMS] Wrote ERG command" << command.toHex() << "to" << peer->info.name();
+}
+
+void SensorManager::handleFtmsControlPointResponse(Peer *peer, const QByteArray &data)
+{
+    if (!peer || data.size() < 3 || static_cast<quint8>(data[0]) != 0x80) return;
+    const quint8 requestOpcode = static_cast<quint8>(data[1]);
+    const quint8 resultCode = static_cast<quint8>(data[2]);
+    qInfo() << "[FTMS] Control Point response" << peer->info.name()
+            << "request=" << requestOpcode << "result=" << resultCode;
+    if (requestOpcode == 0x00) {
+        peer->ftmsControlGranted = FtmsControl::isSuccessfulResponse(data, 0x00);
+        if (peer->ftmsControlGranted) writeFtmsTargetPower(peer);
+        else {
+            qWarning() << "[FTMS] Trainer rejected control request on" << peer->info.name()
+                       << "result=" << resultCode;
+            setStatus("Trainer does not allow ERG control");
+        }
+    } else if (resultCode != 0x01) {
+        qWarning() << "[FTMS] Trainer rejected ERG command" << peer->info.name()
+                   << "opcode=" << requestOpcode << "result=" << resultCode;
+        setStatus("Smart trainer rejected an ERG command");
+    }
 }
 
 void SensorManager::parseIndoorBikeData(Peer *peer, const QByteArray &data)

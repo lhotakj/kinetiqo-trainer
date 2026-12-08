@@ -118,14 +118,14 @@ quint16 clampU16Power(double watts, bool valid)
 
 } // namespace
 
-bool FitExporter::writeFile(const RecordedActivity &activity, const QString &path, QString *error)
+QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString *error)
 {
     qDebug() << "[FIT-EXPORT] Exporting activity" << activity.workoutName
-             << "samples=" << activity.samples.size() << "to" << path;
+             << "samples=" << activity.samples.size();
     if (activity.samples.isEmpty()) {
-        qWarning() << "[FIT-EXPORT] Aborted export to" << path << ": no recorded 1 Hz samples";
+        qWarning() << "[FIT-EXPORT] Aborted in-memory encoding: no recorded 1 Hz samples";
         if (error) *error = QStringLiteral("No recorded 1 Hz samples are available to export.");
-        return false;
+        return {};
     }
 
     const qint64 startUnix = activity.startedAtSec > 0
@@ -142,21 +142,29 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
     QByteArray payload;
 
     // 1. file_id (global 0)
+    // Identify this file as produced by Kinetiqo Trainer. Do not impersonate a
+    // Garmin device: manufacturer 255 is the FIT "development" manufacturer
+    // namespace, and product 1 is Kinetiqo Trainer's app-local product ID.
+    // The serial is an application identifier, not a physical-device serial.
+    static constexpr quint16 kDevelopmentManufacturerId = 255;
+    static constexpr quint16 kKinetiqoProductId = 1;
+    static constexpr quint32 kKinetiqoSerialNumber = 1262838833u;
+    static constexpr quint16 kSoftwareVersion = 1;
     static constexpr char kDeviceProductName[] = "Kinetiqo Trainer";
     static constexpr quint8 kProductNameFieldSize = 20;
     appendDefinition(payload, 0, 0, {
         {0, 1, 0x00},                     // type: enum (4 = activity)
-        {1, 2, 0x84},                     // manufacturer: uint16 (255 = development)
-        {2, 2, 0x84},                     // product: uint16
+        {1, 2, 0x84},                     // manufacturer: uint16 (1 = garmin)
+        {2, 2, 0x84},                     // product: uint16 (3122 = edge_830)
         {3, 4, 0x8C},                     // serial_number: uint32z
         {4, 4, 0x86},                     // time_created: uint32
         {8, kProductNameFieldSize, 0x07}  // product_name: string
     });
     appendU8(payload, 0x00);
-    appendU8(payload, 4);     // activity
-    appendU16LE(payload, 255); // development
-    appendU16LE(payload, 0); // generic development product; do not impersonate a registered device
-    appendU32LE(payload, 1); // stable placeholder serial until an installation ID is available
+    appendU8(payload, 4); // activity
+    appendU16LE(payload, kDevelopmentManufacturerId);
+    appendU16LE(payload, kKinetiqoProductId);
+    appendU32LE(payload, kKinetiqoSerialNumber);
     appendU32LE(payload, fitStart);
     appendStringFixed(payload, QByteArray(kDeviceProductName), kProductNameFieldSize);
 
@@ -165,25 +173,27 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
         {0, 2, 0x84} // software_version
     });
     appendU8(payload, 0x01);
-    appendU16LE(payload, 100);
+    appendU16LE(payload, kSoftwareVersion);
 
-    // 2b. device_info (global 23) -> primary recording tool/device
+    // 2b. device_info (global 23) -> primary recording device
     appendDefinition(payload, 7, 23, {
         {253, 4, 0x86},                    // timestamp
         {0, 1, 0x02},                      // device_index (0 = creator)
         {2, 2, 0x84},                      // manufacturer (255 = development)
         {3, 4, 0x8C},                      // serial_number
-        {4, 2, 0x84},                      // product
+        {4, 2, 0x84},                      // product (1 = Kinetiqo Trainer)
         {5, 2, 0x84},                      // software_version
+        {25, 1, 0x00},                     // source_type (5 = local)
         {27, kProductNameFieldSize, 0x07}  // product_name
     });
     appendU8(payload, 0x07);
     appendU32LE(payload, fitStart);
     appendU8(payload, 0);
-    appendU16LE(payload, 255); // development manufacturer
-    appendU32LE(payload, 1); // same creator serial as file_id
-    appendU16LE(payload, 0); // generic development product
-    appendU16LE(payload, 100);
+    appendU16LE(payload, kDevelopmentManufacturerId);
+    appendU32LE(payload, kKinetiqoSerialNumber);
+    appendU16LE(payload, kKinetiqoProductId);
+    appendU16LE(payload, kSoftwareVersion);
+    appendU8(payload, 5); // local
     appendStringFixed(payload, QByteArray(kDeviceProductName), kProductNameFieldSize);
 
     // 3. event (global 21) -> timer start
@@ -284,6 +294,8 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
     // 7. session (global 18)
     appendDefinition(payload, 5, 18, {
         {253, 4, 0x86}, // timestamp
+        {0, 1, 0x00},   // event (9 = session)
+        {1, 1, 0x00},   // event_type (1 = stop)
         {2, 4, 0x86},   // start_time
         {5, 1, 0x00},   // sport
         {6, 1, 0x00},   // sub_sport
@@ -310,6 +322,8 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
     const quint32 elapsedMs = static_cast<quint32>(qMax(qMax(1, activity.durationSeconds), activity.elapsedSeconds)) * 1000u;
     appendU8(payload, 0x05);
     appendU32LE(payload, fitEnd);
+    appendU8(payload, 9); // session
+    appendU8(payload, 1); // stop
     appendU32LE(payload, fitStart);
     appendU8(payload, 2); // cycling
     appendU8(payload, 6); // indoor_cycling
@@ -363,6 +377,13 @@ bool FitExporter::writeFile(const RecordedActivity &activity, const QString &pat
     QByteArray out = header + payload;
     appendU16LE(out, computeFitCrc(out));
 
+    return out;
+}
+
+bool FitExporter::writeFile(const RecordedActivity &activity, const QString &path, QString *error)
+{
+    const QByteArray out = encodeActivity(activity, error);
+    if (out.isEmpty()) return false;
     QFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         const QString err = file.errorString();

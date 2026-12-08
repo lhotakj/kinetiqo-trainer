@@ -1,8 +1,9 @@
 # Kinetiqo Trainer — User Guide
 
 Kinetiqo Trainer is a native desktop application for importing and running
-structured indoor cycling workouts. Your workout library and FTP setting are
-stored locally.
+structured indoor-cycling workouts. Workouts, recorded activities, FTP and
+integration settings are stored locally. Garmin Connect and Strava transfers
+are optional and require explicit provider setup and consent.
 
 ## 1. Install and launch
 
@@ -75,8 +76,12 @@ Current BLE data support:
 - Heart Rate Service (HRS): 8-bit and 16-bit heart-rate measurements.
 
 A device may connect successfully but provide only the measurements supported
-by its advertised BLE services. Kinetiqo Trainer is currently a telemetry
-consumer; smart-trainer resistance control is not implemented.
+by its advertised BLE services. Compatible Bluetooth FTMS smart trainers can also receive workout target power through
+the FTMS Fitness Machine Control Point (ERG mode). The trainer must expose the
+writable Control Point and grant control. ANT+ FE-C fitness equipment receives
+target power through acknowledged Data Page 49. Other ANT+ sensors remain
+telemetry-only. If a trainer does not support or accept control, the app keeps
+showing telemetry without claiming ERG is active.
 
 If a device is not discovered, check that it is awake, not exclusively
 connected to another application, and within Bluetooth range. On Linux, also
@@ -99,7 +104,7 @@ ANT+ uses a compatible USB receiver; it does not use the computer's Bluetooth ra
 3. Plug in a supported USB ANT+ receiver.
 4. Select **Scan ANT+**, then choose a discovered sensor and select **Connect**.
 
-The first integration supports ANT+ heart-rate monitors, bicycle power meters and FE-C fitness equipment (including compatible smart trainers) for telemetry. Power, cadence and heart-rate values are forwarded to the same live workout readouts used by BLE.
+The bridge supports ANT+ heart-rate monitors, bicycle power meters and FE-C fitness equipment (including compatible smart trainers). Power, cadence and heart-rate values are forwarded to the same live workout readouts used by BLE. Compatible FE-C trainers can also receive target power through acknowledged Data Page 49 commands; this is separate from telemetry and depends on the trainer accepting the control messages.
 
 The bridge currently targets the Dynastream ANT USB Stick 2 (`VID 0x0FCF`, `PID 0x1008`).
 
@@ -124,20 +129,98 @@ The network key is stored locally in the application's user settings and is pass
 5. Select **Stop** to end the session and return to the ready state.
 
 The execution screen shows the interval countdown, target power, current power,
-cadence and heart rate when those measurements are available. Power targets
-are calculated from the FTP configured in the library.
+cadence and heart rate when those measurements are available. During a workout,
+the application records timestamped telemetry and produces a local activity
+summary when the session is completed. When a workout
+step contains a cadence target, the app displays the target range and gives
+live coaching: a red upward cue means spin faster; a red downward cue means
+reduce cadence. A single cadence target is treated as a ±5 RPM coaching band. Power targets
+are calculated from the FTP configured in the library. During a running interval,
+power is considered on target within ±10% of the planned watts. Below 90% the
+power readout turns red with an upward “ride harder” cue; above 110% it turns
+red with a downward “ease off” cue. Optional audio coaching can be enabled or
+disabled with the **Audio coach** checkbox on the workout screen. Alerts are
+rate-limited and require a sustained deviation to avoid repeated beeps. When a compatible Bluetooth FTMS trainer grants control, the app sends each
+interval target power automatically; pause/stop sends the FTMS Stop command.
+ANT+ FE-C target power is sent on the paired fitness-equipment channel. The app
+prefers one control transport for a trainer rather than issuing simultaneous
+BLE and ANT+ control streams. Trainers without supported/accepted control remain
+telemetry-only.
 
-## 7. Local data
+## 7. Activities and FIT files
 
-Workout definitions and the FTP setting are stored in a local SQLite database
-under the application data directory for the current operating-system user.
-They are not automatically synchronized to Kinetiqo, Strava, Garmin or a cloud
-service.
+Completed sessions are stored in the local SQLite database and appear in the
+**Activities** list. The activity workflow includes a summary, recorded
+telemetry/laps where available, FIT export, and delete actions. Use the export
+action to save a standard FIT activity file outside the application. FIT import
+is also supported for compatible structured workout files; it is not a general
+purpose FIT activity viewer.
+
+## 8. Garmin Connect and Strava integrations
+
+Open **Integrations** from the library navigation to configure each provider
+independently. Both providers are optional; local workouts and activity
+recording continue to work when neither is connected.
+
+### Garmin Connect
+
+The current Garmin implementation is an **unofficial** Garmin Connect
+integration. It uses Garmin SSO and may request an MFA code during sign-in.
+The application does not persist the account password. After connecting, you
+can enable automatic upload after a ride or upload/re-upload an activity
+manually from its activity row/result view. Private visibility is requested
+where supported by the endpoint.
+
+Garmin's authentication and upload endpoints are undocumented and may change,
+be rate-limited or stop working. This is not a Garmin-approved Partner API.
+A successful local/mock test is not a guarantee that Garmin will accept a live
+account or activity. Do not send passwords, MFA codes or tokens to anyone.
+
+### Strava
+
+Strava uses the official Strava API v3 OAuth2 authorization flow. Configure
+your own Strava application Client ID and Client Secret, then authorize the
+required activity:write scope in the browser. The application stores
+credentials locally, refreshes access tokens, and can upload FIT activities
+manually or automatically. Strava's upload processing is asynchronous; the
+application polls for completion and reports provider errors and rate-limit
+guidance. Private visibility is requested and verified when enabled.
+
+### Activity provider indicators
+
+The Activities list displays separate Garmin and Strava brand indicators.
+Their visual states distinguish disabled, not uploaded, uploading, uploaded and
+failed/retry states. A failed upload can be retried from the activity row.
+An already-uploaded state is retained independently of whether the provider is
+currently connected.
+
+Disconnecting a provider clears its locally stored credentials. It does not
+delete activities already uploaded to that provider; manage those on the
+provider's own service.
+
+For the detailed Strava OAuth, token lifecycle, processing and rate-limit
+behavior, see [Strava API integration](STRAVA_API.md).
+
+## 9. Local data and privacy
+
+Workout definitions, FTP, recorded activities, provider preferences, upload
+states and encrypted integration credential bundles are stored in a local
+SQLite database under the current operating-system user's application data
+directory. Garmin and Strava transfers occur only after the user configures
+the provider, accepts its disclosure/consent, and enables auto-upload or
+initiates a manual upload.
+
+The credential envelope uses application-level AES-256-GCM encryption. The
+current encryption key is embedded in the application binary, so this is a
+deterrent to casual SQLite inspection, not equivalent to OS-backed DPAPI,
+Keychain or libsecret protection against a local attacker who can inspect the
+binary. Do not treat the database as a secure credential vault.
 
 Back up the application data directory if you want to preserve your workout
-library when migrating to another computer.
+library and history when migrating to another computer. Keep backups private:
+they may contain provider credentials and personal training data.
 
-## 8. Logging and diagnostics
+## 10. Logging and diagnostics
 
 Kinetiqo Trainer writes diagnostic logs to the standard per-platform log location
 (rotating automatically when the log exceeds 2 MB):
@@ -173,8 +256,14 @@ without starting the GUI.
 
 ## Current limitations
 
-- ANT+ standalone speed/cadence profiles are not yet parsed; the initial integration supports heart rate, bicycle power and FE-C fitness equipment.
-- Smart-trainer resistance control is not implemented.
-- Workout recording/export and Garmin upload are not implemented.
+- Standalone ANT+ speed/cadence profiles are not currently supported.
+- Smart-trainer control requires a writable/granted Bluetooth FTMS Control
+  Point or a paired ANT+ FE-C fitness-equipment channel. Trainer-specific
+  behavior still requires physical acceptance testing.
+- Garmin Connect uses undocumented private endpoints; live authentication,
+  MFA and upload acceptance are not guaranteed and may break without notice.
+- Strava requires a developer application owned/configured by the user and
+  the correct upload scope.
+- Automated mock-server tests do not replace live provider acceptance tests.
 - Compatibility depends on the BLE services and characteristics exposed by
   the connected hardware.

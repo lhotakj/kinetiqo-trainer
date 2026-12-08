@@ -89,6 +89,15 @@ fn id_json(id: DeviceId) -> Value {
     })
 }
 
+fn fec_target_power_payload(watts: u16) -> [u8; 8] {
+    let quarter_watts = watts.min(4000).saturating_mul(4);
+    [
+        0x31, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        (quarter_watts & 0xFF) as u8,
+        (quarter_watts >> 8) as u8,
+    ]
+}
+
 fn telemetry_json(data: DeviceData) -> Value {
     match data {
         DeviceData::Power(p) => json!({
@@ -532,6 +541,30 @@ impl AntEngine {
         Ok(())
     }
 
+    async fn set_target_power(&mut self, watts: u16) -> Result<usize, String> {
+        let channels: Vec<u8> = self.slots.iter().enumerate().filter_map(|(idx, slot)| {
+            match slot {
+                ChannelSlot::Paired(p)
+                    if p.id.device_type == DeviceType::FitnessEquipment.as_u8() => Some(idx as u8),
+                _ => None,
+            }
+        }).collect();
+        if channels.is_empty() {
+            return Err("No paired ANT+ FE-C fitness equipment is connected".to_string());
+        }
+        let payload = fec_target_power_payload(watts);
+        for channel in &channels {
+            let mut message = Vec::with_capacity(9);
+            message.push(*channel);
+            message.extend_from_slice(&payload);
+            self.device.send(AntMessage::new(MessageId::AcknowledgedData, message)).await
+                .map_err(|e| format!("Failed to send ANT+ FE-C target power: {e}"))?;
+        }
+        log_line(LogLevel::Info, "INFO",
+                 &format!("Sent ANT+ FE-C target power {watts} W to {} trainer channel(s)", channels.len()));
+        Ok(channels.len())
+    }
+
     async fn disconnect_device(&mut self, wanted: Option<DeviceId>, reason: &str) {
         let matching_channels: Vec<(usize, DeviceId)> = self
             .slots
@@ -814,6 +847,13 @@ async fn run(key: [u8; 8], preferred_adapter: Option<String>) -> Result<(), Stri
                             emit(json!({"type": "error", "text": msg, "id": id_json(wanted)}));
                         }
                     }
+                    "setTargetPower" => {
+                        let watts = command["watts"].as_u64().unwrap_or(0).min(4000) as u16;
+                        if let Err(err) = engine.set_target_power(watts).await {
+                            log_line(LogLevel::Warn, "WARN", &err);
+                            emit(json!({"type": "error", "text": err}));
+                        }
+                    }
                     "disconnect" => {
                         let wanted = command
                             .get("deviceNumber")
@@ -938,6 +978,13 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn builds_fec_target_power_page_49_in_quarter_watts() {
+        assert_eq!(fec_target_power_payload(250), [0x31, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xE8, 0x03]);
+        assert_eq!(fec_target_power_payload(4000), [0x31, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x80, 0x3E]);
+        assert_eq!(fec_target_power_payload(5000), [0x31, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x80, 0x3E]);
+    }
+
     #[test]
     fn parses_hex_key() {
         assert_eq!(

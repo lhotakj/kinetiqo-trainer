@@ -1,0 +1,45 @@
+name: Documentation validation
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documentation-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-documentation:
+    name: Validate documentation coverage and links
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set comparison range
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            echo "DOCS_BASE=$PR_BASE_SHA" >> "$GITHUB_ENV"
+            echo "DOCS_HEAD=$PR_HEAD_SHA" >> "$GITHUB_ENV"
+          else
+            echo "DOCS_BASE=$PUSH_BEFORE_SHA" >> "$GITHUB_ENV"
+            echo "DOCS_HEAD=$PUSH_HEAD_SHA" >> "$GITHUB_ENV"
+          fi
+
+      - name: Validate documentation coverage and local links
+        run: python3 scripts/check_documentation.py --base "$DOCS_BASE" --head "$DOCS_HEAD"

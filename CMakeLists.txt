@@ -19,7 +19,10 @@ project(KinetiqoTrainer VERSION ${_cmake_project_version} LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network)
+if(NOT WIN32)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+endif()
 qt_standard_project_setup()
 set(CMAKE_AUTORCC ON)
 qt_add_executable(kinetiqo-trainer
@@ -29,12 +32,25 @@ qt_add_executable(kinetiqo-trainer
     src/workout.h
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h
+    src/garminconnectuploader.cpp src/garminconnectuploader.h
+    src/garminconnectauth.cpp src/garminconnectauth.h
+    src/secretstore.cpp src/secretstore.h
+    src/garminsecretstore.cpp src/garminsecretstore.h
+    src/garminsyncservice.cpp src/garminsyncservice.h
+    src/stravaconnectuploader.cpp src/stravaconnectuploader.h
+    src/stravaconnectauth.cpp src/stravaconnectauth.h
+    src/stravasyncservice.cpp src/stravasyncservice.h
     src/fitimporter.cpp src/fitimporter.h
     src/zwoimporter.cpp src/zwoimporter.h
     src/workoutengine.cpp src/workoutengine.h
     src/sensormanager.cpp src/sensormanager.h
 )
-target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth)
+target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network)
+if(WIN32)
+    target_link_libraries(kinetiqo-trainer PRIVATE bcrypt)
+else()
+    target_link_libraries(kinetiqo-trainer PRIVATE OpenSSL::Crypto)
+endif()
 if(WIN32)
     target_link_libraries(kinetiqo-trainer PRIVATE winmm)
 endif()
@@ -112,4 +128,93 @@ if(WIN32)
     install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge.bin)
 else()
     install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge)
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(test-workout-cadence-import
+        tests/test_workoutcadenceimport.cpp
+        src/zwoimporter.cpp src/zwoimporter.h
+        src/workout.h src/workoutrepository.h
+    )
+    target_link_libraries(test-workout-cadence-import PRIVATE Qt6::Core Qt6::Sql Qt6::Xml)
+    add_test(NAME workout-cadence-import COMMAND test-workout-cadence-import)
+
+    add_executable(test-workout-coaching tests/test_workoutcoaching.cpp src/workoutcoaching.h)
+    target_link_libraries(test-workout-coaching PRIVATE Qt6::Core)
+    add_test(NAME workout-coaching COMMAND test-workout-coaching)
+
+    add_executable(test-ftms-control tests/test_ftmscontrol.cpp src/ftmscontrol.h)
+    target_link_libraries(test-ftms-control PRIVATE Qt6::Core)
+    add_test(NAME ftms-control COMMAND test-ftms-control)
+
+    add_executable(test-garmin-secret-store
+        tests/test_garminsecretstore.cpp
+        src/secretstore.cpp
+        src/secretstore.h
+        src/garminsecretstore.cpp
+        src/garminsecretstore.h
+    )
+    target_link_libraries(test-garmin-secret-store PRIVATE Qt6::Core)
+    set_target_properties(test-garmin-secret-store PROPERTIES AUTOMOC OFF AUTOUIC OFF)
+    if(WIN32)
+        target_link_libraries(test-garmin-secret-store PRIVATE bcrypt)
+    else()
+        target_link_libraries(test-garmin-secret-store PRIVATE OpenSSL::Crypto)
+    endif()
+    add_test(NAME garmin-secret-store COMMAND test-garmin-secret-store)
+
+    add_executable(test-garmin-integration
+        tests/test_garminintegration.cpp
+        src/garminconnectauth.cpp
+        src/garminconnectauth.h
+        src/garminconnectuploader.cpp
+        src/garminconnectuploader.h
+        src/secretstore.cpp
+        src/secretstore.h
+        src/garminsecretstore.cpp
+        src/garminsecretstore.h
+        src/garminsyncservice.cpp
+        src/garminsyncservice.h
+        src/fitexporter.cpp
+        src/fitexporter.h
+        src/workoutrepository.cpp
+        src/workoutrepository.h
+        src/workout.h
+    )
+    target_link_libraries(test-garmin-integration PRIVATE Qt6::Core Qt6::Network Qt6::Sql)
+    if(WIN32)
+        target_link_libraries(test-garmin-integration PRIVATE bcrypt)
+    else()
+        target_link_libraries(test-garmin-integration PRIVATE OpenSSL::Crypto)
+    endif()
+    add_test(NAME garmin-integration COMMAND test-garmin-integration)
+
+    add_executable(test-strava-integration
+        tests/test_stravaintegration.cpp
+        src/garminconnectuploader.cpp
+        src/garminconnectuploader.h
+        src/stravaconnectauth.cpp
+        src/stravaconnectauth.h
+        src/stravaconnectuploader.cpp
+        src/stravaconnectuploader.h
+        src/secretstore.cpp
+        src/secretstore.h
+        src/garminsecretstore.cpp
+        src/garminsecretstore.h
+        src/stravasyncservice.cpp
+        src/stravasyncservice.h
+        src/fitexporter.cpp
+        src/fitexporter.h
+        src/workoutrepository.cpp
+        src/workoutrepository.h
+        src/workout.h
+    )
+    target_link_libraries(test-strava-integration PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql)
+    if(WIN32)
+        target_link_libraries(test-strava-integration PRIVATE bcrypt)
+    else()
+        target_link_libraries(test-strava-integration PRIVATE OpenSSL::Crypto)
+    endif()
+    add_test(NAME strava-integration COMMAND test-strava-integration)
 endif()
