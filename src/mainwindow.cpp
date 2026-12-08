@@ -6953,7 +6953,7 @@ void MainWindow::openActivityResult(qint64 activityId)
     auto *chart = new ActivityChartWidget(chartCard);
     QSettings settings;
     const int maxHr = qBound(120, settings.value("profile/maxHeartRate", 180).toInt(), 240);
-    chart->setPlan(workout, qMax(1, activity.ftpWatts), maxHr, m_repository.heartRateLineStyle(), m_repository.powerLineStyle(), m_repository.hrvLineStyle());
+    chart->setPlan(workout, qMax(1, activity.ftpWatts), maxHr, m_repository.heartRateLineStyle(), m_repository.powerLineStyle());
     chart->setLiveTrace(activity.samples, activity.durationSeconds, false);
     chartLayout->addWidget(chart);
     vl->addWidget(chartCard, 1);
