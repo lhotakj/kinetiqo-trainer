@@ -5432,7 +5432,7 @@ void MainWindow::openHelp()
         {
             QStringLiteral("#7ee0aa"),
             QStringLiteral("Main screen navigation"),
-            QStringLiteral("Top-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons (right to left): Quit exits the application, Settings opens presentation settings and Device setup for sensor and adapter management, Integrations configures Garmin Connect (sign in, MFA, or import OAuth token), User profile opens Rider settings and heart-rate zones, and Workouts / Activities switch between training plans and recorded rides.\n\nBottom-right buttons: Upload imports a .fit or .zwo training plan directly into your workout list, and Help opens this guide. Hover any workout row to highlight it and double-click (or select and press Enter) to start.")
+            QStringLiteral("Top-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons: Device setup opens sensor and adapter management; Setup opens activity presentation settings, including the data-smoothing interval; Integrations configures Garmin Connect and Strava; User profile opens rider settings and heart-rate zones; Workouts / Activities switch between training plans and recorded rides. Quit exits the application.\n\nBottom-right buttons: Upload imports a .fit or .zwo training plan directly into your workout list, and Help opens this guide. Hover any workout row to highlight it and double-click (or select and press Enter) to start.")
         },
         {
             QStringLiteral("#007CC3"),
@@ -5468,7 +5468,7 @@ void MainWindow::openHelp()
     showFullscreenGuidePage(this, QStringLiteral(":/icons/button_question.png"), QStringLiteral("Kinetiqo Trainer Help"), entries);
 }
 
-void MainWindow::openSettings()
+void MainWindow::openSetup()
 {
     QSettings settings;
     FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_settings.png"), QStringLiteral("Setup"), [&page] { page.accept(); });
