@@ -14,6 +14,10 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QStandardPaths>
+#include <QSplashScreen>
+#include <QPainter>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QTextStream>
 #include <cstdio>
 
@@ -184,6 +188,60 @@ void initFileLogger(const QString &requestedLevel)
             << "logLevel=" << canonicalLevel << "log=" << g_logPath
             << "db=" << resolveDatabasePath();
 }
+
+class StartupSplash final : public QSplashScreen
+{
+public:
+    StartupSplash() : QSplashScreen(createPixmap())
+    {
+        setWindowFlag(Qt::WindowStaysOnTopHint);
+        setWindowFlag(Qt::FramelessWindowHint);
+    }
+
+    void setProgress(const QStringList &completed, const QString &active)
+    {
+        QStringList lines;
+        for (const QString &item : completed)
+            lines << QStringLiteral("✓  %1").arg(item);
+        if (!active.isEmpty())
+            lines << QStringLiteral("◌  %1").arg(active);
+        showMessage(lines.join(QLatin1Char('\n')), Qt::AlignHCenter | Qt::AlignBottom,
+                    QColor(QStringLiteral("#dce5f2")));
+        qApp->processEvents(QEventLoop::AllEvents, 25);
+    }
+
+private:
+    static QPixmap createPixmap()
+    {
+        QPixmap pixmap(720, 520);
+        pixmap.fill(QColor(QStringLiteral("#101318")));
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        QRadialGradient glow(QPointF(360, 205), 310);
+        glow.setColorAt(0.0, QColor(55, 91, 150, 65));
+        glow.setColorAt(1.0, QColor(16, 19, 24, 0));
+        painter.fillRect(pixmap.rect(), glow);
+        const QPixmap logo(QStringLiteral(":/branding/kinetiqo-logo.png"));
+        if (!logo.isNull()) {
+            const QPixmap scaled = logo.scaled(250, 250, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            painter.drawPixmap((720-scaled.width())/2, 95+(250-scaled.height())/2, scaled);
+        }
+        painter.setPen(QColor(QStringLiteral("#e6eaf0")));
+        QFont brand(QStringLiteral("Inter"));
+        brand.setPixelSize(25);
+        brand.setWeight(QFont::DemiBold);
+        painter.setFont(brand);
+        painter.drawText(QRect(40, 365, 640, 42), Qt::AlignCenter, QStringLiteral("KINETIQO TRAINER"));
+        painter.setPen(QColor(QStringLiteral("#8794a7")));
+        QFont subtitle(QStringLiteral("Inter"));
+        subtitle.setPixelSize(13);
+        painter.setFont(subtitle);
+        painter.drawText(QRect(40, 405, 640, 28), Qt::AlignCenter,
+                         QStringLiteral("PREPARING YOUR TRAINING SPACE"));
+        return pixmap;
+    }
+};
+
 void writeCliOutput(FILE *stream, const QString &text)
 {
 #ifdef Q_OS_WIN
@@ -298,8 +356,21 @@ int main(int argc, char *argv[])
     }
     app.setFont(QFont(QStringLiteral("Inter")));
     app.setWindowIcon(QIcon(":/branding/kinetiqo-logo.png"));
-    MainWindow window;
+    StartupSplash splash;
+    splash.show();
+    splash.setProgress({}, QStringLiteral("Starting Kinetiqo Trainer…"));
+    QElapsedTimer startupTimer;
+    startupTimer.start();
+    splash.setProgress({}, QStringLiteral("Opening activity database and checking integrity…"));
+    MainWindow window(&splash);
+    splash.setProgress({QStringLiteral("Activity database ready"), QStringLiteral("Activity library loaded"),
+                        QStringLiteral("Workout library loaded"), QStringLiteral("Preparing sensors and integrations")},
+                       QStringLiteral("Finishing startup…"));
     window.showFullScreen();
+    const int minimumSplashMs = 1100;
+    if (startupTimer.elapsed() < minimumSplashMs)
+        QThread::msleep(static_cast<unsigned long>(minimumSplashMs - startupTimer.elapsed()));
+    splash.finish(&window);
     const int exitCode = app.exec();
     qInfo() << "Kinetiqo Trainer exiting; exitCode=" << exitCode;
     return exitCode;
