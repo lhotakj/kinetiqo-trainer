@@ -14,7 +14,8 @@ class QWidget;
 class DeviceStatusStrip;
 class ActivitySessionWidget;
 class ConfirmOverlay;
-class QSplashScreen;\nclass MainWindow : public QMainWindow {
+class QSplashScreen;
+class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     explicit MainWindow(QSplashScreen *startupSplash = nullptr, QWidget *parent = nullptr);
