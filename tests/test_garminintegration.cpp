@@ -173,6 +173,18 @@ int main(int argc, char **argv)
               "findMatchingActivityId matches async uploaded activity within tolerance");
         CHECK(GarminConnectUploader::findMatchingActivityId(searchJson, expectedStart + 600).isEmpty(),
               "findMatchingActivityId rejects distant activities");
+
+        const QByteArray isoSearchJson = R"([
+            {"activityId": 333333, "startTimeGMT": "2026-12-06T20:24:10.000Z"}
+        ])";
+        CHECK(GarminConnectUploader::findMatchingActivityId(isoSearchJson, expectedStart) == QStringLiteral("333333"),
+              "findMatchingActivityId accepts ISO timestamps with milliseconds");
+
+        const QByteArray isoNoMillisSearchJson = R"([
+            {"activityId": 444444, "startTimeGMT": "2026-12-06T20:24:10Z"}
+        ])";
+        CHECK(GarminConnectUploader::findMatchingActivityId(isoNoMillisSearchJson, expectedStart) == QStringLiteral("444444"),
+              "findMatchingActivityId accepts ISO timestamps without milliseconds");
     }
 
     // 4. Repository preferences, encrypted secrets & upload states
