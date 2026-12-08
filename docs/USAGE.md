@@ -41,6 +41,16 @@ ZIP is a curated portable runtime: optional Qt translations, unused image
 codecs, SVG/touch support, extra SQL drivers and the software OpenGL fallback
 are intentionally omitted. Do not delete or move any of the files that remain.
 
+At launch, a branded Kinetiqo splash screen fades in while the application
+opens the local SQLite database and checks its integrity, prepares the library
+interface, loads the workout list, and queries recorded activities and their
+Garmin/Strava upload states. The checklist updates as these startup steps
+complete. The splash remains visible briefly after initialization so the logo
+animation is perceptible; it does not wait for sensor discovery or provider
+network activity. Activity data remains in the local database—the startup
+activity pass prepares the visible library and its summary/provider indicators,
+not a duplicate in-memory copy of every telemetry sample.
+
 ## 2. Set your FTP
 
 Use the FTP control in the top-right corner of the workout library. Enter your
