@@ -232,6 +232,19 @@ int main(int argc, char **argv)
         CHECK(GarminConnectUploader::findMatchingActivityId(searchJson, expectedStart + 600).isEmpty(),
               "findMatchingActivityId rejects distant activities");
 
+        const QByteArray ambiguousSearchJson = R"([
+            {"activityId": 333333, "startTimeGMT": "2026-12-06 20:24:00"},
+            {"activityId": 444444, "startTimeGMT": "2026-12-06 20:24:00"}
+        ])";
+        CHECK(GarminConnectUploader::findMatchingActivityId(ambiguousSearchJson, expectedStart).isEmpty(),
+              "findMatchingActivityId refuses to guess between activities with the same start time");
+
+        const QByteArray offsetSearchJson = R"([
+            {"activityId": 555555, "startTimeGMT": "2026-12-06T21:24:00+01:00"}
+        ])";
+        CHECK(GarminConnectUploader::findMatchingActivityId(offsetSearchJson, expectedStart) == QStringLiteral("555555"),
+              "findMatchingActivityId preserves explicit ISO timezone offsets");
+
         // Exercise the real multipart uploader against a local mock endpoint.
         MockGarminServer mockServer;
         CHECK(mockServer.listen(), "mock Garmin HTTP server starts");
