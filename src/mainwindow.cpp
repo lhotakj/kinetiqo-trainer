@@ -5539,98 +5539,114 @@ void MainWindow::openSetup()
     layout->addWidget(smoothingHint);
     connect(smoothingCombo,qOverload<int>(&QComboBox::currentIndexChanged),&page,[smoothingCombo,&settings](int){settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"),smoothingCombo->currentData().toInt());});
 
-    auto *hrSection = makeSectionTitle(QStringLiteral("Heart-rate line"));
-    layout->addWidget(hrSection);
-    const TelemetryLineStyle initialStyle = m_repository.heartRateLineStyle();
-    auto *showHr = new QCheckBox(QStringLiteral("Show HR"), card);
-    showHr->setChecked(initialStyle.enabled);
-    showHr->setStyleSheet(QStringLiteral(
-        "QCheckBox{font-size:%1px;color:white;background:transparent;spacing:14px;}"
-        "QCheckBox::indicator{width:54px;height:30px;border-radius:15px;background:#39414b;border:1px solid rgba(255,255,255,55);}"
-        "QCheckBox::indicator:checked{background:#65d8ff;border:1px solid #65d8ff;}"
-        "QCheckBox::indicator:disabled{background:#252a31;border:1px solid #353b44;}")
-        .arg(controlPx));
-    layout->addWidget(showHr);
+    // Shared editor keeps HR and Watts presentation controls visually consistent.
+    auto addTelemetrySection = [&](const QString &title, const QString &switchText,
+                                    const TelemetryLineStyle &initialStyle, auto saveStyle) {
+        auto *section = new QFrame(card);
+        section->setStyleSheet(QStringLiteral("QFrame{background:rgba(255,255,255,5);border:1px solid rgba(255,255,255,22);border-radius:16px;}"));
+        auto *sectionLayout = new QVBoxLayout(section);
+        sectionLayout->setContentsMargins(18, 14, 18, 14);
+        sectionLayout->setSpacing(qMax(8, qRound(screenH * 0.012)));
+        auto *sectionTitle = new QLabel(title, section);
+        sectionTitle->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(controlPx));
+        sectionLayout->addWidget(sectionTitle);
 
-    auto *lineControls = new QWidget(card);
-    lineControls->setStyleSheet(QStringLiteral("background:transparent;"));
-    auto *lineLayout = new QVBoxLayout(lineControls);
-    lineLayout->setContentsMargins(0, 0, 0, 0);
-    lineLayout->setSpacing(qMax(8, qRound(screenH * 0.012)));
+        auto *toggle = new QCheckBox(switchText, section);
+        toggle->setChecked(initialStyle.enabled);
+        toggle->setStyleSheet(QStringLiteral(
+            "QCheckBox{font-size:%1px;color:#e8edf5;background:transparent;spacing:14px;}"
+            "QCheckBox::indicator{width:54px;height:30px;border-radius:15px;background:#39414b;border:1px solid rgba(255,255,255,55);}"
+            "QCheckBox::indicator:checked{background:#65d8ff;border:1px solid #65d8ff;}"
+            "QCheckBox::indicator:disabled{background:#252a31;border:1px solid #353b44;}")
+            .arg(controlPx));
+        sectionLayout->addWidget(toggle);
 
-    auto addControlRow = [lineControls, controlPx](const QString &title, QWidget *control) {
-        auto *row = new QHBoxLayout();
-        auto *label = new QLabel(title, lineControls);
-        label->setMinimumWidth(qMax(120, qRound(controlPx * 5.2)));
-        label->setStyleSheet(QStringLiteral("font-size:%1px;color:#dce5f2;background:transparent;").arg(controlPx));
-        row->addWidget(label);
-        row->addWidget(control, 1);
-        lineLayout->addLayout(row);
+        auto *controls = new QWidget(section);
+        controls->setStyleSheet(QStringLiteral("background:transparent;"));
+        auto *controlsLayout = new QVBoxLayout(controls);
+        controlsLayout->setContentsMargins(0, 0, 0, 0);
+        controlsLayout->setSpacing(qMax(8, qRound(screenH * 0.01)));
+        auto addRow = [&](const QString &labelText, QWidget *control) {
+            auto *row = new QHBoxLayout();
+            auto *label = new QLabel(labelText, controls);
+            label->setMinimumWidth(qMax(105, qRound(controlPx * 4.5)));
+            label->setStyleSheet(QStringLiteral("font-size:%1px;color:#b9c3d0;background:transparent;").arg(hintPx));
+            row->addWidget(label);
+            row->addWidget(control, 1);
+            controlsLayout->addLayout(row);
+        };
+
+        auto *style = new TelemetryLineStyle(initialStyle);
+        auto *colorButton = new QPushButton(controls);
+        colorButton->setCursor(Qt::PointingHandCursor);
+        colorButton->setMinimumHeight(qMax(42, qRound(screenH * 0.058)));
+        auto updateColor = [colorButton, controlPx](const QString &hex) {
+            const QColor color(hex);
+            const QColor foreground = color.lightness() > 145 ? QColor("#101318") : QColor("#ffffff");
+            colorButton->setText(color.name(QColor::HexRgb).toUpper());
+            colorButton->setStyleSheet(QStringLiteral("QPushButton{background:%1;color:%2;border:1px solid rgba(255,255,255,70);border-radius:10px;padding:4px 14px;text-align:left;font-size:%3px;font-weight:700;} QPushButton:hover{border:2px solid white;}")
+                                           .arg(color.name(), foreground.name()).arg(controlPx));
+        };
+        updateColor(style->color);
+        connect(colorButton, &QPushButton::clicked, &page, [&, style, updateColor, saveStyle, title, colorButton] {
+            const QColor chosen = QColorDialog::getColor(QColor(style->color), &page, title + QStringLiteral(" line color"));
+            if (!chosen.isValid()) return;
+            style->color = chosen.name(QColor::HexRgb);
+            updateColor(style->color);
+            QString error;
+            if (!saveStyle(*style, &error)) showAppError(this, QStringLiteral("Could not save chart settings"), error);
+        });
+        addRow(QStringLiteral("Color"), colorButton);
+
+        auto *styleCombo = new QComboBox(controls);
+        styleCombo->addItem(QStringLiteral("Solid"), QStringLiteral("solid"));
+        styleCombo->addItem(QStringLiteral("Dotted"), QStringLiteral("dotted"));
+        styleCombo->addItem(QStringLiteral("Dashed"), QStringLiteral("dashed"));
+        styleCombo->setCurrentIndex(qMax(0, styleCombo->findData(style->style)));
+        styleCombo->setMinimumHeight(qMax(42, qRound(screenH * 0.058)));
+        styleCombo->setStyleSheet(QStringLiteral("font-size:%1px;").arg(hintPx));
+        addRow(QStringLiteral("Style"), styleCombo);
+
+        auto *sizeCombo = new QComboBox(controls);
+        sizeCombo->addItem(QStringLiteral("Thin"), QStringLiteral("thin"));
+        sizeCombo->addItem(QStringLiteral("Medium"), QStringLiteral("medium"));
+        sizeCombo->addItem(QStringLiteral("Thick"), QStringLiteral("thick"));
+        sizeCombo->setCurrentIndex(qMax(0, sizeCombo->findData(style->size)));
+        sizeCombo->setMinimumHeight(qMax(42, qRound(screenH * 0.058)));
+        sizeCombo->setStyleSheet(QStringLiteral("font-size:%1px;").arg(hintPx));
+        addRow(QStringLiteral("Size"), sizeCombo);
+
+        sectionLayout->addWidget(controls);
+        controls->setEnabled(style->enabled);
+        connect(toggle, &QCheckBox::toggled, &page, [style, controls, saveStyle](bool enabled) {
+            style->enabled = enabled;
+            controls->setEnabled(enabled);
+            QString error;
+            if (!saveStyle(*style, &error)) showAppError(nullptr, QStringLiteral("Could not save chart settings"), error);
+        });
+        connect(styleCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [style, styleCombo, saveStyle] {
+            style->style = styleCombo->currentData().toString();
+            QString error;
+            if (!saveStyle(*style, &error)) showAppError(nullptr, QStringLiteral("Could not save chart settings"), error);
+        });
+        connect(sizeCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [style, sizeCombo, saveStyle] {
+            style->size = sizeCombo->currentData().toString();
+            QString error;
+            if (!saveStyle(*style, &error)) showAppError(nullptr, QStringLiteral("Could not save chart settings"), error);
+        });
+        layout->addWidget(section);
     };
 
-    TelemetryLineStyle selectedStyle = initialStyle;
-    auto *colorButton = new QPushButton(card);
-    colorButton->setCursor(Qt::PointingHandCursor);
-    colorButton->setMinimumHeight(qMax(46, qRound(screenH * 0.065)));
-    auto updateColorButton = [colorButton, controlPx](const QString &hex) {
-        const QColor color(hex);
-        const QColor textColor = color.lightness() > 145 ? QColor("#101318") : QColor("#ffffff");
-        colorButton->setText(QStringLiteral("  %1").arg(color.name(QColor::HexRgb).toUpper()));
-        colorButton->setStyleSheet(QStringLiteral("QPushButton{background:%1;color:%2;border:1px solid rgba(255,255,255,70);border-radius:12px;padding:4px 16px;text-align:left;font-size:%3px;font-weight:700;} QPushButton:hover{border:2px solid white;}")
-                                       .arg(color.name(), textColor.name()).arg(controlPx));
-    };
-    updateColorButton(selectedStyle.color);
-    connect(colorButton, &QPushButton::clicked, &page, [&, colorButton, updateColorButton] {
-        const QColor chosen = QColorDialog::getColor(QColor(selectedStyle.color), &page, QStringLiteral("Heart-rate line color"));
-        if (!chosen.isValid()) return;
-        selectedStyle.color = chosen.name(QColor::HexRgb);
-        updateColorButton(selectedStyle.color);
-        QString error;
-        if (!m_repository.setHeartRateLineStyle(selectedStyle, &error))
-            showAppError(this, QStringLiteral("Could not save HR line settings"), error);
-    });
-    addControlRow(QStringLiteral("Color"), colorButton);
-
-    auto *styleCombo = new QComboBox(card);
-    styleCombo->addItem(QStringLiteral("Solid"), QStringLiteral("solid"));
-    styleCombo->addItem(QStringLiteral("Dotted"), QStringLiteral("dotted"));
-    styleCombo->addItem(QStringLiteral("Dashed"), QStringLiteral("dashed"));
-    styleCombo->setCurrentIndex(qMax(0, styleCombo->findData(selectedStyle.style)));
-    styleCombo->setMinimumHeight(qMax(46, qRound(screenH * 0.065)));
-    styleCombo->setStyleSheet(QStringLiteral("font-size:%1px;").arg(controlPx));
-    addControlRow(QStringLiteral("Style"), styleCombo);
-
-    auto *sizeCombo = new QComboBox(card);
-    sizeCombo->addItem(QStringLiteral("Thin"), QStringLiteral("thin"));
-    sizeCombo->addItem(QStringLiteral("Medium"), QStringLiteral("medium"));
-    sizeCombo->addItem(QStringLiteral("Thick"), QStringLiteral("thick"));
-    sizeCombo->setCurrentIndex(qMax(0, sizeCombo->findData(selectedStyle.size)));
-    sizeCombo->setMinimumHeight(qMax(46, qRound(screenH * 0.065)));
-    sizeCombo->setStyleSheet(QStringLiteral("font-size:%1px;").arg(controlPx));
-    addControlRow(QStringLiteral("Size"), sizeCombo);
-
-    lineLayout->addWidget(makeHint(QStringLiteral("These reusable line settings can also be used for HRV and other telemetry traces.")));
-    layout->addWidget(lineControls);
-    lineControls->setEnabled(selectedStyle.enabled);
-    connect(showHr, &QCheckBox::toggled, &page, [&, lineControls](bool enabled) {
-        selectedStyle.enabled = enabled;
-        lineControls->setEnabled(enabled);
-        QString error;
-        if (!m_repository.setHeartRateLineStyle(selectedStyle, &error))
-            showAppError(this, QStringLiteral("Could not save HR line settings"), error);
-    });
-    connect(styleCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [&, styleCombo](int) {
-        selectedStyle.style = styleCombo->currentData().toString();
-        QString error;
-        if (!m_repository.setHeartRateLineStyle(selectedStyle, &error))
-            showAppError(this, QStringLiteral("Could not save HR line settings"), error);
-    });
-    connect(sizeCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [&, sizeCombo](int) {
-        selectedStyle.size = sizeCombo->currentData().toString();
-        QString error;
-        if (!m_repository.setHeartRateLineStyle(selectedStyle, &error))
-            showAppError(this, QStringLiteral("Could not save HR line settings"), error);
-    });
+    addTelemetrySection(QStringLiteral("Heart-rate line"), QStringLiteral("Show HR"),
+                        m_repository.heartRateLineStyle(),
+                        [this](const TelemetryLineStyle &style, QString *error) {
+                            return m_repository.setHeartRateLineStyle(style, error);
+                        });
+    addTelemetrySection(QStringLiteral("Power line"), QStringLiteral("Display Watts"),
+                        m_repository.powerLineStyle(),
+                        [this](const TelemetryLineStyle &style, QString *error) {
+                            return m_repository.setPowerLineStyle(style, error);
+                        });
 
     page.middleLayout()->addWidget(card, 0, Qt::AlignCenter);
     page.execFullscreen();
