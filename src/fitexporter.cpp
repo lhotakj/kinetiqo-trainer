@@ -228,6 +228,19 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
         appendU32LE(payload, clampU32Speed(s.speedKmh));
     }
 
+    // HRV global message 78: RR intervals are encoded as seconds with scale 1000.
+    // Emit only when the sensor supplied real RR intervals; BPM-only data is not HRV.
+    for (const auto &sample : activity.samples) {
+        QList<quint16> rr;
+        for (double ms : sample.rrIntervalsMs) if (ms >= 250.0 && ms <= 2500.0) rr.append(static_cast<quint16>(qBound(1, qRound(ms), 65534)));
+        if (rr.isEmpty()) continue;
+        QList<FieldSpec> fields{{253,4,0x86},{0,static_cast<quint8>(rr.size()*2),0x84}};
+        appendDefinition(payload, 8, 78, fields);
+        appendU8(payload, 0x08);
+        appendU32LE(payload, toFitTimestamp(sample.timestampSec));
+        for (quint16 value : rr) appendU16LE(payload, value);
+    }
+
     // 5. lap (global 19)
     QList<ActivityLap> laps = activity.laps;
     if (laps.isEmpty()) {
