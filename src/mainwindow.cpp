@@ -2259,8 +2259,14 @@ public:
             if (!powerArrow.isEmpty()) sub += QString("  ·  %1").arg(powerArrow);
             if (!cadenceArrow.isEmpty()) sub += QString("  ·  %1").arg(cadenceArrow);
 
-            const QColor powerColor = (powerCue == WorkoutCoaching::Cue::TooLow || powerCue == WorkoutCoaching::Cue::TooHigh)
-                ? QColor("#ff4f5e") : (powerCue == WorkoutCoaching::Cue::OnTarget ? QColor("#69ff94") : QColor("#f5bd4f"));
+            const auto powerBand = s.telemetry.powerAvailable && s.state == WorkoutSnapshot::State::Running
+                ? WorkoutCoaching::evaluatePowerBand(s.telemetry.powerWatts, targetW)
+                : WorkoutCoaching::PowerBand::Unavailable;
+            const QColor powerColor = (powerBand == WorkoutCoaching::PowerBand::Low || powerBand == WorkoutCoaching::PowerBand::High)
+                ? QColor("#ff4f5e")
+                : ((powerBand == WorkoutCoaching::PowerBand::SlightlyLow || powerBand == WorkoutCoaching::PowerBand::SlightlyHigh)
+                    ? QColor("#f5bd4f")
+                    : (powerBand == WorkoutCoaching::PowerBand::OnTarget ? QColor("#69ff94") : QColor("#f5bd4f")));
             const QColor cadenceColor = (cadenceCue == WorkoutCoaching::Cue::TooLow || cadenceCue == WorkoutCoaching::Cue::TooHigh)
                 ? QColor("#ff4f5e") : (cadenceCue == WorkoutCoaching::Cue::OnTarget ? QColor("#69ff94") : QColor("#35d07f"));
             const int powerFontPx = qMax(24, m_powerVal->font().pixelSize() > 0 ? m_powerVal->font().pixelSize() : 42);
