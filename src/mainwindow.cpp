@@ -33,7 +33,8 @@
 #include <QtMath>
 #include <QPushButton>
 #include <QScrollBar>
-#include <QStatusBar>\n#include <QSplashScreen>
+#include <QStatusBar>
+#include <QSplashScreen>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QVBoxLayout>
@@ -3029,9 +3030,13 @@ static void applyNavIconHighlight(QPushButton *btn, const QString &iconPath, int
     }
 }
 
-MainWindow::MainWindow(QWidget *parent)
+MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     : QMainWindow(parent), m_garminSync(m_repository, this), m_stravaSync(m_repository, this)
 {
+    if (startupSplash) {
+        startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n◌  Building application interface…"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
+        qApp->processEvents(QEventLoop::AllEvents, 25);
+    }
     loadEmbeddedAudio(QStringLiteral(":/sounds/click.wav"));
     connect(&m_engine,&WorkoutEngine::updated,this,&MainWindow::updateExecution);
     connect(&m_sensors,&SensorManager::telemetryChanged,&m_engine,&WorkoutEngine::setTelemetry);
@@ -3079,9 +3084,17 @@ MainWindow::MainWindow(QWidget *parent)
         handlePostRideUploadResult(QStringLiteral("Strava"), success, message);
     });
     buildUi();
+    if (startupSplash) {
+        startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n✓  Application interface prepared\n◌  Checking recorded activities…"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
+        qApp->processEvents(QEventLoop::AllEvents, 25);
+    }
     updateIntegrationsButtonTooltip();
     qApp->installEventFilter(new GlobalClickSoundFilter({m_workoutTable, m_activityTable}, this));
     refreshWorkouts();
+    if (startupSplash) {
+        startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n✓  Application interface prepared\n✓  Workout library loaded\n◌  Validating and caching activity summaries…"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
+        qApp->processEvents(QEventLoop::AllEvents, 25);
+    }
     refreshActivities();
     updateSensorReadouts(m_engine.snapshot().telemetry);
     playEmbeddedSoundAsync(QStringLiteral(":/sounds/start.wav"));
