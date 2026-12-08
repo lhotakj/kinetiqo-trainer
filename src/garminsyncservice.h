@@ -61,7 +61,8 @@ signals:
 
 private:
     void setAuthState(AuthState state, const QString &statusMsg = QString(), bool isError = false);
-    void persistTokens(const QJsonObject &tokens);
+    bool persistTokens(const QJsonObject &tokens);
+    void recoverInterruptedUploads();
     void processNextUpload();
     void dispatchUpload(qint64 activityId);
     void failQueuedUpload(qint64 activityId, const QString &message);
@@ -77,4 +78,5 @@ private:
     qint64 m_activeUploadId = 0;
     bool m_waitingForRefreshToUpload = false;
     bool m_retriedRefreshForActiveUpload = false;
+    bool m_tokenPersistenceFailed = false;
 };

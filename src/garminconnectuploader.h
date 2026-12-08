@@ -12,6 +12,7 @@ public:
     explicit GarminConnectUploader(QObject *parent = nullptr);
     // Uses Garmin Connect's unofficial import-style endpoint. accessToken must
     // be a valid Garmin Connect OAuth2 bearer token; this class never logs it.
+    void cancelAll();
     void uploadFit(qint64 localActivityId, const QByteArray &fitPayload,
                    const QString &accessToken, bool makePrivate = true,
                    const QString &domain = QStringLiteral("garmin.com"),
@@ -39,4 +40,5 @@ private:
     static QString sanitizeDomain(const QString &domain);
 
     QNetworkAccessManager m_network;
+    quint64 m_generation = 0;
 };

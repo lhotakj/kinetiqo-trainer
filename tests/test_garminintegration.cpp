@@ -21,6 +21,30 @@
         }                                                                                          \
     } while (false)
 
+
+static quint16 testFitCrc(const QByteArray &data, qsizetype length)
+{
+    static constexpr quint16 table[16] = {0x0000,0xCC01,0xD801,0x1400,0xF001,0x3C00,0x2800,0xE401,0xA001,0x6C00,0x7800,0xB401,0x5000,0x9C01,0x8801,0x4400};
+    quint16 crc = 0;
+    for (qsizetype i = 0; i < length; ++i) {
+        const auto byte = static_cast<unsigned char>(data.at(i));
+        quint16 tmp = table[crc & 0x0F]; crc = static_cast<quint16>((crc >> 4) & 0x0FFF); crc = static_cast<quint16>(crc ^ tmp ^ table[byte & 0x0F]);
+        tmp = table[crc & 0x0F]; crc = static_cast<quint16>((crc >> 4) & 0x0FFF); crc = static_cast<quint16>(crc ^ tmp ^ table[(byte >> 4) & 0x0F]);
+    }
+    return crc;
+}
+
+static QByteArray toLegacy12ByteHeader(QByteArray fit)
+{
+    if (fit.size() < 16 || static_cast<unsigned char>(fit.at(0)) != 14) return {};
+    fit.remove(12, 2);
+    fit[0] = char(12);
+    const quint16 crc = testFitCrc(fit, fit.size() - 2);
+    fit[fit.size() - 2] = static_cast<char>(crc & 0xFF);
+    fit[fit.size() - 1] = static_cast<char>((crc >> 8) & 0xFF);
+    return fit;
+}
+
 int main(int argc, char **argv)
 {
     QStandardPaths::setTestModeEnabled(true);
@@ -125,6 +149,12 @@ int main(int argc, char **argv)
         const QByteArray fit = FitExporter::encodeActivity(act, &err);
         CHECK(!fit.isEmpty(), err);
         CHECK(GarminConnectUploader::looksLikeFitFile(fit), "encoded FIT passes header & CRC checks");
+        const QByteArray legacyFit = toLegacy12ByteHeader(fit);
+        CHECK(!legacyFit.isEmpty(), "legacy FIT fixture created");
+        CHECK(GarminConnectUploader::looksLikeFitFile(legacyFit), "valid 12-byte FIT header is accepted without header CRC");
+        QByteArray corruptedLegacy = legacyFit;
+        corruptedLegacy[corruptedLegacy.size() - 1] = char(corruptedLegacy.at(corruptedLegacy.size() - 1) ^ 0x01);
+        CHECK(!GarminConnectUploader::looksLikeFitFile(corruptedLegacy), "legacy FIT with invalid file CRC is rejected");
 
         QByteArray corrupted = fit;
         corrupted[corrupted.size() - 5] = char(corrupted.at(corrupted.size() - 5) ^ 0xFF);
@@ -220,6 +250,14 @@ int main(int argc, char **argv)
             syncAct.elapsedSeconds = 30;
             qint64 syncActId = 0;
             CHECK(repo.addActivity(syncAct, &syncActId, &err), err);
+            ActivityUploadState interrupted;
+            interrupted.status = QStringLiteral("uploading");
+            CHECK(repo.saveGarminUploadState(syncActId, interrupted, &err), err);
+            sync.loadFromRepository();
+            ActivityUploadState recovered;
+            CHECK(repo.garminUploadState(syncActId, &recovered, &err), err);
+            CHECK(recovered.status == QStringLiteral("failed") && recovered.lastError.contains(QStringLiteral("interrupted"), Qt::CaseInsensitive),
+                  "startup marks interrupted Garmin uploads retryable instead of leaving them stuck");
             sync.uploadActivity(syncActId);
             ActivityUploadState failState;
             CHECK(repo.garminUploadState(syncActId, &failState, &err), err);

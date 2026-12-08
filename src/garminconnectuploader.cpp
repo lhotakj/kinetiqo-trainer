@@ -59,6 +59,15 @@ QString extractActivityIdFromLocation(const QUrl &locationUrl)
 GarminConnectUploader::GarminConnectUploader(QObject *parent)
     : QObject(parent), m_network() {}
 
+void GarminConnectUploader::cancelAll()
+{
+    ++m_generation;
+    const auto replies = m_network.findChildren<QNetworkReply *>();
+    for (QNetworkReply *reply : replies) {
+        if (reply && reply->isRunning()) reply->abort();
+    }
+}
+
 QString GarminConnectUploader::sanitizeDomain(const QString &domain)
 {
     return domain.trimmed().compare(QStringLiteral("garmin.cn"), Qt::CaseInsensitive) == 0
@@ -78,12 +87,15 @@ bool GarminConnectUploader::looksLikeFitFile(const QByteArray &payload)
         | (static_cast<quint32>(static_cast<unsigned char>(payload.at(7))) << 24);
     const quint64 expectedSize = static_cast<quint64>(headerSize) + dataSize + 2u;
     if (expectedSize != static_cast<quint64>(payload.size())) return false;
-    const quint16 headerCrc = static_cast<unsigned char>(payload.at(headerSize - 2))
-        | (static_cast<quint16>(static_cast<unsigned char>(payload.at(headerSize - 1))) << 8);
     const quint16 fileCrc = static_cast<unsigned char>(payload.at(payload.size() - 2))
         | (static_cast<quint16>(static_cast<unsigned char>(payload.at(payload.size() - 1))) << 8);
-    return headerCrc == fitCrc(payload, headerSize - 2)
-        && fileCrc == fitCrc(payload, payload.size() - 2);
+    if (fileCrc != fitCrc(payload, payload.size() - 2)) return false;
+    if (headerSize == 14) {
+        const quint16 headerCrc = static_cast<unsigned char>(payload.at(12))
+            | (static_cast<quint16>(static_cast<unsigned char>(payload.at(13))) << 8);
+        if (headerCrc != fitCrc(payload, 12)) return false;
+    }
+    return true;
 }
 
 QString GarminConnectUploader::importFailureMessage(const QByteArray &body)
@@ -120,12 +132,19 @@ QString GarminConnectUploader::findMatchingActivityId(const QByteArray &searchJs
         const QString startStr = obj.value(QStringLiteral("startTimeGMT")).toString().trimmed();
         if (startStr.isEmpty()) continue;
 
-        QDateTime dt = QDateTime::fromString(startStr, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
-        if (!dt.isValid()) dt = QDateTime::fromString(startStr, QStringLiteral("yyyy-MM-dd HH:mm:ss.z"));
-        if (!dt.isValid()) dt = QDateTime::fromString(startStr, Qt::ISODateWithMs);
-        if (!dt.isValid()) dt = QDateTime::fromString(startStr, Qt::ISODate);
+        auto parseStartTime = [&startStr](const QString &format) {
+            QDateTime parsed = QDateTime::fromString(startStr, format);
+            // Garmin's startTimeGMT clock strings have no offset: interpret their
+            // wall-clock fields as UTC instead of converting local time to UTC.
+            if (parsed.isValid() && parsed.timeSpec() == Qt::LocalTime)
+                parsed.setTimeSpec(Qt::UTC);
+            return parsed;
+        };
+        QDateTime dt = parseStartTime(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+        if (!dt.isValid()) dt = parseStartTime(QStringLiteral("yyyy-MM-dd HH:mm:ss.z"));
+        if (!dt.isValid()) dt = parseStartTime(Qt::ISODateWithMs);
+        if (!dt.isValid()) dt = parseStartTime(Qt::ISODate);
         if (!dt.isValid()) continue;
-        dt.setTimeZone(QTimeZone::utc());
 
         const qint64 diff = qAbs(dt.toSecsSinceEpoch() - expectedStartSec);
         if (diff < bestDiff) {
@@ -153,6 +172,7 @@ void GarminConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
         return;
     }
 
+    const quint64 generation = m_generation;
     const QString resolvedDomain = sanitizeDomain(domain);
     const QUrl importUrl(QStringLiteral("https://connectapi.") + resolvedDomain + QStringLiteral("/upload-service/upload/.fit"));
     qInfo() << "[GarminUpload] POST" << importUrl.toString()
@@ -175,7 +195,8 @@ void GarminConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
     QNetworkReply *reply = m_network.post(request, multiPart);
     multiPart->setParent(reply);
     connect(reply, &QNetworkReply::finished, this,
-            [this, reply, localActivityId, accessToken, makePrivate, resolvedDomain, importUrl, activityStartedAtSec] {
+            [this, reply, localActivityId, accessToken, makePrivate, resolvedDomain, importUrl, activityStartedAtSec, generation] {
+        if (generation != m_generation) { reply->deleteLater(); return; }
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = reply->readAll();
         const QByteArray rawLocation = reply->rawHeader("Location");
@@ -282,6 +303,7 @@ void GarminConnectUploader::pollUploadStatus(qint64 localActivityId, const QUrl 
                                              bool makePrivate, const QString &domain,
                                              qint64 activityStartedAtSec, int attempt)
 {
+    const quint64 generation = m_generation;
     if (attempt >= kMaxImportPollAttempts) {
         lookupUploadedActivity(localActivityId, uploadId, accessToken, makePrivate,
                                domain, activityStartedAtSec, 0);
@@ -289,7 +311,8 @@ void GarminConnectUploader::pollUploadStatus(qint64 localActivityId, const QUrl 
     }
 
     QTimer::singleShot(kImportPollDelayMs, this,
-                       [this, localActivityId, statusUrl, uploadId, accessToken, makePrivate, domain, activityStartedAtSec, attempt] {
+                       [this, localActivityId, statusUrl, uploadId, accessToken, makePrivate, domain, activityStartedAtSec, attempt, generation] {
+        if (generation != m_generation) return;
         qInfo() << "[GarminUpload] Polling Location status attempt=" << (attempt + 1)
                 << "url=" << statusUrl.toString();
         QNetworkRequest req(statusUrl);
@@ -298,7 +321,8 @@ void GarminConnectUploader::pollUploadStatus(qint64 localActivityId, const QUrl 
 
         QNetworkReply *reply = m_network.get(req);
         connect(reply, &QNetworkReply::finished, this,
-                [this, reply, localActivityId, statusUrl, uploadId, accessToken, makePrivate, domain, activityStartedAtSec, attempt] {
+                [this, reply, localActivityId, statusUrl, uploadId, accessToken, makePrivate, domain, activityStartedAtSec, attempt, generation] {
+            if (generation != m_generation) { reply->deleteLater(); return; }
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             const QByteArray body = reply->readAll();
             const QUrl finalUrl = reply->url();
@@ -371,6 +395,7 @@ void GarminConnectUploader::lookupUploadedActivity(qint64 localActivityId, const
                                                    const QString &accessToken, bool makePrivate,
                                                    const QString &domain, qint64 activityStartedAtSec, int attempt)
 {
+    const quint64 generation = m_generation;
     if (activityStartedAtSec <= 0) {
         emit uploadFinished(localActivityId, false, false, {},
             QStringLiteral("Garmin accepted the file (upload %1) asynchronously without a status link. Check Garmin Connect or retry.").arg(uploadId));
@@ -383,7 +408,8 @@ void GarminConnectUploader::lookupUploadedActivity(qint64 localActivityId, const
     }
 
     QTimer::singleShot(kImportPollDelayMs, this,
-                       [this, localActivityId, uploadId, accessToken, makePrivate, domain, activityStartedAtSec, attempt] {
+                       [this, localActivityId, uploadId, accessToken, makePrivate, domain, activityStartedAtSec, attempt, generation] {
+        if (generation != m_generation) return;
         QUrl searchUrl(QStringLiteral("https://connectapi.") + domain
                        + QStringLiteral("/activitylist-service/activities/search/activities"));
         QUrlQuery query;
@@ -399,7 +425,8 @@ void GarminConnectUploader::lookupUploadedActivity(qint64 localActivityId, const
 
         QNetworkReply *reply = m_network.get(req);
         connect(reply, &QNetworkReply::finished, this,
-                [this, reply, localActivityId, uploadId, accessToken, makePrivate, domain, activityStartedAtSec, attempt] {
+                [this, reply, localActivityId, uploadId, accessToken, makePrivate, domain, activityStartedAtSec, attempt, generation] {
+            if (generation != m_generation) { reply->deleteLater(); return; }
             const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             const QByteArray body = reply->readAll();
             const auto netErr = reply->error();
@@ -431,6 +458,7 @@ void GarminConnectUploader::applyPrivacyAndFinish(qint64 localActivityId, const 
                                                   const QString &accessToken, bool makePrivate,
                                                   const QString &domain)
 {
+    const quint64 generation = m_generation;
     if (!makePrivate) {
         emit uploadFinished(localActivityId, true, false, remoteId,
                             QStringLiteral("Imported to Garmin Connect."));
@@ -454,7 +482,8 @@ void GarminConnectUploader::applyPrivacyAndFinish(qint64 localActivityId, const 
     QNetworkReply *privacyReply = m_network.put(
         privacyRequest, QJsonDocument(privacyBody).toJson(QJsonDocument::Compact));
     connect(privacyReply, &QNetworkReply::finished, this,
-            [this, privacyReply, localActivityId, remoteId] {
+            [this, privacyReply, localActivityId, remoteId, generation] {
+        if (generation != m_generation) { privacyReply->deleteLater(); return; }
         const int privacyStatus = privacyReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto privacyError = privacyReply->error();
         const QString privacyErrorText = privacyReply->errorString();
