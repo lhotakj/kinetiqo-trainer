@@ -1,5 +1,6 @@
 #pragma once
 #include "workout.h"
+#include "telemetrylinestyle.h"
 #include <QHash>
 #include <QSqlDatabase>
 #include <QJsonObject>
@@ -31,6 +32,8 @@ public:
     bool activityById(qint64 activityId, RecordedActivity *activity, QString *error = nullptr) const;
     bool latestActivityForWorkout(qint64 workoutId, RecordedActivity *activity, QString *error = nullptr) const;
     QHash<qint64, qint64> latestActivityIdsByWorkout(QString *error = nullptr) const;
+    TelemetryLineStyle heartRateLineStyle() const;
+    bool setHeartRateLineStyle(const TelemetryLineStyle &style, QString *error = nullptr);
     int ftp() const;
     bool setFtp(int watts, QString *error = nullptr);
     bool setGarminPreferences(bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error = nullptr);
