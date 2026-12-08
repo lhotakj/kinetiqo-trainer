@@ -49,7 +49,7 @@ While a workout interval is running and power telemetry is available:
 
 - Below 90% or above 110% of target watts, the HUD marks power red and shows a directional cue.
 - The 90–95% and 105–110% bands are amber; the central 95–105% band is green.
-- Coaching uses the smoothed in-activity power presentation; raw samples remain authoritative for activity statistics and FIT export.
+- Coaching uses raw live power telemetry; the chart smoothing interval does not affect the power readout, coaching cues, activity statistics or FIT export.
 - No power cue is shown for zero-watt/rest targets or when power telemetry is
   unavailable.
 
