@@ -37,16 +37,18 @@ jobs:
             DOCS_BASE="$PR_BASE_SHA"
             DOCS_HEAD="$PR_HEAD_SHA"
           else
-            DOCS_BASE="$PUSH_BEFORE_SHA"
             DOCS_HEAD="$PUSH_HEAD_SHA"
-            if [[ ! "$DOCS_BASE" =~ ^0+$ ]] && ! git cat-file -e "${DOCS_BASE}^{commit}" 2>/dev/null; then
-              echo "Previous push commit is unavailable; calculating a safe comparison base."
-              git fetch origin main:refs/remotes/origin/main
-              if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+            if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+              DOCS_BASE="$PUSH_BEFORE_SHA"
+              if [[ "$DOCS_BASE" =~ ^0+$ ]] || ! git cat-file -e "${DOCS_BASE}^{commit}" 2>/dev/null; then
                 DOCS_BASE="$(git rev-parse "${DOCS_HEAD}^" 2>/dev/null || true)"
-              else
-                DOCS_BASE="$(git merge-base origin/main "$DOCS_HEAD")"
               fi
+            else
+              # Validate the whole feature branch against main. A push may
+              # contain only a code commit or only its follow-up docs commit;
+              # the PR-level diff is the unit that must satisfy the docs gate.
+              git fetch origin main:refs/remotes/origin/main
+              DOCS_BASE="$(git merge-base origin/main "$DOCS_HEAD")"
             fi
           fi
           echo "DOCS_BASE=$DOCS_BASE" >> "$GITHUB_ENV"
