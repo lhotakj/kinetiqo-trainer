@@ -135,7 +135,7 @@ endpoint implementation with an official integration.
 
 ### Activity matching timestamps
 
-Garmin Connect `startTimeGMT` values without an explicit UTC offset are treated as UTC clock values, not local times. Explicit ISO offsets remain honored, so duplicate matching is independent of the computer's local time zone.
+Garmin Connect `startTimeGMT` values without an explicit UTC offset are treated as UTC clock values, not local times. Explicit ISO offsets remain honored, so duplicate matching is independent of the computer's local time zone. When more than one recent activity has the same closest start time, the fallback refuses to guess an activity ID; the user must verify the result in Garmin Connect rather than risk changing the privacy of an unrelated recording.
 
 
 ### HTTP integration testing
