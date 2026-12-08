@@ -87,3 +87,8 @@ A valid `.fit` Activity file consists of three sequential sections:
 1. When a workout finishes (or is stopped after a minimum active duration, e.g. 60 s), Kinetiqo Trainer writes `<timestamp>_<workout-name>.fit` to `<AppDataLocation>/activities/`.
 2. The execution summary (or library history view) offers **Save .FIT As…** so the rider can export the file anywhere or upload it to Garmin Connect, Strava, or Intervals.icu.
 3. Future extensions can add optional FIT `workout` file generation (exporting `.zwo` plans as `.fit` workouts for Garmin Edge/Forerunner devices) using the same `FitWriter` core.
+
+
+## HRV and respiratory telemetry
+
+BLE Heart Rate Measurement RR intervals are retained on their corresponding 1 Hz activity sample and emitted as FIT `hrv` global message 78 (time array, seconds with scale 1000). This data is included only when a compatible sensor actually transmits RR intervals; heart-rate BPM alone is insufficient to derive HRV. Respiratory rate is not supplied by the standard BLE Heart Rate Measurement characteristic. Support requires an explicit sensor characteristic/vendor protocol and is intentionally not fabricated or inferred.
