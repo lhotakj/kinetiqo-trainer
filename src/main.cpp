@@ -17,6 +17,7 @@
 #include <QSplashScreen>
 #include <QPainter>
 #include <QElapsedTimer>
+#include <QPropertyAnimation>
 #include <QThread>
 #include <QTextStream>
 #include <cstdio>
@@ -357,7 +358,13 @@ int main(int argc, char *argv[])
     app.setFont(QFont(QStringLiteral("Inter")));
     app.setWindowIcon(QIcon(":/branding/kinetiqo-logo.png"));
     StartupSplash splash;
+    splash.setWindowOpacity(0.0);
     splash.show();
+    auto *splashFade = new QPropertyAnimation(&splash, "windowOpacity", &splash);
+    splashFade->setDuration(320);
+    splashFade->setStartValue(0.0);
+    splashFade->setEndValue(1.0);
+    splashFade->start(QAbstractAnimation::DeleteWhenStopped);
     splash.setProgress({}, QStringLiteral("Starting Kinetiqo Trainer…"));
     QElapsedTimer startupTimer;
     startupTimer.start();
