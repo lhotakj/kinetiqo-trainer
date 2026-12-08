@@ -26,6 +26,8 @@ struct WorkoutSnapshot {
     int intervalIndex = -1;
     int intervalElapsedSeconds = 0;
     int intervalRemainingSeconds = 0;
+    double intervalRemainingMeters = 0.0;
+    double intervalProgress = 0.0;
     double targetPowerWatts = 0.0;
     double targetPowerFraction = 0.0;
     WorkoutInterval interval;
@@ -60,4 +62,8 @@ private:
     WorkoutSnapshot::State m_state = WorkoutSnapshot::State::Idle;
     int m_ftpWatts = 200;
     int m_elapsedBeforeStart = 0;
+    int m_intervalIndex = 0;
+    int m_intervalElapsedMs = 0;
+    double m_intervalDistanceMeters = 0.0;
+    qint64 m_lastTickMs = 0;
 };
