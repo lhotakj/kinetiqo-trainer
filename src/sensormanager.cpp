@@ -221,6 +221,29 @@ SensorManager::SensorManager(QObject *parent) : QObject(parent)
         tryAutoConnectRemembered(true);
     });
 
+    // Periodic GATT keepalive (25s) prevents Windows WinRT from idling out BLE links.
+    m_bleKeepaliveTimer = new QTimer(this);
+    m_bleKeepaliveTimer->setInterval(25000);
+    connect(m_bleKeepaliveTimer, &QTimer::timeout, this, [this] {
+        for (const auto &peer : std::as_const(m_peers)) {
+            if (!peer || !peer->hadConnected || !peer->controller ||
+                peer->controller->state() != QLowEnergyController::DiscoveredState) {
+                continue;
+            }
+            for (QLowEnergyService *svc : std::as_const(peer->services)) {
+                if (!svc || svc->state() != QLowEnergyService::RemoteServiceDiscovered) continue;
+                if (svc->serviceUuid() == QBluetoothUuid(QBluetoothUuid::ServiceClassUuid::BatteryService)) {
+                    const QLowEnergyCharacteristic batt = svc->characteristic(
+                        QBluetoothUuid(QBluetoothUuid::CharacteristicType::BatteryLevel));
+                    if (batt.isValid() && (batt.properties() & QLowEnergyCharacteristic::Read)) {
+                        svc->readCharacteristic(batt);
+                    }
+                }
+            }
+        }
+    });
+    m_bleKeepaliveTimer->start();
+
     connect(m_discovery, &QBluetoothDeviceDiscoveryAgent::deviceDiscovered, this,
             [this](const QBluetoothDeviceInfo &info) {
         upsertBleDevice(info, false);

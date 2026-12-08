@@ -207,7 +207,7 @@ if(BUILD_TESTING)
         src/workoutrepository.h
         src/workout.h
     )
-    target_link_libraries(test-garmin-integration PRIVATE Qt6::Core Qt6::Network Qt6::Sql)
+    target_link_libraries(test-garmin-integration PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql)
     if(WIN32)
         target_link_libraries(test-garmin-integration PRIVATE bcrypt)
     else()

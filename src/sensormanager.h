@@ -221,6 +221,7 @@ private:
     QBluetoothDeviceDiscoveryAgent *m_discovery = nullptr;
     QTimer *m_discoveryRestartTimer = nullptr;
     QTimer *m_cachedAutoConnectTimer = nullptr;
+    QTimer *m_bleKeepaliveTimer = nullptr;
     QList<BleDeviceEntry> m_bleDevices;
     QList<Peer *> m_peers;
     QHash<QString, ReconnectState> m_reconnects;

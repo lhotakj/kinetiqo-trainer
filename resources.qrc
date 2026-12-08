@@ -25,7 +25,7 @@
     <file alias="button_reload.png">design/white/button_reload.png</file>
     <file alias="button_results.png">design/white/button_results.png</file>
     <file alias="button_settings.png">design/white/button_settings.png</file>
-    <file alias="button_device_setup.png">design/white/button_device_setup.png</file>
+    <file alias="button_device_setup.png">design/white/button_wireless.png</file>
     <file alias="button_stop.png">design/white/button_stop.png</file>
     <file alias="button_upload.png">design/white/button_upload.png</file>
     <file alias="button_user.png">design/white/button_user.png</file>

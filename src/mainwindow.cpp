@@ -763,7 +763,8 @@ public:
     void setLiveTrace(const QList<ActivitySample> &samples, int elapsedSec, bool showPlayhead)
     {
         m_samples = samples;
-        const int window = qBound(2, QSettings().value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt(), 5);
+        const int rawWindow = QSettings().value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt();
+        const int window = rawWindow <= 0 ? 1 : qBound(2, rawWindow, 5);
         // Apply the same trailing moving-average window to every rendered telemetry trace.
         // Work on the chart's private copy: stored activity samples and FIT exports stay raw.
         const QList<ActivitySample> rawSamples = samples;
@@ -1513,7 +1514,13 @@ public:
 
     void setCount(int value)
     {
-        m_count = value;
+        m_text = QString::number(value);
+        update();
+    }
+
+    void setText(const QString &text)
+    {
+        m_text = text;
         update();
     }
 
@@ -1526,21 +1533,22 @@ protected:
         // 30% semi-transparent dark backdrop over the blurred activity screen.
         p.fillRect(rect(), QColor(0, 0, 0, qRound(255.0 * 0.30)));
 
-        const int numPx = qMax(72, qRound(height() * 0.40));
+        const int numPx = m_text.size() > 2
+            ? qMax(48, qRound(height() * 0.22))
+            : qMax(72, qRound(height() * 0.40));
         QFont f = font();
         f.setFamily(QStringLiteral("Inter"));
         f.setWeight(QFont::ExtraBold);
         f.setPixelSize(numPx);
         p.setFont(f);
 
-        const QString text = QString::number(m_count);
         // 10% transparency (90% opacity), with no shadow underneath.
         p.setPen(QColor(255, 255, 255, qRound(255.0 * 0.90)));
-        p.drawText(rect(), Qt::AlignCenter, text);
+        p.drawText(rect(), Qt::AlignCenter, m_text);
     }
 
 private:
-    int m_count = 3;
+    QString m_text = QStringLiteral("3");
 };
 
 static void setWidgetBlurred(QWidget *target, int screenH, bool blurred)
@@ -2065,6 +2073,18 @@ public:
         m_countdownTimer->setInterval(1000);
         connect(m_countdownTimer, &QTimer::timeout, this, [this] { advanceCountdown(); });
 
+        m_finishOverlayTimer = new QTimer(this);
+        m_finishOverlayTimer->setSingleShot(true);
+        m_finishOverlayTimer->setInterval(5000);
+        connect(m_finishOverlayTimer, &QTimer::timeout, this, [this] {
+            if (m_countdownOverlay && !m_countdownActive) {
+                m_countdownOverlay->hide();
+            }
+            if (m_hudContent && !m_countdownActive && (!m_exitOverlay || !m_exitOverlay->isVisible())) {
+                m_hudContent->setGraphicsEffect(nullptr);
+            }
+        });
+
         m_hrBeatTimer = new QTimer(this);
         m_hrPulseOffTimer = new QTimer(this);
         m_hrPulseOffTimer->setSingleShot(true);
@@ -2102,6 +2122,27 @@ public:
         }
         playEmbeddedSoundAsync(QStringLiteral(":/sounds/countdown_3.wav"));
         m_countdownTimer->start();
+    }
+
+    void showFinishOverlay()
+    {
+        if (m_countdownActive) cancelCountdown();
+        if (m_finishOverlayTimer && m_finishOverlayTimer->isActive()) {
+            m_finishOverlayTimer->stop();
+        }
+        if (m_hudContent) {
+            m_hudContent->setGeometry(rect());
+            setWidgetBlurred(m_hudContent, height(), true);
+        }
+        if (m_countdownOverlay) {
+            m_countdownOverlay->setGeometry(rect());
+            m_countdownOverlay->setText(QStringLiteral("FINISH"));
+            m_countdownOverlay->show();
+            m_countdownOverlay->raise();
+        }
+        if (m_finishOverlayTimer) {
+            m_finishOverlayTimer->start();
+        }
     }
 
     void cancelCountdown()
@@ -2866,6 +2907,7 @@ private:
     CountdownOverlay *m_countdownOverlay = nullptr;
     ConfirmOverlay *m_exitOverlay = nullptr;
     QTimer *m_countdownTimer = nullptr;
+    QTimer *m_finishOverlayTimer = nullptr;
     int m_countdownValue = 3;
     bool m_countdownActive = false;
     bool m_hasStartedOnce = false;
@@ -3215,7 +3257,8 @@ void MainWindow::buildUi()
     header->addStretch(1);
 
     auto requestQuitConfirm = [this] {
-        showLibraryConfirmOverlay(QStringLiteral("Are you sure to exit the application?"), [] {
+        showLibraryConfirmOverlay(QStringLiteral("Are you sure to exit the application?"), [this] {
+            close();
             qApp->quit();
         });
     };
@@ -5574,85 +5617,311 @@ void MainWindow::openHelp()
     showFullscreenGuidePage(this, QStringLiteral(":/icons/button_question.png"), QStringLiteral("Kinetiqo Trainer Help"), entries);
 }
 
+// Custom C++ HSV color picker matching Kinetiqo's translucent dark UI.
+class ColorPickerDialog final : public QDialog {
+public:
+    explicit ColorPickerDialog(const QColor &initial, const QString &title, QWidget *parent = nullptr)
+        : QDialog(parent, Qt::FramelessWindowHint | Qt::Dialog)
+    {
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setModal(true);
+        const QColor startColor = initial.isValid() ? initial : QColor("#65d8ff");
+        startColor.getHsvF(&m_hue, &m_sat, &m_val);
+        if (m_hue < 0.0f) m_hue = 0.0f;
+
+        auto *root = new QVBoxLayout(this);
+        root->setContentsMargins(0, 0, 0, 0);
+        auto *card = new QFrame(this);
+        card->setObjectName(QStringLiteral("colorPickerCard"));
+        card->setStyleSheet(QStringLiteral(
+            "QFrame#colorPickerCard{background:rgba(16,16,16,235);border:1px solid rgba(255,255,255,48);border-radius:18px;}"));
+        root->addWidget(card);
+
+        auto *lay = new QVBoxLayout(card);
+        lay->setContentsMargins(20, 16, 20, 16);
+        lay->setSpacing(12);
+
+        auto *titleLbl = new QLabel(title, card);
+        titleLbl->setStyleSheet(QStringLiteral("font-size:18px;font-weight:700;color:white;background:transparent;border:none;"));
+        lay->addWidget(titleLbl);
+
+        auto *pickerRow = new QHBoxLayout();
+        pickerRow->setSpacing(12);
+
+        m_svBox = new SvSquare(this, card);
+        m_svBox->setFixedSize(220, 180);
+        pickerRow->addWidget(m_svBox);
+
+        m_hueBar = new HueBar(this, card);
+        m_hueBar->setFixedSize(24, 180);
+        pickerRow->addWidget(m_hueBar);
+        lay->addLayout(pickerRow);
+
+        // Quick preset swatches
+        auto *swatchRow = new QHBoxLayout();
+        swatchRow->setSpacing(8);
+        const QStringList presets = {
+            QStringLiteral("#ff5d7a"), QStringLiteral("#65d8ff"), QStringLiteral("#69ff94"),
+            QStringLiteral("#ffd166"), QStringLiteral("#c77dff"), QStringLiteral("#ff9f43"),
+            QStringLiteral("#ffffff")
+        };
+        for (const QString &hex : presets) {
+            auto *sw = new QPushButton(card);
+            sw->setFixedSize(24, 24);
+            sw->setCursor(Qt::PointingHandCursor);
+            sw->setStyleSheet(QStringLiteral(
+                "QPushButton{background:%1;border:1px solid rgba(255,255,255,90);border-radius:12px;}"
+                "QPushButton:hover{border:2px solid white;}").arg(hex));
+            connect(sw, &QPushButton::clicked, this, [this, hex] {
+                QColor c(hex);
+                c.getHsvF(&m_hue, &m_sat, &m_val);
+                if (m_hue < 0.0f) m_hue = 0.0f;
+                syncFromHsv();
+            });
+            swatchRow->addWidget(sw);
+        }
+        swatchRow->addStretch(1);
+        lay->addLayout(swatchRow);
+
+        // Preview + Hex + OK/Cancel
+        auto *bottomRow = new QHBoxLayout();
+        bottomRow->setSpacing(10);
+        m_preview = new QFrame(card);
+        m_preview->setFixedSize(34, 34);
+        bottomRow->addWidget(m_preview);
+
+        m_hexEdit = new QLineEdit(card);
+        m_hexEdit->setMaxLength(7);
+        m_hexEdit->setFixedWidth(96);
+        m_hexEdit->setStyleSheet(QStringLiteral(
+            "QLineEdit{background:rgba(255,255,255,14);color:white;border:1px solid rgba(255,255,255,45);"
+            "border-radius:8px;padding:4px 8px;font-size:14px;font-weight:700;}"));
+        connect(m_hexEdit, &QLineEdit::editingFinished, this, [this] {
+            const QColor c(m_hexEdit->text().trimmed());
+            if (c.isValid()) {
+                c.getHsvF(&m_hue, &m_sat, &m_val);
+                if (m_hue < 0.0f) m_hue = 0.0f;
+                syncFromHsv(false);
+            }
+        });
+        bottomRow->addWidget(m_hexEdit);
+        bottomRow->addStretch(1);
+
+        auto *cancelBtn = new QPushButton(card);
+        cancelBtn->setIcon(QIcon(QStringLiteral(":/icons/cancel.png")));
+        cancelBtn->setIconSize(QSize(28, 28));
+        cancelBtn->setFixedSize(38, 38);
+        cancelBtn->setCursor(Qt::PointingHandCursor);
+        cancelBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:none;}"));
+        connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+        bottomRow->addWidget(cancelBtn);
+
+        auto *okBtn = new QPushButton(card);
+        okBtn->setIcon(QIcon(QStringLiteral(":/icons/ok.png")));
+        okBtn->setIconSize(QSize(28, 28));
+        okBtn->setFixedSize(38, 38);
+        okBtn->setCursor(Qt::PointingHandCursor);
+        okBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:none;}"));
+        connect(okBtn, &QPushButton::clicked, this, &QDialog::accept);
+        bottomRow->addWidget(okBtn);
+
+        lay->addLayout(bottomRow);
+        syncFromHsv();
+        adjustSize();
+    }
+
+    QColor selectedColor() const { return QColor::fromHsvF(m_hue, m_sat, m_val); }
+
+private:
+    class SvSquare final : public QWidget {
+    public:
+        SvSquare(ColorPickerDialog *owner, QWidget *parent) : QWidget(parent), m_owner(owner) { setCursor(Qt::CrossCursor); }
+    protected:
+        void paintEvent(QPaintEvent *) override {
+            QPainter p(this);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            QLinearGradient satGrad(0, 0, width(), 0);
+            satGrad.setColorAt(0.0, Qt::white);
+            satGrad.setColorAt(1.0, QColor::fromHsvF(m_owner->m_hue, 1.0f, 1.0f));
+            p.fillRect(rect(), satGrad);
+            QLinearGradient valGrad(0, 0, 0, height());
+            valGrad.setColorAt(0.0, QColor(0, 0, 0, 0));
+            valGrad.setColorAt(1.0, QColor(0, 0, 0, 255));
+            p.fillRect(rect(), valGrad);
+            const int cx = qRound(m_owner->m_sat * (width() - 1));
+            const int cy = qRound((1.0f - m_owner->m_val) * (height() - 1));
+            p.setPen(QPen(Qt::white, 2));
+            p.drawEllipse(QPoint(cx, cy), 6, 6);
+            p.setPen(QPen(Qt::black, 1));
+            p.drawEllipse(QPoint(cx, cy), 7, 7);
+        }
+        void mousePressEvent(QMouseEvent *e) override { pick(e->pos()); }
+        void mouseMoveEvent(QMouseEvent *e) override { if (e->buttons() & Qt::LeftButton) pick(e->pos()); }
+    private:
+        void pick(const QPoint &pt) {
+            m_owner->m_sat = qBound(0.0f, static_cast<float>(pt.x()) / qMax(1, width() - 1), 1.0f);
+            m_owner->m_val = qBound(0.0f, 1.0f - static_cast<float>(pt.y()) / qMax(1, height() - 1), 1.0f);
+            m_owner->syncFromHsv();
+        }
+        ColorPickerDialog *m_owner;
+    };
+
+    class HueBar final : public QWidget {
+    public:
+        HueBar(ColorPickerDialog *owner, QWidget *parent) : QWidget(parent), m_owner(owner) { setCursor(Qt::SizeVerCursor); }
+    protected:
+        void paintEvent(QPaintEvent *) override {
+            QPainter p(this);
+            QLinearGradient grad(0, 0, 0, height());
+            for (int i = 0; i <= 6; ++i) {
+                const float h = static_cast<float>(i) / 6.0f;
+                grad.setColorAt(h, QColor::fromHsvF(h >= 1.0f ? 0.999f : h, 1.0f, 1.0f));
+            }
+            p.fillRect(rect(), grad);
+            const int y = qRound(m_owner->m_hue * (height() - 1));
+            p.setPen(QPen(Qt::white, 2));
+            p.drawRect(0, qBound(1, y - 2, height() - 5), width() - 1, 4);
+        }
+        void mousePressEvent(QMouseEvent *e) override { pick(e->pos()); }
+        void mouseMoveEvent(QMouseEvent *e) override { if (e->buttons() & Qt::LeftButton) pick(e->pos()); }
+    private:
+        void pick(const QPoint &pt) {
+            m_owner->m_hue = qBound(0.0f, static_cast<float>(pt.y()) / qMax(1, height() - 1), 0.999f);
+            m_owner->syncFromHsv();
+        }
+        ColorPickerDialog *m_owner;
+    };
+
+    void syncFromHsv(bool updateText = true) {
+        const QColor c = selectedColor();
+        m_preview->setStyleSheet(QStringLiteral("background:%1;border:1px solid rgba(255,255,255,80);border-radius:8px;").arg(c.name()));
+        if (updateText) m_hexEdit->setText(c.name(QColor::HexRgb).toUpper());
+        m_svBox->update();
+        m_hueBar->update();
+    }
+
+    float m_hue = 0.55f;
+    float m_sat = 0.6f;
+    float m_val = 1.0f;
+    SvSquare *m_svBox = nullptr;
+    HueBar *m_hueBar = nullptr;
+    QFrame *m_preview = nullptr;
+    QLineEdit *m_hexEdit = nullptr;
+};
+
 void MainWindow::openSetup()
 {
     QSettings settings;
     FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_settings.png"), QStringLiteral("Setup"), [&page] { page.accept(); });
-    auto *card = new QFrame(page.middleZone());
-    card->setStyleSheet(QStringLiteral("QFrame{background:rgba(16,16,16,210);border:1px solid rgba(255,255,255,45);border-radius:24px;}"));
-    card->setFixedWidth(qMin(page.metrics().screenW - 58,
-                             qMax(640, qRound(page.metrics().screenW * 0.72))));
-    auto *layout = new QVBoxLayout(card);
+    auto *card = new QWidget(page.middleZone());
+    card->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *columns = new QHBoxLayout(card);
     const int screenH = page.metrics().screenH;
-    const int headingPx = qMax(24, qRound(screenH * 0.05));
-    const int controlPx = qMax(20, qRound(screenH * 0.04));
-    const int hintPx = qMax(16, qRound(screenH * 0.025));
-    layout->setContentsMargins(qMax(20, qRound(screenH * 0.03)),
-                               qMax(14, qRound(screenH * 0.024)),
-                               qMax(20, qRound(screenH * 0.03)),
-                               qMax(14, qRound(screenH * 0.024)));
-    layout->setSpacing(qMax(10, qRound(screenH * 0.018)));
+    const int pad = qMax(12, qRound(screenH * 0.018));
+    columns->setContentsMargins(pad, pad, pad, pad);
+    columns->setSpacing(qMax(24, qRound(screenH * 0.04)));
 
-    auto makeSectionTitle = [card, controlPx](const QString &text) {
-        auto *label = new QLabel(text, card);
-        label->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(controlPx));
-        return label;
+    const int headingPx = qMax(18, qRound(screenH * 0.028));
+    const int controlPx = qMax(14, qRound(screenH * 0.022));
+    const int hintPx = qMax(12, qRound(screenH * 0.017));
+
+    const QString comboStyle = QStringLiteral(
+        "QComboBox{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
+        "QComboBox::drop-down{border:none;width:28px;}"
+        "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:rgba(101,216,255,65);selection-color:white;border:1px solid rgba(255,255,255,45);outline:0;}")
+        .arg(controlPx);
+
+    // Left column (ratio 2): Data Smoothing Interval
+    auto *leftCol = new QWidget(card);
+    leftCol->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *leftLayout = new QVBoxLayout(leftCol);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->setSpacing(qMax(10, qRound(screenH * 0.016)));
+
+    auto *smoothingLabel = new QLabel(QStringLiteral("Data Smoothing Interval"), leftCol);
+    smoothingLabel->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(headingPx));
+    leftLayout->addWidget(smoothingLabel);
+
+    auto *smoothingCombo = new QComboBox(leftCol);
+    smoothingCombo->addItem(QStringLiteral("Disable"), 0);
+    for (int seconds : {2, 3, 4, 5}) {
+        smoothingCombo->addItem(QStringLiteral("%1 seconds").arg(seconds), seconds);
+    }
+    const int savedSmoothing = settings.value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt();
+    smoothingCombo->setCurrentIndex(qMax(0, smoothingCombo->findData(savedSmoothing)));
+    smoothingCombo->setStyleSheet(comboStyle);
+    smoothingCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.062)));
+    leftLayout->addWidget(smoothingCombo);
+
+    auto *smoothingBadge = new QLabel(leftCol);
+    smoothingBadge->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:600;color:#65d8ff;background:transparent;").arg(controlPx));
+    auto updateSmoothingBadge = [smoothingBadge](int sec) {
+        if (sec <= 0) {
+            smoothingBadge->clear();
+            smoothingBadge->hide();
+        } else {
+            smoothingBadge->setText(QStringLiteral("%1s \u26A1").arg(sec));
+            smoothingBadge->show();
+        }
     };
-    auto makeHint = [card, hintPx](const QString &text) {
-        auto *label = new QLabel(text, card);
-        label->setWordWrap(true);
-        label->setStyleSheet(QStringLiteral("font-size:%1px;color:#9aa6b5;background:transparent;").arg(hintPx));
-        return label;
-    };
+    updateSmoothingBadge(smoothingCombo->currentData().toInt());
+    leftLayout->addWidget(smoothingBadge);
+    leftLayout->addStretch(1);
 
-    auto *heading = new QLabel(QStringLiteral("Activity presentation"), card);
-    heading->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(headingPx));
-    layout->addWidget(heading);
+    connect(smoothingCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [smoothingCombo, &settings, updateSmoothingBadge](int) {
+        const int val = smoothingCombo->currentData().toInt();
+        settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"), val);
+        updateSmoothingBadge(val);
+    });
 
-    auto *smoothingLabel = makeSectionTitle(QStringLiteral("Data smoothing interval"));
-    layout->addWidget(smoothingLabel);
-    auto *smoothingCombo = new QComboBox(card);
-    for (int seconds : {2,3,4,5}) smoothingCombo->addItem(QStringLiteral("%1 seconds").arg(seconds), seconds);
-    smoothingCombo->setCurrentIndex(qMax(0, smoothingCombo->findData(settings.value(QStringLiteral("presentation/dataSmoothingSeconds"),3).toInt())));
-    smoothingCombo->setStyleSheet(QStringLiteral("font-size:%1px;").arg(controlPx));
-    smoothingCombo->setMinimumHeight(qMax(48, qRound(screenH * 0.075)));
-    layout->addWidget(smoothingCombo);
-    auto *smoothingHint = makeHint(QStringLiteral("Applies to in-activity presentation of raw data. Original recorded telemetry and FIT exports remain unchanged."));
-    layout->addWidget(smoothingHint);
-    connect(smoothingCombo,qOverload<int>(&QComboBox::currentIndexChanged),&page,[smoothingCombo,&settings](int){settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"),smoothingCombo->currentData().toInt());});
+    // Right column (ratio 3): Active telemetry during workout (Power, HR, HRV tabs)
+    auto *rightCol = new QWidget(card);
+    rightCol->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *rightLayout = new QVBoxLayout(rightCol);
+    rightLayout->setContentsMargins(0, 0, 0, 0);
+    rightLayout->setSpacing(qMax(10, qRound(screenH * 0.016)));
 
-    // Shared editor keeps HR and Watts presentation controls visually consistent.
-    auto addTelemetrySection = [&](const QString &title, const QString &switchText,
-                                    const TelemetryLineStyle &initialStyle, auto saveStyle) {
-        auto *section = new QFrame(card);
-        section->setStyleSheet(QStringLiteral("QFrame{background:rgba(255,255,255,5);border:1px solid rgba(255,255,255,22);border-radius:16px;}"));
-        auto *sectionLayout = new QVBoxLayout(section);
-        sectionLayout->setContentsMargins(18, 14, 18, 14);
-        sectionLayout->setSpacing(qMax(8, qRound(screenH * 0.012)));
-        auto *sectionTitle = new QLabel(title, section);
-        sectionTitle->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(controlPx));
-        sectionLayout->addWidget(sectionTitle);
+    auto *rightHeading = new QLabel(QStringLiteral("Active telemetry during workout"), rightCol);
+    rightHeading->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(headingPx));
+    rightLayout->addWidget(rightHeading);
 
-        auto *toggle = new QCheckBox(switchText, section);
+    auto *tabs = new QTabWidget(rightCol);
+    tabs->setStyleSheet(QStringLiteral(
+        "QTabWidget::pane{border:none;background:transparent;padding-top:10px;}"
+        "QTabBar::tab{background:rgba(255,255,255,14);color:#b9c3d0;padding:8px 20px;margin-right:6px;border-radius:10px;font-size:%1px;font-weight:600;}"
+        "QTabBar::tab:selected{background:rgba(101,216,255,48);color:white;border:1px solid rgba(101,216,255,140);}"
+        "QTabBar::tab:hover:!selected{background:rgba(255,255,255,24);}")
+        .arg(controlPx));
+
+    auto addTelemetryTab = [&](const QString &tabTitle, const QString &switchText,
+                               const QString &extraHint,
+                               const TelemetryLineStyle &initialStyle, auto saveStyle) {
+        auto *tab = new QWidget(tabs);
+        tab->setStyleSheet(QStringLiteral("background:transparent;"));
+        auto *tabLayout = new QVBoxLayout(tab);
+        tabLayout->setContentsMargins(4, 8, 4, 4);
+        tabLayout->setSpacing(qMax(10, qRound(screenH * 0.014)));
+
+        auto *toggle = new QCheckBox(switchText, tab);
         toggle->setChecked(initialStyle.enabled);
         toggle->setStyleSheet(QStringLiteral(
-            "QCheckBox{font-size:%1px;color:#e8edf5;background:transparent;spacing:14px;}"
-            "QCheckBox::indicator{width:54px;height:30px;border-radius:15px;background:#39414b;border:1px solid rgba(255,255,255,55);}"
+            "QCheckBox{font-size:%1px;color:#e8edf5;background:transparent;spacing:12px;}"
+            "QCheckBox::indicator{width:46px;height:26px;border-radius:13px;background:#39414b;border:1px solid rgba(255,255,255,55);}"
             "QCheckBox::indicator:checked{background:#65d8ff;border:1px solid #65d8ff;}"
             "QCheckBox::indicator:disabled{background:#252a31;border:1px solid #353b44;}")
             .arg(controlPx));
-        sectionLayout->addWidget(toggle);
+        tabLayout->addWidget(toggle);
 
-        auto *controls = new QWidget(section);
+        auto *controls = new QWidget(tab);
         controls->setStyleSheet(QStringLiteral("background:transparent;"));
         auto *controlsLayout = new QVBoxLayout(controls);
         controlsLayout->setContentsMargins(0, 0, 0, 0);
-        controlsLayout->setSpacing(qMax(8, qRound(screenH * 0.01)));
+        controlsLayout->setSpacing(qMax(10, qRound(screenH * 0.012)));
         auto addRow = [&](const QString &labelText, QWidget *control) {
             auto *row = new QHBoxLayout();
             auto *label = new QLabel(labelText, controls);
-            label->setMinimumWidth(qMax(105, qRound(controlPx * 4.5)));
-            label->setStyleSheet(QStringLiteral("font-size:%1px;color:#b9c3d0;background:transparent;").arg(hintPx));
+            label->setMinimumWidth(qMax(72, qRound(controlPx * 3.5)));
+            label->setStyleSheet(QStringLiteral("font-size:%1px;color:#b9c3d0;background:transparent;").arg(controlPx));
             row->addWidget(label);
             row->addWidget(control, 1);
             controlsLayout->addLayout(row);
@@ -5661,17 +5930,19 @@ void MainWindow::openSetup()
         auto *style = new TelemetryLineStyle(initialStyle);
         auto *colorButton = new QPushButton(controls);
         colorButton->setCursor(Qt::PointingHandCursor);
-        colorButton->setMinimumHeight(qMax(42, qRound(screenH * 0.058)));
+        colorButton->setMinimumHeight(qMax(40, qRound(screenH * 0.054)));
         auto updateColor = [colorButton, controlPx](const QString &hex) {
             const QColor color(hex);
             const QColor foreground = color.lightness() > 145 ? QColor("#101318") : QColor("#ffffff");
             colorButton->setText(color.name(QColor::HexRgb).toUpper());
-            colorButton->setStyleSheet(QStringLiteral("QPushButton{background:%1;color:%2;border:1px solid rgba(255,255,255,70);border-radius:10px;padding:4px 14px;text-align:left;font-size:%3px;font-weight:700;} QPushButton:hover{border:2px solid white;}")
+            colorButton->setStyleSheet(QStringLiteral("QPushButton{background:%1;color:%2;border:1px solid rgba(255,255,255,70);border-radius:10px;padding:4px 12px;text-align:left;font-size:%3px;font-weight:700;} QPushButton:hover{border:2px solid white;}")
                                            .arg(color.name(), foreground.name()).arg(controlPx));
         };
         updateColor(style->color);
-        connect(colorButton, &QPushButton::clicked, &page, [&, style, updateColor, saveStyle, title, colorButton] {
-            const QColor chosen = QColorDialog::getColor(QColor(style->color), &page, title + QStringLiteral(" line color"));
+        connect(colorButton, &QPushButton::clicked, &page, [&, style, updateColor, saveStyle, tabTitle] {
+            ColorPickerDialog picker(QColor(style->color), tabTitle + QStringLiteral(" color"), &page);
+            if (picker.exec() != QDialog::Accepted) return;
+            const QColor chosen = picker.selectedColor();
             if (!chosen.isValid()) return;
             style->color = chosen.name(QColor::HexRgb);
             updateColor(style->color);
@@ -5685,8 +5956,8 @@ void MainWindow::openSetup()
         styleCombo->addItem(QStringLiteral("Dotted"), QStringLiteral("dotted"));
         styleCombo->addItem(QStringLiteral("Dashed"), QStringLiteral("dashed"));
         styleCombo->setCurrentIndex(qMax(0, styleCombo->findData(style->style)));
-        styleCombo->setMinimumHeight(qMax(42, qRound(screenH * 0.058)));
-        styleCombo->setStyleSheet(QStringLiteral("font-size:%1px;").arg(hintPx));
+        styleCombo->setMinimumHeight(qMax(40, qRound(screenH * 0.054)));
+        styleCombo->setStyleSheet(comboStyle);
         addRow(QStringLiteral("Style"), styleCombo);
 
         auto *sizeCombo = new QComboBox(controls);
@@ -5694,11 +5965,18 @@ void MainWindow::openSetup()
         sizeCombo->addItem(QStringLiteral("Medium"), QStringLiteral("medium"));
         sizeCombo->addItem(QStringLiteral("Thick"), QStringLiteral("thick"));
         sizeCombo->setCurrentIndex(qMax(0, sizeCombo->findData(style->size)));
-        sizeCombo->setMinimumHeight(qMax(42, qRound(screenH * 0.058)));
-        sizeCombo->setStyleSheet(QStringLiteral("font-size:%1px;").arg(hintPx));
+        sizeCombo->setMinimumHeight(qMax(40, qRound(screenH * 0.054)));
+        sizeCombo->setStyleSheet(comboStyle);
         addRow(QStringLiteral("Size"), sizeCombo);
 
-        sectionLayout->addWidget(controls);
+        tabLayout->addWidget(controls);
+        if (!extraHint.isEmpty()) {
+            auto *note = new QLabel(extraHint, tab);
+            note->setWordWrap(true);
+            note->setStyleSheet(QStringLiteral("font-size:%1px;color:#8fa0b5;background:transparent;").arg(hintPx));
+            tabLayout->addWidget(note);
+        }
+        tabLayout->addStretch(1);
         controls->setEnabled(style->enabled);
         connect(toggle, &QCheckBox::toggled, &page, [this, style, controls, saveStyle](bool enabled) {
             style->enabled = enabled;
@@ -5716,35 +5994,31 @@ void MainWindow::openSetup()
             QString error;
             if (!saveStyle(*style, &error)) showAppError(this, QStringLiteral("Could not save chart settings"), error);
         });
-        layout->addWidget(section);
+        tabs->addTab(tab, tabTitle);
     };
 
-    addTelemetrySection(QStringLiteral("Heart-rate line"), QStringLiteral("Show HR"),
-                        m_repository.heartRateLineStyle(),
-                        [this](const TelemetryLineStyle &style, QString *error) {
-                            return m_repository.setHeartRateLineStyle(style, error);
-                        });
-    addTelemetrySection(QStringLiteral("Power line"), QStringLiteral("Display Watts"),
-                        m_repository.powerLineStyle(),
-                        [this](const TelemetryLineStyle &style, QString *error) {
-                            return m_repository.setPowerLineStyle(style, error);
-                        });
-    addTelemetrySection(QStringLiteral("HRV line"), QStringLiteral("Show HRV"),
-                        m_repository.hrvLineStyle(),
-                        [this](const TelemetryLineStyle &style, QString *error) {
-                            return m_repository.setHrvLineStyle(style, error);
-                        });
+    addTelemetryTab(QStringLiteral("Power"), QStringLiteral("Display Watts"), QString(),
+                    m_repository.powerLineStyle(),
+                    [this](const TelemetryLineStyle &style, QString *error) {
+                        return m_repository.setPowerLineStyle(style, error);
+                    });
+    addTelemetryTab(QStringLiteral("HR"), QStringLiteral("Show HR"), QString(),
+                    m_repository.heartRateLineStyle(),
+                    [this](const TelemetryLineStyle &style, QString *error) {
+                        return m_repository.setHeartRateLineStyle(style, error);
+                    });
+    addTelemetryTab(QStringLiteral("HRV"), QStringLiteral("Show HRV"),
+                    QStringLiteral("HRV is supported only via BLE."),
+                    m_repository.hrvLineStyle(),
+                    [this](const TelemetryLineStyle &style, QString *error) {
+                        return m_repository.setHrvLineStyle(style, error);
+                    });
 
-    // Keep both telemetry sections comfortable on smaller displays: the
-    // settings card scrolls within the shared fullscreen page safe area.
-    auto *settingsScroll = new QScrollArea(page.middleZone());
-    settingsScroll->setWidgetResizable(true);
-    settingsScroll->setFrameShape(QFrame::NoFrame);
-    settingsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    settingsScroll->setMaximumHeight(page.metrics().maxMiddleHeight);
-    settingsScroll->setFixedWidth(card->width());
-    settingsScroll->setWidget(card);
-    page.middleLayout()->addWidget(settingsScroll, 0, Qt::AlignCenter);
+    rightLayout->addWidget(tabs, 1);
+
+    columns->addWidget(leftCol, 2);
+    columns->addWidget(rightCol, 3);
+    page.middleLayout()->addWidget(card, 1);
     page.execFullscreen();
 }
 
@@ -6895,6 +7169,9 @@ void MainWindow::finishCurrentActivity(bool returnToLibrary)
         showLibrary();
     } else {
         updateExecution(m_engine.snapshot());
+        if (m_activityPage && m_activityPage->hasRecordedData()) {
+            m_activityPage->showFinishOverlay();
+        }
     }
 }
 
