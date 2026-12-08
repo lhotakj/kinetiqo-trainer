@@ -763,11 +763,43 @@ public:
     {
         m_samples = samples;
         const int window = qBound(2, QSettings().value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt(), 5);
-        // Smooth only the chart's private copy. Activity samples remain raw for storage and FIT export.
+        // Apply the same trailing moving-average window to every rendered telemetry trace.
+        // Work on the chart's private copy: stored activity samples and FIT exports stay raw.
+        const QList<ActivitySample> rawSamples = samples;
         for (int i = 0; i < m_samples.size(); ++i) {
-            double sum = 0.0; int count = 0;
-            for (int j = qMax(0, i - window + 1); j <= i; ++j) if (samples[j].hasPower) { sum += samples[j].powerWatts; ++count; }
-            if (count > 0) m_samples[i].powerWatts = sum / count;
+            double powerSum = 0.0;
+            int powerCount = 0;
+            double hrSum = 0.0;
+            int hrCount = 0;
+            double rrSum = 0.0;
+            int rrCount = 0;
+            const int first = qMax(0, i - window + 1);
+            for (int j = first; j <= i; ++j) {
+                const auto &sample = rawSamples[j];
+                if (sample.hasPower) {
+                    powerSum += sample.powerWatts;
+                    ++powerCount;
+                }
+                if (sample.hasHeartRate && sample.heartRateBpm > 0) {
+                    hrSum += sample.heartRateBpm;
+                    ++hrCount;
+                }
+                if (!sample.rrIntervalsMs.isEmpty()) {
+                    for (double rr : sample.rrIntervalsMs) {
+                        if (rr >= 250.0 && rr <= 2500.0) {
+                            rrSum += rr;
+                            ++rrCount;
+                        }
+                    }
+                }
+            }
+            if (powerCount > 0) m_samples[i].powerWatts = powerSum / powerCount;
+            if (hrCount > 0) m_samples[i].heartRateBpm = qRound(hrSum / hrCount);
+            if (rrCount > 0) {
+                m_samples[i].rrIntervalsMs = {rrSum / rrCount};
+            } else {
+                m_samples[i].rrIntervalsMs.clear();
+            }
         }
         m_elapsedSec = qMax(0, elapsedSec);
         m_showPlayhead = showPlayhead;
