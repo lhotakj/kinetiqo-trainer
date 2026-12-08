@@ -43,6 +43,7 @@ private:
     void openProfile();
     void openIntegrations();
     void openDeviceSetup();
+    void openSettings();
     void openHelp();
     void updateIntegrationsButtonTooltip();
     Workout m_displayWorkout;
