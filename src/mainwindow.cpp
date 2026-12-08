@@ -758,6 +758,13 @@ public:
     void setLiveTrace(const QList<ActivitySample> &samples, int elapsedSec, bool showPlayhead)
     {
         m_samples = samples;
+        const int window = qBound(2, QSettings().value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt(), 5);
+        // Smooth only the chart's private copy. Activity samples remain raw for storage and FIT export.
+        for (int i = 0; i < m_samples.size(); ++i) {
+            double sum = 0.0; int count = 0;
+            for (int j = qMax(0, i - window + 1); j <= i; ++j) if (m_samples[j].hasPower) { sum += m_samples[j].powerWatts; ++count; }
+            if (count > 0) m_samples[i].powerWatts = sum / count;
+        }
         m_elapsedSec = qMax(0, elapsedSec);
         m_showPlayhead = showPlayhead;
         update();
@@ -2486,6 +2493,7 @@ private:
         sample.hasPower = s.telemetry.powerAvailable;
         sample.hasCadence = s.telemetry.cadenceAvailable;
         sample.hasHeartRate = s.telemetry.heartRateAvailable && s.telemetry.heartRateBpm > 0;
+        sample.rrIntervalsMs = s.telemetry.rrIntervalsMs;
         m_samples.append(sample);
 
         if (sample.hasPower) {
