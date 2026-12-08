@@ -16,7 +16,6 @@ CODE_PREFIXES = (
 )
 CODE_FILES = {
     "CMakeLists.txt", "build.sh", "build.ps1", "resources.qrc",
-    "version.txt",
 }
 DOC_FILES = ("README.md",)
 DOC_PREFIXES = ("docs/", "concepts/")

@@ -446,3 +446,8 @@ Artifacts are retained for 90 days. The links are repository-access controlled
 and open the specific artifact download from that workflow run. If a platform
 job fails, the summary still runs and marks that deliverable as unavailable
 rather than presenting a broken download link.
+
+
+### Documentation gate and version-only commits
+
+The documentation coverage check is intended to gate implementation changes. A version-only update to `version.txt` is release metadata and does not require a separate Markdown edit; changes to CMake configuration, build scripts, application source, tests, packaging, or workflows still require a documentation review/update where relevant.
