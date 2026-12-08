@@ -34,12 +34,23 @@ jobs:
           PUSH_HEAD_SHA: ${{ github.sha }}
         run: |
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
-            echo "DOCS_BASE=$PR_BASE_SHA" >> "$GITHUB_ENV"
-            echo "DOCS_HEAD=$PR_HEAD_SHA" >> "$GITHUB_ENV"
+            DOCS_BASE="$PR_BASE_SHA"
+            DOCS_HEAD="$PR_HEAD_SHA"
           else
-            echo "DOCS_BASE=$PUSH_BEFORE_SHA" >> "$GITHUB_ENV"
-            echo "DOCS_HEAD=$PUSH_HEAD_SHA" >> "$GITHUB_ENV"
+            DOCS_BASE="$PUSH_BEFORE_SHA"
+            DOCS_HEAD="$PUSH_HEAD_SHA"
+            if [[ ! "$DOCS_BASE" =~ ^0+$ ]] && ! git cat-file -e "${DOCS_BASE}^{commit}" 2>/dev/null; then
+              echo "Previous push commit is unavailable; calculating a safe comparison base."
+              git fetch origin main:refs/remotes/origin/main
+              if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+                DOCS_BASE="$(git rev-parse "${DOCS_HEAD}^" 2>/dev/null || true)"
+              else
+                DOCS_BASE="$(git merge-base origin/main "$DOCS_HEAD")"
+              fi
+            fi
           fi
+          echo "DOCS_BASE=$DOCS_BASE" >> "$GITHUB_ENV"
+          echo "DOCS_HEAD=$DOCS_HEAD" >> "$GITHUB_ENV"
 
       - name: Validate documentation coverage and local links
         run: python3 scripts/check_documentation.py --base "$DOCS_BASE" --head "$DOCS_HEAD"
