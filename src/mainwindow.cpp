@@ -5468,21 +5468,32 @@ void MainWindow::openSettings()
     FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_settings.png"), QStringLiteral("Settings"), [&page] { page.accept(); });
     auto *card = new QFrame(page.middleZone());
     card->setStyleSheet(QStringLiteral("QFrame{background:rgba(16,16,16,210);border:1px solid rgba(255,255,255,45);border-radius:24px;}"));
-    card->setFixedWidth(qMin(760, qRound(page.metrics().screenW * 0.72)));
+    card->setFixedWidth(qMin(page.metrics().screenW - 58,
+                             qMax(640, qRound(page.metrics().screenW * 0.72))));
     auto *layout = new QVBoxLayout(card);
-    layout->setContentsMargins(32,28,32,28); layout->setSpacing(16);
+    const int screenH = page.metrics().screenH;
+    const int headingPx = qMax(24, qRound(screenH * 0.05));
+    const int controlPx = qMax(20, qRound(screenH * 0.04));
+    const int hintPx = qMax(16, qRound(screenH * 0.025));
+    layout->setContentsMargins(qMax(20, qRound(screenH * 0.03)),
+                               qMax(14, qRound(screenH * 0.024)),
+                               qMax(20, qRound(screenH * 0.03)),
+                               qMax(14, qRound(screenH * 0.024)));
+    layout->setSpacing(qMax(10, qRound(screenH * 0.018)));
     auto *heading = new QLabel(QStringLiteral("Activity presentation"), card);
-    heading->setStyleSheet(QStringLiteral("font-size:22px;font-weight:700;color:white;background:transparent;"));
+    heading->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(headingPx));
     layout->addWidget(heading);
     auto *label = new QLabel(QStringLiteral("Data smoothing interval"), card);
+    label->setStyleSheet(QStringLiteral("font-size:%1px;background:transparent;").arg(controlPx));
     layout->addWidget(label);
     auto *combo = new QComboBox(card);
     for (int seconds : {2,3,4,5}) combo->addItem(QStringLiteral("%1 seconds").arg(seconds), seconds);
     combo->setCurrentIndex(qMax(0, combo->findData(settings.value(QStringLiteral("presentation/dataSmoothingSeconds"),3).toInt())));
-    combo->setMinimumHeight(48);
+    combo->setStyleSheet(QStringLiteral("font-size:%1px;").arg(controlPx));
+    combo->setMinimumHeight(qMax(48, qRound(screenH * 0.075)));
     layout->addWidget(combo);
     auto *hint = new QLabel(QStringLiteral("Applies to in-activity presentation of raw data. Original recorded telemetry and FIT exports remain unchanged."),card);
-    hint->setWordWrap(true); hint->setStyleSheet(QStringLiteral("color:#9aa6b5;background:transparent;")); layout->addWidget(hint);
+    hint->setWordWrap(true); hint->setStyleSheet(QStringLiteral("font-size:%1px;color:#9aa6b5;background:transparent;").arg(hintPx)); layout->addWidget(hint);
     connect(combo,qOverload<int>(&QComboBox::currentIndexChanged),&page,[combo,&settings](int){settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"),combo->currentData().toInt());});
     page.middleLayout()->addWidget(card, 0, Qt::AlignCenter);
     page.middleLayout()->addStretch(1);

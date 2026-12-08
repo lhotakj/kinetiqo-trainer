@@ -75,7 +75,7 @@ Current BLE data support:
 - Cycling Speed and Cadence (CSC): cadence calculated from crank events.
 - Heart Rate Service (HRS): 8-bit and 16-bit heart-rate measurements, plus optional RR intervals when the sensor provides them. RR intervals are retained and exported as FIT HRV data; BPM-only straps cannot provide HRV.
 
-Open **Settings** in the library header to choose a 2, 3, 4 or 5 second power-chart smoothing interval (default 3 seconds). Settings opens full-screen. Smoothing applies only to in-activity presentation of raw data; recorded samples and FIT exports remain unchanged. Respiratory rate is not part of the standard BLE heart-rate characteristic and is not inferred when unavailable.
+Open **Settings** in the library header to choose a 2, 3, 4 or 5 second power-chart smoothing interval (default 3 seconds). Settings opens full-screen, with card typography and spacing scaled to the active screen height. Smoothing applies only to in-activity presentation of raw data; recorded samples and FIT exports remain unchanged. Respiratory rate is not part of the standard BLE heart-rate characteristic and is not inferred when unavailable.
 
 A device may connect successfully but provide only the measurements supported
 by its advertised BLE services. Compatible Bluetooth FTMS smart trainers can also receive workout target power through
