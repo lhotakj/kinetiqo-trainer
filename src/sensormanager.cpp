@@ -1956,9 +1956,20 @@ void SensorManager::parseHeartRate(Peer *, const QByteArray &data)
 {
     if (data.size() < 2) return;
     const quint8 flags = static_cast<quint8>(data.at(0));
-    m_telemetry.heartRateBpm = (flags & 0x01) && data.size() >= 3
-        ? static_cast<int>(readU16(data, 1)) : static_cast<quint8>(data.at(1));
+    qsizetype offset = 1;
+    m_telemetry.heartRateBpm = (flags & 0x01) && data.size() >= 3 ? static_cast<int>(readU16(data, offset)) : static_cast<quint8>(data.at(offset));
+    offset += (flags & 0x01) ? 2 : 1;
     m_telemetry.heartRateAvailable = true;
+    m_telemetry.rrIntervalsMs.clear();
+    // BLE HRS bit 3 indicates Energy Expended; bit 4 indicates RR intervals.
+    if (flags & 0x08) offset += 2;
+    if (flags & 0x10) {
+        while (offset + 2 <= data.size()) {
+            const quint16 raw = readU16(data, offset); offset += 2;
+            const double rrMs = raw * (1000.0 / 1024.0);
+            if (rrMs >= 250.0 && rrMs <= 2500.0) m_telemetry.rrIntervalsMs.append(rrMs);
+        }
+    }
     publishTelemetry();
 }
 
