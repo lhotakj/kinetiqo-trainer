@@ -5632,7 +5632,7 @@ void MainWindow::openSetup()
         connect(sizeCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [this, style, sizeCombo, saveStyle] {
             style->size = sizeCombo->currentData().toString();
             QString error;
-            if (!saveStyle(*style, &error)) showAppError(nullptr, QStringLiteral("Could not save chart settings"), error);
+            if (!saveStyle(*style, &error)) showAppError(this, QStringLiteral("Could not save chart settings"), error);
         });
         layout->addWidget(section);
     };
