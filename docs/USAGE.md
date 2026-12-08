@@ -63,7 +63,7 @@ extensions may not be represented exactly.
 ## 4. Connect Bluetooth sensors
 
 1. Turn on your smart trainer or Bluetooth sensors.
-2. Open **Settings** from the library header, then select **Device setup**. Enable Bluetooth and select the sensor role to scan.
+2. Open **Device setup** directly from the library header. Enable Bluetooth and select the sensor role to scan.
 3. Select the device from the discovered-device list.
 4. Choose **Connect**.
 5. Check the sensor status and live values on the workout screen.
@@ -75,7 +75,7 @@ Current BLE data support:
 - Cycling Speed and Cadence (CSC): cadence calculated from crank events.
 - Heart Rate Service (HRS): 8-bit and 16-bit heart-rate measurements, plus optional RR intervals when the sensor provides them. RR intervals are retained and exported as FIT HRV data; BPM-only straps cannot provide HRV.
 
-Open **Settings** in the library header to choose a 2, 3, 4 or 5 second power-chart smoothing interval (default 3 seconds). Settings opens full-screen, with card typography and spacing scaled to the active screen height. Smoothing applies only to in-activity presentation of raw data; recorded samples and FIT exports remain unchanged. Respiratory rate is not part of the standard BLE heart-rate characteristic and is not inferred when unavailable.
+Open **Setup** in the library header to choose a 2, 3, 4 or 5 second power-chart smoothing interval (default 3 seconds). Setup opens full-screen, with card typography and spacing scaled to the active screen height. Smoothing applies only to in-activity presentation of raw data; recorded samples and FIT exports remain unchanged. Respiratory rate is not part of the standard BLE heart-rate characteristic and is not inferred when unavailable.
 
 A device may connect successfully but provide only the measurements supported
 by its advertised BLE services. Compatible Bluetooth FTMS smart trainers can also receive workout target power through
@@ -101,7 +101,7 @@ Settings → Bluetooth & devices** and connect directly inside Kinetiqo Trainer.
 
 ANT+ uses a compatible USB receiver; it does not use the computer's Bluetooth radio.
 
-1. Open **Settings** from the library header, then select **Device setup**. Obtain the ANT+ network key through the [ANT+ Adopter programme](https://www.thisisant.com/my-ant/join-adopter). Kinetiqo Trainer does not include or redistribute the licensed key.
+1. Open **Device setup** directly from the library header. Obtain the ANT+ network key through the [ANT+ Adopter programme](https://www.thisisant.com/my-ant/join-adopter). Kinetiqo Trainer does not include or redistribute the licensed key.
 2. Select **Network key** in the ANT+ card and enter the 16-character hexadecimal key. It is stored in the current user's local application settings.
 3. Plug in a supported USB ANT+ receiver.
 4. Select **Scan ANT+**, then choose a discovered sensor and select **Connect**.
