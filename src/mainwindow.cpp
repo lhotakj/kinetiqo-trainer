@@ -5477,7 +5477,7 @@ void MainWindow::openSettings()
     connect(combo,qOverload<int>(&QComboBox::currentIndexChanged),&page,[combo,&settings](int){settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"),combo->currentData().toInt());});
     page.middleLayout()->addWidget(card, 0, Qt::AlignCenter);
     page.middleLayout()->addStretch(1);
-    page.exec();
+    page.execFullscreen();
 }
 
 void MainWindow::openDeviceSetup()
