@@ -131,7 +131,10 @@ The network key is stored locally in the application's user settings and is pass
 The execution screen shows the interval countdown, target power, current power,
 cadence and heart rate when those measurements are available. During a workout,
 the application records timestamped telemetry and produces a local activity
-summary when the session is completed. When a workout
+summary when the session is completed. Speed is taken from trainer telemetry
+when available; otherwise it is estimated from power and the rider-weight value
+passed to the workout screen. Distance is accumulated from that speed, so
+estimated speed/distance can differ from a Garmin device or wheel-speed sensor. When a workout
 step contains a cadence target, the app displays the target range and gives
 live coaching: a red upward cue means spin faster; a red downward cue means
 reduce cadence. A single cadence target is treated as a ±5 RPM coaching band. Power targets
