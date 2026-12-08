@@ -380,12 +380,16 @@ void StravaConnectAuth::handleLoopbackConnection()
         qInfo() << "[StravaAuth] Received OAuth callback code; exchanging for tokens";
         exchangeToken(QStringLiteral("authorization_code"), code);
     });
-    QTimer::singleShot(10000, socket, [socket] {
+    QTcpServer *serverForTimeout = m_loopbackServer;
+    QTimer::singleShot(10000, socket, [this, socket, serverForTimeout] {
         if (socket && !socket->property("oauthRequestHandled").toBool()) {
             socket->setProperty("oauthRequestHandled", true);
             writeHttpHtmlResponse(socket, 408, QStringLiteral("Request Timeout"),
                                   QStringLiteral("OAuth Callback Timed Out"),
                                   QStringLiteral("The local callback request was incomplete. Please retry authorization."), true);
+            // Fail the current attempt immediately so the user can retry now.
+            if (m_loopbackServer == serverForTimeout)
+                fail(QStringLiteral("The local Strava OAuth callback was incomplete. Please retry authorization."));
         }
     });
     connect(socket, &QTcpSocket::disconnected, socket, &QTcpSocket::deleteLater);

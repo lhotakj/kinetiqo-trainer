@@ -22,6 +22,7 @@ public:
     static bool isDuplicateError(const QString &errorText);
 
 signals:
+    void rateLimitWarning(const QString &warning);
     void uploadFinished(qint64 localActivityId, bool success, bool isDuplicate,
                         const QString &remoteActivityId, const QString &message);
 

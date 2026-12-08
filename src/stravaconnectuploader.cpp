@@ -18,6 +18,17 @@ namespace {
 constexpr qint64 kUploadPollDeadlineMs = 60000;
 constexpr int kUploadPollDelayMs = 1500;
 const QUrl kDefaultApiBaseUrl(QStringLiteral("https://www.strava.com/api/v3"));
+
+void reportRateLimit(StravaConnectUploader *uploader, QNetworkReply *reply)
+{
+    if (!uploader || !reply) return;
+    const QString warning = StravaConnectAuth::checkRateLimitWarning(
+        QString::fromLatin1(reply->rawHeader("X-RateLimit-Limit")),
+        QString::fromLatin1(reply->rawHeader("X-RateLimit-Usage")),
+        QString::fromLatin1(reply->rawHeader("X-ReadRateLimit-Limit")),
+        QString::fromLatin1(reply->rawHeader("X-ReadRateLimit-Usage")));
+    if (!warning.isEmpty()) emit uploader->rateLimitWarning(warning);
+}
 } // namespace
 
 StravaConnectUploader::StravaConnectUploader(QObject *parent)
@@ -149,6 +160,7 @@ void StravaConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
         const auto netErr = reply->error();
         const QString netErrStr = reply->errorString();
         const QByteArray retryAfter = reply->rawHeader("Retry-After");
+        reportRateLimit(this, reply);
         reply->deleteLater();
 
         qInfo() << "[StravaUpload] POST response activityId=" << localActivityId
@@ -251,6 +263,7 @@ void StravaConnectUploader::pollUploadStatus(qint64 localActivityId, const QStri
             const auto netErr = reply->error();
             const QString netErrStr = reply->errorString();
             const QByteArray retryAfter = reply->rawHeader("Retry-After");
+            reportRateLimit(this, reply);
             reply->deleteLater();
 
             if (status == 429) {
@@ -327,7 +340,7 @@ void StravaConnectUploader::verifyActivityPrivacy(qint64 localActivityId, const 
     req.setTransferTimeout(15000);
 
     QNetworkReply *reply = m_network.get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, localActivityId, remoteActivityId, generation] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, localActivityId, remoteActivityId, accessToken, generation] {
         if (generation != m_generation) {
             reply->deleteLater();
             return;
@@ -335,8 +348,15 @@ void StravaConnectUploader::verifyActivityPrivacy(qint64 localActivityId, const 
         const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = reply->readAll();
         const auto netErr = reply->error();
+        const QString netErrStr = reply->errorString();
+        reportRateLimit(this, reply);
         reply->deleteLater();
 
+        if (status == 401) {
+            emit uploadFinished(localActivityId, false, false, remoteActivityId,
+                                QStringLiteral("Strava access token is expired or invalid during visibility verification (HTTP 401)."));
+            return;
+        }
         if (netErr == QNetworkReply::NoError && status >= 200 && status < 300) {
             const QJsonDocument doc = QJsonDocument::fromJson(body);
             const QJsonObject obj = doc.object();
@@ -348,7 +368,10 @@ void StravaConnectUploader::verifyActivityPrivacy(qint64 localActivityId, const 
                 return;
             }
         }
+        const QString detail = status > 0
+            ? QStringLiteral("HTTP %1").arg(status)
+            : netErrStr;
         emit uploadFinished(localActivityId, true, false, remoteActivityId,
-                            QStringLiteral("Uploaded to Strava, but Private visibility could not be confirmed. Please verify visibility in Strava."));
+                            QStringLiteral("Uploaded to Strava, but Private visibility could not be confirmed (%1). Please verify visibility in Strava.").arg(detail));
     });
 }

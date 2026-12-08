@@ -6,6 +6,10 @@
 StravaSyncService::StravaSyncService(WorkoutRepository &repository, QObject *parent)
     : QObject(parent), m_repository(repository), m_auth(this), m_uploader(this)
 {
+    connect(&m_uploader, &StravaConnectUploader::rateLimitWarning, this, [this](const QString &warning) {
+        emit statusMessageChanged(warning, true);
+    });
+
     connect(&m_auth, &StravaConnectAuth::browserAuthorizationStarted, this, [this](const QUrl &) {
         setAuthState(AuthState::AwaitingBrowserOAuth,
                      QStringLiteral("Complete Strava authorization in your browser…"), false);
@@ -126,6 +130,7 @@ StravaSyncService::StravaSyncService(WorkoutRepository &repository, QObject *par
 
 void StravaSyncService::loadFromRepository()
 {
+    recoverInterruptedUploads();
     QJsonObject secrets;
     QString err;
     if (!m_repository.loadStravaSecrets(&secrets, &err)) {
@@ -307,6 +312,24 @@ bool StravaSyncService::persistTokens(const QJsonObject &tokens)
         return false;
     }
     return true;
+}
+
+void StravaSyncService::recoverInterruptedUploads()
+{
+    QString err;
+    const auto states = m_repository.stravaUploadStatesByActivity(&err);
+    if (!err.isEmpty()) {
+        qWarning() << "[Strava] Could not inspect upload states during startup recovery:" << err;
+        return;
+    }
+    for (auto it = states.cbegin(); it != states.cend(); ++it) {
+        ActivityUploadState state = it.value();
+        if (state.status != QStringLiteral("uploading") && state.status != QStringLiteral("pending")) continue;
+        state.status = QStringLiteral("failed");
+        state.lastError = QStringLiteral("Upload was interrupted when Kinetiqo Trainer closed. Retry manually after checking Strava for duplicates.");
+        if (!m_repository.saveStravaUploadState(it.key(), state, &err))
+            qWarning() << "[Strava] Could not recover interrupted upload state for activity" << it.key() << ":" << err;
+    }
 }
 
 void StravaSyncService::processNextUpload()
