@@ -302,7 +302,7 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
         {7, 4, 0x86},   // total_elapsed_time (ms)
         {8, 4, 0x86},   // total_timer_time (ms)
         {9, 4, 0x86},   // total_distance (cm)
-        {11, 2, 0x84},  // total_calories (kcal)
+        {11, 2, 0x84},  // estimated total_calories (kcal; 1 kJ mechanical work ~= 1 kcal)
         {14, 2, 0x84},  // avg_speed
         {15, 2, 0x84},  // max_speed
         {16, 1, 0x02},  // avg_heart_rate
@@ -330,6 +330,10 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
     appendU32LE(payload, elapsedMs);
     appendU32LE(payload, timerMs);
     appendU32LE(payload, clampDistanceCm(activity.distanceMeters));
+    // Kinetiqo's current calorie estimate follows the common cycling
+    // approximation of 1 kcal per kJ of accumulated mechanical work. This is
+    // not Garmin's physiological calorie model; total_work is written below
+    // separately in joules.
     appendU16LE(payload, static_cast<quint16>(qBound(0, qRound(activity.totalWorkKj), 65534)));
     appendU16LE(payload, clampU16Speed(activity.avgSpeedKmh));
     appendU16LE(payload, clampU16Speed(activity.maxSpeedKmh));
