@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QNetworkAccessManager>
 #include <QString>
+#include <QUrl>
 
 class QNetworkReply;
 
@@ -10,6 +11,8 @@ class GarminConnectUploader final : public QObject {
     Q_OBJECT
 public:
     explicit GarminConnectUploader(QObject *parent = nullptr);
+    // Injectable API root enables deterministic multipart-upload tests against a local HTTP server.
+    explicit GarminConnectUploader(const QUrl &apiBaseUrl, QObject *parent = nullptr);
     // Uses Garmin Connect's unofficial import-style endpoint. accessToken must
     // be a valid Garmin Connect OAuth2 bearer token; this class never logs it.
     void cancelAll();
@@ -38,7 +41,9 @@ private:
                                const QString &accessToken, bool makePrivate,
                                const QString &domain);
     static QString sanitizeDomain(const QString &domain);
+    QUrl apiBaseUrl(const QString &domain) const;
 
     QNetworkAccessManager m_network;
     quint64 m_generation = 0;
+    QUrl m_apiBaseUrlOverride;
 };

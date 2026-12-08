@@ -6,10 +6,16 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
+#include <QEventLoop>
+#include <QHostAddress>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QStandardPaths>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
 #include <QTimeZone>
 #include <QUrlQuery>
 
@@ -44,6 +50,58 @@ static QByteArray toLegacy12ByteHeader(QByteArray fit)
     fit[fit.size() - 1] = static_cast<char>((crc >> 8) & 0xFF);
     return fit;
 }
+
+
+class MockGarminServer final : public QObject
+{
+public:
+    explicit MockGarminServer(QObject *parent = nullptr) : QObject(parent)
+    {
+        QObject::connect(&m_server, &QTcpServer::newConnection, this, [this] {
+            while (m_server.hasPendingConnections()) {
+                QTcpSocket *socket = m_server.nextPendingConnection();
+                QObject::connect(socket, &QTcpSocket::readyRead, this, [this, socket] { readRequest(socket); });
+            }
+        });
+    }
+
+    bool listen() { return m_server.listen(QHostAddress::LocalHost, 0); }
+    QUrl baseUrl() const
+    {
+        return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(m_server.serverPort()));
+    }
+    QByteArray request() const { return m_request; }
+
+private:
+    void readRequest(QTcpSocket *socket)
+    {
+        m_request += socket->readAll();
+        if (m_responded) return;
+        const qsizetype headerEnd = m_request.indexOf("\r\n\r\n");
+        if (headerEnd < 0) return;
+        const QByteArray headers = m_request.left(headerEnd);
+        static const QRegularExpression contentLengthRe(QStringLiteral("Content-Length\\s*:\\s*(\\d+)"),
+                                                        QRegularExpression::CaseInsensitiveOption);
+        const auto match = contentLengthRe.match(QString::fromLatin1(headers));
+        if (match.hasMatch()) {
+            const qsizetype expectedBody = match.captured(1).toLongLong();
+            if (m_request.size() - headerEnd - 4 < expectedBody) return;
+        }
+        m_responded = true;
+        const QByteArray responseBody = R"({"detailedImportResult":{"successes":[{"internalId":12345}]}})";
+        QByteArray response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ";
+        response += QByteArray::number(responseBody.size());
+        response += "\r\nConnection: close\r\n\r\n";
+        response += responseBody;
+        socket->write(response);
+        socket->flush();
+        socket->disconnectFromHost();
+    }
+
+    QTcpServer m_server;
+    QByteArray m_request;
+    bool m_responded = false;
+};
 
 int main(int argc, char **argv)
 {
@@ -173,6 +231,49 @@ int main(int argc, char **argv)
               "findMatchingActivityId matches async uploaded activity within tolerance");
         CHECK(GarminConnectUploader::findMatchingActivityId(searchJson, expectedStart + 600).isEmpty(),
               "findMatchingActivityId rejects distant activities");
+
+        const QByteArray ambiguousSearchJson = R"([
+            {"activityId": 333333, "startTimeGMT": "2026-12-06 20:24:00"},
+            {"activityId": 444444, "startTimeGMT": "2026-12-06 20:24:00"}
+        ])";
+        CHECK(GarminConnectUploader::findMatchingActivityId(ambiguousSearchJson, expectedStart).isEmpty(),
+              "findMatchingActivityId refuses to guess between activities with the same start time");
+
+        const QByteArray offsetSearchJson = R"([
+            {"activityId": 555555, "startTimeGMT": "2026-12-06T21:24:00+01:00"}
+        ])";
+        CHECK(GarminConnectUploader::findMatchingActivityId(offsetSearchJson, expectedStart) == QStringLiteral("555555"),
+              "findMatchingActivityId preserves explicit ISO timezone offsets");
+
+        // Exercise the real multipart uploader against a local mock endpoint.
+        MockGarminServer mockServer;
+        CHECK(mockServer.listen(), "mock Garmin HTTP server starts");
+        GarminConnectUploader uploader(mockServer.baseUrl());
+        bool uploadFinished = false;
+        bool uploadSucceeded = false;
+        QString uploadedRemoteId;
+        QString uploadMessage;
+        QEventLoop uploadLoop;
+        QObject::connect(&uploader, &GarminConnectUploader::uploadFinished, &app,
+                         [&](qint64 id, bool success, bool duplicate, const QString &remoteId, const QString &message) {
+            if (id != 4242) return;
+            uploadFinished = true;
+            uploadSucceeded = success && !duplicate;
+            uploadedRemoteId = remoteId;
+            uploadMessage = message;
+            uploadLoop.quit();
+        });
+        QTimer::singleShot(5000, &uploadLoop, &QEventLoop::quit);
+        uploader.uploadFit(4242, fit, QStringLiteral("mock-access-token"), false,
+                           QStringLiteral("garmin.com"), act.startedAtSec);
+        uploadLoop.exec();
+        CHECK(uploadFinished, "mock Garmin upload completes before timeout");
+        CHECK(uploadSucceeded && uploadedRemoteId == QStringLiteral("12345"), uploadMessage);
+        CHECK(mockServer.request().contains("POST /upload-service/upload/.fit HTTP/1.1"),
+              "uploader sends multipart POST to Garmin import endpoint");
+        CHECK(mockServer.request().contains("Bearer mock-access-token"),
+              "uploader sends bearer authorization header");
+        CHECK(mockServer.request().contains(fit), "multipart body contains the exact FIT payload");
 
         const QByteArray isoSearchJson = R"([
             {"activityId": 333333, "startTimeGMT": "2026-12-06T20:24:10.000Z"}

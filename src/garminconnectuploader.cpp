@@ -57,7 +57,17 @@ QString extractActivityIdFromLocation(const QUrl &locationUrl)
 } // namespace
 
 GarminConnectUploader::GarminConnectUploader(QObject *parent)
-    : QObject(parent), m_network() {}
+    : GarminConnectUploader(QUrl(), parent) {}
+
+GarminConnectUploader::GarminConnectUploader(const QUrl &apiBaseUrl, QObject *parent)
+    : QObject(parent), m_network(), m_apiBaseUrlOverride(apiBaseUrl) {}
+
+QUrl GarminConnectUploader::apiBaseUrl(const QString &domain) const
+{
+    if (m_apiBaseUrlOverride.isValid() && !m_apiBaseUrlOverride.isEmpty())
+        return m_apiBaseUrlOverride;
+    return QUrl(QStringLiteral("https://connectapi.") + sanitizeDomain(domain));
+}
 
 void GarminConnectUploader::cancelAll()
 {
@@ -124,6 +134,7 @@ QString GarminConnectUploader::findMatchingActivityId(const QByteArray &searchJs
 
     qint64 bestDiff = 121;
     QString bestId;
+    int bestMatchCount = 0;
     for (const QJsonValue &val : doc.array()) {
         const QJsonObject obj = val.toObject();
         const QString actId = obj.value(QStringLiteral("activityId")).toVariant().toString();
@@ -132,7 +143,7 @@ QString GarminConnectUploader::findMatchingActivityId(const QByteArray &searchJs
         const QString startStr = obj.value(QStringLiteral("startTimeGMT")).toString().trimmed();
         if (startStr.isEmpty()) continue;
 
-        auto parseStartTime = [&startStr](auto format) {
+        auto parseStartTime = [&startStr](const auto &format) {
             QDateTime parsed = QDateTime::fromString(startStr, format);
             // Garmin's startTimeGMT clock strings have no offset: interpret their
             // wall-clock fields as UTC instead of converting local time to UTC.
@@ -150,9 +161,15 @@ QString GarminConnectUploader::findMatchingActivityId(const QByteArray &searchJs
         if (diff < bestDiff) {
             bestDiff = diff;
             bestId = actId;
+            bestMatchCount = 1;
+        } else if (diff == bestDiff && diff <= 120) {
+            // Several activities can share the same start time (for example,
+            // a native Garmin recording and a Kinetiqo-imported copy). Never
+            // guess which remote activity belongs to this upload.
+            ++bestMatchCount;
         }
     }
-    return bestId;
+    return bestMatchCount == 1 ? bestId : QString();
 }
 
 void GarminConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &fitPayload,
@@ -174,7 +191,8 @@ void GarminConnectUploader::uploadFit(qint64 localActivityId, const QByteArray &
 
     const quint64 generation = m_generation;
     const QString resolvedDomain = sanitizeDomain(domain);
-    const QUrl importUrl(QStringLiteral("https://connectapi.") + resolvedDomain + QStringLiteral("/upload-service/upload/.fit"));
+    QUrl importUrl = apiBaseUrl(resolvedDomain);
+    importUrl.setPath(QStringLiteral("/upload-service/upload/.fit"));
     qInfo() << "[GarminUpload] POST" << importUrl.toString()
             << "activityId=" << localActivityId
             << "fitBytes=" << fitPayload.size()
@@ -403,15 +421,15 @@ void GarminConnectUploader::lookupUploadedActivity(qint64 localActivityId, const
     }
     if (attempt >= kMaxImportPollAttempts) {
         emit uploadFinished(localActivityId, false, false, {},
-            QStringLiteral("Garmin accepted the file (upload %1), but it did not appear in recent activities yet. Check Garmin Connect or retry.").arg(uploadId));
+            QStringLiteral("Garmin accepted the file (upload %1), but Kinetiqo could not reliably identify its activity in recent activities. It may still be processing, or multiple activities may share the same start time. Check Garmin Connect before retrying.").arg(uploadId));
         return;
     }
 
     QTimer::singleShot(kImportPollDelayMs, this,
                        [this, localActivityId, uploadId, accessToken, makePrivate, domain, activityStartedAtSec, attempt, generation] {
         if (generation != m_generation) return;
-        QUrl searchUrl(QStringLiteral("https://connectapi.") + domain
-                       + QStringLiteral("/activitylist-service/activities/search/activities"));
+        QUrl searchUrl = apiBaseUrl(domain);
+        searchUrl.setPath(QStringLiteral("/activitylist-service/activities/search/activities"));
         QUrlQuery query;
         query.addQueryItem(QStringLiteral("limit"), QStringLiteral("15"));
         query.addQueryItem(QStringLiteral("start"), QStringLiteral("0"));
@@ -468,8 +486,9 @@ void GarminConnectUploader::applyPrivacyAndFinish(qint64 localActivityId, const 
     // Garmin's import endpoint does not expose a documented visibility
     // parameter. Apply privacy through the same activity metadata update
     // used by Garmin Connect clients after the import has been processed.
-    QNetworkRequest privacyRequest(QUrl(QStringLiteral("https://connectapi.%1/activity-service/activity/%2")
-                                            .arg(domain, remoteId)));
+    QUrl privacyUrl = apiBaseUrl(domain);
+    privacyUrl.setPath(QStringLiteral("/activity-service/activity/%1").arg(remoteId));
+    QNetworkRequest privacyRequest(privacyUrl);
     applyGarminApiHeaders(privacyRequest, accessToken, domain);
     privacyRequest.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json; charset=UTF-8"));
     privacyRequest.setTransferTimeout(15000);
