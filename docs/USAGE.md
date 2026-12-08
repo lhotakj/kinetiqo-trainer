@@ -63,7 +63,7 @@ extensions may not be represented exactly.
 ## 4. Connect Bluetooth sensors
 
 1. Turn on your smart trainer or Bluetooth sensors.
-2. Choose **Scan Bluetooth**.
+2. Open **Settings** from the library header, then select **Device setup**. Enable Bluetooth and select the sensor role to scan.
 3. Select the device from the discovered-device list.
 4. Choose **Connect**.
 5. Check the sensor status and live values on the workout screen.
@@ -101,7 +101,7 @@ Settings → Bluetooth & devices** and connect directly inside Kinetiqo Trainer.
 
 ANT+ uses a compatible USB receiver; it does not use the computer's Bluetooth radio.
 
-1. Obtain the ANT+ network key through the [ANT+ Adopter programme](https://www.thisisant.com/my-ant/join-adopter). Kinetiqo Trainer does not include or redistribute the licensed key.
+1. Open **Settings** from the library header, then select **Device setup**. Obtain the ANT+ network key through the [ANT+ Adopter programme](https://www.thisisant.com/my-ant/join-adopter). Kinetiqo Trainer does not include or redistribute the licensed key.
 2. Select **Network key** in the ANT+ card and enter the 16-character hexadecimal key. It is stored in the current user's local application settings.
 3. Plug in a supported USB ANT+ receiver.
 4. Select **Scan ANT+**, then choose a discovered sensor and select **Connect**.

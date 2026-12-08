@@ -3117,20 +3117,19 @@ void MainWindow::buildUi()
         });
     };
 
-    // Top-right buttons ordered right-to-left: quit, device setup, integrations, user profile,
+    // Top-right buttons ordered right-to-left: quit, settings, integrations, user profile,
     // preceded by section navigation: workouts, activities.
     m_libraryNavIconSize = mainButtonIconSize;
     m_workoutsNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_workouts.png"), mainButtonIconSize, QStringLiteral("Workouts"), m_libraryContent);
     m_activitiesNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_results.png"), mainButtonIconSize, QStringLiteral("Activities"), m_libraryContent);
     auto *userBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_user.png"), mainButtonIconSize, QStringLiteral("User profile"), m_libraryContent);
     m_integrationsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_integration.png"), mainButtonIconSize, QStringLiteral("Integrations"), m_libraryContent);
-    auto *settingsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), mainButtonIconSize, QStringLiteral("Device setup"), m_libraryContent);
+    auto *settingsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), mainButtonIconSize, QStringLiteral("Settings"), m_libraryContent);
     auto *quitBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_quit.png"), mainButtonIconSize, QStringLiteral("Quit Kinetiqo Trainer"), m_libraryContent);
     connect(m_workoutsNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(0); });
     connect(m_activitiesNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(1); });
     connect(userBtn, &QPushButton::clicked, this, [this] { openProfile(); });
     connect(m_integrationsBtn, &QPushButton::clicked, this, [this] { openIntegrations(); });
-    settingsBtn->setToolTip(QStringLiteral("Settings"));
     connect(settingsBtn, &QPushButton::clicked, this, [this] { openSettings(); });
     connect(quitBtn, &QPushButton::clicked, this, requestQuitConfirm);
     header->addWidget(m_workoutsNavBtn);
@@ -5426,7 +5425,7 @@ void MainWindow::openHelp()
         {
             QStringLiteral("#7ee0aa"),
             QStringLiteral("Main screen navigation"),
-            QStringLiteral("Top-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons (right to left): Quit exits the application, Device setup opens sensor and adapter management, Integrations configures Garmin Connect (sign in, MFA, or import OAuth token), User profile opens Rider settings and heart-rate zones, and Workouts / Activities switch between training plans and recorded rides.\n\nBottom-right buttons: Upload imports a .fit or .zwo training plan directly into your workout list, and Help opens this guide. Hover any workout row to highlight it and double-click (or select and press Enter) to start.")
+            QStringLiteral("Top-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons (right to left): Quit exits the application, Settings opens presentation settings and Device setup for sensor and adapter management, Integrations configures Garmin Connect (sign in, MFA, or import OAuth token), User profile opens Rider settings and heart-rate zones, and Workouts / Activities switch between training plans and recorded rides.\n\nBottom-right buttons: Upload imports a .fit or .zwo training plan directly into your workout list, and Help opens this guide. Hover any workout row to highlight it and double-click (or select and press Enter) to start.")
         },
         {
             QStringLiteral("#007CC3"),
@@ -5497,6 +5496,14 @@ void MainWindow::openSettings()
     connect(combo,qOverload<int>(&QComboBox::currentIndexChanged),&page,[combo,&settings](int){settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"),combo->currentData().toInt());});
     page.middleLayout()->addWidget(card, 0, Qt::AlignCenter);
     page.middleLayout()->addStretch(1);
+    auto *deviceLabel = new QLabel(QStringLiteral("Device setup"), page.bottomZone());
+    deviceLabel->setStyleSheet(QString("font-size:%1px;color:white;background:transparent;").arg(page.metrics().regularTextPx));
+    auto *deviceBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), page.metrics().buttonIconSize,
+                                               QStringLiteral("Device setup"), page.bottomZone());
+    connect(deviceBtn, &QPushButton::clicked, this, [this] { openDeviceSetup(); });
+    page.bottomBar()->addStretch(1);
+    page.bottomBar()->addWidget(deviceLabel);
+    page.bottomBar()->addWidget(deviceBtn);
     page.execFullscreen();
 }
 
