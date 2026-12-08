@@ -234,11 +234,13 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
         QList<quint16> rr;
         for (double ms : sample.rrIntervalsMs) if (ms >= 250.0 && ms <= 2500.0) rr.append(static_cast<quint16>(qBound(1, qRound(ms), 65534)));
         if (rr.isEmpty()) continue;
-        QList<FieldSpec> fields{{253,4,0x86},{0,static_cast<quint8>(rr.size()*2),0x84}};
-        appendDefinition(payload, 8, 78, fields);
-        appendU8(payload, 0x08);
-        appendU32LE(payload, toFitTimestamp(sample.timestampSec));
-        for (quint16 value : rr) appendU16LE(payload, value);
+        for (qsizetype first = 0; first < rr.size(); first += 127) {
+            const qsizetype count = qMin<qsizetype>(127, rr.size() - first);
+            appendDefinition(payload, 8, 78, {{253, 4, 0x86}, {0, static_cast<quint8>(count * 2), 0x84}});
+            appendU8(payload, 0x08);
+            appendU32LE(payload, toFitTimestamp(sample.timestampSec));
+            for (qsizetype i = 0; i < count; ++i) appendU16LE(payload, rr.at(first + i));
+        }
     }
 
     // Respiration Rate global message 297. Values are breaths/minute, scale 100.
