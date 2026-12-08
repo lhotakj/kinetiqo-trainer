@@ -748,12 +748,13 @@ public:
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
 
-    void setPlan(const Workout &workout, int ftpWatts, int maxHrBpm, const TelemetryLineStyle &hrLineStyle = {})
+    void setPlan(const Workout &workout, int ftpWatts, int maxHrBpm, const TelemetryLineStyle &hrLineStyle = {}, const TelemetryLineStyle &powerLineStyle = {})
     {
         m_workout = workout;
         m_ftp = qMax(1, ftpWatts);
         m_maxHr = qBound(120, maxHrBpm, 240);
         m_hrLineStyle = hrLineStyle;
+        m_powerLineStyle = powerLineStyle;
         update();
     }
 
@@ -882,7 +883,10 @@ protected:
                 p.drawPath(hrPath);
             }
 
-            // Thick white live power line.
+        }
+
+        // Watts is independent and remains visible when HR is disabled.
+        if (m_powerLineStyle.enabled && !m_samples.isEmpty()) {
             QPainterPath pwrPath;
             bool pwrStarted = false;
             for (const auto &s : m_samples) {
@@ -897,7 +901,12 @@ protected:
                 }
             }
             if (!pwrPath.isEmpty()) {
-                p.setPen(QPen(QColor("#ffffff"), 3.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                const qreal wattsWidth = m_powerLineStyle.size == QStringLiteral("thick") ? 4.2
+                    : (m_powerLineStyle.size == QStringLiteral("thin") ? 1.8 : 3.0);
+                Qt::PenStyle wattsPenStyle = Qt::SolidLine;
+                if (m_powerLineStyle.style == QStringLiteral("dotted")) wattsPenStyle = Qt::DotLine;
+                else if (m_powerLineStyle.style == QStringLiteral("dashed")) wattsPenStyle = Qt::DashLine;
+                p.setPen(QPen(QColor(m_powerLineStyle.color), wattsWidth, wattsPenStyle, Qt::RoundCap, Qt::RoundJoin));
                 p.setBrush(Qt::NoBrush);
                 p.drawPath(pwrPath);
             }
@@ -919,6 +928,7 @@ private:
     int m_ftp = 200;
     int m_maxHr = 180;
     TelemetryLineStyle m_hrLineStyle;
+    TelemetryLineStyle m_powerLineStyle;
     QList<ActivitySample> m_samples;
     int m_elapsedSec = 0;
     bool m_showPlayhead = true;
@@ -2111,7 +2121,7 @@ public:
         if (m_onBack) m_onBack();
     }
 
-    void loadSession(const Workout &workout, int ftpWatts, int maxHrBpm, double riderWeightKg, const TelemetryLineStyle &hrLineStyle)
+    void loadSession(const Workout &workout, int ftpWatts, int maxHrBpm, double riderWeightKg, const TelemetryLineStyle &hrLineStyle, const TelemetryLineStyle &powerLineStyle)
     {
         m_workout = workout;
         m_ftp = qMax(1, ftpWatts);
@@ -2123,7 +2133,7 @@ public:
         clearPostRideStatus();
 
         m_workoutTitle->setText(workout.name);
-        m_chart->setPlan(workout, m_ftp, m_maxHr, hrLineStyle);
+        m_chart->setPlan(workout, m_ftp, m_maxHr, hrLineStyle, powerLineStyle);
         m_chart->setLiveTrace({}, 0, true);
         rebuildSegmentsList();
         updateSegmentHighlight(-1, 0);
@@ -6725,6 +6735,7 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
     const int maxHr = qBound(100, settings.value("profile/maxHeartRate", 180).toInt(), 240);
     const double weightKg = settings.value("profile/weightKg", 82).toDouble();
     const TelemetryLineStyle hrLineStyle = m_repository.heartRateLineStyle();
+    const TelemetryLineStyle powerLineStyle = m_repository.powerLineStyle();
 
     if (!m_sensors.hasPendingBleReconnect()) {
         m_sensors.stopDiscovery();
@@ -6732,7 +6743,7 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
 
     m_engine.loadWorkout(workout, ftp);
     if (m_activityPage) {
-        m_activityPage->loadSession(workout, ftp, maxHr, weightKg, hrLineStyle);
+        m_activityPage->loadSession(workout, ftp, maxHr, weightKg, hrLineStyle, powerLineStyle);
     }
     m_pages->setCurrentIndex(1);
     updateExecution(m_engine.snapshot());
@@ -6878,7 +6889,7 @@ void MainWindow::openActivityResult(qint64 activityId)
     auto *chart = new ActivityChartWidget(chartCard);
     QSettings settings;
     const int maxHr = qBound(120, settings.value("profile/maxHeartRate", 180).toInt(), 240);
-    chart->setPlan(workout, qMax(1, activity.ftpWatts), maxHr, m_repository.heartRateLineStyle());
+    chart->setPlan(workout, qMax(1, activity.ftpWatts), maxHr, m_repository.heartRateLineStyle(), m_repository.powerLineStyle());
     chart->setLiveTrace(activity.samples, activity.durationSeconds, false);
     chartLayout->addWidget(chart);
     vl->addWidget(chartCard, 1);
