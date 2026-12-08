@@ -5648,7 +5648,16 @@ void MainWindow::openSetup()
                             return m_repository.setPowerLineStyle(style, error);
                         });
 
-    page.middleLayout()->addWidget(card, 0, Qt::AlignCenter);
+    // Keep both telemetry sections comfortable on smaller displays: the
+    // settings card scrolls within the shared fullscreen page safe area.
+    auto *settingsScroll = new QScrollArea(page.middleZone());
+    settingsScroll->setWidgetResizable(true);
+    settingsScroll->setFrameShape(QFrame::NoFrame);
+    settingsScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    settingsScroll->setMaximumHeight(page.metrics().maxMiddleHeight);
+    settingsScroll->setFixedWidth(card->width());
+    settingsScroll->setWidget(card);
+    page.middleLayout()->addWidget(settingsScroll, 0, Qt::AlignCenter);
     page.execFullscreen();
 }
 
