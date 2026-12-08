@@ -132,6 +132,14 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(test-fit-importer
+        tests/test_fitimporter.cpp
+        src/fitimporter.cpp src/fitimporter.h
+        src/workout.h
+    )
+    target_link_libraries(test-fit-importer PRIVATE Qt6::Core)
+    add_test(NAME fit-importer COMMAND test-fit-importer)
+
     add_executable(test-workout-cadence-import
         tests/test_workoutcadenceimport.cpp
         src/zwoimporter.cpp src/zwoimporter.h
