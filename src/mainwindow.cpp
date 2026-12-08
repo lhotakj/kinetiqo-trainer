@@ -748,13 +748,14 @@ public:
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
 
-    void setPlan(const Workout &workout, int ftpWatts, int maxHrBpm, const TelemetryLineStyle &hrLineStyle = {}, const TelemetryLineStyle &powerLineStyle = {})
+    void setPlan(const Workout &workout, int ftpWatts, int maxHrBpm, const TelemetryLineStyle &hrLineStyle = {}, const TelemetryLineStyle &powerLineStyle = {}, const TelemetryLineStyle &hrvLineStyle = {})
     {
         m_workout = workout;
         m_ftp = qMax(1, ftpWatts);
         m_maxHr = qBound(120, maxHrBpm, 240);
         m_hrLineStyle = hrLineStyle;
         m_powerLineStyle = powerLineStyle;
+        m_hrvLineStyle = hrvLineStyle;
         update();
     }
 
@@ -885,6 +886,37 @@ protected:
 
         }
 
+        // HRV is derived only from actual RR-interval telemetry; no data means no trace.
+        if (m_hrvLineStyle.enabled && !m_samples.isEmpty()) {
+            QPainterPath hrvPath;
+            bool hrvStarted = false;
+            for (const auto &s : m_samples) {
+                if (s.rrIntervalsMs.isEmpty()) {
+                    hrvStarted = false;
+                    continue;
+                }
+                double rrMs = 0.0;
+                for (double interval : s.rrIntervalsMs) rrMs += interval;
+                rrMs /= s.rrIntervalsMs.size();
+                if (rrMs < 250.0 || rrMs > 2500.0) { hrvStarted = false; continue; }
+                const qreal sx = area.left() + area.width() * qBound(0.0, static_cast<double>(s.elapsedSec) / total, 1.0);
+                const qreal normRr = qBound(0.0, (rrMs - 300.0) / 1700.0, 1.0);
+                const qreal sy = area.bottom() - area.height() * normRr;
+                if (!hrvStarted) { hrvPath.moveTo(sx, sy); hrvStarted = true; }
+                else hrvPath.lineTo(sx, sy);
+            }
+            if (!hrvPath.isEmpty()) {
+                const qreal width = m_hrvLineStyle.size == QStringLiteral("thick") ? 4.2
+                    : (m_hrvLineStyle.size == QStringLiteral("medium") ? 3.0 : 1.8);
+                Qt::PenStyle style = Qt::SolidLine;
+                if (m_hrvLineStyle.style == QStringLiteral("dotted")) style = Qt::DotLine;
+                else if (m_hrvLineStyle.style == QStringLiteral("dashed")) style = Qt::DashLine;
+                p.setPen(QPen(QColor(m_hrvLineStyle.color), width, style, Qt::RoundCap, Qt::RoundJoin));
+                p.setBrush(Qt::NoBrush);
+                p.drawPath(hrvPath);
+            }
+        }
+
         // Watts is independent and remains visible when HR is disabled.
         if (m_powerLineStyle.enabled && !m_samples.isEmpty()) {
             QPainterPath pwrPath;
@@ -929,6 +961,7 @@ private:
     int m_maxHr = 180;
     TelemetryLineStyle m_hrLineStyle;
     TelemetryLineStyle m_powerLineStyle;
+    TelemetryLineStyle m_hrvLineStyle;
     QList<ActivitySample> m_samples;
     int m_elapsedSec = 0;
     bool m_showPlayhead = true;
@@ -2121,7 +2154,7 @@ public:
         if (m_onBack) m_onBack();
     }
 
-    void loadSession(const Workout &workout, int ftpWatts, int maxHrBpm, double riderWeightKg, const TelemetryLineStyle &hrLineStyle, const TelemetryLineStyle &powerLineStyle)
+    void loadSession(const Workout &workout, int ftpWatts, int maxHrBpm, double riderWeightKg, const TelemetryLineStyle &hrLineStyle, const TelemetryLineStyle &powerLineStyle, const TelemetryLineStyle &hrvLineStyle)
     {
         m_workout = workout;
         m_ftp = qMax(1, ftpWatts);
@@ -2133,7 +2166,7 @@ public:
         clearPostRideStatus();
 
         m_workoutTitle->setText(workout.name);
-        m_chart->setPlan(workout, m_ftp, m_maxHr, hrLineStyle, powerLineStyle);
+        m_chart->setPlan(workout, m_ftp, m_maxHr, hrLineStyle, powerLineStyle, hrvLineStyle);
         m_chart->setLiveTrace({}, 0, true);
         rebuildSegmentsList();
         updateSegmentHighlight(-1, 0);
@@ -5647,6 +5680,11 @@ void MainWindow::openSetup()
                         [this](const TelemetryLineStyle &style, QString *error) {
                             return m_repository.setPowerLineStyle(style, error);
                         });
+    addTelemetrySection(QStringLiteral("HRV line"), QStringLiteral("Show HRV"),
+                        m_repository.hrvLineStyle(),
+                        [this](const TelemetryLineStyle &style, QString *error) {
+                            return m_repository.setHrvLineStyle(style, error);
+                        });
 
     // Keep both telemetry sections comfortable on smaller displays: the
     // settings card scrolls within the shared fullscreen page safe area.
@@ -6761,6 +6799,7 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
     const double weightKg = settings.value("profile/weightKg", 82).toDouble();
     const TelemetryLineStyle hrLineStyle = m_repository.heartRateLineStyle();
     const TelemetryLineStyle powerLineStyle = m_repository.powerLineStyle();
+    const TelemetryLineStyle hrvLineStyle = m_repository.hrvLineStyle();
 
     if (!m_sensors.hasPendingBleReconnect()) {
         m_sensors.stopDiscovery();
@@ -6768,7 +6807,7 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
 
     m_engine.loadWorkout(workout, ftp);
     if (m_activityPage) {
-        m_activityPage->loadSession(workout, ftp, maxHr, weightKg, hrLineStyle, powerLineStyle);
+        m_activityPage->loadSession(workout, ftp, maxHr, weightKg, hrLineStyle, powerLineStyle, hrvLineStyle);
     }
     m_pages->setCurrentIndex(1);
     updateExecution(m_engine.snapshot());
@@ -6914,7 +6953,7 @@ void MainWindow::openActivityResult(qint64 activityId)
     auto *chart = new ActivityChartWidget(chartCard);
     QSettings settings;
     const int maxHr = qBound(120, settings.value("profile/maxHeartRate", 180).toInt(), 240);
-    chart->setPlan(workout, qMax(1, activity.ftpWatts), maxHr, m_repository.heartRateLineStyle(), m_repository.powerLineStyle());
+    chart->setPlan(workout, qMax(1, activity.ftpWatts), maxHr, m_repository.heartRateLineStyle(), m_repository.powerLineStyle(), m_repository.hrvLineStyle());
     chart->setLiveTrace(activity.samples, activity.durationSeconds, false);
     chartLayout->addWidget(chart);
     vl->addWidget(chartCard, 1);
