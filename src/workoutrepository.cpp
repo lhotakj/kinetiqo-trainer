@@ -585,6 +585,49 @@ bool WorkoutRepository::setPowerLineStyle(const TelemetryLineStyle &style, QStri
     return true;
 }
 
+TelemetryLineStyle WorkoutRepository::hrvLineStyle() const
+{
+    TelemetryLineStyle style;
+    style.enabled = false;
+    style.color = QStringLiteral("#36c878");
+    style.style = QStringLiteral("solid");
+    style.size = QStringLiteral("thin");
+    QSqlQuery q(m_db);
+    q.prepare("SELECT key,value FROM settings WHERE key IN (?,?,?,?)");
+    q.addBindValue(QStringLiteral("presentation/hrv/enabled"));
+    q.addBindValue(QStringLiteral("presentation/hrv/color"));
+    q.addBindValue(QStringLiteral("presentation/hrv/style"));
+    q.addBindValue(QStringLiteral("presentation/hrv/size"));
+    if (q.exec()) while (q.next()) {
+        const QString key=q.value(0).toString(), value=q.value(1).toString();
+        if(key==QStringLiteral("presentation/hrv/enabled")) style.enabled=value==QStringLiteral("1");
+        else if(key==QStringLiteral("presentation/hrv/color")) style.color=value;
+        else if(key==QStringLiteral("presentation/hrv/style")) style.style=value;
+        else if(key==QStringLiteral("presentation/hrv/size")) style.size=value;
+    }
+    return style;
+}
+
+bool WorkoutRepository::setHrvLineStyle(const TelemetryLineStyle &style, QString *error)
+{
+    const QColor color(style.color);
+    if(!color.isValid()){if(error)*error=QStringLiteral("Invalid HRV line color.");return false;}
+    const QString lineStyle=(style.style==QStringLiteral("dotted")||style.style==QStringLiteral("dashed"))?style.style:QStringLiteral("solid");
+    const QString lineSize=(style.size==QStringLiteral("medium")||style.size==QStringLiteral("thick"))?style.size:QStringLiteral("thin");
+    if(!m_db.transaction()){if(error)*error=m_db.lastError().text();return false;}
+    QSqlQuery q(m_db);
+    q.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+    const QList<QPair<QString,QString>> values={
+        {QStringLiteral("presentation/hrv/enabled"),style.enabled?QStringLiteral("1"):QStringLiteral("0")},
+        {QStringLiteral("presentation/hrv/color"),color.name(QColor::HexRgb)},
+        {QStringLiteral("presentation/hrv/style"),lineStyle},
+        {QStringLiteral("presentation/hrv/size"),lineSize}
+    };
+    for(const auto &entry:values){q.bindValue(0,entry.first);q.bindValue(1,entry.second);if(!q.exec()){if(error)*error=q.lastError().text();m_db.rollback();return false;}}
+    if(!m_db.commit()){if(error)*error=m_db.lastError().text();m_db.rollback();return false;}
+    return true;
+}
+
 int WorkoutRepository::ftp() const
 {
     QSqlQuery q(m_db); q.prepare("SELECT value FROM settings WHERE key='ftp'");
