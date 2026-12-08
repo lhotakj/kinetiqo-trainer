@@ -762,7 +762,7 @@ public:
         // Smooth only the chart's private copy. Activity samples remain raw for storage and FIT export.
         for (int i = 0; i < m_samples.size(); ++i) {
             double sum = 0.0; int count = 0;
-            for (int j = qMax(0, i - window + 1); j <= i; ++j) if (m_samples[j].hasPower) { sum += m_samples[j].powerWatts; ++count; }
+            for (int j = qMax(0, i - window + 1); j <= i; ++j) if (samples[j].hasPower) { sum += samples[j].powerWatts; ++count; }
             if (count > 0) m_samples[i].powerWatts = sum / count;
         }
         m_elapsedSec = qMax(0, elapsedSec);
