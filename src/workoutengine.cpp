@@ -112,6 +112,7 @@ WorkoutSnapshot WorkoutEngine::snapshot() const
         const auto &interval = m_workout.intervals.at(m_intervalIndex);
         s.interval = interval;
         if (interval.durationMeters > 0.0) {
+            s.intervalElapsedSeconds = m_intervalElapsedMs / 1000;
             s.intervalRemainingMeters = std::max(0.0, interval.durationMeters - m_intervalDistanceMeters);
             s.intervalProgress = std::clamp(m_intervalDistanceMeters / interval.durationMeters, 0.0, 1.0);
             const double speed = m_telemetry.speedAvailable ? m_telemetry.speedKmh : 0.0;
