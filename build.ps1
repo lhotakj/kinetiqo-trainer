@@ -808,13 +808,13 @@ try {
         if (-not $SkipTests) {
             Write-Info "Testing ANT+ bridge"
             Invoke-Checked "cargo test" {
-                cargo test --manifest-path antplus-bridge/Cargo.toml
+                cargo test --locked --manifest-path antplus-bridge/Cargo.toml
             }
         }
 
         Write-Info "Building ANT+ bridge (release)"
         Invoke-Checked "cargo build" {
-            cargo build --release --manifest-path antplus-bridge/Cargo.toml
+            cargo build --locked --release --manifest-path antplus-bridge/Cargo.toml
         }
     } else {
         Write-Info "ANT+ bridge is up to date (skipping cargo build)"
