@@ -1,6 +1,6 @@
 <RCC>
   <qresource prefix="/branding">
-    <file alias="splash_logo.jpeg">design/splash_logo.jpeg</file>
+    <file alias="splash_4k.png">design/splash_4k.png</file>
     <file alias="kinetiqo-logo.png">packaging/kinetiqo-trainer.png</file>
   </qresource>
   <qresource prefix="/fonts">
