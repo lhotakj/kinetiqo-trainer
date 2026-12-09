@@ -410,11 +410,11 @@ function Ensure-QtRoot {
     $uv = Get-Command uv.exe -ErrorAction SilentlyContinue
     if ($uv) {
         Invoke-Checked "Install Qt 6.12.1 via aqtinstall (uv)" {
-            & $uv.Source tool run --from aqtinstall==3.3.0 aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtconnectivity -O $qtCacheRoot
+            & $uv.Source tool run --from git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4 aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtconnectivity -O $qtCacheRoot
         }
     } else {
         Invoke-Checked "Install aqtinstall via pip" {
-            & $PythonInfo.Executable @($PythonInfo.PrefixArgs) -m pip install --disable-pip-version-check aqtinstall==3.3.0
+            & $PythonInfo.Executable @($PythonInfo.PrefixArgs) -m pip install --disable-pip-version-check git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
         }
         Invoke-Checked "Install Qt 6.12.1 via aqtinstall" {
             & $PythonInfo.Executable @($PythonInfo.PrefixArgs) -m aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtconnectivity -O $qtCacheRoot
