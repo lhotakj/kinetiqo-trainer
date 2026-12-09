@@ -78,6 +78,7 @@ keys default to enabled. The workflow currently uses:
 - Temurin JDK 21.
 - Qt 6.12.1 for Android, ARM64 ABI, with Qt Connectivity.
 - Android SDK platform/build tools 36.
+- Minimum Android API 28 and target API 36, configured through CMake Qt Android properties (not `<uses-sdk>` manifest tags, which AGP 9 rejects).
 - Android NDK 27.2.12479018.
 - CMake/Ninja and Qt's androiddeployqt packaging pipeline.
 - Temporary RSA-3072 self-signed development key, unique to each run.
