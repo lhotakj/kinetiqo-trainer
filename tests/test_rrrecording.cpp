@@ -54,6 +54,7 @@ public:
         check(engine.takeRrIntervals().isEmpty(), "discard pending beats after stop");
 
         workout.durationSeconds = 0;
+        workout.intervals[0].durationSeconds = 0;
         engine.loadWorkout(workout, 200);
         engine.start();
         sensors.parseHeartRate(nullptr, QByteArray::fromHex("10640002"));

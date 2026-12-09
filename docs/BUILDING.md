@@ -81,6 +81,14 @@ normally. The container runs with the host UID/GID on Linux to avoid root-owned
 build outputs. `build.sh` builds the executable and bridge; it does not create
 an AppImage. AppImage creation is part of the Linux CI packaging jobs.
 
+### RR recording regression test
+
+After building the test targets, run `ctest --test-dir build -R '^rr-recording$' --output-on-failure`
+inside the shared Linux builder. The test checks RR retention on pause and finish,
+session cleanup, and JSON/FIT serialization. Its immediate-finish fixture sets both
+the workout and final interval durations to zero: the engine advances by interval
+completion, not the workout's total duration.
+
 ## Build script options
 
 ```text
