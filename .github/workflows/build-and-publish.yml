@@ -1,14 +1,18 @@
-name: Build and publish Qt 6 builder
+name: Build and publish Qt 6 builder v2
 
 on:
   push:
-    branches: [main]
+    branches: [main, builder-v2]
     paths:
       - "docker/**"
+      - "rust-toolchain.toml"
+      - "antplus-bridge/Cargo.lock"
       - ".github/workflows/build-and-publish.yml"
   pull_request:
     paths:
       - "docker/**"
+      - "rust-toolchain.toml"
+      - "antplus-bridge/Cargo.lock"
       - ".github/workflows/build-and-publish.yml"
   workflow_dispatch:
 
@@ -22,33 +26,61 @@ permissions:
 
 jobs:
   verify:
+    name: Verify ${{ matrix.platform }} builder
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux/amd64, linux/arm64]
-    runs-on: ubuntu-latest
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
-      - name: Build image for verification
+      - name: Login to GHCR for branch image publication
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build architecture-specific image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
           platforms: ${{ matrix.platform }}
-          push: false
-          tags: kinetiqo-trainer-builder:verify
-          cache-from: type=gha,scope=verify-${{ matrix.platform }}
-          cache-to: type=gha,mode=max,scope=verify-${{ matrix.platform }}
+          push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
+          tags: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2-${{ matrix.arch }}
+          cache-from: type=gha,scope=verify-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=verify-${{ matrix.arch }}
+      - name: Pull published architecture image
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2-${{ matrix.arch }}
+        run: docker pull --platform "${{ matrix.platform }}" "$IMAGE"
+      - name: Verify embedded toolchain and locked ANT+ dependencies
+        shell: bash
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2-${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          bash -n build.sh docker/verify-builder.sh
+          docker run --rm --platform "${{ matrix.platform }}" \
+            -v "$PWD:/workspace" -w /workspace \
+            "$IMAGE" /usr/local/bin/verify-builder
 
   publish:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/builder-v2')
     needs: verify
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -56,13 +88,13 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push multi-platform image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: docker/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6
-          cache-from: type=gha,scope=publish
-          cache-to: type=gha,mode=max,scope=publish
+      - name: Create multi-architecture manifest from verified images
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/kinetiqo-trainer-builder"
+          # Always publish v2. Keep the legacy ubuntu24.04-qt6 tag untouched.
+          docker buildx imagetools create \
+            --tag "$IMAGE:ubuntu24.04-qt6-v2" \
+            "$IMAGE:ubuntu24.04-qt6-v2-amd64" \
+            "$IMAGE:ubuntu24.04-qt6-v2-arm64"
