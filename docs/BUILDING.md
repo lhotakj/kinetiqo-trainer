@@ -8,7 +8,7 @@ The current application version baseline is maintained separately in `version.tx
 
 Kinetiqo Trainer uses **one unified, multi-architecture Docker Hub builder image**:
 
-`kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4` (also tagged `:latest`)
+`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4` (also tagged `:latest`)
 
 The image is built from [`docker/Dockerfile`](../docker/Dockerfile) for both
 `linux/amd64` and `linux/arm64` and published to Docker Hub. Docker selects the
@@ -40,9 +40,9 @@ Prerequisites:
 - Docker Engine or Docker Desktop with Linux containers enabled (`buildx` for multi-arch `--push`); QEMU/binfmt is needed to run a non-native architecture locally
 - Python 3 (used by `development/update_version.py`)
 - Git and Bash (Linux, macOS, WSL2, or Git Bash)
-- Network access to Docker Hub (`docker.io`) when pulling/pushing `kinetiqo/kinetiqo-trainer-builder` (not needed when all required architecture images are already local and `--no-pull` is used)
+- Network access to Docker Hub (`docker.io`) when pulling/pushing `kinetiqo/trainer-builder-qt6` (not needed when all required architecture images are already local and `--no-pull` is used)
 
-A Rust toolchain, Qt SDK, or Android SDK on the host is **not required** by `build.sh`—everything is embedded in `kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4`. Cargo caches persist under `.cache/cargo/`, Gradle caches under `.cache/gradle/`, Ccache under `.cache/ccache/`, and reusable local Android dev keystores under `.cache/android/`.
+A Rust toolchain, Qt SDK, or Android SDK on the host is **not required** by `build.sh`—everything is embedded in `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4`. Cargo caches persist under `.cache/cargo/`, Gradle caches under `.cache/gradle/`, Ccache under `.cache/ccache/`, and reusable local Android dev keystores under `.cache/android/`.
 
 Make the script executable on Unix-like systems:
 
@@ -161,7 +161,7 @@ Examples:
 To use a different published image tag:
 
 ```bash
-KINETIQO_BUILDER_IMAGE=kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4 ./build.sh app
+KINETIQO_BUILDER_IMAGE=kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4 ./build.sh app
 ```
 
 See [`docker/README.md`](../docker/README.md) for Docker Hub credentials and local keystore details.
@@ -226,7 +226,7 @@ The CI workflow `.github/workflows/build-and-publish.yml` verifies
 using `docker/verify-builder.sh` (checking desktop compilers, Qt, locked ANT+
 Rust dependencies, plus Android SDK/NDK, JDK 21, Gradle cache, and all 4 Qt
 Android ABI kits on `x86_64`). When `DOCKERHUB_TOKEN` is configured on `main`,
-CI publishes `kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4` and `:latest`
+CI publishes `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4` and `:latest`
 to Docker Hub.
 
 ## Per-branch platform selection

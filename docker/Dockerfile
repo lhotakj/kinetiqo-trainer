@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Kinetiqo Trainer unified builder v4 (Docker Hub: kinetiqo/kinetiqo-trainer-builder).
+# Kinetiqo Trainer unified builder v4 (Docker Hub: kinetiqo/trainer-builder-qt6).
 # Multi-architecture Ubuntu 24.04 image with Qt 6.12.1, Rust, and AppImage tooling.
 # On linux/amd64 it also embeds the full Android build environment (OpenJDK 21,
 # Android SDK/NDK, all 4 Qt 6.12.1 Android ABI kits, and a pre-seeded Gradle cache)

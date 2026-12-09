@@ -19,14 +19,14 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: trainer-builder-${{ github.event.pull_request.number || github.ref }}
+  group: trainer-builder-qt6-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  DOCKER_REPO: kinetiqo/kinetiqo-trainer-builder
+  DOCKER_REPO: kinetiqo/trainer-builder-qt6
   BUILDER_TAG: ubuntu24.04-qt6-v4
 
 jobs:

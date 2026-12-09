@@ -27,11 +27,11 @@ packaged application.
 
 The same multi-architecture image is used for both Linux targets:
 
-`ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6`
+`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4`
 
 It is built from `docker/Dockerfile`, verified for amd64 and arm64, then
-published as one OCI image index to GHCR. Linux application builds pull the
-matching platform image. Windows is built separately using native MSVC.
+published as one OCI image index to Docker Hub. Linux application builds pull
+the matching platform image. Windows is built separately using native MSVC.
 
 ## Runtime packaging
 

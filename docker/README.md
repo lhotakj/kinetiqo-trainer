@@ -2,8 +2,8 @@
 
 Kinetiqo Trainer uses **one unified Docker builder image** hosted on Docker Hub:
 
-- **Repository:** `kinetiqo/kinetiqo-trainer-builder`
-- **Pinned tag:** `kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4` (and `:latest`)
+- **Repository:** `kinetiqo/trainer-builder-qt6`
+- **Pinned tag:** `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4` (and `:latest`)
 - **Dockerfile:** [`docker/Dockerfile`](Dockerfile)
 
 Both GitHub Actions (`.github/workflows/build-app.yml`, `.github/workflows/build-android.yml`) and local developer runs (`./build.sh`) consume this same image so every Linux and Android artifact is compiled against identical, pinned toolchains.
@@ -21,7 +21,7 @@ Both GitHub Actions (`.github/workflows/build-app.yml`, `.github/workflows/build
 | Qt Android ABI kits | Qt `6.12.1` for `android_arm64_v8a`, `android_armv7`, `android_x86_64`, `android_x86` (+ `qtconnectivity`) | — |
 | Gradle seed cache | Pre-warmed at `/opt/gradle-cache` during image build | — |
 
-> **Why Android lives in `linux/amd64`:** Google's Android NDK/build-tools and Qt's prebuilt Linux Android host tools target `x86_64`. Embedding them into the `linux/amd64` variant gives one single image reference (`kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4`) that compiles Linux x64, Linux ARM64, Android Phone, Android TV, and Play AABs with zero per-run SDK/Qt bootstrap.
+> **Why Android lives in `linux/amd64`:** Google's Android NDK/build-tools and Qt's prebuilt Linux Android host tools target `x86_64`. Embedding them into the `linux/amd64` variant gives one single image reference (`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4`) that compiles Linux x64, Linux ARM64, Android Phone, Android TV, and Play AABs with zero per-run SDK/Qt bootstrap.
 
 ## Managing builds & Docker Hub publishing (`build.sh`)
 
@@ -74,7 +74,7 @@ All Docker builder and artifact builds are driven by [`../build.sh`](../build.sh
 | `-t, --token TOKEN` | `DOCKER_TOKEN` / `DOCKERHUB_TOKEN` | *(prompted on TTY)* | Docker Hub Personal Access Token or password |
 | `--org ORG` | `DOCKER_ORG` | `kinetiqo` | Docker Hub organization/namespace |
 | `--tag TAG` | `BUILDER_TAG` | `ubuntu24.04-qt6-v4` | Builder image tag |
-| `--image REF` | `KINETIQO_BUILDER_IMAGE` | `${DOCKER_ORG}/kinetiqo-trainer-builder:${BUILDER_TAG}` | Override full image reference; when pushing, publishes only this reference and does not also push `latest` |
+| `--image REF` | `KINETIQO_BUILDER_IMAGE` | `${DOCKER_ORG}/trainer-builder-qt6:${BUILDER_TAG}` | Override full image reference; when pushing, publishes only this reference and does not also push `latest` |
 | `--abi LIST` | — | `all` | Comma-separated Android ABIs (`armv7,arm64,x86_64,x86`), `all`, or `none` |
 | `--aab` | — | `false` | Build signed multi-ABI `.aab` Play bundle under `dist/play/` |
 | `--version VER` | — | `update_version.py` | Explicit `KINETIQO_TRAINER_VERSION` override |
@@ -110,7 +110,7 @@ Run the built-in toolchain smoke test directly:
 
 ```bash
 docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace \
-  kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4 /usr/local/bin/verify-builder
+  kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4 /usr/local/bin/verify-builder
 ```
 
 To temporarily use a different published builder image, set its full reference:

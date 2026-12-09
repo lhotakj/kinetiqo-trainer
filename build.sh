@@ -2,7 +2,7 @@
 # build.sh — Unified build & Docker Hub publishing driver for Kinetiqo Trainer.
 #
 # Uses one unified builder image on Docker Hub:
-#   kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4
+#   kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4
 #   - linux/amd64: Ubuntu 24.04, Qt 6.12.1 desktop, Rust, linuxdeploy, PLUS
 #                  OpenJDK 21, Android SDK/NDK, all 4 Qt 6.12.1 Android ABI kits,
 #                  and a pre-seeded Gradle cache.
@@ -62,7 +62,7 @@ target_header() {
 # Defaults
 # ---------------------------------------------------------------------------
 DOCKER_ORG="${DOCKER_ORG:-kinetiqo}"
-BUILDER_REPO="${BUILDER_REPO:-kinetiqo-trainer-builder}"
+BUILDER_REPO="${BUILDER_REPO:-trainer-builder-qt6}"
 BUILDER_TAG="${BUILDER_TAG:-ubuntu24.04-qt6-v4}"
 IMAGE_OVERRIDE="${KINETIQO_BUILDER_IMAGE:-}"
 DOCKER_USERNAME="${DOCKER_USERNAME:-${DOCKERHUB_USERNAME:-}}"
