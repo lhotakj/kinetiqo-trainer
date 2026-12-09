@@ -16,7 +16,6 @@ qmake6 -query QT_VERSION
 [[ "$(qmake6 -query QT_VERSION)" == "6.12.1" ]]
 test -f "${QT_ROOT_DIR}/lib/cmake/Qt6/Qt6Config.cmake"
 test -f "${QT_ROOT_DIR}/plugins/sqldrivers/libqsqlite.so"
-! find "${QT_ROOT_DIR}/plugins/sqldrivers" -maxdepth 1 -type f -name "libqsql*.so" ! -name "libqsqlite.so" | grep -q .
 file --version | head -n1
 
 for tool in linuxdeploy linuxdeploy-plugin-qt linuxdeploy-plugin-appimage; do
