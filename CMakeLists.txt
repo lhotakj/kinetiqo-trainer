@@ -60,6 +60,11 @@ if(ANDROID)
     # Phone and TV are separate installable packages, sharing the same C++ core.
     set(KINETIQO_ANDROID_FLAVOR "phone" CACHE STRING "Android package flavor: phone or tv")
     set_property(CACHE KINETIQO_ANDROID_FLAVOR PROPERTY STRINGS phone tv)
+    set(KINETIQO_ANDROID_ABI "arm64-v8a" CACHE STRING "Android ABI: arm64-v8a or x86_64")
+    set_property(CACHE KINETIQO_ANDROID_ABI PROPERTY STRINGS arm64-v8a x86_64)
+    if(NOT KINETIQO_ANDROID_ABI MATCHES "^(arm64-v8a|x86_64)$")
+        message(FATAL_ERROR "KINETIQO_ANDROID_ABI must be arm64-v8a or x86_64.")
+    endif()
     if(KINETIQO_ANDROID_FLAVOR STREQUAL "phone")
         set(_android_package_name "org.kinetiqo.trainer")
         set(_android_app_name "Kinetiqo Trainer")
@@ -79,7 +84,7 @@ if(ANDROID)
         QT_ANDROID_VERSION_CODE 1
         QT_ANDROID_MIN_SDK_VERSION 26
         QT_ANDROID_TARGET_SDK_VERSION 35
-        QT_ANDROID_ABIS "arm64-v8a"
+        QT_ANDROID_ABIS "${KINETIQO_ANDROID_ABI}"
     )
 endif()
 
@@ -164,7 +169,7 @@ if(NOT ANDROID)
 endif()
 
 include(CTest)
-if(BUILD_TESTING)
+if(BUILD_TESTING AND NOT ANDROID)
     add_executable(test-fit-importer
         tests/test_fitimporter.cpp
         src/fitimporter.cpp src/fitimporter.h
