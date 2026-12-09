@@ -9,7 +9,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 ARG TARGETARCH
 ARG RUST_TOOLCHAIN=stable
 ARG QT_VERSION=6.12.1
-ARG AQTINSTALL_VERSION=3.3.0
+ARG AQTINSTALL_REF=4c759852b1108cc801d8e24979136b895b5155d4
 ARG LINUXDEPLOY_X64_SHA256=36afdc02a991409fc418c110ecc23b1d0e89b792b437551d64a165c585efb0a1
 ARG LINUXDEPLOY_ARM64_SHA256=25703f02796c400e02126d3caa844048f6bc9701e38a723e3f2644346ecec287
 ARG LINUXDEPLOY_QT_X64_SHA256=cfc1055b2b9dbc08412b579f20990b7b41a17b61beaa5847dc9477c96c9e9617
@@ -34,7 +34,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # provides Linux ARM64 desktop binaries; aqtinstall selects the matching host
 # and archive architecture so x64 and ARM64 do not fall back to distro Qt.
 RUN python3 -m venv /opt/aqt-venv \
-    && /opt/aqt-venv/bin/pip install --no-cache-dir "aqtinstall==${AQTINSTALL_VERSION}" \
+    && /opt/aqt-venv/bin/pip install --no-cache-dir "git+https://github.com/miurahr/aqtinstall.git@${AQTINSTALL_REF}" \
     && case "${TARGETARCH}" in \
       amd64) qt_host=linux; qt_arch=linux_gcc_64; qt_dir=gcc_64;; \
       arm64) qt_host=linux_arm64; qt_arch=linux_gcc_arm64; qt_dir=gcc_arm64;; \
