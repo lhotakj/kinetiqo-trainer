@@ -445,7 +445,7 @@ jobs:
   android-phone:
     needs: [version, platforms]
     if: needs.platforms.outputs.android_phone == 'true'
-    name: Android phone ARM64
+    name: Android phone (ARMv7 + ARM64 + x86_64 + x86)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -471,6 +471,55 @@ jobs:
           arch: android_arm64_v8a
           modules: qtconnectivity
           cache: true
+
+      - name: Record Qt ARM64 root
+        shell: bash
+        run: echo "QT_ANDROID_ARM64_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android ARMv7
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_armv7
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt ARMv7 root
+        shell: bash
+        run: echo "QT_ANDROID_ARMV7_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android x86_64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_x86_64
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt x86_64 root
+        shell: bash
+        run: echo "QT_ANDROID_X86_64_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android x86
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_x86
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt x86 root
+        shell: bash
+        run: echo "QT_ANDROID_X86_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
 
       - name: Generate temporary self-signed development key
         shell: bash
@@ -500,34 +549,47 @@ jobs:
           set -euo pipefail
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
-          "$QT_ROOT_DIR/bin/qt-cmake" \
-            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
-            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
-            -S . -B build-android-phone -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
-            -DKINETIQO_ANDROID_FLAVOR=phone \
-            -DKINETIQO_ANDROID_ABI=arm64-v8a \
-            -DKINETIQO_ANDROID_VERSION_CODE="${{ github.run_number }}" \
-            -DBUILD_TESTING=OFF \
-            -DQT_ANDROID_SIGN_APK=ON
-          cmake --build build-android-phone --target apk --parallel 2
           mkdir -p dist/phone
-          APK="$(find build-android-phone -type f -name '*.apk' -print -quit)"
-          test -n "$APK"
-          OUT_APK="dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk"
-          cp "$APK" "$OUT_APK"
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
-          "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
-          PHONE_BADGING="$("$AAPT" dump badging "$OUT_APK")"
-          grep -F "package: name='org.kinetiqo.trainer'" <<< "$PHONE_BADGING"
-          grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$PHONE_BADGING"
-          grep -F "sdkVersion:'28'" <<< "$PHONE_BADGING"
-          grep -F "targetSdkVersion:'36'" <<< "$PHONE_BADGING"
-          grep -F "native-code: 'arm64-v8a'" <<< "$PHONE_BADGING"
+
+          for target in \
+            "armv7|armeabi-v7a|$QT_ANDROID_ARMV7_ROOT" \
+            "arm64|arm64-v8a|$QT_ANDROID_ARM64_ROOT" \
+            "x86_64|x86_64|$QT_ANDROID_X86_64_ROOT" \
+            "x86|x86|$QT_ANDROID_X86_ROOT"; do
+            IFS='|' read -r abi_tag abi qt_root <<< "$target"
+            export QT_ROOT_DIR="$qt_root"
+            export Qt6_DIR="$qt_root/lib/cmake/Qt6"
+            export CMAKE_PREFIX_PATH="$qt_root"
+            build_dir="build-android-phone-${abi_tag}"
+            chmod u+x "$qt_root/bin/qt-cmake"
+            "$qt_root/bin/qt-cmake" \
+              -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+              -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+              -S . -B "$build_dir" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
+              -DKINETIQO_ANDROID_FLAVOR=phone \
+              -DKINETIQO_ANDROID_ABI="$abi" \
+              -DKINETIQO_ANDROID_VERSION_CODE="${{ github.run_number }}" \
+              -DBUILD_TESTING=OFF \
+              -DQT_ANDROID_SIGN_APK=ON
+            cmake --build "$build_dir" --target apk --parallel 2
+            APK="$(find "$build_dir" -type f -name '*.apk' -print -quit)"
+            test -n "$APK"
+            OUT_APK="dist/phone/kinetiqo-trainer-phone-${abi_tag}-${APP_VERSION}.apk"
+            cp "$APK" "$OUT_APK"
+            "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
+            PHONE_BADGING="$("$AAPT" dump badging "$OUT_APK")"
+            grep -F "package: name='org.kinetiqo.trainer'" <<< "$PHONE_BADGING"
+            grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$PHONE_BADGING"
+            grep -F "sdkVersion:'28'" <<< "$PHONE_BADGING"
+            grep -F "targetSdkVersion:'36'" <<< "$PHONE_BADGING"
+            grep -F "native-code: '${abi}'" <<< "$PHONE_BADGING"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
@@ -834,7 +896,7 @@ jobs:
             echo
             echo "| Deliverable | Build status | Download |"
             echo "|---|---|---|"
-            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64" "Android phone ARM64|$ANDROID_PHONE|$ANDROID_PHONE_CONFIGURED|kinetiqo-trainer-android-phone" "Android TV (ARMv7 + ARM64 + x86_64 + x86)|$ANDROID_TV|$ANDROID_TV_CONFIGURED|kinetiqo-trainer-android-tv"; do
+            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64" "Android phone (ARMv7 + ARM64 + x86_64 + x86)|$ANDROID_PHONE|$ANDROID_PHONE_CONFIGURED|kinetiqo-trainer-android-phone" "Android TV (ARMv7 + ARM64 + x86_64 + x86)|$ANDROID_TV|$ANDROID_TV_CONFIGURED|kinetiqo-trainer-android-tv"; do
               IFS='|' read -r label status enabled name <<< "$item"
               if [[ "$enabled" != "true" ]]; then
                 echo "| $label | disabled by platforms.yaml | — |"

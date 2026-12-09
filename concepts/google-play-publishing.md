@@ -1,6 +1,6 @@
 # Kinetiqo Trainer — Google Play publishing and signing
 
-> **Status:** Planning guide; no Android application or Play Console release has been created.
+> **Status:** CI can build signed multi-ABI AABs for manual Play Console upload when the protected release environment is configured. No Play Console app or release has been created.
 > **Scope:** Google Play developer account, Android upload keystore, Play App Signing, first AAB upload, and later GitHub Actions release setup.
 > **Related concept:** [Android and Google TV port](android-port.md)
 
@@ -132,22 +132,38 @@ After the first bundle is accepted, open the app's **App integrity / Play app si
 
 If Kinetiqo later uses Google APIs, OAuth restrictions, App Links or other services that validate Android signing identity, register the **Play app-signing certificate fingerprint** with those providers for the Play-distributed app. The upload certificate fingerprint is not a substitute. Keep the two fingerprints clearly labelled.
 
-## 3. Future GitHub Actions integration
+## 3. GitHub Actions AAB workflow
 
-The current Android CI creates short-lived self-signed APKs for ADB testing only. It does not create Play-ready AABs. When stable upload-key signing and Android AAB builds are implemented, add repository **Actions secrets** (or environment-scoped secrets for production):
+The regular Android CI creates short-lived self-signed APKs for ADB testing.
+The manual `.github/workflows/build-android.yml` workflow can also build a
+separately signed multi-ABI AAB for each current phone/TV package ID. It only
+runs the AAB job for a manual dispatch from a `vMAJOR.MINOR.PATCH` tag with
+**Build signed phone and TV AABs** enabled. The tag must match the application
+version. The build verifies each AAB signature and confirms all four ABI
+directories are present. It uploads separate artifacts for manual Play
+Console upload and does not upload them to Google.
+
+Create a protected GitHub Actions environment named `android-play-release`.
+Restrict allowed deployments to trusted version tags and require reviewer
+approval. Add these environment-scoped secrets:
 
 | Secret | Value |
 |---|---|
-| ANDROID_KEYSTORE_BASE64 | Base64 encoding of the binary kinetiqo-upload.jks |
-| ANDROID_KEYSTORE_PASSWORD | Keystore password |
-| ANDROID_KEY_ALIAS | kinetiqo-upload |
-| ANDROID_KEY_PASSWORD | Private-key password |
+| `ANDROID_UPLOAD_KEYSTORE_BASE64` | Base64 encoding of the binary upload `.jks` |
+| `ANDROID_UPLOAD_KEYSTORE_PASSWORD` | Keystore password |
+| `ANDROID_UPLOAD_KEY_ALIAS` | Upload-key alias |
+| `ANDROID_UPLOAD_KEY_PASSWORD` | Private-key password |
 
-Generate the base64 value locally and paste it directly into the secret field. Never put it in a workflow YAML file, commit, issue, artifact, or log. The workflow should decode the keystore into a temporary runner path, sign the release AAB, and remove the temporary file even on failure. Only protected release tags or an explicitly approved release environment should be allowed to access production signing secrets.
+Generate the base64 value locally and paste it directly into the secret field.
+Never put the keystore or passwords in a workflow YAML file, commit, issue,
+artifact, or log. The workflow decodes the keystore into a temporary runner
+path, signs the AABs, and removes the temporary file on exit. The GitHub
+environment must be protected before adding production signing secrets.
 
 **Separate optional credential for automated Play uploads:** if we later use the Google Play Developer API (for example through Fastlane or Gradle Play Publisher), create a dedicated Google Cloud service account, enable the Google Play Android Developer API, invite that service-account email in Play Console with the minimum required app/release permissions, and store its JSON key as a separate GitHub secret. This service-account JSON is not the upload keystore and does not sign the AAB. We can initially upload manually and defer this credential until the release workflow is ready.
 
-No signing secrets should be added to GitHub until the Android build/signing implementation exists and the repository permissions/environment protections have been reviewed.
+No signing secrets should be added to GitHub until the environment's allowed
+deployment refs and required reviewers have been reviewed.
 
 ## 4. Recovery and operational rules
 
@@ -164,11 +180,11 @@ Official recovery guide: https://support.google.com/googleplay/android-developer
 ## 5. Kinetiqo decisions still required before the first Play release
 
 - Confirm the publisher identity and whether the Play account is personal or organization.
-- Choose and freeze the Android package/application ID.
-- Decide whether phone/tablet and Android TV ship as one listing/package or separate listings.
+- Confirm and freeze the current phone and TV package/application IDs.
+- Phone/tablet and Android TV use separate listings and current package IDs; confirm the IDs before first publication.
 - Confirm the public support email and privacy-policy URL.
 - Decide whether the first release is internal testing only or a wider beta.
-- Implement Android release signing and AAB generation before adding secrets.
+- Configure and protect the `android-play-release` environment before adding upload-key secrets.
 - Decide later whether Play upload automation is worth adding; manual upload is sufficient for the first internal test.
 
 ## Official references

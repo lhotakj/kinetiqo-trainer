@@ -1828,19 +1828,22 @@ This document is a forward-looking concept. It does not claim that Android or Go
 
 ## Implementation kickoff — Android build pipeline (2026-12-09)
 
-The first Android packaging slice is now being implemented on the usability
-branch. This is a build/toolchain milestone, not completion of the Android port.
+The Android packaging and compile pipeline is implemented; this is a
+build/toolchain milestone, not completion of the Android port.
 
-- A separate GitHub Actions workflow builds two ARM64 APKs: phone/tablet and
-  Android TV. The two artifacts use separate package IDs and Android manifests.
-- Qt 6.8.3 Android, Android SDK 35, NDK 26.1.10909125, JDK 17 and CMake/Ninja
-  are pinned in CI. The root platforms.yaml switches independently control the
-  phone and TV jobs.
-- The APKs are signed with a temporary RSA-3072 self-signed key generated for
-  each workflow run. The private key is not committed or retained. This is for
-  ADB testing only; the signature changes on every run, so uninstall the
-  previous CI APK before installing a newer one. A stable local key can be
-  used for local iteration.
+- GitHub Actions builds separate phone/tablet and Android TV APKs for ARMv7,
+  ARM64, x86_64 and x86. The artifacts use separate package IDs and Android
+  manifests. Qt 6.12.1, Android SDK 36, NDK 27.2.12479018 and JDK 21 are pinned
+  in CI; the root platforms.yaml switches independently control the phone and
+  TV jobs.
+- The default APKs are signed with a temporary RSA-3072 self-signed key
+  generated for each workflow run. The private key is not committed or
+  retained. This is for ADB testing only; the signature changes on every run,
+  so uninstall the previous CI APK before installing a newer one. A stable
+  local key can be used for local iteration.
+- A protected manual workflow can create a multi-ABI phone AAB and TV AAB for
+  manual Play Console upload using the stable upload keystore from the
+  android-play-release GitHub environment. It does not publish to Play.
 - The Qt desktop Rust ANT+ USB sidecar is excluded from Android builds. Native
   ANT+ SDK / Plugins integration remains future work.
 - The current credential encryption code fails closed on Android pending an
@@ -1852,7 +1855,7 @@ branch. This is a build/toolchain milestone, not completion of the Android port.
   remain outstanding.
 
 See [docs/ANDROID.md](../docs/ANDROID.md) for the concrete build, ADB install,
-Windows emulator, validation checklist and Play Store release procedure.
-The package IDs currently used are provisional: org.kinetiqo.trainer for
-phone/tablet and org.kinetiqo.trainer.tv for TV. Confirm them before any Play
-Store listing is created.
+Windows emulator, validation checklist and Play Store release procedure. The
+separate package IDs are currently provisional: org.kinetiqo.trainer for
+phone/tablet and org.kinetiqo.trainer.tv for TV. Confirm them before creating
+the corresponding Play listings.

@@ -57,11 +57,11 @@ For systems without FUSE support, try `APPIMAGE_EXTRACT_AND_RUN=1`.
 
 ### Android development builds
 
-The Android workflow creates independent **development APKs** for phones/tablets (`arm64-v8a`) and Android TV (`armeabi-v7a`, `arm64-v8a`, `x86_64`, `x86`):
+The Android workflow creates independent **development APKs** for phones/tablets and Android TV, each for `armeabi-v7a`, `arm64-v8a`, `x86_64`, and `x86`:
 
 | Target | Package ID | ABIs & common devices | Minimum Android | Target Android |
 |---|---|---|---:|---:|
-| Phone and tablet | `org.kinetiqo.trainer` | `arm64-v8a` (64-bit ARM phones/tablets) | Android 9 (API 28) | Android 16 (API 36) |
+| Phone and tablet | `org.kinetiqo.trainer` | `armeabi-v7a` (32-bit ARM), `arm64-v8a` (64-bit ARM), `x86_64` & `x86` (emulators) | Android 9 (API 28) | Android 16 (API 36) |
 | Android TV / Google TV | `org.kinetiqo.trainer.tv` | `armeabi-v7a` (Chromecast with Google TV, Google TV Streamer, Xiaomi Mi Box / TV Box S, Onn 4K / Pro, most Sony/TCL/Philips TVs); `arm64-v8a` (NVIDIA Shield TV / Pro, 64-bit boxes); `x86_64` & `x86` (emulators, AndroidTV-x86) | Android 9 (API 28) | Android 16 (API 36) |
 
 These are experimental compatibility builds, not production mobile releases.
@@ -78,17 +78,19 @@ Select a successful run and download `kinetiqo-trainer-android-phone` or
 30 days and attached to tagged releases.
 
 The Android build uses Qt 6.12.1, Temurin JDK 21, Android SDK platform/build
-tools 36 and NDK 27.2.12479018. CI packages ARM64 (`arm64-v8a`) phone APKs plus
-ARMv7 (`armeabi-v7a`), ARM64 (`arm64-v8a`), `x86_64`, and `x86` Android TV APKs, and
+tools 36 and NDK 27.2.12479018. CI packages ARMv7 (`armeabi-v7a`), ARM64
+(`arm64-v8a`), `x86_64`, and `x86` APKs for both phone and Android TV, and
 verifies their package IDs, version metadata and development signatures.
 Each workflow run uses a temporary development signing key. Consequently,
 installing an APK from a later CI run requires uninstalling the previous
 development build first, which also deletes its local app data.
 
 See the [Android build, ADB and testing guide](docs/ANDROID.md) for installation
-on phones and TVs, Windows emulator setup, limitations and the future Google
-Play release path. Current Android builds are not signed for Google Play and
-are not production-ready.
+on phones and TVs, Windows emulator setup, limitations and the Google Play
+bundle workflow. Development APKs are not signed for Google Play; signed AABs
+for manual Play Console upload can be requested from a protected version tag
+after configuring the release environment secrets. The Android apps are not
+otherwise production-ready.
 
 ## What it does
 
@@ -176,7 +178,7 @@ not currently supported.
 
 ### Android compatibility status
 
-Android builds currently target ARM64 phones/tablets and Android TV / Google TV
+Android builds currently target phones/tablets and Android TV / Google TV
 devices across `armeabi-v7a`, `arm64-v8a`, `x86_64`, and `x86`, with **Android 9 (API 28) minimum** and
 **API 36 target**. The
 shared desktop Qt Widgets interface has not yet received its dedicated touch
