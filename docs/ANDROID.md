@@ -249,8 +249,8 @@ $sdkmanager = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
 
 ~~~powershell
 $avdmanager = "$env:ANDROID_HOME\cmdline-tools\latest\bin\avdmanager.bat"
-& $avdmanager create avd --name Kinetiqo_Pixel_API_35 --package "system-images;android-36;google_apis;x86_64" --device "pixel_2" --force
-& "$env:ANDROID_HOME\emulator\emulator.exe" -avd Kinetiqo_Pixel_API_35 -no-snapshot -gpu host
+& $avdmanager create avd --name Kinetiqo_Pixel_API_36 --package "system-images;android-36;google_apis;x86_64" --device "pixel_2" --force
+& "$env:ANDROID_HOME\emulator\emulator.exe" -avd Kinetiqo_Pixel_API_36 -no-snapshot -gpu host
 ~~~
 
 Wait for the Android home screen, then in another PowerShell window:
