@@ -30,11 +30,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux/amd64, linux/arm64]
-    runs-on: ubuntu-latest
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - name: Build image for verification
         uses: docker/build-push-action@v6
@@ -51,6 +54,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          bash -n build.sh docker/verify-builder.sh
           docker run --rm --platform "${{ matrix.platform }}" \
             -v "$PWD:/workspace" -w /workspace \
             kinetiqo-trainer-builder:verify /usr/local/bin/verify-builder
@@ -61,7 +65,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - name: Login to GHCR
         uses: docker/login-action@v3
