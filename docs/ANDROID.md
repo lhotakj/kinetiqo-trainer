@@ -12,24 +12,37 @@ but have separate Android package IDs and launcher declarations.
 
 ## 1. Deliverables and current limitations
 
-The Android workflow produces two independent GitHub Actions artifacts:
+The default Android development build produces two independent GitHub Actions artifacts:
 
 | Artifact | APK filename | Package ID | Intended device |
 |---|---|---|---|
-| kinetiqo-trainer-android-phone | kinetiqo-trainer-phone-arm64-<version>.apk | org.kinetiqo.trainer | ARM64 Android phone/tablet |
-| kinetiqo-trainer-android-tv | kinetiqo-trainer-tv-armv7-<version>.apk, kinetiqo-trainer-tv-arm64-<version>.apk, kinetiqo-trainer-tv-x86_64-<version>.apk, kinetiqo-trainer-tv-x86-<version>.apk | org.kinetiqo.trainer.tv | 32-bit ARMv7 (`armeabi-v7a`: Chromecast, Google TV Streamer, Mi Box, Onn, most TVs), 64-bit ARM64 (`arm64-v8a`: NVIDIA Shield TV), `x86_64` & `x86` (emulators / AndroidTV-x86) |
+| kinetiqo-trainer-android-phone | `kinetiqo-trainer-android-phone-{armv7,arm64,x86_64,x86}-<version>.apk` | org.kinetiqo.trainer | ARMv7 and ARM64 Android phone/tablet; x86/x86_64 emulators |
+| kinetiqo-trainer-android-tv | `kinetiqo-trainer-android-tv-{armv7,arm64,x86_64,x86}-<version>.apk` | org.kinetiqo.trainer.tv | 32-bit ARMv7 (`armeabi-v7a`), 64-bit ARM64 (`arm64-v8a`), `x86_64` and `x86` |
 
 These package IDs are provisional until the publisher confirms the final
 application identity. A published Android package ID cannot be casually
 renamed. Phone and TV have separate IDs so both variants can be installed on
-one device at the same time and can later have separate Play listings.
+one device at the same time and are intended for separate Play listings.
 
-The CI artifacts are **APK-only, development-signed** (ARM64 for phone/tablet, and ARMv7 `armeabi-v7a`, ARM64 `arm64-v8a`, `x86_64`, and `x86` for Android TV). Their APK manifest embeds the resolved application version as `versionName` and the GitHub Actions run number as `versionCode`; the version is also included in each APK filename. CI verifies both values with `aapt dump badging` before uploading the artifact. They are
+The default CI artifacts are **development-signed APKs** (ARMv7 `armeabi-v7a`,
+ARM64 `arm64-v8a`, `x86_64`, and `x86` for both phone/tablet and Android TV).
+Each APK manifest embeds the resolved application version as `versionName` and
+the GitHub Actions run number as `versionCode`; the version and ABI are included
+in each filename. CI verifies package identity, version, SDK levels, native ABI
+and signature before uploading. These APKs are
 not production builds and are not ready for Play Store submission. The
 workflow generates a fresh self-signed RSA-3072 development keystore for each
 workflow run, signs the APK, verifies the signature and package identity, and
 then discards the private key. No private signing key is committed or retained
 as a GitHub secret.
+
+The manual Android workflow can additionally create separately signed
+multi-ABI AABs for the phone and TV listings. This requires the protected
+`android-play-release` GitHub environment and a stable upload keystore supplied
+through its Actions secrets. The files are named
+`kinetiqo-trainer-android-phone-multi-abi-<version>.aab` and
+`kinetiqo-trainer-android-tv-multi-abi-<version>.aab`; see
+[Google Play deployment](#8-google-play-deployment--production-path).
 
 Because the CI development key changes on every run, Android treats a later
 artifact as signed by a different publisher. To install a newer CI artifact,
@@ -76,6 +89,8 @@ keys default to enabled. The workflow currently uses:
 - Ubuntu 24.04 GitHub-hosted runner.
 - Temurin JDK 21.
 - Qt 6.12.1 for Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86` ABIs), with Qt Connectivity; each ABI build isolates `QT_ROOT_DIR`, `Qt6_DIR`, and `CMAKE_PREFIX_PATH` to its matching kit.
+- Before invoking a kit's `qt-cmake` wrapper, the multi-kit jobs restore its
+  owner execute permission, including for the standalone phone build.
 - Android SDK platform/build tools 36.
 - Minimum Android API 28 and target API 36, configured through CMake Qt Android properties (not `<uses-sdk>` manifest tags, which AGP 9 rejects).
 - Android NDK 27.2.12479018.
@@ -83,10 +98,11 @@ keys default to enabled. The workflow currently uses:
 - Temporary RSA-3072 self-signed development key, unique to each run.
 
 The CMake flavors are selected with KINETIQO_ANDROID_FLAVOR=phone|tv.
-KINETIQO_ANDROID_ABI defaults to arm64-v8a; it can also be set to armeabi-v7a for
-32-bit ARM devices (such as Android TVs reporting `armeabi-v7a,armeabi`), or
-x86_64 / x86 for emulator and AndroidTV-x86 builds when the matching Qt kit is
-installed.
+`KINETIQO_ANDROID_ABI` selects one ABI for a single-ABI APK and defaults to
+`arm64-v8a`. For multi-ABI builds, `KINETIQO_ANDROID_ABIS` accepts a
+semicolon-separated ABI list; configure `QT_PATH_ANDROID_ABI_<abi>` for each
+matching Qt kit. The Play workflow uses that option to put ARMv7, ARM64, x86_64
+and x86 native libraries in each AAB.
 
 The Android targets intentionally do not build the desktop Rust ANT+ sidecar.
 They also skip the desktop-only CTest targets while configuring the Android
@@ -96,14 +112,19 @@ cross-compile. Desktop Linux and Windows test jobs remain unchanged.
 
 1. Open the [Build Kinetiqo Trainer workflow](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-app.yml) (or [Build Android packages](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-android.yml) for a manual Android-only run).
 2. Select the run for the branch/commit you want.
-3. Wait for the **Android phone ARM64** and **Android TV (ARMv7 + ARM64 + x86_64 + x86)** jobs to finish.
+3. Wait for the **Android phone (ARMv7 + ARM64 + x86_64 + x86)** and **Android TV (ARMv7 + ARM64 + x86_64 + x86)** jobs to finish.
 4. Download the corresponding artifact:
    - kinetiqo-trainer-android-phone
    - kinetiqo-trainer-android-tv
-5. Extract the ZIP artifact. Each contains one APK.
+5. Extract the ZIP artifact. Each contains four ABI-specific APKs; install the APK matching the device ABI.
 
 The two artifacts are independent; either can be downloaded and installed
-without the other.
+without the other. The build summary lists each ABI separately but links to
+the corresponding phone or TV artifact ZIP. On a successful `/release` build,
+all four APKs for each enabled flavor are also individual GitHub Release assets.
+The release tag and filenames use `MAJOR.MINOR.GITHUB_RUN_NUMBER`; the build
+checks each expected file before publishing. AABs are a separate manual workflow
+and are not included in the ordinary GitHub Release.
 
 ## 4. Install on an Android phone or tablet using ADB
 
@@ -129,7 +150,8 @@ The device should appear with status device, not unauthorized.
 From the directory containing the extracted APK:
 
 ~~~powershell
-adb install -r .\kinetiqo-trainer-phone-arm64-dev.apk
+# Choose the ABI matching the device, e.g. arm64-v8a:
+adb install -r .\kinetiqo-trainer-android-phone-arm64-0.14.0.apk
 adb shell monkey -p org.kinetiqo.trainer 1
 ~~~
 
@@ -139,7 +161,7 @@ different CI run). Remove the old development build and install again:
 
 ~~~powershell
 adb uninstall org.kinetiqo.trainer
-adb install .\kinetiqo-trainer-phone-arm64-dev.apk
+adb install .\kinetiqo-trainer-android-phone-arm64-0.14.0.apk
 ~~~
 
 Uninstalling deletes the application's local data. Export anything important
@@ -196,7 +218,7 @@ to the computer using a data-capable USB cable and authorize the host.
 ~~~powershell
 # Use -armv7- on 32-bit Android TVs (ro.product.cpu.abilist = armeabi-v7a,armeabi)
 # or -arm64- on 64-bit Android TVs.
-adb install -r .\kinetiqo-trainer-tv-armv7-dev.apk
+adb install -r .\kinetiqo-trainer-android-tv-armv7-0.14.0.apk
 adb shell am start -n org.kinetiqo.trainer.tv/org.qtproject.qt.android.bindings.QtActivity
 ~~~
 
@@ -204,7 +226,7 @@ If replacing an APK from a different CI run, uninstall first:
 
 ~~~powershell
 adb uninstall org.kinetiqo.trainer.tv
-adb install .\kinetiqo-trainer-tv-armv7-dev.apk
+adb install .\kinetiqo-trainer-android-tv-armv7-0.14.0.apk
 ~~~
 
 Use the TV remote to inspect focus movement, Back behavior, readability at
@@ -295,8 +317,8 @@ adb devices -l
 
 ### Build an x86_64 emulator APK locally
 
-The CI artifacts target ARM64 phones/TVs. An x86_64 emulator cannot execute
-that ARM64-only native package. For emulator testing, install the matching
+Each CI APK contains one ABI. An x86_64 emulator cannot execute an ARM-only
+native package. For emulator testing, install the matching
 Qt Android android_x86_64 kit (Qt 6.12.1) alongside the Android SDK and NDK.
 Set QT_ROOT_DIR to that kit's root directory, then build:
 
@@ -327,8 +349,8 @@ adb logcat | findstr /i "Qt AndroidRuntime Kinetiqo"
 Keep the local keystore and passwords private and reuse the same local key
 between builds. The placeholder password above is only an example; replace it
 with a unique secret and do not commit it. The x86_64 package is for emulator
-testing only; the ARM64 CI artifacts are the intended first physical-device
-test packages.
+testing; choose an ARMv7 or ARM64 CI APK for physical devices that report those
+ABIs.
 
 ### Android TV emulator option
 
@@ -375,31 +397,43 @@ The full Google-side account, app-listing, key-generation, signing and first
 internal-test procedure is maintained in
 [Google Play publishing and signing](../concepts/google-play-publishing.md).
 
-The release process will be:
+The release process is prepared as follows:
 
-1. Confirm the final package ID(s), publisher identity, support email and
-   privacy-policy URL. The current phone and TV package IDs are provisional.
+1. Confirm the publisher identity, support email and privacy-policy URL. Phone
+   and TV remain separate listings with the current provisional package IDs.
 2. Register the Google Play developer account and complete identity
    verification.
-3. Create the phone app listing. Create a separate TV listing only if the
-   product decision remains two separate package IDs.
+3. Create separate phone (`org.kinetiqo.trainer`) and TV
+   (`org.kinetiqo.trainer.tv`) listings. Confirm both package IDs before
+   publishing; a package ID cannot be changed after release.
 4. Generate a long-lived RSA upload keystore on a trusted machine. Back it up
    encrypted in at least two separate locations. Do not use the ephemeral CI
    development key.
 5. Enroll the app in Play App Signing and let Google manage the app-signing key.
-6. Add the upload keystore and passwords to protected GitHub Actions secrets
-   only after the release signing workflow is implemented and reviewed.
-7. Add AAB generation and signature verification to the release workflow.
-   Keep the upload certificate and Google Play app-signing certificate
-   fingerprints recorded separately.
-8. Upload the AAB to the Play Console internal testing track. Verify the app
+6. Configure a protected GitHub Actions environment named
+   `android-play-release`, restrict deployments to version tags, and require
+   trusted reviewer approval. Add these environment secrets:
+   `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_UPLOAD_KEYSTORE_PASSWORD`,
+   `ANDROID_UPLOAD_KEY_ALIAS`, and `ANDROID_UPLOAD_KEY_PASSWORD`.
+7. Dispatch **Build Android packages (manual)** from a matching `vMAJOR.MINOR.PATCH`
+   tag and enable **Build signed phone and TV AABs**. The workflow checks the
+   tag's major/minor against `version.txt`, uses the full tag as `versionName`
+   and the workflow run number as `versionCode`, builds both multi-ABI bundles,
+   verifies their signatures and ABI contents, and uploads separate
+   `kinetiqo-trainer-play-phone` and `kinetiqo-trainer-play-tv` artifacts.
+   The job is protected by the environment approval; it does not upload to
+   Google Play. Start a new workflow run for each Play upload so the
+   `versionCode` increases; rerunning the same run reuses its code.
+8. Upload each AAB to its corresponding Play Console internal testing track.
+   Verify the app
    on physical phone and TV devices before closed/open testing or production.
 9. Complete the Play Console store listing, Data safety, privacy policy,
    content rating, target API and any account-specific testing requirements.
 
-The temporary self-signed key in CI is deliberately not reused for Play
-publishing. It is generated per workflow run, is not retained, and must never
-be registered as the app's long-term upload key.
+The temporary self-signed key for CI APKs is deliberately not reused for Play
+publishing. It is generated per workflow run and discarded. The AAB workflow
+uses the stable upload keystore from the protected environment and removes its
+temporary runner copy after packaging.
 
 ## 9. Official technical references
 

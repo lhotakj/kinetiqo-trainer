@@ -33,7 +33,7 @@ Rust toolchain input, or packaging-tool checksums change.
 | Linux x64 | Shared image, `linux/amd64` | Native container build |
 | Linux ARM64 | Same shared image, `linux/arm64` | Native on the `ubuntu-24.04-arm` CI runner; QEMU is only needed for local x64 hosts |
 | Windows x64 GUI | Windows Server + MSVC 2022 + Qt 6.12.1 | Native Windows CI job; not cross-compiled by the Linux image |
-| Android phone/tablet | Ubuntu 24.04 + Qt 6.12.1 Android ARM64 + Android SDK 36 / NDK 27.2.12479018 / JDK 21 | Separate ARM64 APK workflow; self-signed development key |
+| Android phone/tablet | Ubuntu 24.04 + Qt 6.12.1 Android ARMv7, ARM64, x86_64 and x86 + Android SDK 36 / NDK 27.2.12479018 / JDK 21 | Four ABI-specific APKs; self-signed development key |
 | Android TV | Same Android toolchain, TV-specific manifest | Separate Leanback launcher APK; self-signed development key |
 
 The Linux image installs Qt 6.12.1 from the official Qt binary archives using aqtinstall pinned to commit `4c759852b1108cc801d8e24979136b895b5155d4`. It selects the native `linux_gcc_64` or `linux_gcc_arm64` kit so both Linux architectures compile against the same Qt release. The image keeps Qt separate from Ubuntu's older distro Qt packages. CMake 3.25 or newer is required by Qt 6.12. The apt inventory explicitly includes Qt's XCB/X11, font, and Bluetooth runtime dependencies. The application uses SQLite only. The Linux AppImage packaging step keeps the complete QtSql metadata available through CMake configuration, then removes unused MySQL/ODBC/PostgreSQL plugin binaries immediately before linuxdeploy so the bundle does not require external database clients. It does not contain
@@ -269,7 +269,7 @@ fail the configuration step rather than silently selecting the wrong targets.
 | `win64` | `windows-x64` | Windows x64 desktop package |
 | `linux` | `linux-amd64` | Linux x64 AppImage |
 | `arm64` | `linux-arm64` | Linux ARM64 AppImage |
-| `android-phone` | `.github/workflows/build-app.yml` | ARM64 phone/tablet development APK |
+| `android-phone` | `.github/workflows/build-app.yml` | ARMv7, ARM64, x86_64, and x86 phone/tablet development APKs |
 | `android-tv` | `.github/workflows/build-app.yml` | ARMv7 (`armeabi-v7a`), ARM64 (`arm64-v8a`), `x86_64`, and `x86` Android TV development APKs |
 
 The main pipeline reads these same keys and produces phone and TV APK artifacts alongside the desktop targets when enabled. Android APKs are development-signed for ADB testing, not Play Store releases.
@@ -322,9 +322,11 @@ Successful desktop jobs upload:
 
 The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. The AppImage is built with the official Kinetiqo logo and Qt runtime deployment. The Windows artifact is a ZIP containing the GUI executable, ANT+ bridge sidecar, and curated Qt runtime. These per-run CI artifacts are retained for 90 days; public, versioned releases are published separately when a `vMAJOR.MINOR.PATCH` tag is pushed.
 
-The `android-phone` and `android-tv` jobs in `.github/workflows/build-app.yml` also upload `kinetiqo-trainer-android-phone` (ARM64 APK) and
+The `android-phone` and `android-tv` jobs in `.github/workflows/build-app.yml` also upload `kinetiqo-trainer-android-phone` (ARMv7, ARM64, x86_64, and x86 APKs) and
 `kinetiqo-trainer-android-tv` (ARMv7, ARM64, x86_64, and x86 APKs) artifacts, each development-signed (and included in tagged releases). See [docs/ANDROID.md](ANDROID.md) for install, ADB, emulator and
-Google Play guidance.
+Google Play guidance. Signed phone and TV AABs for manual Play Console upload
+can be built by dispatching `.github/workflows/build-android.yml` from a
+matching version tag after configuring the protected release environment.
 
 ## GitHub Releases
 
@@ -334,7 +336,8 @@ platforms build once on that commit with version `MAJOR.MINOR.GITHUB_RUN_NUMBER`
 and when every enabled platform passes, the `release` job creates the matching
 `vMAJOR.MINOR.GITHUB_RUN_NUMBER` tag and publishes the GitHub Release.
 Ordinary main-branch commits run CI without publishing a release. A manually
-pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow.
+pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow;
+that build uses the tag's version so its asset versions match the release tag.
 
 Example:
 
@@ -350,13 +353,15 @@ for every enabled target to pass; a failed or missing enabled platform prevents
 tag creation and publication. Disabled targets are omitted from release asset
 validation and release notes.
 
-The release job downloads the enabled desktop CI artifacts, verifies that
-each selected package exists, generates a `SHA256SUMS` manifest and publishes
+The release job downloads the enabled desktop and Android CI artifacts, verifies
+that each selected versioned package exists, generates a `SHA256SUMS` manifest and publishes
 one GitHub Release containing the selected packages:
 
 - Linux x64 self-contained AppImage
 - Linux ARM64 self-contained AppImage
 - Windows x64 ZIP with the GUI executable, ANT+ bridge sidecar and curated Qt runtime
+- Android phone and TV development-signed APKs for each enabled flavor and ABI:
+  `kinetiqo-trainer-android-<phone|tv>-<armv7|arm64|x86_64|x86>-<version>.apk`
 - SHA-256 checksum manifest
 
 GitHub generates the release notes from the changes since the previous tag;
@@ -465,12 +470,14 @@ its own patch/build identifier using the same convention as Cmdiqo.
 | Build context | Resolved version | Example |
 |---|---|---|
 | Local build | `MAJOR.MINOR.devel+HEX_TIMESTAMP` | `0.7.devel+6A9C0B2D` |
-| GitHub Actions | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.7.127` |
+| GitHub Actions (branch or `/release`) | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.7.127` |
+| Application workflow on a version tag | Tag version | `0.7.127` |
 | Explicit override | Supplied version | `0.7.1` |
 
 The timestamp is the Unix epoch in uppercase hexadecimal, matching
-`development/update_version.py` in Cmdiqo. GitHub Actions uses the workflow
-run number as the third numeric component. No source file needs a manual
+`development/update_version.py` in Cmdiqo. Branch CI and `/release` use the
+workflow run number as the third numeric component. Tagged application builds
+instead preserve the tag version. No source file needs a manual
 version edit when a build runs.
 
 Resolve the version manually:
@@ -492,14 +499,17 @@ from `0.11.2` to `0.11.3`. Do not edit the CMake project version separately.
 
 At the end of each application workflow, the **Build deliverables summary**
 job writes a Markdown table to the GitHub Actions run summary. It reports the
-resolved version and commit, status of each platform, and individual download
+resolved version and commit, status of each platform, and download
 links for every artifact successfully uploaded:
 
 - Linux x64 `.AppImage` (Qt runtime and official Kinetiqo logo bundled)
 - Linux ARM64 `.AppImage` (Qt runtime and official Kinetiqo logo bundled)
 - Windows x64 GUI `.zip` (includes Qt runtime deployment)
+- Android phone and TV APKs, with a row for each of the four ABIs; each row
+  links to its flavor's ZIP containing all four APKs
 
-Artifacts are retained for 90 days. The links are repository-access controlled
+Desktop artifacts are retained for 90 days and Android artifacts for 30 days.
+The links are repository-access controlled
 and open the specific artifact download from that workflow run. If a platform
 job fails, the summary still runs and marks that deliverable as unavailable
 rather than presenting a broken download link.
@@ -702,7 +712,7 @@ fail the configuration step rather than silently selecting the wrong targets.
 | `win64` | `windows-x64` | Windows x64 desktop package |
 | `linux` | `linux-amd64` | Linux x64 AppImage |
 | `arm64` | `linux-arm64` | Linux ARM64 AppImage |
-| `android-phone` | `.github/workflows/build-app.yml` | ARM64 phone/tablet development APK |
+| `android-phone` | `.github/workflows/build-app.yml` | ARMv7, ARM64, x86_64, and x86 phone/tablet development APKs |
 | `android-tv` | `.github/workflows/build-app.yml` | ARMv7 (`armeabi-v7a`), ARM64 (`arm64-v8a`), `x86_64`, and `x86` Android TV development APKs |
 
 The main pipeline reads these same keys and produces phone and TV APK artifacts alongside the desktop targets when enabled. Android APKs are development-signed for ADB testing, not Play Store releases.
@@ -755,9 +765,11 @@ Successful desktop jobs upload:
 
 The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. The AppImage is built with the official Kinetiqo logo and Qt runtime deployment. The Windows artifact is a ZIP containing the GUI executable, ANT+ bridge sidecar, and curated Qt runtime. These per-run CI artifacts are retained for 90 days; public, versioned releases are published separately when a `vMAJOR.MINOR.PATCH` tag is pushed.
 
-The `android-phone` and `android-tv` jobs in `.github/workflows/build-app.yml` also upload `kinetiqo-trainer-android-phone` (ARM64 APK) and
+The `android-phone` and `android-tv` jobs in `.github/workflows/build-app.yml` also upload `kinetiqo-trainer-android-phone` (ARMv7, ARM64, x86_64, and x86 APKs) and
 `kinetiqo-trainer-android-tv` (ARMv7, ARM64, x86_64, and x86 APKs) artifacts, each development-signed (and included in tagged releases). See [docs/ANDROID.md](ANDROID.md) for install, ADB, emulator and
-Google Play guidance.
+Google Play guidance. Signed phone and TV AABs for manual Play Console upload
+can be built by dispatching `.github/workflows/build-android.yml` from a
+matching version tag after configuring the protected release environment.
 
 ## GitHub Releases
 
@@ -767,7 +779,8 @@ platforms build once on that commit with version `MAJOR.MINOR.GITHUB_RUN_NUMBER`
 and when every enabled platform passes, the `release` job creates the matching
 `vMAJOR.MINOR.GITHUB_RUN_NUMBER` tag and publishes the GitHub Release.
 Ordinary main-branch commits run CI without publishing a release. A manually
-pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow.
+pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow;
+that build uses the tag's version so its asset versions match the release tag.
 
 Example:
 
@@ -783,13 +796,15 @@ for every enabled target to pass; a failed or missing enabled platform prevents
 tag creation and publication. Disabled targets are omitted from release asset
 validation and release notes.
 
-The release job downloads the enabled desktop CI artifacts, verifies that
-each selected package exists, generates a `SHA256SUMS` manifest and publishes
+The release job downloads the enabled desktop and Android CI artifacts, verifies
+that each selected versioned package exists, generates a `SHA256SUMS` manifest and publishes
 one GitHub Release containing the selected packages:
 
 - Linux x64 self-contained AppImage
 - Linux ARM64 self-contained AppImage
 - Windows x64 ZIP with the GUI executable, ANT+ bridge sidecar and curated Qt runtime
+- Android phone and TV development-signed APKs for each enabled flavor and ABI:
+  `kinetiqo-trainer-android-<phone|tv>-<armv7|arm64|x86_64|x86>-<version>.apk`
 - SHA-256 checksum manifest
 
 GitHub generates the release notes from the changes since the previous tag;
@@ -898,12 +913,14 @@ its own patch/build identifier using the same convention as Cmdiqo.
 | Build context | Resolved version | Example |
 |---|---|---|
 | Local build | `MAJOR.MINOR.devel+HEX_TIMESTAMP` | `0.7.devel+6A9C0B2D` |
-| GitHub Actions | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.7.127` |
+| GitHub Actions (branch or `/release`) | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.7.127` |
+| Application workflow on a version tag | Tag version | `0.7.127` |
 | Explicit override | Supplied version | `0.7.1` |
 
 The timestamp is the Unix epoch in uppercase hexadecimal, matching
-`development/update_version.py` in Cmdiqo. GitHub Actions uses the workflow
-run number as the third numeric component. No source file needs a manual
+`development/update_version.py` in Cmdiqo. Branch CI and `/release` use the
+workflow run number as the third numeric component. Tagged application builds
+instead preserve the tag version. No source file needs a manual
 version edit when a build runs.
 
 Resolve the version manually:
@@ -925,14 +942,17 @@ from `0.11.2` to `0.11.3`. Do not edit the CMake project version separately.
 
 At the end of each application workflow, the **Build deliverables summary**
 job writes a Markdown table to the GitHub Actions run summary. It reports the
-resolved version and commit, status of each platform, and individual download
+resolved version and commit, status of each platform, and download
 links for every artifact successfully uploaded:
 
 - Linux x64 `.AppImage` (Qt runtime and official Kinetiqo logo bundled)
 - Linux ARM64 `.AppImage` (Qt runtime and official Kinetiqo logo bundled)
 - Windows x64 GUI `.zip` (includes Qt runtime deployment)
+- Android phone and TV APKs, with a row for each of the four ABIs; each row
+  links to its flavor's ZIP containing all four APKs
 
-Artifacts are retained for 90 days. The links are repository-access controlled
+Desktop artifacts are retained for 90 days and Android artifacts for 30 days.
+The links are repository-access controlled
 and open the specific artifact download from that workflow run. If a platform
 job fails, the summary still runs and marks that deliverable as unavailable
 rather than presenting a broken download link.
