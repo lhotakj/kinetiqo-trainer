@@ -116,7 +116,7 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 
 
-mkdir -p "$ROOT_DIR/.cache/cargo"
+mkdir -p "$ROOT_DIR/.cache/cargo" "$ROOT_DIR/.cache/ccache"
 CARGO_CACHE_PATH="$ROOT_DIR/.cache/cargo"
 if command -v cygpath >/dev/null 2>&1; then
   CARGO_CACHE_PATH="$(cygpath -m "$CARGO_CACHE_PATH")"
@@ -138,7 +138,7 @@ docker run --rm --platform "$PLATFORM" \
   -v "$HOST_PATH:/workspace" \
   -v "$BUILD_PATH:/workspace/$BUILD_DIR" \
   -w /workspace "$IMAGE" \
-  cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE="$CONFIG" -DKINETIQO_TRAINER_VERSION="$VERSION"
+  cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE="$CONFIG" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DKINETIQO_TRAINER_VERSION="$VERSION"
 
 echo "[INFO] Compiling Kinetiqo Trainer ($PLATFORM)"
 docker run --rm --platform "$PLATFORM" \
