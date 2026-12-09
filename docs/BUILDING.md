@@ -247,11 +247,61 @@ toolchain. The Dockerfile is the source of truth for compiler and package
 versions. If a breaking toolchain change is introduced, publish a new versioned
 tag rather than silently changing the meaning of an old immutable release tag.
 
+## Per-branch platform selection
+
+The root `platforms.yaml` file controls which application targets GitHub
+Actions builds for the commit being tested. This lets a feature branch opt out
+of slow or irrelevant platform jobs without changing the workflow itself.
+
+```yaml
+win64: true
+linux: true
+arm64: true
+android-phone: true
+android-tv: true
+```
+
+Accepted values are `true`, `1`, or `yes` to enable a target and
+`false`, `0`, or `no` to disable it (case-insensitive). A missing key
+defaults to `true`, preserving the full build matrix. Invalid keys or values
+fail the configuration step rather than silently selecting the wrong targets.
+
+| Key | Current job | Meaning |
+|---|---|---|
+| `win64` | `windows-x64` | Windows x64 desktop package |
+| `linux` | `linux-amd64` | Linux x64 AppImage |
+| `arm64` | `linux-arm64` | Linux ARM64 AppImage |
+| `android-phone` | Planned | Reserved for the Android phone APK/AAB job |
+| `android-tv` | Planned | Reserved for the Android TV APK/AAB job |
+
+The Android keys are parsed and shown in the build summary now, but their
+Android build jobs are not enabled until the Android port and Android toolchain
+are implemented. Setting those keys to `true` does not yet produce an APK.
+This avoids a misleading placeholder build while keeping one stable
+configuration contract for the upcoming targets.
+
+For a focused working branch, set unused desktop targets to `false`, for
+example:
+
+```yaml
+win64: false
+linux: true
+arm64: false
+android-phone: false
+android-tv: false
+```
+
+Because the file is read from the checked-out commit, its values apply to that
+branch or pull request. The tagged release workflow uses the same file from
+the tagged commit and only requires enabled, implemented desktop targets to
+succeed. At least one implemented desktop target must be enabled to publish a
+desktop release. The build summary explicitly marks disabled jobs.
+
 ## CI application builds and artifacts
 
 Workflow: `.github/workflows/build-app.yml`
 
-It has a version-resolution job followed by three platform jobs:
+It resolves the enabled targets from the root `platforms.yaml` file, then runs the version-resolution and selected platform jobs:
 - `linux-amd64`: pulls the shared image and builds/tests Linux x64 in the
   `linux/amd64` container.
 - `linux-arm64`: pulls the same image and builds/tests Linux ARM64 in the
@@ -300,13 +350,14 @@ branch build is skipped for `/release` commits to avoid building the same
 commit twice.
 
 The tag uses `vMAJOR.MINOR.PATCH`. The tagged build takes the release version
-directly from the tag, compiles all three platforms, and only starts the
-release job after Linux x64, Linux ARM64 and Windows x64 have all passed.
-A failed or missing platform prevents publication.
+directly from the tag and builds each implemented target enabled in
+`platforms.yaml`. Publication waits for every enabled target to pass; a failed
+or missing enabled platform prevents publication. Disabled targets are omitted
+from release asset validation and release notes.
 
-The release job downloads all three CI artifacts, verifies that each expected
-package exists, generates a `SHA256SUMS` manifest and publishes one GitHub
-Release containing:
+The release job downloads the enabled desktop CI artifacts, verifies that
+each selected package exists, generates a `SHA256SUMS` manifest and publishes
+one GitHub Release containing the selected packages:
 
 - Linux x64 self-contained AppImage
 - Linux ARM64 self-contained AppImage
@@ -399,7 +450,8 @@ the gate so documentation cannot silently drift.
 - `build.sh` — local Linux x64/ARM64 build driver
 - `docker/Dockerfile` — single multi-architecture Linux Qt builder image
 - `.github/workflows/build-and-publish.yml` — verifies and publishes the image
-- `.github/workflows/build-app.yml` — builds and packages all application targets
+- `.github/workflows/build-app.yml` — builds and packages enabled application targets
+- `platforms.yaml` — per-branch CI platform selection
 - `.github/workflows/documentation-validation.yml` — checks documentation coverage and local links on pushes and pull requests
 - `scripts/check_documentation.py` — local/CI documentation validator
 - `.agents/skills/documentation-maintenance/SKILL.md` — required coding-agent documentation workflow
