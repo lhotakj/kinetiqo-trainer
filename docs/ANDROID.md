@@ -77,7 +77,7 @@ keys default to enabled. The workflow currently uses:
 - Ubuntu 24.04 GitHub-hosted runner.
 - Temurin JDK 17.
 - Qt 6.8.3 for Android, ARM64 ABI, with Qt Connectivity.
-- Android SDK platform/build tools 35.
+- Android SDK platform/build tools 36.
 - Android NDK 26.1.10909125.
 - CMake/Ninja and Qt's androiddeployqt packaging pipeline.
 - Temporary RSA-3072 self-signed development key, unique to each run.
@@ -237,7 +237,7 @@ $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 $env:Path = "$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\emulator;$env:Path"
 $sdkmanager = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
 & $sdkmanager --licenses
-& $sdkmanager "platform-tools" "emulator" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64" "ndk;26.1.10909125"
+& $sdkmanager "platform-tools" "emulator" "platforms;android-36" "build-tools;36.0.0" "system-images;android-36;google_apis;x86_64" "ndk;26.1.10909125"
 ~~~
 
 4. Ensure Windows virtualization support is enabled. The Android Emulator can
@@ -249,7 +249,7 @@ $sdkmanager = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
 
 ~~~powershell
 $avdmanager = "$env:ANDROID_HOME\cmdline-tools\latest\bin\avdmanager.bat"
-& $avdmanager create avd --name Kinetiqo_Pixel_API_35 --package "system-images;android-35;google_apis;x86_64" --device "pixel_2" --force
+& $avdmanager create avd --name Kinetiqo_Pixel_API_35 --package "system-images;android-36;google_apis;x86_64" --device "pixel_2" --force
 & "$env:ANDROID_HOME\emulator\emulator.exe" -avd Kinetiqo_Pixel_API_35 -no-snapshot -gpu host
 ~~~
 
