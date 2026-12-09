@@ -369,7 +369,7 @@ function Ensure-RustToolchain {
         $rustupInit = Join-Path $env:TEMP "rustup-init.exe"
         Invoke-WebRequest -Uri "https://win.rustup.rs/x86_64" -OutFile $rustupInit -UseBasicParsing
         Invoke-Checked "Install Rustup" {
-            & $rustupInit -y --default-host x86_64-pc-windows-msvc --profile minimal
+            & $rustupInit -y --default-host x86_64-pc-windows-msvc --default-toolchain 1.100.1 --profile minimal
         }
     } else {
         Invoke-Checked "Install 1.100.1-x86_64-pc-windows-msvc toolchain" {
