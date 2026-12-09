@@ -6042,7 +6042,9 @@ void MainWindow::openSetup()
 
     columns->addWidget(leftCol, 2, Qt::AlignTop);
     columns->addWidget(rightCol, 3, Qt::AlignTop);
-    page.middleLayout()->addWidget(card, 1, Qt::AlignTop);
+    // The shared fullscreen page starts with a stretch spacer; insert before it so
+    // Setup content is top-aligned and the remaining space stays below the card.
+    page.middleLayout()->insertWidget(0, card, 1, Qt::AlignTop);
     page.execFullscreen();
 }
 
