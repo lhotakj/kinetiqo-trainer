@@ -67,11 +67,14 @@ RUN mkdir -p /opt/kinetiqo-tools/bin /tmp/linuxdeploy-download \
 
 ENV CC=gcc \
     CXX=g++ \
+    CARGO_HOME=/tmp/cargo \
     APPIMAGE_EXTRACT_AND_RUN=1
 
 # Fail the image build if a required compiler, Qt module or packaging binary
 # is missing. Runtime smoke checks are repeated by build-and-publish.yml.
-RUN test -x /opt/kinetiqo-tools/bin/linuxdeploy \
+COPY docker/verify-builder.sh /usr/local/bin/verify-builder
+RUN chmod 0755 /usr/local/bin/verify-builder \
+    && test -x /opt/kinetiqo-tools/bin/linuxdeploy \
     && test -x /opt/kinetiqo-tools/bin/linuxdeploy-plugin-qt \
     && test -x /opt/kinetiqo-tools/bin/linuxdeploy-plugin-appimage \
     && command -v cargo >/dev/null \
