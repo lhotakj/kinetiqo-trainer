@@ -63,12 +63,12 @@ jobs:
         if: github.event_name != 'pull_request'
         shell: bash
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2-${{ matrix.arch }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-${{ matrix.arch }}
         run: docker pull --platform "${{ matrix.platform }}" "$IMAGE"
       - name: Verify embedded toolchain and locked ANT+ dependencies
         shell: bash
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2-${{ matrix.arch }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-${{ matrix.arch }}
         run: |
           set -euo pipefail
           bash -n build.sh docker/verify-builder.sh
