@@ -116,7 +116,7 @@ jobs:
           KEYSTORE="$RUNNER_TEMP/kinetiqo-android-dev.jks"
           STORE_PASS="$(openssl rand -hex 24)"
           KEY_PASS="$(openssl rand -hex 24)"
-          keytool -genkeypair -v \
+          keytool -genkeypair -v -storetype JKS \
             -keystore "$KEYSTORE" \
             -alias kinetiqo-dev \
             -keyalg RSA -keysize 3072 -validity 3650 \
@@ -217,7 +217,7 @@ jobs:
           KEYSTORE="$RUNNER_TEMP/kinetiqo-android-dev.jks"
           STORE_PASS="$(openssl rand -hex 24)"
           KEY_PASS="$(openssl rand -hex 24)"
-          keytool -genkeypair -v \
+          keytool -genkeypair -v -storetype JKS \
             -keystore "$KEYSTORE" \
             -alias kinetiqo-dev \
             -keyalg RSA -keysize 3072 -validity 3650 \
