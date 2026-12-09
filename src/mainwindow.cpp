@@ -37,6 +37,7 @@
 #include <QSplashScreen>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
+#include <QTabBar>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QIcon>
