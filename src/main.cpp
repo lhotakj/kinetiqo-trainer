@@ -379,7 +379,14 @@ int main(int argc, char *argv[])
 
     QScreen *screen = QGuiApplication::primaryScreen();
     const QSize screenSize = screen ? screen->geometry().size() : QSize(1920, 1080);
-    const QPixmap splashArtwork(QStringLiteral(":/branding/splash_logo.jpeg"));
+    const const QString splashResource = QStringLiteral(":/branding/splash_4k.png");
+    QPixmap splashArtwork(splashResource);
+    if (splashArtwork.isNull()) {
+        qCritical() << "Failed to load startup splash resource:" << splashResource;
+    } else {
+        qInfo() << "Loaded startup splash artwork:" << splashResource
+                << splashArtwork.size() << "pixels";
+    }
     StartupSplash splash(splashArtwork, screenSize);
     splash.showFullScreen();
     splash.raise();
