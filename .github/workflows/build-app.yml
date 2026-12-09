@@ -5,7 +5,7 @@ on:
     branches: [main]
     tags: ["v*.*.*"]
   pull_request:
-    paths: [".gitignore", ".github/release.yml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "tests/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", ".github/workflows/**", "docker/Dockerfile"]
+    paths: [".gitignore", "platforms.yaml", "concepts/**", ".github/release.yml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "tests/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", ".github/workflows/**", "docker/Dockerfile"]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,54 @@ env:
   BUILDER_IMAGE: ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6
 
 jobs:
+  platforms:
+    name: Resolve platform build selection
+    runs-on: ubuntu-latest
+    outputs:
+      win64: ${{ steps.config.outputs.win64 }}
+      linux: ${{ steps.config.outputs.linux }}
+      arm64: ${{ steps.config.outputs.arm64 }}
+      android_phone: ${{ steps.config.outputs.android_phone }}
+      android_tv: ${{ steps.config.outputs.android_tv }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: config
+        name: Read platforms.yaml
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          from pathlib import Path
+
+          # Missing keys default to true to preserve the full build matrix.
+          mapping = {
+              "win64": "win64",
+              "linux": "linux",
+              "arm64": "arm64",
+              "android-phone": "android_phone",
+              "android-tv": "android_tv",
+          }
+          enabled = {key: True for key in mapping}
+          path = Path("platforms.yaml")
+          if path.exists():
+              for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                  line = raw_line.split("#", 1)[0].strip()
+                  if not line:
+                      continue
+                  key, separator, raw_value = line.partition(":")
+                  key = key.strip()
+                  value = raw_value.strip().strip("\\"'").lower()
+                  if not separator or key not in mapping:
+                      raise SystemExit(f"Invalid platforms.yaml entry on line {line_number}: {raw_line}")
+                  if value in {"true", "1", "yes", "on"}:
+                      enabled[key] = True
+                  elif value in {"false", "0", "no", "off"}:
+                      enabled[key] = False
+                  else:
+                      raise SystemExit(f"Invalid boolean value for {key} on line {line_number}: {raw_value}")
+          for key, output_name in mapping.items():
+              print(f"{output_name}={str(enabled[key]).lower()}")
+          PY
+
   version:
     if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
     name: Resolve build version
@@ -51,9 +99,9 @@ jobs:
           echo "Build version: $VERSION"
 
   linux-amd64:
-    if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
+    if: needs.platforms.outputs.linux == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
     name: Linux x64
-    needs: version
+    needs: [version, platforms]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -139,7 +187,7 @@ jobs:
           retention-days: 90
 
   linux-arm64:
-    if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
+    if: needs.platforms.outputs.arm64 == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
     name: Linux ARM64
     needs: version
     # Native ARM64 avoids the QEMU emulation overhead of the previous x64 runner.
@@ -230,9 +278,9 @@ jobs:
           retention-days: 90
 
   windows-x64:
-    if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
+    if: needs.platforms.outputs.win64 == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
     name: Windows x64 GUI
-    needs: version
+    needs: [version, platforms]
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -392,8 +440,16 @@ jobs:
 
   release:
     name: Publish GitHub release
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
-    needs: [version, linux-amd64, linux-arm64, windows-x64]
+    if: >-
+      always() &&
+      github.ref_type == 'tag' &&
+      startsWith(github.ref_name, 'v') &&
+      needs.version.result == 'success' &&
+      needs.platforms.result == 'success' &&
+      (needs.linux-amd64.result == 'success' || (needs.platforms.outputs.linux != 'true' && needs.linux-amd64.result == 'skipped')) &&
+      (needs.linux-arm64.result == 'success' || (needs.platforms.outputs.arm64 != 'true' && needs.linux-arm64.result == 'skipped')) &&
+      (needs.windows-x64.result == 'success' || (needs.platforms.outputs.win64 != 'true' && needs.windows-x64.result == 'skipped'))
+    needs: [version, platforms, linux-amd64, linux-arm64, windows-x64]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -405,13 +461,36 @@ jobs:
           pattern: kinetiqo-trainer-*
           path: release-assets
           merge-multiple: true
-      - name: Verify release matrix and generate checksums
+      - name: Verify enabled release targets and generate checksums
+        env:
+          ENABLE_LINUX_X64: ${{ needs.platforms.outputs.linux }}
+          ENABLE_LINUX_ARM64: ${{ needs.platforms.outputs.arm64 }}
+          ENABLE_WINDOWS_X64: ${{ needs.platforms.outputs.win64 }}
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-linux-x64-*.AppImage' -print -quit)"
-          test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-linux-arm64-*.AppImage' -print -quit)"
-          test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-windows-x64-*.zip' -print -quit)"
+          if [[ "$ENABLE_LINUX_X64" == "true" ]]; then
+            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-linux-x64-*.AppImage' -print -quit)"
+          fi
+          if [[ "$ENABLE_LINUX_ARM64" == "true" ]]; then
+            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-linux-arm64-*.AppImage' -print -quit)"
+          fi
+          if [[ "$ENABLE_WINDOWS_X64" == "true" ]]; then
+            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-windows-x64-*.zip' -print -quit)"
+          fi
+          if ! find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-*' -print -quit | grep -q .; then
+            echo "::error::No implemented desktop platform is enabled in platforms.yaml."
+            exit 1
+          fi
+          {
+            echo "## Downloads"
+            [[ "$ENABLE_LINUX_X64" == "true" ]] && echo "- **Linux x64** — self-contained AppImage"
+            [[ "$ENABLE_LINUX_ARM64" == "true" ]] && echo "- **Linux ARM64** — self-contained AppImage"
+            [[ "$ENABLE_WINDOWS_X64" == "true" ]] && echo "- **Windows x64** — ZIP with versioned application EXE and required Qt runtime"
+            echo
+            echo "The platform list is controlled by `platforms.yaml` in the tagged commit."
+            echo "SHA256SUMS contains SHA-256 checksums for every downloadable asset."
+          } > "$RUNNER_TEMP/release-notes.md"
           cd release-assets
           sha256sum kinetiqo-trainer-* > SHA256SUMS
           ls -lh
@@ -420,17 +499,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: Kinetiqo Trainer ${{ github.ref_name }}
-          body: |
-            ## Downloads
-
-            This release includes all supported desktop targets:
-
-            - **Linux x64** — self-contained AppImage
-            - **Linux ARM64** — self-contained AppImage
-            - **Windows x64** — ZIP with one versioned application EXE (Kinetiqo icon and Windows version metadata) plus required Qt runtime files
-
-            SHA256SUMS contains SHA-256 checksums for every downloadable asset.
-            On Linux, make the AppImage executable with chmod +x before launching it.
+          body_path: ${{ runner.temp }}/release-notes.md
           generate_release_notes: true
           files: release-assets/*
           fail_on_unmatched_files: true
@@ -441,7 +510,7 @@ jobs:
   summary:
     name: Build deliverables summary
     if: always() && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
-    needs: [version, linux-amd64, linux-arm64, windows-x64]
+    needs: [version, platforms, linux-amd64, linux-arm64, windows-x64]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -454,6 +523,11 @@ jobs:
           LINUX_X64: ${{ needs.linux-amd64.result }}
           LINUX_ARM64: ${{ needs.linux-arm64.result }}
           WINDOWS_X64: ${{ needs.windows-x64.result }}
+          ENABLE_LINUX_X64: ${{ needs.platforms.outputs.linux }}
+          ENABLE_LINUX_ARM64: ${{ needs.platforms.outputs.arm64 }}
+          ENABLE_WINDOWS_X64: ${{ needs.platforms.outputs.win64 }}
+          ANDROID_PHONE_CONFIGURED: ${{ needs.platforms.outputs.android_phone }}
+          ANDROID_TV_CONFIGURED: ${{ needs.platforms.outputs.android_tv }}
         shell: bash
         run: |
           set -euo pipefail
@@ -468,8 +542,12 @@ jobs:
             echo
             echo "| Deliverable | Build status | Download |"
             echo "|---|---|---|"
-            for item in "Linux x64|$LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|kinetiqo-trainer-windows-x64"; do
-              IFS='|' read -r label status name <<< "$item"
+            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64"; do
+              IFS='|' read -r label status enabled name <<< "$item"
+              if [[ "$enabled" != "true" ]]; then
+                echo "| $label | disabled by platforms.yaml | — |"
+                continue
+              fi
               artifact_id="$(echo "$ARTIFACTS" | jq -r --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | .id' | head -n1)"
               if [[ -n "$artifact_id" ]]; then
                 link="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${artifact_id}"
@@ -478,6 +556,9 @@ jobs:
                 echo "| $label | $status | Not uploaded |"
               fi
             done
+            echo
+            echo "Android phone build configured: $ANDROID_PHONE_CONFIGURED (Android build job not yet implemented)"
+            echo "Android TV build configured: $ANDROID_TV_CONFIGURED (Android build job not yet implemented)"
             echo
             echo "Artifacts are retained for 90 days. Download links require access to this repository."
           } >> "$GITHUB_STEP_SUMMARY"
