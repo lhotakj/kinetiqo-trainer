@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BUILDER_IMAGE: ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2
+  BUILDER_IMAGE: ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate
 
 jobs:
   platforms:
@@ -134,7 +134,7 @@ jobs:
           done
           echo "::error::Builder image was not available after 20 minutes."
           exit 1
-      - name: Test and build ANT+ USB bridge in v2 builder
+      - name: Test and build ANT+ USB bridge in v3 builder
         shell: bash
         run: |
           set -euo pipefail
@@ -292,10 +292,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --locked --release --manifest-path antplus-bridge/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Install Qt 6
+      - name: Install Qt 6.12.1
         uses: jurplel/install-qt-action@v4
         with:
-          version: 6.8.3
+          version: 6.12.1
           host: windows
           target: desktop
           arch: win64_msvc2022_64
