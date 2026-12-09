@@ -91,7 +91,7 @@ jobs:
       - name: Install Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;26.1.10909125'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;26.1.10909125'
       - name: Install Qt 6.8.3 for Android ARM64
         uses: jurplel/install-qt-action@v4
         with:
@@ -163,13 +163,13 @@ jobs:
         run: |
           set -euo pipefail
           APK="dist/phone/kinetiqo-trainer-phone-arm64-dev.apk"
-          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           "$AAPT" dump badging "$APK" | grep -F "package: name='$EXPECTED_PACKAGE'"
-          "$AAPT" dump badging "$APK" | grep -F "sdkVersion:'26'"
+          "$AAPT" dump badging "$APK" | grep -F "sdkVersion:'28'"
       - uses: actions/upload-artifact@v4
         with:
           name: kinetiqo-trainer-android-phone
@@ -192,7 +192,7 @@ jobs:
       - name: Install Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;26.1.10909125'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;26.1.10909125'
       - name: Install Qt 6.8.3 for Android ARM64
         uses: jurplel/install-qt-action@v4
         with:
@@ -260,13 +260,13 @@ jobs:
         run: |
           set -euo pipefail
           APK="dist/tv/kinetiqo-trainer-tv-arm64-dev.apk"
-          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           "$AAPT" dump badging "$APK" | grep -F "package: name='$EXPECTED_PACKAGE'"
-          "$AAPT" dump badging "$APK" | grep -F "sdkVersion:'26'"
+          "$AAPT" dump badging "$APK" | grep -F "sdkVersion:'28'"
       - uses: actions/upload-artifact@v4
         with:
           name: kinetiqo-trainer-android-tv
