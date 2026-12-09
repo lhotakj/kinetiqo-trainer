@@ -20,7 +20,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network)
-if(NOT WIN32)
+if(NOT WIN32 AND NOT ANDROID)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
 qt_standard_project_setup()
@@ -48,13 +48,40 @@ qt_add_executable(kinetiqo-trainer
 target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network)
 if(WIN32)
     target_link_libraries(kinetiqo-trainer PRIVATE bcrypt)
-else()
+elseif(NOT ANDROID)
     target_link_libraries(kinetiqo-trainer PRIVATE OpenSSL::Crypto)
 endif()
 if(WIN32)
     target_link_libraries(kinetiqo-trainer PRIVATE winmm)
 endif()
 target_compile_definitions(kinetiqo-trainer PRIVATE KINETIQO_TRAINER_VERSION="${_trainer_version}")
+
+if(ANDROID)
+    # Phone and TV are separate installable packages, sharing the same C++ core.
+    set(KINETIQO_ANDROID_FLAVOR "phone" CACHE STRING "Android package flavor: phone or tv")
+    set_property(CACHE KINETIQO_ANDROID_FLAVOR PROPERTY STRINGS phone tv)
+    if(KINETIQO_ANDROID_FLAVOR STREQUAL "phone")
+        set(_android_package_name "org.kinetiqo.trainer")
+        set(_android_app_name "Kinetiqo Trainer")
+        set(_android_package_source "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android/phone")
+    elseif(KINETIQO_ANDROID_FLAVOR STREQUAL "tv")
+        set(_android_package_name "org.kinetiqo.trainer.tv")
+        set(_android_app_name "Kinetiqo Trainer TV")
+        set(_android_package_source "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android/tv")
+    else()
+        message(FATAL_ERROR "KINETIQO_ANDROID_FLAVOR must be 'phone' or 'tv'.")
+    endif()
+    set_target_properties(kinetiqo-trainer PROPERTIES
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${_android_package_source}"
+        QT_ANDROID_PACKAGE_NAME "${_android_package_name}"
+        QT_ANDROID_APP_NAME "${_android_app_name}"
+        QT_ANDROID_VERSION_NAME "${_trainer_version}"
+        QT_ANDROID_VERSION_CODE 1
+        QT_ANDROID_MIN_SDK_VERSION 26
+        QT_ANDROID_TARGET_SDK_VERSION 35
+        QT_ANDROID_ABIS "arm64-v8a"
+    )
+endif()
 
 if(WIN32)
     # Build as a GUI-subsystem executable: launching the app must not open a parallel console window.
@@ -83,51 +110,57 @@ if(WIN32)
 endif()
 
 
-# The ANT+ protocol implementation is a small Rust sidecar. CI builds it
-# natively for each target; CMake stages it beside the Qt application.
-if(WIN32)
-    set(_antplus_bridge_source "${CMAKE_CURRENT_SOURCE_DIR}/antplus-bridge/target/release/antplus-bridge.exe")
-    set(_antplus_bridge_output "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge.exe")
-else()
-    set(_antplus_bridge_source "${CMAKE_CURRENT_SOURCE_DIR}/antplus-bridge/target/release/antplus-bridge")
-    set(_antplus_bridge_output "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge")
-endif()
-if(NOT EXISTS "${_antplus_bridge_source}")
-    message(FATAL_ERROR "ANT+ bridge is not built. Run cargo build --release --manifest-path antplus-bridge/Cargo.toml first.")
-endif()
-add_custom_command(
-    OUTPUT "${_antplus_bridge_output}"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_antplus_bridge_source}" "${_antplus_bridge_output}"
-    DEPENDS "${_antplus_bridge_source}"
-    VERBATIM
-)
-if(WIN32)
-    get_property(_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
-    if(_is_multi_config)
-        set(_antplus_bridge_staged "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/antplus-bridge.bin")
+# The desktop ANT+ implementation is a Rust USB sidecar. Android uses the
+# native ANT+ SDK/Plugins integration planned in concepts/android-port.md;
+# never try to package or launch the desktop USB sidecar in an APK.
+if(NOT ANDROID)
+    # The ANT+ protocol implementation is a small Rust sidecar. CI builds it
+    # natively for each target; CMake stages it beside the Qt application.
+    if(WIN32)
+        set(_antplus_bridge_source "${CMAKE_CURRENT_SOURCE_DIR}/antplus-bridge/target/release/antplus-bridge.exe")
+        set(_antplus_bridge_output "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge.exe")
     else()
-        set(_antplus_bridge_staged "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge.bin")
+        set(_antplus_bridge_source "${CMAKE_CURRENT_SOURCE_DIR}/antplus-bridge/target/release/antplus-bridge")
+        set(_antplus_bridge_output "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge")
+    endif()
+    if(NOT EXISTS "${_antplus_bridge_source}")
+        message(FATAL_ERROR "ANT+ bridge is not built. Run cargo build --release --manifest-path antplus-bridge/Cargo.toml first.")
     endif()
     add_custom_command(
-        OUTPUT "${_antplus_bridge_staged}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${_antplus_bridge_source}"
-            "${_antplus_bridge_staged}"
+        OUTPUT "${_antplus_bridge_output}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_antplus_bridge_source}" "${_antplus_bridge_output}"
         DEPENDS "${_antplus_bridge_source}"
         VERBATIM
     )
-    add_custom_target(antplus-bridge-stage ALL
-        DEPENDS "${_antplus_bridge_output}" "${_antplus_bridge_staged}" kinetiqo-trainer
-    )
-else()
-    add_custom_target(antplus-bridge-stage ALL DEPENDS "${_antplus_bridge_output}")
-endif()
-
-install(TARGETS kinetiqo-trainer RUNTIME DESTINATION bin)
-if(WIN32)
-    install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge.bin)
-else()
-    install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge)
+    if(WIN32)
+        get_property(_is_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+        if(_is_multi_config)
+            set(_antplus_bridge_staged "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/antplus-bridge.bin")
+        else()
+            set(_antplus_bridge_staged "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge.bin")
+        endif()
+        add_custom_command(
+            OUTPUT "${_antplus_bridge_staged}"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${_antplus_bridge_source}"
+                "${_antplus_bridge_staged}"
+            DEPENDS "${_antplus_bridge_source}"
+            VERBATIM
+        )
+        add_custom_target(antplus-bridge-stage ALL
+            DEPENDS "${_antplus_bridge_output}" "${_antplus_bridge_staged}" kinetiqo-trainer
+        )
+    else()
+        add_custom_target(antplus-bridge-stage ALL DEPENDS "${_antplus_bridge_output}")
+    endif()
+    
+    install(TARGETS kinetiqo-trainer RUNTIME DESTINATION bin)
+    if(WIN32)
+        install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge.bin)
+    else()
+        install(PROGRAMS "${_antplus_bridge_output}" DESTINATION bin RENAME antplus-bridge)
+    endif()
+    
 endif()
 
 include(CTest)
@@ -184,10 +217,12 @@ if(BUILD_TESTING)
     set_target_properties(test-garmin-secret-store PROPERTIES AUTOMOC OFF AUTOUIC OFF)
     if(WIN32)
         target_link_libraries(test-garmin-secret-store PRIVATE bcrypt)
-    else()
+    elseif(NOT ANDROID)
         target_link_libraries(test-garmin-secret-store PRIVATE OpenSSL::Crypto)
     endif()
-    add_test(NAME garmin-secret-store COMMAND test-garmin-secret-store)
+    if(NOT ANDROID)
+        add_test(NAME garmin-secret-store COMMAND test-garmin-secret-store)
+    endif()
 
     add_executable(test-garmin-integration
         tests/test_garminintegration.cpp
