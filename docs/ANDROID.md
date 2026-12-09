@@ -193,7 +193,7 @@ to the computer using a data-capable USB cable and authorize the host.
 
 ~~~powershell
 adb install -r .\kinetiqo-trainer-tv-arm64-dev.apk
-adb shell monkey -p org.kinetiqo.trainer.tv 1
+adb shell am start -n org.kinetiqo.trainer.tv/org.qtproject.qt.android.bindings.QtActivity
 ~~~
 
 If replacing an APK from a different CI run, uninstall first:
