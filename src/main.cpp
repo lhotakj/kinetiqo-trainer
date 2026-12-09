@@ -16,7 +16,7 @@
 #include <QStandardPaths>
 #include <QPainter>
 #include <QElapsedTimer>
-#include <QPropertyAnimation>
+#include <QPropertyAnimation>\n#include <QSplashScreen>\n#include <QScreen>\n#include <QTimer>\n#include <QEventLoop>\n#include <QColor>
 #include <QThread>
 #include <QTextStream>
 #include <cstdio>
@@ -235,6 +235,71 @@ void configureCliParser(QCommandLineParser &parser, CliOptions &opts)
 }
 }
 
+namespace {
+class StartupSplash final : public QSplashScreen
+{
+public:
+    explicit StartupSplash(const QPixmap &artwork, const QSize &screenSize)
+        : QSplashScreen(QPixmap(screenSize), Qt::WindowStaysOnTopHint | Qt::FramelessWindowHint),
+          m_artwork(artwork)
+    {
+        setAttribute(Qt::WA_TranslucentBackground, false);
+        setFixedSize(screenSize);
+        m_clock.start();
+        m_refreshTimer.setInterval(30);
+        QObject::connect(&m_refreshTimer, &QTimer::timeout, this, [this] { update(); });
+        m_refreshTimer.start();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        painter.fillRect(rect(), QColor("#090d14"));
+
+        if (!m_artwork.isNull()) {
+            // Cover the complete screen without distortion. Keep the image's top edge
+            // pinned to the screen top and center it horizontally; overflow is cropped.
+            const QSizeF sourceSize = m_artwork.size();
+            const qreal scale = qMax(width() / sourceSize.width(), height() / sourceSize.height());
+            const QSizeF scaledSize(sourceSize.width() * scale, sourceSize.height() * scale);
+            const qreal x = (width() - scaledSize.width()) / 2.0;
+            painter.drawPixmap(QRectF(x, 0.0, scaledSize.width(), scaledSize.height()), m_artwork, m_artwork.rect());
+        }
+
+        static const QStringList messages = {
+            QStringLiteral("CHECKING DATABASE"),
+            QStringLiteral("LOADING ACTIVITIES"),
+            QStringLiteral("PREPARING WORKOUT LIBRARY"),
+            QStringLiteral("VALIDATING ACTIVITY SUMMARIES"),
+            QStringLiteral("PREPARING YOUR TRAINING SPACE")
+        };
+        const qint64 elapsed = m_clock.elapsed();
+        const int messageIndex = static_cast<int>((elapsed / 1000) % messages.size());
+        const qreal phase = (elapsed % 1000) / 1000.0;
+        // Smooth fade in/out within each one-second message slot.
+        const qreal fade = qMin(1.0, qMin(phase / 0.18, (1.0 - phase) / 0.18));
+        const int alpha = qBound(0, qRound(190.0 * fade), 190);
+
+        QFont font = painter.font();
+        font.setFamily(QStringLiteral("Inter"));
+        font.setPixelSize(qMax(16, qRound(height() * 0.04)));
+        font.setWeight(QFont::DemiBold);
+        painter.setFont(font);
+        painter.setPen(QColor(255, 255, 255, alpha));
+        const int baselineCenterY = qRound(height() * (2.0 / 3.0));
+        painter.drawText(QRect(0, baselineCenterY - font.pixelSize(), width(), font.pixelSize() * 2),
+                         Qt::AlignHCenter | Qt::AlignVCenter, messages.at(messageIndex));
+    }
+
+private:
+    QPixmap m_artwork;
+    QElapsedTimer m_clock;
+    QTimer m_refreshTimer;
+};
+}
+
 int main(int argc, char *argv[])
 {
     QCoreApplication::setOrganizationName("Kinetiqo");
@@ -260,7 +325,7 @@ int main(int argc, char *argv[])
             CliOptions opts;
             configureCliParser(parser, opts);
             if (!parser.parse(cliApp.arguments())) {
-                writeCliOutput(stderr, parser.errorText() + QLatin1Char('\n') + parser.helpText());
+                writeCliOutput(stderr, parser.errorText() + QLatin1Char('\\n') + parser.helpText());
                 return 1;
             }
             if (parser.isSet(opts.help)) {
@@ -268,14 +333,14 @@ int main(int argc, char *argv[])
                 return 0;
             }
             if (parser.isSet(opts.version)) {
-                writeCliOutput(stdout, QString("%1 %2\n")
+                writeCliOutput(stdout, QString("%1 %2\\n")
                     .arg(QCoreApplication::applicationName(), QCoreApplication::applicationVersion()));
                 return 0;
             }
             if (parser.isSet(opts.info)) {
                 const QString dbPath = QDir::toNativeSeparators(resolveDatabasePath());
                 const QString logPath = QDir::toNativeSeparators(resolveLogPath(false));
-                const QString out = QString("Kinetiqo Trainer %1\nDatabase: %2\nLog file: %3\n")
+                const QString out = QString("Kinetiqo Trainer %1\\nDatabase: %2\\nLog file: %3\\n")
                     .arg(QCoreApplication::applicationVersion(), dbPath, logPath);
                 writeCliOutput(stdout, out);
                 return 0;
@@ -304,10 +369,34 @@ int main(int argc, char *argv[])
     }
     app.setFont(QFont(QStringLiteral("Inter")));
     app.setWindowIcon(QIcon(":/branding/kinetiqo-logo.png"));
-    MainWindow window;
+
+    QScreen *screen = QGuiApplication::primaryScreen();
+    const QSize screenSize = screen ? screen->geometry().size() : QSize(1920, 1080);
+    const QPixmap splashArtwork(QStringLiteral(":/branding/splash_logo.jpeg"));
+    StartupSplash splash(splashArtwork, screenSize);
+    splash.showFullScreen();
+    splash.raise();
+    app.processEvents(QEventLoop::AllEvents);
+
+    // Constructing MainWindow performs the real startup work: WorkoutRepository
+    // opens/initializes/recovers SQLite and verifies its schema/integrity; the
+    // window then builds its UI and loads workouts, activities and upload states.
+    MainWindow window(&splash, nullptr);
+
+    // Keep the intro on screen for at least five seconds, but never delay startup
+    // beyond that minimum once initialization has already completed.
+    const qint64 remainingMs = qMax<qint64>(0, 5000 - splash.elapsed());
+    if (remainingMs > 0) {
+        QEventLoop minimumSplashLoop;
+        QTimer::singleShot(static_cast<int>(remainingMs), &minimumSplashLoop, &QEventLoop::quit);
+        minimumSplashLoop.exec();
+    }
+
     window.showFullScreen();
     window.raise();
     window.activateWindow();
+    splash.finish(&window);
+
     const int exitCode = app.exec();
     qInfo() << "Kinetiqo Trainer exiting; exitCode=" << exitCode;
     return exitCode;
