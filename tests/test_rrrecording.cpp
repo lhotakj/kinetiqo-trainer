@@ -2,6 +2,8 @@
 #include "../src/sensormanager.h"
 #include <QCoreApplication>
 #include <QDebug>
+#include <QEventLoop>
+#include <QTimer>
 
 class RrRecordingTest {
 public:
@@ -58,7 +60,12 @@ public:
         engine.loadWorkout(workout, 200);
         engine.start();
         sensors.parseHeartRate(nullptr, QByteArray::fromHex("10640002"));
-        QMetaObject::invokeMethod(&engine, "tick", Qt::DirectConnection);
+        // Let the engine's real timer drive the zero-duration interval. Calling
+        // the private slot directly is brittle across Qt/platform builds.
+        QEventLoop finishLoop;
+        QObject::connect(&engine, &WorkoutEngine::finished, &finishLoop, &QEventLoop::quit);
+        QTimer::singleShot(1500, &finishLoop, &QEventLoop::quit);
+        finishLoop.exec();
         check(engine.snapshot().state == WorkoutSnapshot::State::Finished, "finish workout");
         check(engine.takeRrIntervals() == QList<double>{500.0}, "retain pending beats on finish");
         sensors.parseHeartRate(nullptr, QByteArray::fromHex("10640004"));
