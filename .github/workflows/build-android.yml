@@ -162,14 +162,16 @@ jobs:
           mkdir -p dist/phone
           APK="$(find build-android-phone -type f -name '*.apk' -print -quit)"
           test -n "$APK"
-          cp "$APK" dist/phone/kinetiqo-trainer-phone-arm64-dev.apk
+          cp "$APK" dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
           "$APKSIGNER" verify --verbose --print-certs dist/phone/kinetiqo-trainer-phone-arm64-dev.apk
-          "$AAPT" dump badging dist/phone/kinetiqo-trainer-phone-arm64-dev.apk | grep -F "package: name='org.kinetiqo.trainer'"
-          "$AAPT" dump badging dist/phone/kinetiqo-trainer-phone-arm64-dev.apk | grep -F "sdkVersion:'28'"
+          PHONE_BADGING="$("$AAPT" dump badging "dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk")"
+          grep -F "package: name='org.kinetiqo.trainer'" <<< "$PHONE_BADGING"
+          grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$PHONE_BADGING"
+          grep -F "sdkVersion:'28'" <<< "$PHONE_BADGING"
           "$AAPT" dump badging dist/phone/kinetiqo-trainer-phone-arm64-dev.apk | grep -F "targetSdkVersion:'36'"
 
       - uses: actions/upload-artifact@v4
@@ -204,14 +206,16 @@ jobs:
           mkdir -p dist/tv
           APK="$(find build-android-tv -type f -name '*.apk' -print -quit)"
           test -n "$APK"
-          cp "$APK" dist/tv/kinetiqo-trainer-tv-arm64-dev.apk
+          cp "$APK" dist/tv/kinetiqo-trainer-tv-arm64-${APP_VERSION}.apk
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
           "$APKSIGNER" verify --verbose --print-certs dist/tv/kinetiqo-trainer-tv-arm64-dev.apk
-          "$AAPT" dump badging dist/tv/kinetiqo-trainer-tv-arm64-dev.apk | grep -F "package: name='org.kinetiqo.trainer.tv'"
-          "$AAPT" dump badging dist/tv/kinetiqo-trainer-tv-arm64-dev.apk | grep -F "sdkVersion:'28'"
+          TV_BADGING="$("$AAPT" dump badging "dist/tv/kinetiqo-trainer-tv-arm64-${APP_VERSION}.apk")"
+          grep -F "package: name='org.kinetiqo.trainer.tv'" <<< "$TV_BADGING"
+          grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$TV_BADGING"
+          grep -F "sdkVersion:'28'" <<< "$TV_BADGING"
           "$AAPT" dump badging dist/tv/kinetiqo-trainer-tv-arm64-dev.apk | grep -F "targetSdkVersion:'36'"
 
       - uses: actions/upload-artifact@v4
