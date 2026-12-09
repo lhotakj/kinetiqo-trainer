@@ -25,7 +25,7 @@ if(NOT WIN32 AND NOT ANDROID)
 endif()
 qt_standard_project_setup()
 set(CMAKE_AUTORCC ON)
-qt_add_executable(kinetiqo-trainer
+qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/main.cpp
     resources.qrc
     src/mainwindow.cpp src/mainwindow.h
@@ -116,6 +116,8 @@ if(WIN32)
     target_sources(kinetiqo-trainer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/kinetiqo-trainer.rc")
 endif()
 
+# Apply all platform-specific target properties before Qt generates Android deployment settings.
+qt_finalize_target(kinetiqo-trainer)
 
 # The desktop ANT+ implementation is a Rust USB sidecar. Android uses the
 # native ANT+ SDK/Plugins integration planned in concepts/android-port.md;
