@@ -47,11 +47,9 @@ faster. Above the range, it shows a downward red cue to reduce cadence.
 
 While a workout interval is running and power telemetry is available:
 
-- At or below 90% of target watts, the HUD marks power red and shows an upward
-  cue to ride harder.
-- At or above 110% of target watts, the HUD marks power red and shows a
-  downward cue to ease off.
-- Between those boundaries, the power readout is green.
+- Below 90% or above 110% of target watts, the HUD marks power red and shows a directional cue.
+- The 90–95% and 105–110% bands are amber; the central 95–105% band is green.
+- Coaching uses raw live power telemetry; the chart smoothing interval does not affect the power readout, coaching cues, activity statistics or FIT export.
 - No power cue is shown for zero-watt/rest targets or when power telemetry is
   unavailable.
 
@@ -73,3 +71,25 @@ platforms.
 A real smart-trainer acceptance test is still required to confirm that the
 specific trainer grants FTMS control and responds correctly to target-power
 commands. No physical trainer is required for the automated tests.
+
+## Data smoothing and advanced heart-rate telemetry
+
+The Settings page exposes a 2, 3, 4 or 5 second moving-average interval (default 3 seconds). Smoothing is applied to a chart-only copy of power samples and never mutates recorded activity telemetry. BLE Heart Rate Measurement RR intervals and ANT+ Heart Rate Monitor RR intervals (page 4, with page 0 consecutive-event fallback) received while the workout is running are queued in arrival order, persisted once with the next activity sample, and exported as FIT HRV global message 78. Pending intervals are attached to the latest sample on pause or finish, including when a sensor disconnects. If paused before the first sample, they remain queued until a sample is recorded; a session finished without samples is not saved. Intervals received while paused or outside a session are excluded. A sensor that reports BPM only cannot provide HRV. Respiratory rate is not present in the standard BLE Heart Rate Measurement characteristic; it requires a separately supported sensor characteristic or vendor protocol and is not synthesized.
+
+
+## FIT workout duration types
+
+FIT workout-step time durations and distance durations are supported. Distance
+steps are stored in metres, serialized with the workout, and advance only as
+live speed telemetry accumulates the requested distance. The importer expands
+FIT repeat-until-steps-complete blocks into the repeated executable steps,
+preserving their order, target power and cadence constraints. Library duration
+and chart layout use a 25 km/h estimate for distance steps; this estimate does
+not control execution. Distance-based execution requires a speed value from
+the connected trainer or speed sensor. Without speed telemetry, a distance step
+will remain active rather than silently ending early.
+
+Automated FIT importer regression coverage includes the Deek's Quarters
+structure (15-minute warm-up, eight repetitions of 400 m effort / 200 m float,
+and 12-minute cool-down), plus a workout-engine test proving that measured
+speed advances a distance step.

@@ -14,10 +14,12 @@ class QWidget;
 class DeviceStatusStrip;
 class ActivitySessionWidget;
 class ConfirmOverlay;
+class QSplashScreen;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+    MainWindow(QSplashScreen *startupSplash, QWidget *parent);
     QWidget *activeOverlayBlurTarget() const;
 private:
     void buildUi();
@@ -43,6 +45,7 @@ private:
     void openProfile();
     void openIntegrations();
     void openDeviceSetup();
+    void openSetup();
     void openHelp();
     void updateIntegrationsButtonTooltip();
     Workout m_displayWorkout;

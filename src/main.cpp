@@ -14,6 +14,15 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QStandardPaths>
+#include <QPainter>
+#include <QElapsedTimer>
+#include <QPropertyAnimation>
+#include <QSplashScreen>
+#include <QScreen>
+#include <QTimer>
+#include <QEventLoop>
+#include <QColor>
+#include <QThread>
 #include <QTextStream>
 #include <cstdio>
 
@@ -184,6 +193,8 @@ void initFileLogger(const QString &requestedLevel)
             << "logLevel=" << canonicalLevel << "log=" << g_logPath
             << "db=" << resolveDatabasePath();
 }
+
+
 void writeCliOutput(FILE *stream, const QString &text)
 {
 #ifdef Q_OS_WIN
@@ -227,6 +238,84 @@ void configureCliParser(QCommandLineParser &parser, CliOptions &opts)
     parser.addOption(opts.info);
     parser.addOption(opts.logLevel);
 }
+}
+
+namespace {
+class StartupSplash final : public QSplashScreen
+{
+public:
+    explicit StartupSplash(const QPixmap &artwork, const QSize &screenSize)
+        : QSplashScreen(QPixmap(screenSize), Qt::WindowStaysOnTopHint | Qt::FramelessWindowHint),
+          m_artwork(artwork)
+    {
+        setAttribute(Qt::WA_TranslucentBackground, false);
+        setFixedSize(screenSize);
+        m_clock.start();
+        m_refreshTimer.setInterval(30);
+        QObject::connect(&m_refreshTimer, &QTimer::timeout, this, [this] { update(); });
+        m_refreshTimer.start();
+    }
+
+    qint64 elapsed() const { return m_clock.elapsed(); }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        painter.fillRect(rect(), QColor("#090d14"));
+
+        if (!m_artwork.isNull()) {
+            // Cover the complete screen without distortion. Keep the image's top edge
+            // pinned to the screen top and center it horizontally; overflow is cropped.
+            const QSizeF sourceSize = m_artwork.size();
+            const qreal scale = qMax(width() / sourceSize.width(), height() / sourceSize.height());
+            const QSizeF scaledSize(sourceSize.width() * scale, sourceSize.height() * scale);
+            const qreal x = (width() - scaledSize.width()) / 2.0;
+            painter.drawPixmap(QRectF(x, 0.0, scaledSize.width(), scaledSize.height()), m_artwork, m_artwork.rect());
+        }
+
+        static const QStringList messages = {
+            QStringLiteral("Checking database …"),
+            QStringLiteral("Loading activities …"),
+            QStringLiteral("Preparing workout library …"),
+            QStringLiteral("Validating activity summaries …"),
+            QStringLiteral("Preparing your training space …")
+        };
+        const qint64 elapsed = m_clock.elapsed();
+        const int messageIndex = static_cast<int>((elapsed / 1000) % messages.size());
+        const qreal phase = (elapsed % 1000) / 1000.0;
+        // Smooth fade in/out within each one-second message slot.
+        const qreal fade = qMin(1.0, qMin(phase / 0.18, (1.0 - phase) / 0.18));
+        const int alpha = qBound(0, qRound(190.0 * fade), 190);
+
+        QFont font = painter.font();
+        font.setFamily(QStringLiteral("Inter"));
+        font.setPixelSize(qMax(16, qRound(height() * 0.04)));
+        font.setWeight(QFont::DemiBold);
+        painter.setFont(font);
+        painter.setPen(QColor(255, 255, 255, alpha));
+        const int baselineCenterY = qRound(height() * (2.0 / 3.0));
+        painter.drawText(QRect(0, baselineCenterY - font.pixelSize(), width(), font.pixelSize() * 2),
+                         Qt::AlignHCenter | Qt::AlignVCenter, messages.at(messageIndex));
+
+        QFont versionFont(QStringLiteral("Inter"));
+        versionFont.setPixelSize(qMax(11, qRound(height() * 0.014)));
+        versionFont.setWeight(QFont::Normal);
+        painter.setFont(versionFont);
+        painter.setPen(QColor(210, 218, 230, 150));
+        const QString versionText = QStringLiteral("v") + QString::fromLatin1(KINETIQO_TRAINER_VERSION);
+        const int margin = qMax(18, qRound(height() * 0.018));
+        painter.drawText(QRect(margin, height() - margin - versionFont.pixelSize() * 2,
+                               width() - margin * 2, versionFont.pixelSize() * 2),
+                         Qt::AlignRight | Qt::AlignVCenter, versionText);
+    }
+
+private:
+    QPixmap m_artwork;
+    QElapsedTimer m_clock;
+    QTimer m_refreshTimer;
+};
 }
 
 int main(int argc, char *argv[])
@@ -298,8 +387,47 @@ int main(int argc, char *argv[])
     }
     app.setFont(QFont(QStringLiteral("Inter")));
     app.setWindowIcon(QIcon(":/branding/kinetiqo-logo.png"));
-    MainWindow window;
+
+    QScreen *screen = QGuiApplication::primaryScreen();
+    const QSize screenSize = screen ? screen->geometry().size() : QSize(1920, 1080);
+    const QString splashResource = QStringLiteral(":/branding/splash_4k.png");
+    QPixmap splashArtwork(splashResource);
+    if (splashArtwork.isNull()) {
+        qCritical() << "Failed to load startup splash resource:" << splashResource;
+    } else {
+        qInfo() << "Loaded startup splash artwork:" << splashResource
+                << splashArtwork.size() << "pixels";
+    }
+    StartupSplash splash(splashArtwork, screenSize);
+    splash.showFullScreen();
+    splash.raise();
+    app.processEvents(QEventLoop::AllEvents);
+
+    // Constructing MainWindow performs the real startup work: WorkoutRepository
+    // opens/initializes/recovers SQLite and verifies its schema/integrity; the
+    // window then builds its UI and loads workouts, activities and upload states.
+    MainWindow window(&splash, nullptr);
+
+    // Keep the intro on screen for at least five seconds, but never delay startup
+    // beyond that minimum once initialization has already completed.
+    const qint64 remainingMs = qMax<qint64>(0, 5000 - splash.elapsed());
+    if (remainingMs > 0) {
+        QEventLoop minimumSplashLoop;
+        QTimer::singleShot(static_cast<int>(remainingMs), &minimumSplashLoop, &QEventLoop::quit);
+        minimumSplashLoop.exec();
+    }
+
+    // Paint the destination window while the always-on-top splash remains visible.
+    // Finish the splash only after the main window has a rendered frame.
+    window.setAttribute(Qt::WA_ShowWithoutActivating, true);
     window.showFullScreen();
+    window.repaint();
+    app.processEvents(QEventLoop::AllEvents);
+    splash.finish(&window);
+    window.setAttribute(Qt::WA_ShowWithoutActivating, false);
+    window.raise();
+    window.activateWindow();
+
     const int exitCode = app.exec();
     qInfo() << "Kinetiqo Trainer exiting; exitCode=" << exitCode;
     return exitCode;

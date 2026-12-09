@@ -221,6 +221,29 @@ SensorManager::SensorManager(QObject *parent) : QObject(parent)
         tryAutoConnectRemembered(true);
     });
 
+    // Periodic GATT keepalive (25s) prevents Windows WinRT from idling out BLE links.
+    m_bleKeepaliveTimer = new QTimer(this);
+    m_bleKeepaliveTimer->setInterval(25000);
+    connect(m_bleKeepaliveTimer, &QTimer::timeout, this, [this] {
+        for (const auto &peer : std::as_const(m_peers)) {
+            if (!peer || !peer->hadConnected || !peer->controller ||
+                peer->controller->state() != QLowEnergyController::DiscoveredState) {
+                continue;
+            }
+            for (QLowEnergyService *svc : std::as_const(peer->services)) {
+                if (!svc || svc->state() != QLowEnergyService::RemoteServiceDiscovered) continue;
+                if (svc->serviceUuid() == QBluetoothUuid(QBluetoothUuid::ServiceClassUuid::BatteryService)) {
+                    const QLowEnergyCharacteristic batt = svc->characteristic(
+                        QBluetoothUuid(QBluetoothUuid::CharacteristicType::BatteryLevel));
+                    if (batt.isValid() && (batt.properties() & QLowEnergyCharacteristic::Read)) {
+                        svc->readCharacteristic(batt);
+                    }
+                }
+            }
+        }
+    });
+    m_bleKeepaliveTimer->start();
+
     connect(m_discovery, &QBluetoothDeviceDiscoveryAgent::deviceDiscovered, this,
             [this](const QBluetoothDeviceInfo &info) {
         upsertBleDevice(info, false);
@@ -1739,7 +1762,7 @@ void SensorManager::setTrainerTargetPower(int watts)
             (requested < 0 || m_lastAntPlusTargetPowerAtMs == 0 || nowMs - m_lastAntPlusTargetPowerAtMs >= 1000)) {
             const QJsonObject command{{QStringLiteral("command"), QStringLiteral("setTargetPower")},
                                       {QStringLiteral("watts"), antTarget}};
-            m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\\n');
+            m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\n');
             m_lastAntPlusTargetPowerWatts = antTarget;
             m_lastAntPlusTargetPowerAtMs = nowMs;
             qInfo() << "[ANT-FEC] Requested target power" << antTarget << "W";
@@ -1956,9 +1979,21 @@ void SensorManager::parseHeartRate(Peer *, const QByteArray &data)
 {
     if (data.size() < 2) return;
     const quint8 flags = static_cast<quint8>(data.at(0));
-    m_telemetry.heartRateBpm = (flags & 0x01) && data.size() >= 3
-        ? static_cast<int>(readU16(data, 1)) : static_cast<quint8>(data.at(1));
+    qsizetype offset = 1;
+    m_telemetry.heartRateBpm = (flags & 0x01) && data.size() >= 3 ? static_cast<int>(readU16(data, offset)) : static_cast<quint8>(data.at(offset));
+    offset += (flags & 0x01) ? 2 : 1;
     m_telemetry.heartRateAvailable = true;
+    QList<double> rrIntervalsMs;
+    // BLE HRS bit 3 indicates Energy Expended; bit 4 indicates RR intervals.
+    if (flags & 0x08) offset += 2;
+    if (flags & 0x10) {
+        while (offset + 2 <= data.size()) {
+            const quint16 raw = readU16(data, offset); offset += 2;
+            const double rrMs = raw * (1000.0 / 1024.0);
+            if (rrMs >= 250.0 && rrMs <= 2500.0) rrIntervalsMs.append(rrMs);
+        }
+    }
+    if (!rrIntervalsMs.isEmpty()) emit rrIntervalsReceived(rrIntervalsMs);
     publishTelemetry();
 }
 
@@ -2438,6 +2473,16 @@ void SensorManager::handleAntPlusMessage(const QJsonObject &message)
         if (!data.value("heartRate").isNull()) {
             session.heartRateBpm = data.value("heartRate").toInt();
             session.heartRateAvailable = true;
+        }
+        const QJsonArray rrIntervals = data.value("rrIntervalsMs").toArray();
+        if (!rrIntervals.isEmpty()) {
+            QList<double> validIntervals;
+            validIntervals.reserve(rrIntervals.size());
+            for (const QJsonValue &value : rrIntervals) {
+                const double rrMs = value.toDouble();
+                if (rrMs >= 250.0 && rrMs <= 2500.0) validIntervals.append(rrMs);
+            }
+            if (!validIntervals.isEmpty()) emit rrIntervalsReceived(validIntervals);
         }
         reconcileAntPlusTelemetry();
     } else if (type == "disconnected") {

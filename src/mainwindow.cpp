@@ -7,6 +7,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QColor>
+#include <QColorDialog>
 #include <QCursor>
 #include <QDateTime>
 #include <QEvent>
@@ -33,8 +34,10 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStatusBar>
+#include <QSplashScreen>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
+#include <QTabBar>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QIcon>
@@ -747,17 +750,60 @@ public:
         setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     }
 
-    void setPlan(const Workout &workout, int ftpWatts, int maxHrBpm)
+    void setPlan(const Workout &workout, int ftpWatts, int maxHrBpm, const TelemetryLineStyle &hrLineStyle = {}, const TelemetryLineStyle &powerLineStyle = {}, const TelemetryLineStyle &hrvLineStyle = {})
     {
         m_workout = workout;
         m_ftp = qMax(1, ftpWatts);
         m_maxHr = qBound(120, maxHrBpm, 240);
+        m_hrLineStyle = hrLineStyle;
+        m_powerLineStyle = powerLineStyle;
+        m_hrvLineStyle = hrvLineStyle;
         update();
     }
 
     void setLiveTrace(const QList<ActivitySample> &samples, int elapsedSec, bool showPlayhead)
     {
         m_samples = samples;
+        const int rawWindow = QSettings().value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt();
+        const int window = rawWindow <= 0 ? 1 : qBound(2, rawWindow, 5);
+        // Apply the same trailing moving-average window to every rendered telemetry trace.
+        // Work on the chart's private copy: stored activity samples and FIT exports stay raw.
+        const QList<ActivitySample> rawSamples = samples;
+        for (int i = 0; i < m_samples.size(); ++i) {
+            double powerSum = 0.0;
+            int powerCount = 0;
+            double hrSum = 0.0;
+            int hrCount = 0;
+            double rrSum = 0.0;
+            int rrCount = 0;
+            const int first = qMax(0, i - window + 1);
+            for (int j = first; j <= i; ++j) {
+                const auto &sample = rawSamples[j];
+                if (sample.hasPower) {
+                    powerSum += sample.powerWatts;
+                    ++powerCount;
+                }
+                if (sample.hasHeartRate && sample.heartRateBpm > 0) {
+                    hrSum += sample.heartRateBpm;
+                    ++hrCount;
+                }
+                if (!sample.rrIntervalsMs.isEmpty()) {
+                    for (double rr : sample.rrIntervalsMs) {
+                        if (rr >= 250.0 && rr <= 2500.0) {
+                            rrSum += rr;
+                            ++rrCount;
+                        }
+                    }
+                }
+            }
+            if (powerCount > 0) m_samples[i].powerWatts = powerSum / powerCount;
+            if (hrCount > 0) m_samples[i].heartRateBpm = qRound(hrSum / hrCount);
+            if (rrCount > 0) {
+                m_samples[i].rrIntervalsMs = {rrSum / rrCount};
+            } else {
+                m_samples[i].rrIntervalsMs.clear();
+            }
+        }
         m_elapsedSec = qMax(0, elapsedSec);
         m_showPlayhead = showPlayhead;
         update();
@@ -840,8 +886,8 @@ protected:
             x += w;
         }
 
-        // Red dotted HR line.
-        if (!m_samples.isEmpty()) {
+        // Optional HR trace uses the reusable user-configured telemetry line style.
+        if (m_hrLineStyle.enabled && !m_samples.isEmpty()) {
             QPainterPath hrPath;
             bool hrStarted = false;
             const double minHr = 40.0;
@@ -862,14 +908,52 @@ protected:
                 }
             }
             if (!hrPath.isEmpty()) {
-                QPen hrPen(QColor("#ff4f5e"), 2.6, Qt::CustomDashLine, Qt::RoundCap, Qt::RoundJoin);
-                hrPen.setDashPattern({1.5, 3.5});
+                const qreal hrWidth = m_hrLineStyle.size == QStringLiteral("thick") ? 4.2
+                    : (m_hrLineStyle.size == QStringLiteral("medium") ? 3.0 : 1.8);
+                Qt::PenStyle penStyle = Qt::DotLine;
+                if (m_hrLineStyle.style == QStringLiteral("solid")) penStyle = Qt::SolidLine;
+                else if (m_hrLineStyle.style == QStringLiteral("dashed")) penStyle = Qt::DashLine;
+                QPen hrPen(QColor(m_hrLineStyle.color), hrWidth, penStyle, Qt::RoundCap, Qt::RoundJoin);
                 p.setPen(hrPen);
                 p.setBrush(Qt::NoBrush);
                 p.drawPath(hrPath);
             }
 
-            // Thick white live power line.
+        }
+
+        // HRV is derived only from actual RR-interval telemetry; no data means no trace.
+        if (m_hrvLineStyle.enabled && !m_samples.isEmpty()) {
+            QPainterPath hrvPath;
+            bool hrvStarted = false;
+            for (const auto &s : m_samples) {
+                if (s.rrIntervalsMs.isEmpty()) {
+                    hrvStarted = false;
+                    continue;
+                }
+                double rrMs = 0.0;
+                for (double interval : s.rrIntervalsMs) rrMs += interval;
+                rrMs /= s.rrIntervalsMs.size();
+                if (rrMs < 250.0 || rrMs > 2500.0) { hrvStarted = false; continue; }
+                const qreal sx = area.left() + area.width() * qBound(0.0, static_cast<double>(s.elapsedSec) / total, 1.0);
+                const qreal normRr = qBound(0.0, (rrMs - 300.0) / 1700.0, 1.0);
+                const qreal sy = area.bottom() - area.height() * normRr;
+                if (!hrvStarted) { hrvPath.moveTo(sx, sy); hrvStarted = true; }
+                else hrvPath.lineTo(sx, sy);
+            }
+            if (!hrvPath.isEmpty()) {
+                const qreal width = m_hrvLineStyle.size == QStringLiteral("thick") ? 4.2
+                    : (m_hrvLineStyle.size == QStringLiteral("medium") ? 3.0 : 1.8);
+                Qt::PenStyle style = Qt::SolidLine;
+                if (m_hrvLineStyle.style == QStringLiteral("dotted")) style = Qt::DotLine;
+                else if (m_hrvLineStyle.style == QStringLiteral("dashed")) style = Qt::DashLine;
+                p.setPen(QPen(QColor(m_hrvLineStyle.color), width, style, Qt::RoundCap, Qt::RoundJoin));
+                p.setBrush(Qt::NoBrush);
+                p.drawPath(hrvPath);
+            }
+        }
+
+        // Watts is independent and remains visible when HR is disabled.
+        if (m_powerLineStyle.enabled && !m_samples.isEmpty()) {
             QPainterPath pwrPath;
             bool pwrStarted = false;
             for (const auto &s : m_samples) {
@@ -884,7 +968,12 @@ protected:
                 }
             }
             if (!pwrPath.isEmpty()) {
-                p.setPen(QPen(QColor("#ffffff"), 3.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                const qreal wattsWidth = m_powerLineStyle.size == QStringLiteral("thick") ? 4.2
+                    : (m_powerLineStyle.size == QStringLiteral("thin") ? 1.8 : 3.0);
+                Qt::PenStyle wattsPenStyle = Qt::SolidLine;
+                if (m_powerLineStyle.style == QStringLiteral("dotted")) wattsPenStyle = Qt::DotLine;
+                else if (m_powerLineStyle.style == QStringLiteral("dashed")) wattsPenStyle = Qt::DashLine;
+                p.setPen(QPen(QColor(m_powerLineStyle.color), wattsWidth, wattsPenStyle, Qt::RoundCap, Qt::RoundJoin));
                 p.setBrush(Qt::NoBrush);
                 p.drawPath(pwrPath);
             }
@@ -905,6 +994,9 @@ private:
     Workout m_workout;
     int m_ftp = 200;
     int m_maxHr = 180;
+    TelemetryLineStyle m_hrLineStyle;
+    TelemetryLineStyle m_powerLineStyle;
+    TelemetryLineStyle m_hrvLineStyle;
     QList<ActivitySample> m_samples;
     int m_elapsedSec = 0;
     bool m_showPlayhead = true;
@@ -1423,7 +1515,13 @@ public:
 
     void setCount(int value)
     {
-        m_count = value;
+        m_text = QString::number(value);
+        update();
+    }
+
+    void setText(const QString &text)
+    {
+        m_text = text;
         update();
     }
 
@@ -1436,21 +1534,22 @@ protected:
         // 30% semi-transparent dark backdrop over the blurred activity screen.
         p.fillRect(rect(), QColor(0, 0, 0, qRound(255.0 * 0.30)));
 
-        const int numPx = qMax(72, qRound(height() * 0.40));
+        const int numPx = m_text.size() > 2
+            ? qMax(48, qRound(height() * 0.22))
+            : qMax(72, qRound(height() * 0.40));
         QFont f = font();
         f.setFamily(QStringLiteral("Inter"));
         f.setWeight(QFont::ExtraBold);
         f.setPixelSize(numPx);
         p.setFont(f);
 
-        const QString text = QString::number(m_count);
         // 10% transparency (90% opacity), with no shadow underneath.
         p.setPen(QColor(255, 255, 255, qRound(255.0 * 0.90)));
-        p.drawText(rect(), Qt::AlignCenter, text);
+        p.drawText(rect(), Qt::AlignCenter, m_text);
     }
 
 private:
-    int m_count = 3;
+    QString m_text = QStringLiteral("3");
 };
 
 static void setWidgetBlurred(QWidget *target, int screenH, bool blurred)
@@ -1761,7 +1860,7 @@ public:
         titleCol->addWidget(m_workoutTitle);
         titleCol->addWidget(m_clockLabel);
 
-        auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), m.buttonIconSize, QStringLiteral("Device setup"), m_hudContent);
+        auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_device_setup.png"), m.buttonIconSize, QStringLiteral("Device setup"), m_hudContent);
         auto *backBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), m.buttonIconSize, QStringLiteral("Back to workouts"), m_hudContent);
         connect(setupBtn, &QPushButton::clicked, this, onOpenSetup);
         connect(backBtn, &QPushButton::clicked, this, [this] { handleBackRequested(); });
@@ -1975,6 +2074,18 @@ public:
         m_countdownTimer->setInterval(1000);
         connect(m_countdownTimer, &QTimer::timeout, this, [this] { advanceCountdown(); });
 
+        m_finishOverlayTimer = new QTimer(this);
+        m_finishOverlayTimer->setSingleShot(true);
+        m_finishOverlayTimer->setInterval(5000);
+        connect(m_finishOverlayTimer, &QTimer::timeout, this, [this] {
+            if (m_countdownOverlay && !m_countdownActive) {
+                m_countdownOverlay->hide();
+            }
+            if (m_hudContent && !m_countdownActive && (!m_exitOverlay || !m_exitOverlay->isVisible())) {
+                m_hudContent->setGraphicsEffect(nullptr);
+            }
+        });
+
         m_hrBeatTimer = new QTimer(this);
         m_hrPulseOffTimer = new QTimer(this);
         m_hrPulseOffTimer->setSingleShot(true);
@@ -2012,6 +2123,27 @@ public:
         }
         playEmbeddedSoundAsync(QStringLiteral(":/sounds/countdown_3.wav"));
         m_countdownTimer->start();
+    }
+
+    void showFinishOverlay()
+    {
+        if (m_countdownActive) cancelCountdown();
+        if (m_finishOverlayTimer && m_finishOverlayTimer->isActive()) {
+            m_finishOverlayTimer->stop();
+        }
+        if (m_hudContent) {
+            m_hudContent->setGeometry(rect());
+            setWidgetBlurred(m_hudContent, height(), true);
+        }
+        if (m_countdownOverlay) {
+            m_countdownOverlay->setGeometry(rect());
+            m_countdownOverlay->setText(QStringLiteral("FINISH"));
+            m_countdownOverlay->show();
+            m_countdownOverlay->raise();
+        }
+        if (m_finishOverlayTimer) {
+            m_finishOverlayTimer->start();
+        }
     }
 
     void cancelCountdown()
@@ -2097,7 +2229,7 @@ public:
         if (m_onBack) m_onBack();
     }
 
-    void loadSession(const Workout &workout, int ftpWatts, int maxHrBpm, double riderWeightKg)
+    void loadSession(const Workout &workout, int ftpWatts, int maxHrBpm, double riderWeightKg, const TelemetryLineStyle &hrLineStyle, const TelemetryLineStyle &powerLineStyle, const TelemetryLineStyle &hrvLineStyle)
     {
         m_workout = workout;
         m_ftp = qMax(1, ftpWatts);
@@ -2109,7 +2241,7 @@ public:
         clearPostRideStatus();
 
         m_workoutTitle->setText(workout.name);
-        m_chart->setPlan(workout, m_ftp, m_maxHr);
+        m_chart->setPlan(workout, m_ftp, m_maxHr, hrLineStyle, powerLineStyle, hrvLineStyle);
         m_chart->setLiveTrace({}, 0, true);
         rebuildSegmentsList();
         updateSegmentHighlight(-1, 0);
@@ -2135,7 +2267,7 @@ public:
         m_postRideStatusLabel->hide();
     }
 
-    void applySnapshot(const WorkoutSnapshot &s)
+    void applySnapshot(const WorkoutSnapshot &s, WorkoutEngine &engine)
     {
         const double currentSpeedKmh = (s.telemetry.speedAvailable && s.telemetry.speedKmh > 0.1)
             ? s.telemetry.speedKmh
@@ -2150,8 +2282,10 @@ public:
             }
             while (m_lastRecordedElapsedSec < s.elapsedSeconds) {
                 ++m_lastRecordedElapsedSec;
-                recordOneSecondSample(m_lastRecordedElapsedSec, s, currentSpeedKmh);
+                recordOneSecondSample(m_lastRecordedElapsedSec, s, currentSpeedKmh, engine);
             }
+        } else {
+            flushPendingRrIntervals(engine);
         }
 
         // Update top clock.
@@ -2252,8 +2386,14 @@ public:
             if (!powerArrow.isEmpty()) sub += QString("  ·  %1").arg(powerArrow);
             if (!cadenceArrow.isEmpty()) sub += QString("  ·  %1").arg(cadenceArrow);
 
-            const QColor powerColor = (powerCue == WorkoutCoaching::Cue::TooLow || powerCue == WorkoutCoaching::Cue::TooHigh)
-                ? QColor("#ff4f5e") : (powerCue == WorkoutCoaching::Cue::OnTarget ? QColor("#69ff94") : QColor("#f5bd4f"));
+            const auto powerBand = s.telemetry.powerAvailable && s.state == WorkoutSnapshot::State::Running
+                ? WorkoutCoaching::evaluatePowerBand(s.telemetry.powerWatts, targetW)
+                : WorkoutCoaching::PowerBand::Unavailable;
+            const QColor powerColor = (powerBand == WorkoutCoaching::PowerBand::Low || powerBand == WorkoutCoaching::PowerBand::High)
+                ? QColor("#ff4f5e")
+                : ((powerBand == WorkoutCoaching::PowerBand::SlightlyLow || powerBand == WorkoutCoaching::PowerBand::SlightlyHigh)
+                    ? QColor("#f5bd4f")
+                    : (powerBand == WorkoutCoaching::PowerBand::OnTarget ? QColor("#69ff94") : QColor("#f5bd4f")));
             const QColor cadenceColor = (cadenceCue == WorkoutCoaching::Cue::TooLow || cadenceCue == WorkoutCoaching::Cue::TooHigh)
                 ? QColor("#ff4f5e") : (cadenceCue == WorkoutCoaching::Cue::OnTarget ? QColor("#69ff94") : QColor("#35d07f"));
             const int powerFontPx = qMax(24, m_powerVal->font().pixelSize() > 0 ? m_powerVal->font().pixelSize() : 42);
@@ -2277,17 +2417,26 @@ public:
             } else {
                 m_coachDeviationSinceMs = 0;
             }
-            m_intervalLeftLabel->setText(clockText(s.intervalRemainingSeconds));
+            m_intervalLeftLabel->setText(iv.durationMeters > 0.0
+                ? QString("%1 m").arg(qRound(s.intervalRemainingMeters))
+                : clockText(s.intervalRemainingSeconds));
 
-            const double remRatio = (iv.durationSeconds > 0)
-                ? static_cast<double>(s.intervalRemainingSeconds) / static_cast<double>(iv.durationSeconds)
-                : 0.0;
+            const double remRatio = iv.durationMeters > 0.0
+                ? 1.0 - s.intervalProgress
+                : (iv.durationSeconds > 0
+                    ? static_cast<double>(s.intervalRemainingSeconds) / static_cast<double>(iv.durationSeconds)
+                    : 0.0);
             m_intervalBar->setState(remRatio, zoneColor);
             updateSegmentHighlight(s.intervalIndex, s.intervalRemainingSeconds);
             m_stepCounterLabel->setText(QString("%1 / %2").arg(s.intervalIndex + 1).arg(m_workout.intervals.size()));
         }
 
         m_chart->setLiveTrace(m_samples, s.elapsedSeconds, true);
+    }
+
+    void flushPendingRrIntervals(WorkoutEngine &engine)
+    {
+        if (!m_samples.isEmpty()) m_samples.last().rrIntervalsMs.append(engine.takeRrIntervals());
     }
 
     RecordedActivity buildRecordedActivity() const
@@ -2465,7 +2614,7 @@ private:
         if (m_onPlay) m_onPlay();
     }
 
-    void recordOneSecondSample(int elapsedSec, const WorkoutSnapshot &s, double speedKmh)
+    void recordOneSecondSample(int elapsedSec, const WorkoutSnapshot &s, double speedKmh, WorkoutEngine &engine)
     {
         const qint64 ts = m_startedAtSec + elapsedSec;
         const double watts = s.telemetry.powerAvailable ? qMax(0.0, s.telemetry.powerWatts) : 0.0;
@@ -2486,6 +2635,9 @@ private:
         sample.hasPower = s.telemetry.powerAvailable;
         sample.hasCadence = s.telemetry.cadenceAvailable;
         sample.hasHeartRate = s.telemetry.heartRateAvailable && s.telemetry.heartRateBpm > 0;
+        sample.rrIntervalsMs = engine.takeRrIntervals();
+        sample.respirationRateBrpm = s.telemetry.respirationRateBrpm;
+        sample.hasRespirationRate = s.telemetry.respirationRateAvailable;
         m_samples.append(sample);
 
         if (sample.hasPower) {
@@ -2582,7 +2734,7 @@ private:
 
             auto *nameLbl = new QLabel(labelText, row);
             nameLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#eef2f8;background:transparent;border:0;").arg(m_segFontPx));
-            auto *timeLbl = new QLabel(clockText(iv.durationSeconds), row);
+            auto *timeLbl = new QLabel(iv.durationMeters > 0.0 ? QString("%1 m").arg(qRound(iv.durationMeters)) : clockText(iv.durationSeconds), row);
             timeLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             timeLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#d6deeb;background:transparent;border:0;").arg(m_segFontPx));
 
@@ -2755,6 +2907,7 @@ private:
     CountdownOverlay *m_countdownOverlay = nullptr;
     ConfirmOverlay *m_exitOverlay = nullptr;
     QTimer *m_countdownTimer = nullptr;
+    QTimer *m_finishOverlayTimer = nullptr;
     int m_countdownValue = 3;
     bool m_countdownActive = false;
     bool m_hasStartedOnce = false;
@@ -2920,11 +3073,20 @@ static void applyNavIconHighlight(QPushButton *btn, const QString &iconPath, int
 }
 
 MainWindow::MainWindow(QWidget *parent)
+    : MainWindow(nullptr, parent)
+{}
+
+MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     : QMainWindow(parent), m_garminSync(m_repository, this), m_stravaSync(m_repository, this)
 {
+    if (startupSplash) {
+        startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n◌  Building application interface …"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
+        qApp->processEvents(QEventLoop::AllEvents, 25);
+    }
     loadEmbeddedAudio(QStringLiteral(":/sounds/click.wav"));
     connect(&m_engine,&WorkoutEngine::updated,this,&MainWindow::updateExecution);
     connect(&m_sensors,&SensorManager::telemetryChanged,&m_engine,&WorkoutEngine::setTelemetry);
+    connect(&m_sensors,&SensorManager::rrIntervalsReceived,&m_engine,&WorkoutEngine::addRrIntervals);
     connect(&m_sensors,&SensorManager::telemetryChanged,this,&MainWindow::updateSensorReadouts);
     connect(&m_sensors,&SensorManager::sensorStateChanged,this,[this]{updateSensorReadouts(m_engine.snapshot().telemetry);});
     connect(&m_sensors,&SensorManager::devicesChanged,this,[this](const QStringList &devices){m_sensorDevices->clear();m_sensorDevices->addItems(devices);});
@@ -2968,9 +3130,17 @@ MainWindow::MainWindow(QWidget *parent)
         handlePostRideUploadResult(QStringLiteral("Strava"), success, message);
     });
     buildUi();
+    if (startupSplash) {
+        startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n✓  Application interface prepared\n◌  Checking recorded activities…"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
+        qApp->processEvents(QEventLoop::AllEvents, 25);
+    }
     updateIntegrationsButtonTooltip();
     qApp->installEventFilter(new GlobalClickSoundFilter({m_workoutTable, m_activityTable}, this));
     refreshWorkouts();
+    if (startupSplash) {
+        startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n✓  Application interface prepared\n✓  Workout library loaded\n◌  Validating and caching activity summaries…"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
+        qApp->processEvents(QEventLoop::AllEvents, 25);
+    }
     refreshActivities();
     updateSensorReadouts(m_engine.snapshot().telemetry);
     playEmbeddedSoundAsync(QStringLiteral(":/sounds/start.wav"));
@@ -3068,7 +3238,7 @@ void MainWindow::buildUi()
     library->setLayers(m_libraryContent, m_libraryConfirmOverlay);
 
     // Top navigation: brand + live connected device status strip on the left,
-    // user profile, device setup, and quit buttons on the right.
+    // user profile, device setup, application setup, and quit buttons on the right.
     auto *header = new QHBoxLayout();
     header->setSpacing(16);
     auto *logoLabel = new QLabel(m_libraryContent);
@@ -3087,32 +3257,36 @@ void MainWindow::buildUi()
     header->addStretch(1);
 
     auto requestQuitConfirm = [this] {
-        showLibraryConfirmOverlay(QStringLiteral("Are you sure to exit the application?"), [] {
+        showLibraryConfirmOverlay(QStringLiteral("Are you sure to exit the application?"), [this] {
+            close();
             qApp->quit();
         });
     };
 
-    // Top-right buttons ordered right-to-left: quit, device setup, integrations, user profile,
+    // Top-right buttons ordered right-to-left: quit, setup, integrations, device setup, user profile,
     // preceded by section navigation: workouts, activities.
     m_libraryNavIconSize = mainButtonIconSize;
     m_workoutsNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_workouts.png"), mainButtonIconSize, QStringLiteral("Workouts"), m_libraryContent);
     m_activitiesNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_results.png"), mainButtonIconSize, QStringLiteral("Activities"), m_libraryContent);
     auto *userBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_user.png"), mainButtonIconSize, QStringLiteral("User profile"), m_libraryContent);
     m_integrationsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_integration.png"), mainButtonIconSize, QStringLiteral("Integrations"), m_libraryContent);
-    auto *settingsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), mainButtonIconSize, QStringLiteral("Device setup"), m_libraryContent);
+    auto *deviceSetupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_device_setup.png"), mainButtonIconSize, QStringLiteral("Device setup"), m_libraryContent);
+    auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), mainButtonIconSize, QStringLiteral("Setup"), m_libraryContent);
     auto *quitBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_quit.png"), mainButtonIconSize, QStringLiteral("Quit Kinetiqo Trainer"), m_libraryContent);
     connect(m_workoutsNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(0); });
     connect(m_activitiesNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(1); });
     connect(userBtn, &QPushButton::clicked, this, [this] { openProfile(); });
     connect(m_integrationsBtn, &QPushButton::clicked, this, [this] { openIntegrations(); });
-    connect(settingsBtn, &QPushButton::clicked, this, [this] { openDeviceSetup(); });
+    connect(deviceSetupBtn, &QPushButton::clicked, this, [this] { openDeviceSetup(); });
+    connect(setupBtn, &QPushButton::clicked, this, [this] { openSetup(); });
     connect(quitBtn, &QPushButton::clicked, this, requestQuitConfirm);
     header->addWidget(m_workoutsNavBtn);
     header->addWidget(m_activitiesNavBtn);
     header->addSpacing(qMax(12, qRound(activeScreenH * 0.016)));
     header->addWidget(userBtn);
     header->addWidget(m_integrationsBtn);
-    header->addWidget(settingsBtn);
+    header->addWidget(deviceSetupBtn);
+    header->addWidget(setupBtn);
     header->addWidget(quitBtn);
     layout->addLayout(header);
 
@@ -3362,7 +3536,10 @@ public:
         topBar->addWidget(title);
         topBar->addStretch(1);
 
-        auto *leaveBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), m_metrics.buttonIconSize, QStringLiteral("Back"), topZone);
+        // One shared fixed-size back control for every fullscreen page.
+        auto *leaveBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"),
+                                                  m_metrics.buttonIconSize,
+                                                  QStringLiteral("Back"), topZone);
         if (m_onBack) {
             QObject::connect(leaveBtn, &QPushButton::clicked, this, m_onBack);
         } else {
@@ -3408,9 +3585,13 @@ public:
     void applyCompactDetailSpacing(int horizMargin, int topBottomPad, int safeHeight)
     {
         if (m_topZone) {
+            // Keep the shared page header anchored consistently. Compact detail
+            // layouts may change the content margins, but never move or resize
+            // the back button relative to the screen edges.
             m_topZone->setFixedHeight(safeHeight);
             if (auto *tl = qobject_cast<QVBoxLayout *>(m_topZone->layout())) {
-                tl->setContentsMargins(horizMargin, topBottomPad, horizMargin, 0);
+                const int headerMarginX = qMax(18, qRound(42 * 0.70));
+                tl->setContentsMargins(headerMarginX, 24, headerMarginX, 0);
             }
         }
         if (m_middleLayout) {
@@ -5400,7 +5581,7 @@ void MainWindow::openHelp()
         {
             QStringLiteral("#7ee0aa"),
             QStringLiteral("Main screen navigation"),
-            QStringLiteral("Top-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons (right to left): Quit exits the application, Device setup opens sensor and adapter management, Integrations configures Garmin Connect (sign in, MFA, or import OAuth token), User profile opens Rider settings and heart-rate zones, and Workouts / Activities switch between training plans and recorded rides.\n\nBottom-right buttons: Upload imports a .fit or .zwo training plan directly into your workout list, and Help opens this guide. Hover any workout row to highlight it and double-click (or select and press Enter) to start.")
+            QStringLiteral("Top-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons: Device setup opens sensor and adapter management; Setup opens activity presentation settings, including the data-smoothing interval; Integrations configures Garmin Connect and Strava; User profile opens rider settings and heart-rate zones; Workouts / Activities switch between training plans and recorded rides. Quit exits the application.\n\nBottom-right buttons: Upload imports a .fit or .zwo training plan directly into your workout list, and Help opens this guide. Hover any workout row to highlight it and double-click (or select and press Enter) to start.")
         },
         {
             QStringLiteral("#007CC3"),
@@ -5436,9 +5617,439 @@ void MainWindow::openHelp()
     showFullscreenGuidePage(this, QStringLiteral(":/icons/button_question.png"), QStringLiteral("Kinetiqo Trainer Help"), entries);
 }
 
+// Custom C++ HSV color picker matching Kinetiqo's translucent dark UI.
+class ColorPickerDialog final : public QDialog {
+public:
+    explicit ColorPickerDialog(const QColor &initial, const QString &title, QWidget *parent = nullptr)
+        : QDialog(parent, Qt::FramelessWindowHint | Qt::Dialog)
+    {
+        setAttribute(Qt::WA_TranslucentBackground, true);
+        setModal(true);
+        const QColor startColor = initial.isValid() ? initial : QColor("#65d8ff");
+        startColor.getHsvF(&m_hue, &m_sat, &m_val);
+        if (m_hue < 0.0f) m_hue = 0.0f;
+
+        auto *root = new QVBoxLayout(this);
+        root->setContentsMargins(0, 0, 0, 0);
+        auto *card = new QFrame(this);
+        card->setObjectName(QStringLiteral("colorPickerCard"));
+        card->setStyleSheet(QStringLiteral(
+            "QFrame#colorPickerCard{background:rgba(16,16,16,235);border:1px solid rgba(255,255,255,48);border-radius:18px;}"));
+        root->addWidget(card);
+
+        auto *lay = new QVBoxLayout(card);
+        lay->setContentsMargins(20, 16, 20, 16);
+        lay->setSpacing(12);
+
+        auto *titleLbl = new QLabel(title, card);
+        titleLbl->setStyleSheet(QStringLiteral("font-size:18px;font-weight:700;color:white;background:transparent;border:none;"));
+        lay->addWidget(titleLbl);
+
+        auto *pickerRow = new QHBoxLayout();
+        pickerRow->setSpacing(12);
+
+        m_svBox = new SvSquare(this, card);
+        m_svBox->setFixedSize(220, 180);
+        pickerRow->addWidget(m_svBox);
+
+        m_hueBar = new HueBar(this, card);
+        m_hueBar->setFixedSize(24, 180);
+        pickerRow->addWidget(m_hueBar);
+        lay->addLayout(pickerRow);
+
+        // Quick preset swatches
+        auto *swatchRow = new QHBoxLayout();
+        swatchRow->setSpacing(8);
+        const QStringList presets = {
+            QStringLiteral("#ff5d7a"), QStringLiteral("#65d8ff"), QStringLiteral("#69ff94"),
+            QStringLiteral("#ffd166"), QStringLiteral("#c77dff"), QStringLiteral("#ff9f43"),
+            QStringLiteral("#ffffff")
+        };
+        for (const QString &hex : presets) {
+            auto *sw = new QPushButton(card);
+            sw->setFixedSize(24, 24);
+            sw->setCursor(Qt::PointingHandCursor);
+            sw->setStyleSheet(QStringLiteral(
+                "QPushButton{background:%1;border:1px solid rgba(255,255,255,90);border-radius:12px;}"
+                "QPushButton:hover{border:2px solid white;}").arg(hex));
+            connect(sw, &QPushButton::clicked, this, [this, hex] {
+                QColor c(hex);
+                c.getHsvF(&m_hue, &m_sat, &m_val);
+                if (m_hue < 0.0f) m_hue = 0.0f;
+                syncFromHsv();
+            });
+            swatchRow->addWidget(sw);
+        }
+        swatchRow->addStretch(1);
+        lay->addLayout(swatchRow);
+
+        // Preview + Hex + OK/Cancel
+        auto *bottomRow = new QHBoxLayout();
+        bottomRow->setSpacing(10);
+        m_preview = new QFrame(card);
+        m_preview->setFixedSize(34, 34);
+        bottomRow->addWidget(m_preview);
+
+        m_hexEdit = new QLineEdit(card);
+        m_hexEdit->setMaxLength(7);
+        m_hexEdit->setFixedWidth(96);
+        m_hexEdit->setStyleSheet(QStringLiteral(
+            "QLineEdit{background:rgba(255,255,255,14);color:white;border:1px solid rgba(255,255,255,45);"
+            "border-radius:8px;padding:4px 8px;font-size:14px;font-weight:700;}"));
+        connect(m_hexEdit, &QLineEdit::editingFinished, this, [this] {
+            const QColor c(m_hexEdit->text().trimmed());
+            if (c.isValid()) {
+                c.getHsvF(&m_hue, &m_sat, &m_val);
+                if (m_hue < 0.0f) m_hue = 0.0f;
+                syncFromHsv(false);
+            }
+        });
+        bottomRow->addWidget(m_hexEdit);
+        bottomRow->addStretch(1);
+
+        auto *cancelBtn = new QPushButton(card);
+        cancelBtn->setIcon(QIcon(QStringLiteral(":/icons/cancel.png")));
+        cancelBtn->setIconSize(QSize(28, 28));
+        cancelBtn->setFixedSize(38, 38);
+        cancelBtn->setCursor(Qt::PointingHandCursor);
+        cancelBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:none;}"));
+        connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
+        bottomRow->addWidget(cancelBtn);
+
+        auto *okBtn = new QPushButton(card);
+        okBtn->setIcon(QIcon(QStringLiteral(":/icons/ok.png")));
+        okBtn->setIconSize(QSize(28, 28));
+        okBtn->setFixedSize(38, 38);
+        okBtn->setCursor(Qt::PointingHandCursor);
+        okBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:none;}"));
+        connect(okBtn, &QPushButton::clicked, this, &QDialog::accept);
+        bottomRow->addWidget(okBtn);
+
+        lay->addLayout(bottomRow);
+        syncFromHsv();
+        adjustSize();
+    }
+
+    QColor selectedColor() const { return QColor::fromHsvF(m_hue, m_sat, m_val); }
+
+private:
+    class SvSquare final : public QWidget {
+    public:
+        SvSquare(ColorPickerDialog *owner, QWidget *parent) : QWidget(parent), m_owner(owner) { setCursor(Qt::CrossCursor); }
+    protected:
+        void paintEvent(QPaintEvent *) override {
+            QPainter p(this);
+            p.setRenderHint(QPainter::Antialiasing, true);
+            QLinearGradient satGrad(0, 0, width(), 0);
+            satGrad.setColorAt(0.0, Qt::white);
+            satGrad.setColorAt(1.0, QColor::fromHsvF(m_owner->m_hue, 1.0f, 1.0f));
+            p.fillRect(rect(), satGrad);
+            QLinearGradient valGrad(0, 0, 0, height());
+            valGrad.setColorAt(0.0, QColor(0, 0, 0, 0));
+            valGrad.setColorAt(1.0, QColor(0, 0, 0, 255));
+            p.fillRect(rect(), valGrad);
+            const int cx = qRound(m_owner->m_sat * (width() - 1));
+            const int cy = qRound((1.0f - m_owner->m_val) * (height() - 1));
+            p.setPen(QPen(Qt::white, 2));
+            p.drawEllipse(QPoint(cx, cy), 6, 6);
+            p.setPen(QPen(Qt::black, 1));
+            p.drawEllipse(QPoint(cx, cy), 7, 7);
+        }
+        void mousePressEvent(QMouseEvent *e) override { pick(e->pos()); }
+        void mouseMoveEvent(QMouseEvent *e) override { if (e->buttons() & Qt::LeftButton) pick(e->pos()); }
+    private:
+        void pick(const QPoint &pt) {
+            m_owner->m_sat = qBound(0.0f, static_cast<float>(pt.x()) / qMax(1, width() - 1), 1.0f);
+            m_owner->m_val = qBound(0.0f, 1.0f - static_cast<float>(pt.y()) / qMax(1, height() - 1), 1.0f);
+            m_owner->syncFromHsv();
+        }
+        ColorPickerDialog *m_owner;
+    };
+
+    class HueBar final : public QWidget {
+    public:
+        HueBar(ColorPickerDialog *owner, QWidget *parent) : QWidget(parent), m_owner(owner) { setCursor(Qt::SizeVerCursor); }
+    protected:
+        void paintEvent(QPaintEvent *) override {
+            QPainter p(this);
+            QLinearGradient grad(0, 0, 0, height());
+            for (int i = 0; i <= 6; ++i) {
+                const float h = static_cast<float>(i) / 6.0f;
+                grad.setColorAt(h, QColor::fromHsvF(h >= 1.0f ? 0.999f : h, 1.0f, 1.0f));
+            }
+            p.fillRect(rect(), grad);
+            const int y = qRound(m_owner->m_hue * (height() - 1));
+            p.setPen(QPen(Qt::white, 2));
+            p.drawRect(0, qBound(1, y - 2, height() - 5), width() - 1, 4);
+        }
+        void mousePressEvent(QMouseEvent *e) override { pick(e->pos()); }
+        void mouseMoveEvent(QMouseEvent *e) override { if (e->buttons() & Qt::LeftButton) pick(e->pos()); }
+    private:
+        void pick(const QPoint &pt) {
+            m_owner->m_hue = qBound(0.0f, static_cast<float>(pt.y()) / qMax(1, height() - 1), 0.999f);
+            m_owner->syncFromHsv();
+        }
+        ColorPickerDialog *m_owner;
+    };
+
+    void syncFromHsv(bool updateText = true) {
+        const QColor c = selectedColor();
+        m_preview->setStyleSheet(QStringLiteral("background:%1;border:1px solid rgba(255,255,255,80);border-radius:8px;").arg(c.name()));
+        if (updateText) m_hexEdit->setText(c.name(QColor::HexRgb).toUpper());
+        m_svBox->update();
+        m_hueBar->update();
+    }
+
+    float m_hue = 0.55f;
+    float m_sat = 0.6f;
+    float m_val = 1.0f;
+    SvSquare *m_svBox = nullptr;
+    HueBar *m_hueBar = nullptr;
+    QFrame *m_preview = nullptr;
+    QLineEdit *m_hexEdit = nullptr;
+};
+
+void MainWindow::openSetup()
+{
+    QSettings settings;
+    FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_settings.png"), QStringLiteral("Setup"), [&page] { page.accept(); });
+    auto *card = new QWidget(page.middleZone());
+    card->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *columns = new QHBoxLayout(card);
+    const int screenH = page.metrics().screenH;
+    const int pad = qMax(12, qRound(screenH * 0.018));
+    columns->setContentsMargins(pad, pad, pad, pad);
+    columns->setSpacing(qMax(24, qRound(screenH * 0.04)));
+    columns->setAlignment(Qt::AlignTop);
+
+    // Keep typography proportional to the active display, with a more legible
+    // baseline for large-format and 4K screens.
+    const int headingPx = qMax(20, qRound(screenH * 0.032));
+    const int controlPx = qMax(16, qRound(screenH * 0.026));
+    const int hintPx = qMax(14, qRound(screenH * 0.020));
+    const int tabIconPx = qMax(20, qRound(screenH * 0.030));
+
+    const QString comboStyle = QStringLiteral(
+        "QComboBox{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
+        "QComboBox::drop-down{border:none;width:28px;}"
+        "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:rgba(101,216,255,65);selection-color:white;border:1px solid rgba(255,255,255,45);outline:0;}")
+        .arg(controlPx);
+
+    // Left column (ratio 2): Data Smoothing Interval
+    auto *leftCol = new QWidget(card);
+    leftCol->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *leftLayout = new QVBoxLayout(leftCol);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->setSpacing(qMax(10, qRound(screenH * 0.016)));
+
+    auto *smoothingLabel = new QLabel(QStringLiteral("Data Smoothing Interval"), leftCol);
+    smoothingLabel->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(headingPx));
+    leftLayout->addWidget(smoothingLabel);
+
+    auto *smoothingCombo = new QComboBox(leftCol);
+    smoothingCombo->addItem(QStringLiteral("Disable"), 0);
+    for (int seconds : {2, 3, 4, 5}) {
+        smoothingCombo->addItem(QStringLiteral("%1 seconds").arg(seconds), seconds);
+    }
+    const int savedSmoothing = settings.value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt();
+    smoothingCombo->setCurrentIndex(qMax(0, smoothingCombo->findData(savedSmoothing)));
+    smoothingCombo->setStyleSheet(comboStyle);
+    smoothingCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.062)));
+    smoothingCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    smoothingCombo->setFixedWidth(smoothingCombo->sizeHint().width() + qMax(8, qRound(screenH * 0.010)));
+    leftLayout->addWidget(smoothingCombo, 0, Qt::AlignLeft | Qt::AlignTop);
+
+    auto *smoothingBadge = new QLabel(leftCol);
+    smoothingBadge->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:600;color:#65d8ff;background:transparent;").arg(controlPx));
+    auto updateSmoothingBadge = [smoothingBadge](int sec) {
+        if (sec <= 0) {
+            smoothingBadge->clear();
+            smoothingBadge->hide();
+        } else {
+            smoothingBadge->setText(QStringLiteral("%1s \u26A1").arg(sec));
+            smoothingBadge->show();
+        }
+    };
+    updateSmoothingBadge(smoothingCombo->currentData().toInt());
+    leftLayout->addWidget(smoothingBadge);
+    leftLayout->addStretch(1);
+
+    connect(smoothingCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [smoothingCombo, &settings, updateSmoothingBadge](int) {
+        const int val = smoothingCombo->currentData().toInt();
+        settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"), val);
+        updateSmoothingBadge(val);
+    });
+
+    // Right column (ratio 3): Active telemetry during workout (Power, HR, HRV tabs)
+    auto *rightCol = new QWidget(card);
+    rightCol->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *rightLayout = new QVBoxLayout(rightCol);
+    rightLayout->setContentsMargins(0, 0, 0, 0);
+    rightLayout->setSpacing(qMax(10, qRound(screenH * 0.016)));
+
+    auto *rightHeading = new QLabel(QStringLiteral("Active telemetry during workout"), rightCol);
+    rightHeading->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(headingPx));
+    rightLayout->addWidget(rightHeading);
+
+    auto *tabs = new QTabWidget(rightCol);
+    tabs->setIconSize(QSize(tabIconPx, tabIconPx));
+    tabs->tabBar()->setExpanding(false);
+    tabs->tabBar()->setDrawBase(true);
+    tabs->tabBar()->setStyleSheet(QStringLiteral(
+        "QTabBar{border-bottom:1px solid rgba(255,255,255,48);}"
+        "QTabBar::tab{background:transparent;color:#8996a8;padding:10px 18px 12px 18px;margin-right:14px;border:0;border-bottom:3px solid transparent;font-size:%1px;font-weight:600;}"
+        "QTabBar::tab:selected{color:#ffffff;font-weight:750;border-bottom:3px solid #65d8ff;}"
+        "QTabBar::tab:hover:!selected{color:#dce5f2;border-bottom:3px solid rgba(101,216,255,90);}")
+        .arg(controlPx));
+    tabs->setStyleSheet(QStringLiteral("QTabWidget::pane{border:none;background:transparent;padding-top:12px;}"));
+
+    auto addTelemetryTab = [&](const QString &tabTitle, const QString &switchText,
+                               const QString &extraHint,
+                               const TelemetryLineStyle &initialStyle, auto saveStyle) {
+        auto *tab = new QWidget(tabs);
+        tab->setStyleSheet(QStringLiteral("background:transparent;"));
+        // Keep identical page geometry across Power, HR and HRV tabs to avoid jumps.
+        tab->setMinimumHeight(qMax(260, qRound(screenH * 0.36)));
+        auto *tabLayout = new QVBoxLayout(tab);
+        tabLayout->setAlignment(Qt::AlignTop);
+        tabLayout->setContentsMargins(4, 8, 4, 4);
+        tabLayout->setSpacing(qMax(10, qRound(screenH * 0.014)));
+
+        auto *toggle = new QCheckBox(switchText, tab);
+        toggle->setChecked(initialStyle.enabled);
+        toggle->setStyleSheet(QStringLiteral(
+            "QCheckBox{font-size:%1px;color:#e8edf5;background:transparent;spacing:12px;}"
+            "QCheckBox::indicator{width:46px;height:26px;border-radius:13px;background:#39414b;border:1px solid rgba(255,255,255,55);}"
+            "QCheckBox::indicator:checked{background:#65d8ff;border:1px solid #65d8ff;}"
+            "QCheckBox::indicator:disabled{background:#252a31;border:1px solid #353b44;}")
+            .arg(controlPx));
+        tabLayout->addWidget(toggle);
+
+        auto *controls = new QWidget(tab);
+        controls->setStyleSheet(QStringLiteral("background:transparent;"));
+        auto *controlsLayout = new QVBoxLayout(controls);
+        controlsLayout->setContentsMargins(0, 0, 0, 0);
+        controlsLayout->setSpacing(qMax(10, qRound(screenH * 0.012)));
+        auto addRow = [&](const QString &labelText, QWidget *control) {
+            auto *row = new QHBoxLayout();
+            auto *label = new QLabel(labelText, controls);
+            label->setMinimumWidth(qMax(72, qRound(controlPx * 3.5)));
+            label->setStyleSheet(QStringLiteral("font-size:%1px;color:#b9c3d0;background:transparent;").arg(controlPx));
+            row->addWidget(label, 0, Qt::AlignLeft | Qt::AlignVCenter);
+            row->addWidget(control, 0, Qt::AlignLeft | Qt::AlignVCenter);
+            row->addStretch(1);
+            controlsLayout->addLayout(row);
+        };
+
+        auto *style = new TelemetryLineStyle(initialStyle);
+        auto *colorButton = new QPushButton(controls);
+        colorButton->setCursor(Qt::PointingHandCursor);
+        colorButton->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
+        colorButton->setFixedWidth(qMax(qRound(screenH * 0.15), qRound(controlPx * 7.5)));
+        auto updateColor = [colorButton, controlPx](const QString &hex) {
+            const QColor color(hex);
+            const QColor foreground = color.lightness() > 145 ? QColor("#101318") : QColor("#ffffff");
+            colorButton->setText(color.name(QColor::HexRgb).toUpper());
+            colorButton->setStyleSheet(QStringLiteral("QPushButton{background:%1;color:%2;border:1px solid rgba(255,255,255,70);border-radius:10px;padding:4px 12px;text-align:left;font-size:%3px;font-weight:700;} QPushButton:hover{border:2px solid white;}")
+                                           .arg(color.name(), foreground.name()).arg(controlPx));
+        };
+        updateColor(style->color);
+        connect(colorButton, &QPushButton::clicked, &page, [&, style, updateColor, saveStyle, tabTitle] {
+            ColorPickerDialog picker(QColor(style->color), tabTitle + QStringLiteral(" color"), &page);
+            if (picker.exec() != QDialog::Accepted) return;
+            const QColor chosen = picker.selectedColor();
+            if (!chosen.isValid()) return;
+            style->color = chosen.name(QColor::HexRgb);
+            updateColor(style->color);
+            QString error;
+            if (!saveStyle(*style, &error)) showAppError(this, QStringLiteral("Could not save chart settings"), error);
+        });
+        addRow(QStringLiteral("Color"), colorButton);
+
+        auto *styleCombo = new QComboBox(controls);
+        styleCombo->addItem(QStringLiteral("Solid"), QStringLiteral("solid"));
+        styleCombo->addItem(QStringLiteral("Dotted"), QStringLiteral("dotted"));
+        styleCombo->addItem(QStringLiteral("Dashed"), QStringLiteral("dashed"));
+        styleCombo->setCurrentIndex(qMax(0, styleCombo->findData(style->style)));
+        styleCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
+        styleCombo->setStyleSheet(comboStyle);
+        styleCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        styleCombo->setFixedWidth(styleCombo->sizeHint().width() + qMax(8, qRound(screenH * 0.010)));
+        addRow(QStringLiteral("Style"), styleCombo);
+
+        auto *sizeCombo = new QComboBox(controls);
+        sizeCombo->addItem(QStringLiteral("Thin"), QStringLiteral("thin"));
+        sizeCombo->addItem(QStringLiteral("Medium"), QStringLiteral("medium"));
+        sizeCombo->addItem(QStringLiteral("Thick"), QStringLiteral("thick"));
+        sizeCombo->setCurrentIndex(qMax(0, sizeCombo->findData(style->size)));
+        sizeCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
+        sizeCombo->setStyleSheet(comboStyle);
+        sizeCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        sizeCombo->setFixedWidth(sizeCombo->sizeHint().width() + qMax(8, qRound(screenH * 0.010)));
+        addRow(QStringLiteral("Size"), sizeCombo);
+
+        tabLayout->addWidget(controls, 0, Qt::AlignLeft | Qt::AlignTop);
+        if (!extraHint.isEmpty()) {
+            auto *note = new QLabel(extraHint, tab);
+            note->setWordWrap(true);
+            note->setStyleSheet(QStringLiteral("font-size:%1px;color:#8fa0b5;background:transparent;").arg(hintPx));
+            tabLayout->addWidget(note);
+        }
+        tabLayout->addStretch(1);
+        controls->setEnabled(style->enabled);
+        connect(toggle, &QCheckBox::toggled, &page, [this, style, controls, saveStyle](bool enabled) {
+            style->enabled = enabled;
+            controls->setEnabled(enabled);
+            QString error;
+            if (!saveStyle(*style, &error)) showAppError(this, QStringLiteral("Could not save chart settings"), error);
+        });
+        connect(styleCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [this, style, styleCombo, saveStyle] {
+            style->style = styleCombo->currentData().toString();
+            QString error;
+            if (!saveStyle(*style, &error)) showAppError(this, QStringLiteral("Could not save chart settings"), error);
+        });
+        connect(sizeCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [this, style, sizeCombo, saveStyle] {
+            style->size = sizeCombo->currentData().toString();
+            QString error;
+            if (!saveStyle(*style, &error)) showAppError(this, QStringLiteral("Could not save chart settings"), error);
+        });
+        QString iconPath = QStringLiteral(":/icons/chart.png");
+        if (tabTitle == QStringLiteral("Power")) iconPath = QStringLiteral(":/icons/power.png");
+        else if (tabTitle == QStringLiteral("HR")) iconPath = QStringLiteral(":/icons/hr.png");
+        else if (tabTitle == QStringLiteral("HRV")) iconPath = QStringLiteral(":/icons/hrv.png");
+        tabs->addTab(tab, QIcon(iconPath), tabTitle);
+    };
+
+    addTelemetryTab(QStringLiteral("Power"), QStringLiteral("Display Watts"), QString(),
+                    m_repository.powerLineStyle(),
+                    [this](const TelemetryLineStyle &style, QString *error) {
+                        return m_repository.setPowerLineStyle(style, error);
+                    });
+    addTelemetryTab(QStringLiteral("HR"), QStringLiteral("Show HR"), QString(),
+                    m_repository.heartRateLineStyle(),
+                    [this](const TelemetryLineStyle &style, QString *error) {
+                        return m_repository.setHeartRateLineStyle(style, error);
+                    });
+    addTelemetryTab(QStringLiteral("HRV"), QStringLiteral("Show HRV"),
+                    QStringLiteral("RR intervals are supported via BLE Heart Rate Service and compatible ANT+ Heart Rate Monitor profiles (data pages 0 and 4)."),
+                    m_repository.hrvLineStyle(),
+                    [this](const TelemetryLineStyle &style, QString *error) {
+                        return m_repository.setHrvLineStyle(style, error);
+                    });
+
+    rightLayout->addWidget(tabs, 0, Qt::AlignTop);
+
+    columns->addWidget(leftCol, 2, Qt::AlignTop);
+    columns->addWidget(rightCol, 3, Qt::AlignTop);
+    // The shared fullscreen page starts with a stretch spacer; insert before it so
+    // Setup content is top-aligned and the remaining space stays below the card.
+    page.middleLayout()->insertWidget(0, card, 1, Qt::AlignTop);
+    page.execFullscreen();
+}
+
 void MainWindow::openDeviceSetup()
 {
-    FullscreenAmbientPage dialog(this, QStringLiteral(":/icons/settings.png"), QStringLiteral("Device setup"),
+    FullscreenAmbientPage dialog(this, QStringLiteral(":/icons/button_device_setup.png"), QStringLiteral("Device setup"),
                                  [&dialog] { dialog.accept(); });
     const FullscreenMetrics &m = dialog.metrics();
 
@@ -6534,6 +7145,9 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
     QSettings settings;
     const int maxHr = qBound(100, settings.value("profile/maxHeartRate", 180).toInt(), 240);
     const double weightKg = settings.value("profile/weightKg", 82).toDouble();
+    const TelemetryLineStyle hrLineStyle = m_repository.heartRateLineStyle();
+    const TelemetryLineStyle powerLineStyle = m_repository.powerLineStyle();
+    const TelemetryLineStyle hrvLineStyle = m_repository.hrvLineStyle();
 
     if (!m_sensors.hasPendingBleReconnect()) {
         m_sensors.stopDiscovery();
@@ -6541,7 +7155,7 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
 
     m_engine.loadWorkout(workout, ftp);
     if (m_activityPage) {
-        m_activityPage->loadSession(workout, ftp, maxHr, weightKg);
+        m_activityPage->loadSession(workout, ftp, maxHr, weightKg, hrLineStyle, powerLineStyle, hrvLineStyle);
     }
     m_pages->setCurrentIndex(1);
     updateExecution(m_engine.snapshot());
@@ -6553,6 +7167,7 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
 void MainWindow::finishCurrentActivity(bool returnToLibrary)
 {
     if (m_activityPage && m_activityPage->hasRecordedData()) {
+        m_activityPage->flushPendingRrIntervals(m_engine);
         const RecordedActivity recorded = m_activityPage->buildRecordedActivity();
         qint64 insertedId = 0;
         QString err;
@@ -6579,6 +7194,9 @@ void MainWindow::finishCurrentActivity(bool returnToLibrary)
         showLibrary();
     } else {
         updateExecution(m_engine.snapshot());
+        if (m_activityPage && m_activityPage->hasRecordedData()) {
+            m_activityPage->showFinishOverlay();
+        }
     }
 }
 
@@ -6686,7 +7304,7 @@ void MainWindow::openActivityResult(qint64 activityId)
     auto *chart = new ActivityChartWidget(chartCard);
     QSettings settings;
     const int maxHr = qBound(120, settings.value("profile/maxHeartRate", 180).toInt(), 240);
-    chart->setPlan(workout, qMax(1, activity.ftpWatts), maxHr);
+    chart->setPlan(workout, qMax(1, activity.ftpWatts), maxHr, m_repository.heartRateLineStyle(), m_repository.powerLineStyle());
     chart->setLiveTrace(activity.samples, activity.durationSeconds, false);
     chartLayout->addWidget(chart);
     vl->addWidget(chartCard, 1);
@@ -7158,7 +7776,7 @@ void MainWindow::openWorkoutDetail(qint64 workoutId)
 
             auto *leftLbl = new QLabel(leftText, pill);
             leftLbl->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(pillFontPx));
-            auto *rightLbl = new QLabel(formatStepDuration(iv.durationSeconds), pill);
+            auto *rightLbl = new QLabel(iv.durationMeters > 0.0 ? QString("%1 m").arg(qRound(iv.durationMeters)) : formatStepDuration(iv.durationSeconds), pill);
             rightLbl->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             rightLbl->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#e6eef8;background:transparent;border:0;").arg(pillFontPx));
 
@@ -7329,6 +7947,6 @@ void MainWindow::updateExecution(const WorkoutSnapshot &s)
     m_sensors.setTrainerTargetPower(
         s.state == WorkoutSnapshot::State::Running ? qRound(s.targetPowerWatts) : -1);
     if (m_activityPage) {
-        m_activityPage->applySnapshot(s);
+        m_activityPage->applySnapshot(s, m_engine);
     }
 }

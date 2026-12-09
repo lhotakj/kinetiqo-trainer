@@ -1,0 +1,41 @@
+name: Clean GitHub Actions artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type DELETE_ACTIONS_ARTIFACTS to confirm removal of all Actions artifacts
+        required: true
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    name: Delete Actions artifacts only
+    if: inputs.confirm == 'DELETE_ACTIONS_ARTIFACTS'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete all paginated Actions artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t artifact_ids < <(
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq '.artifacts[].id'
+          )
+          echo "Found ${#artifact_ids[@]} Actions artifacts."
+          deleted=0
+          for artifact_id in "${artifact_ids[@]}"; do
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}"
+            ((deleted+=1))
+          done
+          {
+            echo "## Actions artifact cleanup"
+            echo
+            echo "Deleted ${deleted} Actions artifacts."
+            echo "GitHub Releases, release attachments and Git tags were not modified."
+          } >> "$GITHUB_STEP_SUMMARY"

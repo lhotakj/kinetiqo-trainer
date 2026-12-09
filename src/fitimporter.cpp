@@ -357,11 +357,21 @@ bool FitImporter::readFile(const QString &path, int ftpWatts, Workout *workout, 
             continue;
         }
 
-        if (step.durationType != 0 && step.durationType != 28) {
+        const bool timeBased = step.durationType == 0 || step.durationType == 28;
+        const bool distanceBased = step.durationType == 1;
+        if (!timeBased && !distanceBased) {
+            qWarning() << "[FIT-IMPORT] Skipping unsupported FIT duration type" << step.durationType
+                       << "at workout step" << step.messageIndex;
             continue;
         }
-        const int durationSeconds = step.hasDurationValue ? qRound(static_cast<double>(step.durationValue) / 1000.0) : 0;
-        if (durationSeconds <= 0) continue;
+        const double durationMeters = distanceBased && step.hasDurationValue
+            ? static_cast<double>(step.durationValue) / 100.0 : 0.0;
+        // Estimate is used only for library totals and chart layout. The engine
+        // advances distance intervals from live speed when durationMeters is set.
+        const int durationSeconds = timeBased
+            ? (step.hasDurationValue ? qRound(static_cast<double>(step.durationValue) / 1000.0) : 0)
+            : qMax(1, qRound(durationMeters / (25.0 / 3.6)));
+        if (durationSeconds <= 0 || (distanceBased && durationMeters <= 0.0)) continue;
 
         double powerFraction = extractPowerFraction(
             step.targetType, step.hasTargetValue, step.targetValue,
@@ -397,6 +407,7 @@ bool FitImporter::readFile(const QString &path, int ftpWatts, Workout *workout, 
 
         const QString stepName = step.name.isEmpty() ? intensityLabel(step.intensity, i) : step.name;
         WorkoutInterval interval{stepName, durationSeconds, powerFraction, powerFraction, cadenceRpm};
+        interval.durationMeters = durationMeters;
         interval.cadenceMinRpm = cadenceMinRpm;
         interval.cadenceMaxRpm = cadenceMaxRpm;
         parsed.intervals.append(interval);

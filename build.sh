@@ -6,7 +6,7 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-IMAGE="${KINETIQO_BUILDER_IMAGE:-ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6}"
+IMAGE="${KINETIQO_BUILDER_IMAGE:-ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate}"
 PLATFORM="linux/amd64"
 BUILD_DIR="build"
 CONFIG="Release"
@@ -25,14 +25,14 @@ Usage: ./build.sh [options]
 Options:
   -p, --platform <target>  linux-x64 (default) or linux-arm64
       --image <ref>        Shared builder image reference
-      --rebuild-image      Rebuild the shared image locally before compiling
+      --rebuild-image      Rebuild the v3 candidate builder image locally before compiling
       --no-pull            Do not pull the image; require it to exist locally
   -b, --build-dir <path>   Host build directory (default: build / build-arm64)
   -c, --config <name>      CMake configuration (default: Release)
       --jobs <n>           Parallel compile jobs (default: 2)
       --version <version>  Explicit version override (Cmdiqo-compatible)
       --clean              Remove the selected build directory first
-  -h, --help               Show this helpwha
+  -h, --help               Show this help
 
 Examples:
   ./build.sh
@@ -94,8 +94,8 @@ fi
 
 if [[ "$REBUILD_IMAGE" == true ]]; then
   echo "[INFO] Building shared builder image for $PLATFORM"
-  docker buildx build --platform "$PLATFORM" -f docker/Dockerfile -t kinetiqo-trainer-builder:local --load .
-  IMAGE="kinetiqo-trainer-builder:local"
+  docker buildx build --platform "$PLATFORM" -f docker/Dockerfile -t kinetiqo-trainer-builder:local-v3 --load .
+  IMAGE="kinetiqo-trainer-builder:local-v3"
 elif [[ "$NO_PULL" == false ]]; then
   echo "[INFO] Pulling shared multi-architecture image: $IMAGE"
   docker pull --platform "$PLATFORM" "$IMAGE"
@@ -116,14 +116,20 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 
 
-echo "[INFO] Testing and building the ANT+ bridge for $PLATFORM"
+mkdir -p "$ROOT_DIR/.cache/cargo" "$ROOT_DIR/.cache/ccache"
+CARGO_CACHE_PATH="$ROOT_DIR/.cache/cargo"
+if command -v cygpath >/dev/null 2>&1; then
+  CARGO_CACHE_PATH="$(cygpath -m "$CARGO_CACHE_PATH")"
+fi
+
+echo "[INFO] Testing and building the ANT+ bridge with the v3 image for $PLATFORM"
 docker run --rm --platform "$PLATFORM" \
   --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp \
+  -e HOME=/tmp -e CARGO_HOME=/workspace/.cache/cargo \
   -v "$HOST_PATH:/workspace" \
+  -v "$CARGO_CACHE_PATH:/workspace/.cache/cargo" \
   -w /workspace "$IMAGE" \
-  bash -lc 'set -euo pipefail; if ! command -v cargo >/dev/null 2>&1; then curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal; fi; source "$HOME/.cargo/env"; cargo test --manifest-path antplus-bridge/Cargo.toml; cargo build --release --manifest-path antplus-bridge/Cargo.toml'
-
+  bash -lc 'set -euo pipefail; cargo test --locked --manifest-path antplus-bridge/Cargo.toml; cargo build --locked --release --manifest-path antplus-bridge/Cargo.toml'
 echo "[INFO] Configuring $PLATFORM using $IMAGE"
 docker run --rm --platform "$PLATFORM" \
   --user "$(id -u):$(id -g)" \
@@ -132,7 +138,7 @@ docker run --rm --platform "$PLATFORM" \
   -v "$HOST_PATH:/workspace" \
   -v "$BUILD_PATH:/workspace/$BUILD_DIR" \
   -w /workspace "$IMAGE" \
-  cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE="$CONFIG" -DKINETIQO_TRAINER_VERSION="$VERSION"
+  cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE="$CONFIG" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DKINETIQO_TRAINER_VERSION="$VERSION"
 
 echo "[INFO] Compiling Kinetiqo Trainer ($PLATFORM)"
 docker run --rm --platform "$PLATFORM" \

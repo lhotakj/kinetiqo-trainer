@@ -41,6 +41,27 @@ ZIP is a curated portable runtime: optional Qt translations, unused image
 codecs, SVG/touch support, extra SQL drivers and the software OpenGL fallback
 are intentionally omitted. Do not delete or move any of the files that remain.
 
+At launch, a full-screen branded loading page displays the image bundled from
+`design/splash_4k.png`. The artwork is stored as a metadata-clean 3840×2160 PNG and is scaled proportionally to cover the
+entire active screen (including 4K displays), centered horizontally and pinned
+to the top edge; any overflow is cropped rather than distorting the image.
+Semi-transparent status text appears centered at two-thirds of the screen
+height, sized relative to screen height, and fades in/out while rotating through
+database, activity and workout-library preparation messages at one-second
+intervals. The page remains visible for at least five seconds and longer only
+if startup initialization itself takes longer. The minimum duration uses the
+same monotonic timer as the status animation, so initialization time counts
+toward the five seconds.
+
+During this time the application opens or recovers the local SQLite database,
+initializes its schema and verifies database integrity, prepares the main
+interface, loads the workout list, and queries recorded activities and their
+Garmin/Strava upload states. Activity data remains in the local database—the
+startup activity pass prepares the visible library and its summary/provider
+indicators, not a duplicate in-memory copy of every telemetry sample. Sensor
+discovery and provider network activity are not prerequisites for completing
+the loading page.
+
 ## 2. Set your FTP
 
 Use the FTP control in the top-right corner of the workout library. Enter your
@@ -63,7 +84,7 @@ extensions may not be represented exactly.
 ## 4. Connect Bluetooth sensors
 
 1. Turn on your smart trainer or Bluetooth sensors.
-2. Choose **Scan Bluetooth**.
+2. Open **Device setup** directly from the library header. Enable Bluetooth and select the sensor role to scan.
 3. Select the device from the discovered-device list.
 4. Choose **Connect**.
 5. Check the sensor status and live values on the workout screen.
@@ -73,7 +94,9 @@ Current BLE data support:
 - FTMS Indoor Bike Data: trainer power, cadence and heart rate when exposed by
   the device.
 - Cycling Speed and Cadence (CSC): cadence calculated from crank events.
-- Heart Rate Service (HRS): 8-bit and 16-bit heart-rate measurements.
+- Heart Rate Service (HRS): 8-bit and 16-bit heart-rate measurements, plus optional RR intervals when the sensor provides them. ANT+ Heart Rate Monitor sensors can also provide RR intervals using profile data page 4 or consecutive page 0 events. RR intervals are retained and exported as FIT HRV data; BPM-only straps cannot provide HRV.
+
+Open **Setup** in the library header to configure activity presentation. Setup typography scales with display height, while selectors and color controls use content-sized widths instead of stretching across their columns. The telemetry editors use compact icon tabs with a continuous baseline and a distinct active underline; the Power, HR and HRV tabs show their respective stream icons. Controls remain top-aligned within the page's responsive margins. The telemetry-chart smoothing interval can be set to 2, 3, 4 or 5 seconds (default 3 seconds). The same trailing moving-average window is applied consistently to every rendered telemetry trace: Watts and HR on live and historical activity charts, and HRV on the live workout chart when RR-interval data is available. The **Show HR** switch controls whether the heart-rate trace is drawn on the activity chart (default off). When enabled, choose its color with the color picker, select **Solid**, **Dotted** (default) or **Dashed** line style, and choose **Thin** (default), **Medium** or **Thick** size. The HR trace controls are disabled while Show HR is off. HR line preferences are saved in the local SQLite profile settings and are applied to live workout charts and activity result charts. A separate **Display Watts** section controls the power trace with its own switch, color, line style and thickness; it defaults to enabled with white, solid, medium styling to preserve the standard Watts trace. The Watts trace can be hidden or styled independently of HR. A third **Show HRV** section uses the same reusable editor and SQLite persistence. HRV defaults to off, green (`#36C878`), solid and thin. During a live ride, the HRV trace is drawn only when the connected BLE or ANT+ heart-rate sensor actually broadcasts valid RR intervals; BPM-only sensors do not produce an HRV line. The HRV trace is intentionally limited to the live workout screen and is not shown on historical activity charts. Smoothing and line styling affect presentation only; recorded samples and FIT exports remain unchanged. Respiratory rate is not part of the standard BLE heart-rate characteristic and is not inferred when unavailable.
 
 A device may connect successfully but provide only the measurements supported
 by its advertised BLE services. Compatible Bluetooth FTMS smart trainers can also receive workout target power through
@@ -99,7 +122,7 @@ Settings → Bluetooth & devices** and connect directly inside Kinetiqo Trainer.
 
 ANT+ uses a compatible USB receiver; it does not use the computer's Bluetooth radio.
 
-1. Obtain the ANT+ network key through the [ANT+ Adopter programme](https://www.thisisant.com/my-ant/join-adopter). Kinetiqo Trainer does not include or redistribute the licensed key.
+1. Open **Device setup** directly from the library header. Obtain the ANT+ network key through the [ANT+ Adopter programme](https://www.thisisant.com/my-ant/join-adopter). Kinetiqo Trainer does not include or redistribute the licensed key.
 2. Select **Network key** in the ANT+ card and enter the 16-character hexadecimal key. It is stored in the current user's local application settings.
 3. Plug in a supported USB ANT+ receiver.
 4. Select **Scan ANT+**, then choose a discovered sensor and select **Connect**.
@@ -156,8 +179,10 @@ Completed sessions are stored in the local SQLite database and appear in the
 **Activities** list. The activity workflow includes a summary, recorded
 telemetry/laps where available, FIT export, and delete actions. Use the export
 action to save a standard FIT activity file outside the application. FIT import
-is also supported for compatible structured workout files; it is not a general
-purpose FIT activity viewer.
+supports structured workout files with time- or distance-based steps and
+repeat-until-steps-complete blocks. Distance steps advance from live speed
+telemetry; the estimated duration shown in library summaries is only a layout
+estimate. This is not a general-purpose FIT activity viewer.
 
 The displayed/exported calorie value is an estimate based on accumulated
 mechanical work (approximately 1 kcal per kJ). It is not a measured metabolic

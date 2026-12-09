@@ -13,8 +13,10 @@ struct WorkoutInterval {
     int cadenceTargetRpm = 0;
     int cadenceMinRpm = 0;
     int cadenceMaxRpm = 0;
+    // Distance-based FIT steps use metres and advance from measured trainer speed.
+    double durationMeters = 0.0;
     QJsonObject toJson() const {
-        return {{"name", name}, {"duration", durationSeconds}, {"startPower", startPowerFraction},
+        return {{"name", name}, {"duration", durationSeconds}, {"distance", durationMeters}, {"startPower", startPowerFraction},
                 {"endPower", endPowerFraction}, {"cadence", cadenceTargetRpm},
                 {"cadenceMin", cadenceMinRpm}, {"cadenceMax", cadenceMaxRpm}};
     }
@@ -22,6 +24,7 @@ struct WorkoutInterval {
         WorkoutInterval interval;
         interval.name = o.value("name").toString();
         interval.durationSeconds = o.value("duration").toInt();
+        interval.durationMeters = o.value("distance").toDouble();
         interval.startPowerFraction = o.value("startPower").toDouble();
         interval.endPowerFraction = o.value("endPower").toDouble();
         interval.cadenceTargetRpm = o.value("cadence").toInt();
@@ -66,6 +69,9 @@ struct ActivitySample {
     bool hasPower = false;
     bool hasCadence = false;
     bool hasHeartRate = false;
+    QList<double> rrIntervalsMs;
+    double respirationRateBrpm = 0.0;
+    bool hasRespirationRate = false;
 
     QJsonObject toJson() const {
         return {{"ts", static_cast<double>(timestampSec)},
@@ -80,7 +86,9 @@ struct ActivitySample {
                 {"kcal", caloriesKcal},
                 {"hp", hasPower},
                 {"hc", hasCadence},
-                {"hh", hasHeartRate}};
+                {"hh", hasHeartRate},
+                {"rr", [&] { QJsonArray a; for (double v : rrIntervalsMs) a.append(v); return a; }()},
+                {"resp", respirationRateBrpm}, {"hresp", hasRespirationRate}};
     }
     static ActivitySample fromJson(const QJsonObject &o) {
         ActivitySample s;
@@ -97,6 +105,9 @@ struct ActivitySample {
         s.hasPower = o.value("hp").toBool();
         s.hasCadence = o.value("hc").toBool();
         s.hasHeartRate = o.value("hh").toBool();
+        for (const auto &v : o.value("rr").toArray()) if (v.isDouble() && v.toDouble() >= 250.0 && v.toDouble() <= 2500.0) s.rrIntervalsMs.append(v.toDouble());
+        s.respirationRateBrpm = o.value("resp").toDouble();
+        s.hasRespirationRate = o.value("hresp").toBool();
         return s;
     }
 };

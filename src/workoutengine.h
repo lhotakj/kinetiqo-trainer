@@ -9,6 +9,8 @@ struct WorkoutTelemetry {
     double speedKmh = 0.0;
     int cadenceRpm = 0;
     int heartRateBpm = 0;
+    double respirationRateBrpm = 0.0;
+    bool respirationRateAvailable = false;
     bool powerAvailable = false;
     bool speedAvailable = false;
     bool cadenceAvailable = false;
@@ -24,6 +26,8 @@ struct WorkoutSnapshot {
     int intervalIndex = -1;
     int intervalElapsedSeconds = 0;
     int intervalRemainingSeconds = 0;
+    double intervalRemainingMeters = 0.0;
+    double intervalProgress = 0.0;
     double targetPowerWatts = 0.0;
     double targetPowerFraction = 0.0;
     WorkoutInterval interval;
@@ -40,6 +44,8 @@ public:
     void resume();
     void stop();
     void setTelemetry(const WorkoutTelemetry &telemetry);
+    void addRrIntervals(const QList<double> &intervals);
+    QList<double> takeRrIntervals();
     WorkoutSnapshot snapshot() const;
 signals:
     void updated(const WorkoutSnapshot &snapshot);
@@ -50,9 +56,14 @@ private:
     void publish();
     Workout m_workout;
     WorkoutTelemetry m_telemetry;
+    QList<double> m_pendingRrIntervals;
     QTimer m_timer;
     QElapsedTimer m_clock;
     WorkoutSnapshot::State m_state = WorkoutSnapshot::State::Idle;
     int m_ftpWatts = 200;
     int m_elapsedBeforeStart = 0;
+    int m_intervalIndex = 0;
+    int m_intervalElapsedMs = 0;
+    double m_intervalDistanceMeters = 0.0;
+    qint64 m_lastTickMs = 0;
 };

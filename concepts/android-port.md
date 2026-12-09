@@ -22,7 +22,7 @@ upload do not exist, this addendum supersedes those statements.
 | FIT export | Shared FIT activity encoder and file export | Reuse the encoder for local share/export and provider uploads |
 | BLE telemetry | Qt Bluetooth discovery/GATT for FTMS Indoor Bike Data, CSC, Cycling Power and Heart Rate | Reimplement transport/lifecycle with Android BLE APIs or validate Qt Android Bluetooth support on target devices |
 | BLE trainer control | FTMS Fitness Machine Control Point: Request Control, Set Target Power, Stop | Port as a distinct control capability; validate Android GATT write/indication semantics and reconnect safety |
-| ANT+ telemetry/control | Rust USB bridge; supported HR, bicycle power and FE-C; FE-C acknowledged Data Page 49 target power | Existing desktop sidecar is not directly portable; Android USB Host permissions and an NDK/JNI or native Rust integration are a separate feasibility item |
+| ANT+ telemetry/control | Rust USB bridge; supported HR, bicycle power and FE-C; FE-C acknowledged Data Page 49 target power | Desktop sidecar is not directly portable; use Android ANT+ Plugins / ANT Radio Service through a Kotlin/Java platform adapter, then normalize events into the shared C++ sensor interface |
 | Coaching | Power ±10%, cadence target/range, visual cues and optional rate-limited sound | Keep coaching logic shared; adapt audio, accessibility and display presentation |
 | Garmin Connect | UI-integrated but unofficial SSO/MFA and private-endpoint FIT upload; optional auto/manual upload | Do not blindly port password-based unofficial auth; security/legal review and OS credential storage required |
 | Strava | UI-integrated official API v3 OAuth2 and FIT upload; own app credentials and activity:write scope | OAuth browser return must use Android App Links/custom URI handling and secure token storage |
@@ -57,6 +57,109 @@ presentation targets. Keep the existing Qt Widgets desktop app intact. Extract
 or refactor the shared workout model, interval calculations, coaching rules,
 FIT/ZWO parsing, activity data structures and repository contracts into a
 platform-neutral core before migrating UI code.
+
+### ANT+ support on Android — research update (2026-12-09)
+
+This section supersedes the earlier statement that external ANT+ USB support is
+only an unverified possibility. Garmin's Android ANT SDK explicitly supports
+ANT hardware built into Android devices and external ANT USB sticks on devices
+with USB Host / USB OTG support. This makes both phone and TV support technically
+possible, but neither should be assumed for every model.
+
+#### Supported connection routes
+
+| Route | Requirements | Kinetiqo recommendation |
+|---|---|---|
+| Built-in ANT radio | ANT-capable phone/tablet hardware, vendor firmware/HAL, ANT Radio Service; ANT+ Plugins Service for profile APIs | Detect at runtime and offer as an optional transport. Do not infer support from the manufacturer or model family. |
+| External ANT USB | Android USB Host mode, compatible ANT USB stick, suitable USB-C OTG adapter/hub, ANT USB Service and ANT Radio Service; ANT+ Plugins Service for ANT+ profile APIs | Implement as the preferred fallback for phones/tablets without built-in ANT. |
+| TV with USB ANT | Android TV hardware exposing USB Host, adequate USB power, compatible dongle and compatible ANT services | Feasible in principle; validate each TV model. A powered USB hub may be required. |
+| Phone sensor hub for TV | Phone owns ANT+/BLE sensors and relays normalized telemetry over authenticated local Wi-Fi | Keep as the reliable fallback when the TV lacks USB Host, power, ANT services or dependable BLE. |
+
+The official ANT USB Service documentation specifies USB Host support and an
+OTG adapter for external sticks. It also explicitly excludes older ANT USB1
+sticks from compatibility with the current service. Some Android devices may
+suspend USB when the screen turns off, so long-running workouts must be tested
+with the display off and with the app's foreground-service lifecycle. Android
+USB Host availability is ultimately hardware-dependent, not guaranteed by the
+Android version alone.
+
+For a phone, the practical setup is a USB-C OTG adapter or hub plus a supported
+ANT USB receiver. Prefer a powered hub with USB-C power pass-through for long
+training sessions if the phone otherwise has to power the receiver and remain
+charged. For a TV, verify that its USB port is a real USB Host port, that the
+Android image permits the ANT services, and that it supplies stable power;
+USB sockets intended only for media playback or service may not be sufficient.
+
+#### Android software integration
+
+Use Garmin's Android ANT+ SDK / Plugins API first. Its high-level API manages
+profile discovery, pairing, data decoding and device state, and the published
+Android profile library includes Fitness Equipment Controls. This is the most
+promising route for retaining the existing heart-rate, bicycle-power and FE-C
+capabilities. Use the lower-level Android ANT SDK / AntLib only where a required
+profile or control operation is not exposed by the profile API.
+
+The application should:
+- Detect ANT Radio Service, ANT+ Plugins Service and (for USB) ANT USB Service
+  at runtime; show a clear install/help action when a required service is absent.
+- Detect built-in ANT and attached USB adapters as separate capabilities.
+- Handle USB attach/detach, Android USB permission prompts, service disconnects,
+  radio-off state and reconnect without losing the active workout.
+- Keep ANT+ as an optional sensor transport alongside BLE; do not make it a
+  mandatory installation requirement.
+- Verify HR, power and FE-C data/control against the current desktop behavior,
+  including the existing FE-C acknowledged target-power command, on physical
+  devices. A successful emulator build is not hardware acceptance.
+- Run an active workout in the appropriate Android foreground service and test
+  USB continuity through screen-off, standby, app switching and power changes.
+
+The ANT-Android-SDKs repository currently documents Android ANT SDK v.C.B7 and
+ANT+ SDK v.P.B7 dated 2023-06-05. The SDK and service route is therefore real
+and documented, but its age is a maintenance risk: pin the dependency, build a
+small proof of concept early, and test against current Android API levels and
+current target devices before committing to it as a supported product feature.
+
+#### ANT+ network key: how to obtain and handle it
+
+ANT+ interoperability is governed by Garmin's ANT+ Adopter Agreement. The
+developer (or an authorized representative accepting on behalf of a company)
+must accept that agreement before using ANT+ in a product or accessing the
+restricted ANT+ profiles and design materials. An individual may accept for
+personal use; accepting for an entity requires the entity's full legal name,
+the signer's full name and title, and authority to bind that entity.
+
+After acceptance, use Garmin's ANT+ Downloads / Network Keys documentation.
+The ANT+ network key is the standardized key for devices that implement the
+ANT+ Device Profiles; it is not an app-specific API token. Do not confuse it
+with the ANT-FS key, Garmin Developer key or public ANT network key. The ANT+
+key and ANT+ RF frequency are restricted to compliant ANT+ devices and profile
+implementations.
+
+**Do not copy the key into this public repository, documentation, source files,
+workflow logs or a public issue.** Prefer the Android ANT+ Plugins service API,
+which owns the profile-level ANT+ communication path, instead of implementing
+the ANT+ network setup manually. If a low-level implementation genuinely needs
+the raw key, inject it only from a protected local configuration or a GitHub
+Actions secret at build time, and review the applicable agreement before
+distributing the resulting APK. A CI secret protects the source repository; it
+does not make a value embedded in a distributed APK secret.
+
+Garmin's current downloads page states that the ANT+ membership program and
+product certification program, including associated engineering support,
+ended on 2025-06-30. The current site still exposes the adopter agreement and
+ANT+ technical downloads, but the Android SDK itself has not had a documented
+release since June 2023. Do not plan on new certification or direct engineering
+support being available; retain interoperability testing as our responsibility.
+
+### Research references
+
+- [ANT+ Adopter Agreement](https://developer.garmin.com/ant-program/licensing/adopter-agreement/)
+- [ANT licensing overview](https://developer.garmin.com/ant-program/licensing/)
+- [ANT+ Network Keys](https://developer.garmin.com/ant-program/ant-antplus/network-keys/)
+- [ANT downloads and Android API packages](https://developer.garmin.com/ant-program/downloads/)
+- [Official ANT Android SDKs](https://github.com/ant-wireless/ANT-Android-SDKs)
+- [ANT USB Service requirements and limitations](https://play.google.com/store/apps/details?id=com.dsi.ant.usbservice)
+- [Android USB Host overview](https://developer.android.com/develop/connectivity/usb)
 
 ### Android phone/tablet connectivity and lifecycle
 
@@ -154,9 +257,9 @@ session while the TV renders a read-only or limited-control display.
    service on physical hardware.
 3. **Android workout MVP:** library/import, FTP, BLE sensor roles, recording,
    coaching, local persistence, FIT export and reliable screen-off behavior.
-4. **Android trainer control:** implement FTMS control with explicit granted/
-   rejected states and safety stop behavior; then separately investigate
-   ANT+ USB Host feasibility.
+4. **Android trainer control and ANT+:** implement FTMS control with explicit
+   granted/rejected states and safety stop behavior; build an ANT+ SDK proof of
+   concept for built-in ANT and supported USB Host receivers, including FE-C.
 5. **Android phone UX and data portability:** complete responsive portrait/
    landscape layouts, Android document picker, migration and accessibility.
 6. **Android TV MVP:** dedicated Leanback/TV launcher, remote-only navigation,
@@ -295,7 +398,7 @@ The existing CMake project currently builds one Qt Widgets executable and stages
 
 The current user guide and source establish these product boundaries:
 
-- BLE support includes FTMS Indoor Bike Data, Cycling Speed and Cadence (CSC), Cycling Power and Heart Rate services; FTMS Fitness Machine Control Point is used for trainer target-power control when granted.
+- BLE support includes FTMS Indoor Bike Data, Cycling Speed and Cadence (CSC), Cycling Power and Heart Rate services, including optional RR intervals from HRS notifications; FTMS Fitness Machine Control Point is used for trainer target-power control when granted. The desktop ANT+ bridge also records RR intervals from ANT+ HRM pages 4/0; the Android port needs a separate compatible ANT transport if that capability is required.
 - ANT+ supports heart-rate, bicycle-power and FE-C fitness-equipment telemetry/control, subject to the supported USB receiver and user-supplied ANT+ network key. Standalone ANT+ speed/cadence profiles are not currently supported.
 - Workout execution records timestamped telemetry and activity summaries locally; FIT activity export is implemented. ZWO and supported FIT workout import are available.
 - Power and cadence coaching provide visual cues and optional rate-limited audio.
@@ -781,13 +884,13 @@ The current Rust ANT+ bridge is a separate desktop executable using `rusb` and a
 
 Recommended staged strategy:
 
-**Phase 1:** no ANT+ requirement for the Android or TV MVP. BLE is the supported mobile connectivity path.
+**Phase 1 — research complete:** BLE remains the baseline mobile transport. The official ANT Android SDK confirms built-in ANT and external USB ANT support on Android devices with USB Host/OTG. Android ANT+ Plugins also expose Fitness Equipment Controls. The SDK's latest documented release is June 2023, so maintenance and current-Android compatibility remain proof-of-concept risks.
 
-**Phase 2:** investigate external ANT+ USB receiver feasibility on a defined set of Android devices. Research receiver chipset support, Android USB Host API behavior, kernel/device compatibility, USB permission prompts, power draw, receiver reset and concurrent access.
+**Phase 2 — proof of concept:** use the ANT+ Plugins / ANT Radio Service APIs for built-in ANT and supported USB sticks. Validate a phone/tablet with built-in ANT and a separate USB-OTG receiver path. Validate USB attach/detach, permissions, service availability, USB power, screen-off continuity and FE-C control.
 
-**Phase 3:** if justified, introduce an Android USB adapter that implements the same normalized sensor transport interface. Evaluate whether the existing ANT+ protocol library can be built for Android and whether its USB dependency can be replaced or adapted safely.
+**Phase 3 — platform adapter:** implement the Android-facing adapter in Kotlin/Java around the official service SDK and bridge normalized events/commands to the shared C++ sensor abstraction. Keep the existing Rust `rusb` desktop sidecar unchanged; do not assume it can be launched or reused as an Android executable. Use low-level AntLib only if the profile API does not expose a required operation.
 
-**Phase 4:** test only a documented hardware compatibility matrix. Treat unsupported receiver models and TV USB host differences as explicit limitations.
+**Phase 4 — TV and compatibility matrix:** test selected Android TV / Google TV models for USB Host, stable power, service compatibility and BLE central support. Keep authenticated phone-to-TV sensor relay as the fallback. Publish only verified receiver/device combinations.
 
 Important constraints:
 
@@ -1521,17 +1624,17 @@ Tasks:
 - TV does not display stale phone telemetry as live.
 - Direct TV BLE continues to work independently when available.
 
-### Phase 8 — ANT+ USB feasibility and optional implementation
+### Phase 8 — ANT+ USB proof of concept and optional implementation
 
 **Goal:** determine whether external ANT+ can be supported safely and reliably on selected Android hardware.
 
 Tasks:
 
-1. Research Android USB Host support for target devices.
-2. Test receiver enumeration and permission behavior.
-3. Validate receiver access and required USB transfers.
-4. Assess `antplus-rs` and `rusb` Android compatibility.
-5. Decide whether to retain Rust or implement a different transport adapter.
+1. Verify built-in ANT availability and ANT Radio Service integration on target phones.
+2. Test a supported ANT USB receiver through USB Host/OTG and ANT USB Service.
+3. Test receiver enumeration, runtime USB permission and detach/reconnect behavior.
+4. Integrate the ANT+ Plugins profile API for HR, bicycle power and Fitness Equipment Controls / FE-C.
+5. Use AntLib only for required profile operations not exposed by the profile API; do not assume the desktop `rusb` sidecar is portable.
 6. Implement USB attach/detach lifecycle.
 7. Integrate with normalized sensor orchestration.
 8. Validate network-key handling and licensing requirements.
@@ -1721,3 +1824,35 @@ The following existing files were reviewed when preparing this proposal:
 - `README.md` — current product scope and platform support.
 
 This document is a forward-looking concept. It does not claim that Android or Google TV support already exists, that the proposed Qt/Android toolchain has been validated, or that any external device is compatible before physical testing.
+
+
+## Implementation kickoff — Android build pipeline (2026-12-09)
+
+The first Android packaging slice is now being implemented on the usability
+branch. This is a build/toolchain milestone, not completion of the Android port.
+
+- A separate GitHub Actions workflow builds two ARM64 APKs: phone/tablet and
+  Android TV. The two artifacts use separate package IDs and Android manifests.
+- Qt 6.8.3 Android, Android SDK 35, NDK 26.1.10909125, JDK 17 and CMake/Ninja
+  are pinned in CI. The root platforms.yaml switches independently control the
+  phone and TV jobs.
+- The APKs are signed with a temporary RSA-3072 self-signed key generated for
+  each workflow run. The private key is not committed or retained. This is for
+  ADB testing only; the signature changes on every run, so uninstall the
+  previous CI APK before installing a newer one. A stable local key can be
+  used for local iteration.
+- The Qt desktop Rust ANT+ USB sidecar is excluded from Android builds. Native
+  ANT+ SDK / Plugins integration remains future work.
+- The current credential encryption code fails closed on Android pending an
+  Android Keystore-backed implementation. Garmin/Strava credential persistence
+  is therefore not supported by this initial Android compile target.
+- The current desktop Qt Widgets interface is packaged unchanged. Phone touch
+  UX, Android runtime Bluetooth permission requests, foreground workout service,
+  D-pad focus/TV HUD, Android BLE lifecycle, and physical-device acceptance
+  remain outstanding.
+
+See [docs/ANDROID.md](../docs/ANDROID.md) for the concrete build, ADB install,
+Windows emulator, validation checklist and Play Store release procedure.
+The package IDs currently used are provisional: org.kinetiqo.trainer for
+phone/tablet and org.kinetiqo.trainer.tv for TV. Confirm them before any Play
+Store listing is created.
