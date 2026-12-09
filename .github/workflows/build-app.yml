@@ -281,6 +281,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.1
       - name: Cache Rust dependencies and bridge build
         uses: Swatinem/rust-cache@v2
         with:
