@@ -67,10 +67,21 @@ if(ANDROID)
         QT_ANDROID_VERSION_CODE "${KINETIQO_ANDROID_VERSION_CODE}"
         QT_ANDROID_VERSION_NAME "${_trainer_version}"
     )
-    set(KINETIQO_ANDROID_ABI "arm64-v8a" CACHE STRING "Android ABI: arm64-v8a or x86_64")
-    set_property(CACHE KINETIQO_ANDROID_ABI PROPERTY STRINGS arm64-v8a x86_64)
-    if(NOT KINETIQO_ANDROID_ABI MATCHES "^(arm64-v8a|x86_64)$")
-        message(FATAL_ERROR "KINETIQO_ANDROID_ABI must be arm64-v8a or x86_64.")
+    set(KINETIQO_ANDROID_ABI "arm64-v8a" CACHE STRING "Android ABI: arm64-v8a, armeabi-v7a, x86_64, or x86")
+    set_property(CACHE KINETIQO_ANDROID_ABI PROPERTY STRINGS arm64-v8a armeabi-v7a x86_64 x86)
+    set(KINETIQO_ANDROID_ABIS "" CACHE STRING "Optional semicolon-separated Android ABIs for a multi-ABI bundle")
+    if(KINETIQO_ANDROID_ABIS)
+        foreach(_android_abi IN LISTS KINETIQO_ANDROID_ABIS)
+            if(NOT _android_abi MATCHES "^(arm64-v8a|armeabi-v7a|x86_64|x86)$")
+                message(FATAL_ERROR "Unsupported ABI in KINETIQO_ANDROID_ABIS: ${_android_abi}")
+            endif()
+        endforeach()
+        set(_android_abis "${KINETIQO_ANDROID_ABIS}")
+    else()
+        if(NOT KINETIQO_ANDROID_ABI MATCHES "^(arm64-v8a|armeabi-v7a|x86_64|x86)$")
+            message(FATAL_ERROR "KINETIQO_ANDROID_ABI must be arm64-v8a, armeabi-v7a, x86_64, or x86.")
+        endif()
+        set(_android_abis "${KINETIQO_ANDROID_ABI}")
     endif()
     if(KINETIQO_ANDROID_FLAVOR STREQUAL "phone")
         set(_android_package_name "org.kinetiqo.trainer")
@@ -90,7 +101,7 @@ if(ANDROID)
         QT_ANDROID_MIN_SDK_VERSION 28
         QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_COMPILE_SDK_VERSION 36
-        QT_ANDROID_ABIS "${KINETIQO_ANDROID_ABI}"
+        QT_ANDROID_ABIS "${_android_abis}"
     )
 endif()
 

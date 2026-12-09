@@ -2,8 +2,8 @@
 # Accepted values: true/false, 1/0, yes/no (case-insensitive).
 # Missing keys default to true to preserve the full build matrix.
 #
-# Android APK jobs run in .github/workflows/build-android.yml.
-# Phone/tablet and TV targets are independent ARM64 development packages.
+# Android APK jobs run in .github/workflows/build-app.yml (and manually via build-android.yml).
+# Phone/tablet and TV each build ARMv7 (armeabi-v7a), ARM64 (arm64-v8a), x86_64, and x86 development packages.
 win64: true
 linux: true
 arm64: true

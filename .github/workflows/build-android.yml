@@ -1,35 +1,15 @@
-name: Build Android packages
+name: Build Android packages (manual)
 
+# Android builds run automatically as part of .github/workflows/build-app.yml.
+# Keep workflow_dispatch here for standalone Android-only runs.
 on:
-  push:
-    branches: ["**"]
-    tags: ["v*.*.*"]
-    paths:
-      - "platforms.yaml"
-      - "CMakeLists.txt"
-      - "src/**"
-      - "tests/**"
-      - "resources.qrc"
-      - "packaging/android/**"
-      - "development/**"
-      - "version.txt"
-      - "docs/ANDROID.md"
-      - "concepts/android-port.md"
-      - ".github/workflows/build-android.yml"
-  pull_request:
-    paths:
-      - "platforms.yaml"
-      - "CMakeLists.txt"
-      - "src/**"
-      - "tests/**"
-      - "resources.qrc"
-      - "packaging/android/**"
-      - "development/**"
-      - "version.txt"
-      - "docs/ANDROID.md"
-      - "concepts/android-port.md"
-      - ".github/workflows/build-android.yml"
   workflow_dispatch:
+    inputs:
+      play_bundles:
+        description: Build signed phone and TV AABs for manual Play Console upload (v* tag only)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -79,7 +59,7 @@ jobs:
           PY
 
   android:
-    name: Android ARM64 packages (phone + TV)
+    name: Android packages (phone + TV)
     needs: platforms
     if: needs.platforms.outputs.android_phone == 'true' || needs.platforms.outputs.android_tv == 'true'
     runs-on: ubuntu-24.04
@@ -108,6 +88,55 @@ jobs:
           arch: android_arm64_v8a
           modules: qtconnectivity
           cache: true
+
+      - name: Record Qt ARM64 root
+        shell: bash
+        run: echo "QT_ANDROID_ARM64_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android ARMv7
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_armv7
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt ARMv7 root
+        shell: bash
+        run: echo "QT_ANDROID_ARMV7_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android x86_64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_x86_64
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt x86_64 root
+        shell: bash
+        run: echo "QT_ANDROID_X86_64_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android x86
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_x86
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt x86 root
+        shell: bash
+        run: echo "QT_ANDROID_X86_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
 
       - name: Resolve application version
         id: version
@@ -147,32 +176,47 @@ jobs:
           set -euo pipefail
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
-          "$QT_ROOT_DIR/bin/qt-cmake" \
-            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
-            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
-            -S . -B build-android-phone -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
-            -DKINETIQO_ANDROID_FLAVOR=phone \
-            -DKINETIQO_ANDROID_ABI=arm64-v8a \
-            -DKINETIQO_ANDROID_VERSION_CODE="${{ github.run_number }}" \
-            -DBUILD_TESTING=OFF \
-            -DQT_ANDROID_SIGN_APK=ON
-          cmake --build build-android-phone --target apk --parallel 2
           mkdir -p dist/phone
-          APK="$(find build-android-phone -type f -name '*.apk' -print -quit)"
-          test -n "$APK"
-          cp "$APK" dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
-          "$APKSIGNER" verify --verbose --print-certs dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk
-          PHONE_BADGING="$("$AAPT" dump badging "dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk")"
-          grep -F "package: name='org.kinetiqo.trainer'" <<< "$PHONE_BADGING"
-          grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$PHONE_BADGING"
-          grep -F "sdkVersion:'28'" <<< "$PHONE_BADGING"
-          "$AAPT" dump badging dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk | grep -F "targetSdkVersion:'36'"
+
+          for target in \
+            "armv7|armeabi-v7a|$QT_ANDROID_ARMV7_ROOT" \
+            "arm64|arm64-v8a|$QT_ANDROID_ARM64_ROOT" \
+            "x86_64|x86_64|$QT_ANDROID_X86_64_ROOT" \
+            "x86|x86|$QT_ANDROID_X86_ROOT"; do
+            IFS='|' read -r abi_tag abi qt_root <<< "$target"
+            export QT_ROOT_DIR="$qt_root"
+            export Qt6_DIR="$qt_root/lib/cmake/Qt6"
+            export CMAKE_PREFIX_PATH="$qt_root"
+            build_dir="build-android-phone-${abi_tag}"
+            chmod u+x "$qt_root/bin/qt-cmake"
+            "$qt_root/bin/qt-cmake" \
+              -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+              -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+              -S . -B "$build_dir" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
+              -DKINETIQO_ANDROID_FLAVOR=phone \
+              -DKINETIQO_ANDROID_ABI="$abi" \
+              -DKINETIQO_ANDROID_VERSION_CODE="${{ github.run_number }}" \
+              -DBUILD_TESTING=OFF \
+              -DQT_ANDROID_SIGN_APK=ON
+            cmake --build "$build_dir" --target apk --parallel 2
+            APK="$(find "$build_dir" -type f -name '*.apk' -print -quit)"
+            test -n "$APK"
+            OUT_APK="dist/phone/kinetiqo-trainer-android-phone-${abi_tag}-${APP_VERSION}.apk"
+            cp "$APK" "$OUT_APK"
+            "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
+            PHONE_BADGING="$("$AAPT" dump badging "$OUT_APK")"
+            grep -F "package: name='org.kinetiqo.trainer'" <<< "$PHONE_BADGING"
+            grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$PHONE_BADGING"
+            grep -F "sdkVersion:'28'" <<< "$PHONE_BADGING"
+            grep -F "targetSdkVersion:'36'" <<< "$PHONE_BADGING"
+            grep -F "native-code: '${abi}'" <<< "$PHONE_BADGING"
+          done
 
       - uses: actions/upload-artifact@v4
         if: needs.platforms.outputs.android_phone == 'true'
@@ -182,7 +226,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Configure and package Android TV APK
+      - name: Configure and package Android TV APKs (ARMv7 + ARM64 + x86_64 + x86)
         if: needs.platforms.outputs.android_tv == 'true'
         shell: bash
         env:
@@ -191,37 +235,220 @@ jobs:
           set -euo pipefail
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
-          "$QT_ROOT_DIR/bin/qt-cmake" \
-            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
-            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
-            -S . -B build-android-tv -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
-            -DKINETIQO_ANDROID_FLAVOR=tv \
-            -DKINETIQO_ANDROID_ABI=arm64-v8a \
-            -DKINETIQO_ANDROID_VERSION_CODE="${{ github.run_number }}" \
-            -DBUILD_TESTING=OFF \
-            -DQT_ANDROID_SIGN_APK=ON
-          cmake --build build-android-tv --target apk --parallel 2
-          mkdir -p dist/tv
-          APK="$(find build-android-tv -type f -name '*.apk' -print -quit)"
-          test -n "$APK"
-          cp "$APK" dist/tv/kinetiqo-trainer-tv-arm64-${APP_VERSION}.apk
           APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
-          "$APKSIGNER" verify --verbose --print-certs dist/tv/kinetiqo-trainer-tv-arm64-${APP_VERSION}.apk
-          TV_BADGING="$("$AAPT" dump badging "dist/tv/kinetiqo-trainer-tv-arm64-${APP_VERSION}.apk")"
-          grep -F "package: name='org.kinetiqo.trainer.tv'" <<< "$TV_BADGING"
-          grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$TV_BADGING"
-          grep -F "sdkVersion:'28'" <<< "$TV_BADGING"
-          "$AAPT" dump badging dist/tv/kinetiqo-trainer-tv-arm64-${APP_VERSION}.apk | grep -F "targetSdkVersion:'36'"
+          mkdir -p dist/tv
+
+          for target in \
+            "armv7|armeabi-v7a|$QT_ANDROID_ARMV7_ROOT" \
+            "arm64|arm64-v8a|$QT_ANDROID_ARM64_ROOT" \
+            "x86_64|x86_64|$QT_ANDROID_X86_64_ROOT" \
+            "x86|x86|$QT_ANDROID_X86_ROOT"; do
+            IFS='|' read -r abi_tag abi qt_root <<< "$target"
+            export QT_ROOT_DIR="$qt_root"
+            export Qt6_DIR="$qt_root/lib/cmake/Qt6"
+            export CMAKE_PREFIX_PATH="$qt_root"
+            build_dir="build-android-tv-${abi_tag}"
+            chmod u+x "$qt_root/bin/qt-cmake"
+            "$qt_root/bin/qt-cmake" \
+              -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+              -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+              -S . -B "$build_dir" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
+              -DKINETIQO_ANDROID_FLAVOR=tv \
+              -DKINETIQO_ANDROID_ABI="$abi" \
+              -DKINETIQO_ANDROID_VERSION_CODE="${{ github.run_number }}" \
+              -DBUILD_TESTING=OFF \
+              -DQT_ANDROID_SIGN_APK=ON
+            cmake --build "$build_dir" --target apk --parallel 2
+            APK="$(find "$build_dir" -type f -name '*.apk' -print -quit)"
+            test -n "$APK"
+            OUT_APK="dist/tv/kinetiqo-trainer-android-tv-${abi_tag}-${APP_VERSION}.apk"
+            cp "$APK" "$OUT_APK"
+            "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
+            TV_BADGING="$("$AAPT" dump badging "$OUT_APK")"
+            grep -F "package: name='org.kinetiqo.trainer.tv'" <<< "$TV_BADGING"
+            grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$TV_BADGING"
+            grep -F "sdkVersion:'28'" <<< "$TV_BADGING"
+            grep -F "targetSdkVersion:'36'" <<< "$TV_BADGING"
+            grep -F "native-code: '${abi}'" <<< "$TV_BADGING"
+          done
 
       - uses: actions/upload-artifact@v4
         if: needs.platforms.outputs.android_tv == 'true'
         with:
           name: kinetiqo-trainer-android-tv
           path: dist/tv/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  android-play-bundles:
+    name: Signed phone and TV Play bundles
+    if: inputs.play_bundles == true && startsWith(github.ref, 'refs/tags/v')
+    needs: platforms
+    environment: android-play-release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018'
+
+      - name: Install Qt 6.12.1 for Android ARM64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_arm64_v8a
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt ARM64 root
+        shell: bash
+        run: echo "QT_ANDROID_ARM64_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android ARMv7
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_armv7
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt ARMv7 root
+        shell: bash
+        run: echo "QT_ANDROID_ARMV7_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android x86_64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_x86_64
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt x86_64 root
+        shell: bash
+        run: echo "QT_ANDROID_X86_64_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android x86
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_x86
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt x86 root
+        shell: bash
+        run: echo "QT_ANDROID_X86_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Build, sign, and verify Play App Bundles
+        shell: bash
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for secret_name in \
+            ANDROID_UPLOAD_KEYSTORE_BASE64 \
+            ANDROID_UPLOAD_KEYSTORE_PASSWORD \
+            ANDROID_UPLOAD_KEY_ALIAS \
+            ANDROID_UPLOAD_KEY_PASSWORD; do
+            if [[ -z "${!secret_name}" ]]; then
+              echo "::error::Configure $secret_name as a secret in the protected android-play-release environment."
+              exit 1
+            fi
+          done
+
+          KEYSTORE="$RUNNER_TEMP/kinetiqo-android-upload.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+          export QT_ANDROID_KEYSTORE_PATH="$KEYSTORE"
+          export QT_ANDROID_KEYSTORE_ALIAS="$ANDROID_UPLOAD_KEY_ALIAS"
+          export QT_ANDROID_KEYSTORE_STORE_PASS="$ANDROID_UPLOAD_KEYSTORE_PASSWORD"
+          export QT_ANDROID_KEYSTORE_KEY_PASS="$ANDROID_UPLOAD_KEY_PASSWORD"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          export QT_ROOT_DIR="$QT_ANDROID_ARM64_ROOT"
+          export Qt6_DIR="$QT_ROOT_DIR/lib/cmake/Qt6"
+          export CMAKE_PREFIX_PATH="$QT_ROOT_DIR"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          BASE_VERSION="$(cut -d. -f1-2 version.txt)"
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "${TAG_VERSION%.*}" != "$BASE_VERSION" ]]; then
+            echo "::error::Play bundles require a vMAJOR.MINOR.PATCH tag matching the current major.minor version."
+            exit 1
+          fi
+          APP_VERSION="$TAG_VERSION"
+          VERSION_CODE="${GITHUB_RUN_NUMBER}"
+          mkdir -p dist/play
+
+          for flavor in phone tv; do
+            build_dir="build-android-play-${flavor}"
+            chmod u+x "$QT_ANDROID_ARM64_ROOT/bin/qt-cmake"
+            "$QT_ANDROID_ARM64_ROOT/bin/qt-cmake" \
+              -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+              -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+              -S . -B "$build_dir" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
+              -DKINETIQO_ANDROID_FLAVOR="$flavor" \
+              "-DKINETIQO_ANDROID_ABIS=armeabi-v7a;arm64-v8a;x86_64;x86" \
+              "-DQT_PATH_ANDROID_ABI_armeabi-v7a=$QT_ANDROID_ARMV7_ROOT" \
+              "-DQT_PATH_ANDROID_ABI_arm64-v8a=$QT_ANDROID_ARM64_ROOT" \
+              "-DQT_PATH_ANDROID_ABI_x86_64=$QT_ANDROID_X86_64_ROOT" \
+              "-DQT_PATH_ANDROID_ABI_x86=$QT_ANDROID_X86_ROOT" \
+              -DKINETIQO_ANDROID_VERSION_CODE="$VERSION_CODE" \
+              -DBUILD_TESTING=OFF \
+              -DQT_ANDROID_SIGN_AAB=ON
+            cmake --build "$build_dir" --target aab --parallel 2
+            AAB="$(find "$build_dir" -type f -name '*.aab' -print -quit)"
+            test -n "$AAB"
+            jarsigner -verify -certs "$AAB" > "$RUNNER_TEMP/${flavor}-aab-signature.txt" 2>&1
+            grep -F "jar verified." "$RUNNER_TEMP/${flavor}-aab-signature.txt"
+            AAB_CONTENTS="$(unzip -Z1 "$AAB")"
+            for abi in armeabi-v7a arm64-v8a x86_64 x86; do
+              grep -F "base/lib/${abi}/" <<< "$AAB_CONTENTS"
+            done
+            OUT_AAB="dist/play/kinetiqo-trainer-android-${flavor}-multi-abi-${APP_VERSION}.aab"
+            cp "$AAB" "$OUT_AAB"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinetiqo-trainer-play-phone
+          path: dist/play/kinetiqo-trainer-android-phone-multi-abi-*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinetiqo-trainer-play-tv
+          path: dist/play/kinetiqo-trainer-android-tv-multi-abi-*.aab
           if-no-files-found: error
           retention-days: 30

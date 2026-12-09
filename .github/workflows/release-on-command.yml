@@ -1,8 +1,9 @@
-name: Create release from commit message
+name: Create release from commit message (retired)
 
+# /release commits on main are now handled directly by .github/workflows/build-app.yml
+# so the GitHub Release tag (vMAJOR.MINOR.GITHUB_RUN_NUMBER) matches the built packages.
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: write
