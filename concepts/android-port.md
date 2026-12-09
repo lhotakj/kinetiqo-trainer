@@ -398,7 +398,7 @@ The existing CMake project currently builds one Qt Widgets executable and stages
 
 The current user guide and source establish these product boundaries:
 
-- BLE support includes FTMS Indoor Bike Data, Cycling Speed and Cadence (CSC), Cycling Power and Heart Rate services; FTMS Fitness Machine Control Point is used for trainer target-power control when granted.
+- BLE support includes FTMS Indoor Bike Data, Cycling Speed and Cadence (CSC), Cycling Power and Heart Rate services, including optional RR intervals from HRS notifications; FTMS Fitness Machine Control Point is used for trainer target-power control when granted. The desktop ANT+ bridge also records RR intervals from ANT+ HRM pages 4/0; the Android port needs a separate compatible ANT transport if that capability is required.
 - ANT+ supports heart-rate, bicycle-power and FE-C fitness-equipment telemetry/control, subject to the supported USB receiver and user-supplied ANT+ network key. Standalone ANT+ speed/cadence profiles are not currently supported.
 - Workout execution records timestamped telemetry and activity summaries locally; FIT activity export is implemented. ZWO and supported FIT workout import are available.
 - Power and cadence coaching provide visual cues and optional rate-limited audio.
