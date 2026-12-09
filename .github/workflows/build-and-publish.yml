@@ -56,19 +56,19 @@ jobs:
           platforms: ${{ matrix.platform }}
           push: ${{ github.event_name != 'pull_request' }}
           load: ${{ github.event_name == 'pull_request' }}
-          tags: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-${{ matrix.arch }}
+          tags: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-sqlite-${{ matrix.arch }}
           cache-from: type=gha,scope=verify-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=verify-${{ matrix.arch }}
       - name: Pull published architecture image
         if: github.event_name != 'pull_request'
         shell: bash
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-${{ matrix.arch }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-sqlite-${{ matrix.arch }}
         run: docker pull --platform "${{ matrix.platform }}" "$IMAGE"
       - name: Verify embedded toolchain and locked ANT+ dependencies
         shell: bash
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-${{ matrix.arch }}
+          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-sqlite-${{ matrix.arch }}
         run: |
           set -euo pipefail
           bash -n build.sh docker/verify-builder.sh
@@ -95,12 +95,12 @@ jobs:
           IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/kinetiqo-trainer-builder"
           # Publish the isolated v3 candidate from builder-3; only main promotes the stable v3 tag.
           docker buildx imagetools create \
-            --tag "$IMAGE:ubuntu24.04-qt6-v3-candidate" \
-            "$IMAGE:ubuntu24.04-qt6-v3-candidate-amd64" \
-            "$IMAGE:ubuntu24.04-qt6-v3-candidate-arm64"
+            --tag "$IMAGE:ubuntu24.04-qt6-v3-candidate-sqlite" \
+            "$IMAGE:ubuntu24.04-qt6-v3-candidate-sqlite-amd64" \
+            "$IMAGE:ubuntu24.04-qt6-v3-candidate-sqlite-arm64"
           if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
             docker buildx imagetools create \
               --tag "$IMAGE:ubuntu24.04-qt6-v3" \
-              "$IMAGE:ubuntu24.04-qt6-v3-candidate-amd64" \
-              "$IMAGE:ubuntu24.04-qt6-v3-candidate-arm64"
+              "$IMAGE:ubuntu24.04-qt6-v3-candidate-sqlite-amd64" \
+              "$IMAGE:ubuntu24.04-qt6-v3-candidate-sqlite-arm64"
           fi
