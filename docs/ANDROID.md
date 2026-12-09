@@ -75,10 +75,11 @@ Set either key to false to skip that package on a branch. Missing Android
 keys default to enabled. The workflow currently uses:
 
 - Ubuntu 24.04 GitHub-hosted runner.
-- Temurin JDK 17.
-- Qt 6.8.3 for Android, ARM64 ABI, with Qt Connectivity.
+- Temurin JDK 21.
+- Qt 6.12.1 for Android, ARM64 ABI, with Qt Connectivity.
 - Android SDK platform/build tools 36.
-- Android NDK 26.1.10909125.
+- Minimum Android API 28 and target API 36, configured through CMake Qt Android properties (not `<uses-sdk>` manifest tags, which AGP 9 rejects).
+- Android NDK 27.2.12479018.
 - CMake/Ninja and Qt's androiddeployqt packaging pipeline.
 - Temporary RSA-3072 self-signed development key, unique to each run.
 
@@ -226,7 +227,7 @@ tools only; you do not need to install Android Studio or a third-party
 emulator suite.
 
 ~~~powershell
-winget install --id EclipseAdoptium.Temurin.17.JDK -e
+winget install --id EclipseAdoptium.Temurin.21.JDK -e
 winget install --id Kitware.CMake -e
 winget install --id Ninja-build.Ninja -e
 ~~~
@@ -240,13 +241,13 @@ cmake --version
 ninja --version
 ~~~
 
-Install Qt 6.8.3 using the official
+Install Qt 6.12.1 using the official
 [Qt Online Installer](https://www.qt.io/download-qt-installer-oss). Under the
-Qt 6.8.3 component tree select the **Android x86_64** kit and the Qt
+Qt 6.12.1 component tree select the **Android x86_64** kit and the Qt
 Connectivity module. Qt Creator is optional; omit it if you want the smallest
 installation. The Android SDK/NDK will be installed separately in the next
 step. The expected Qt kit path in this guide is
-C:\\Qt\\6.8.3\\android_x86_64.
+C:\\Qt\\6.12.1\\android_x86_64.
 
 ### Install only the required Android SDK tools
 
@@ -263,11 +264,11 @@ C:\\Qt\\6.8.3\\android_x86_64.
 ~~~powershell
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
-$env:ANDROID_NDK_ROOT = "$env:ANDROID_HOME\\ndk\\26.1.10909125"
+$env:ANDROID_NDK_ROOT = "$env:ANDROID_HOME\\ndk\\27.2.12479018"
 $env:Path = "$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\emulator;$env:Path"
 $sdkmanager = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
 & $sdkmanager --licenses
-& $sdkmanager "platform-tools" "emulator" "platforms;android-36" "build-tools;36.0.0" "system-images;android-36;google_apis;x86_64" "ndk;26.1.10909125"
+& $sdkmanager "platform-tools" "emulator" "platforms;android-36" "build-tools;36.0.0" "system-images;android-36;google_apis;x86_64" "ndk;27.2.12479018"
 ~~~
 
 4. Ensure Windows virtualization support is enabled. The Android Emulator can
@@ -293,11 +294,11 @@ adb devices -l
 
 The CI artifacts target ARM64 phones/TVs. An x86_64 emulator cannot execute
 that ARM64-only native package. For emulator testing, install the matching
-Qt Android android_x86_64 kit (Qt 6.8.3) alongside the Android SDK and NDK.
+Qt Android android_x86_64 kit (Qt 6.12.1) alongside the Android SDK and NDK.
 Set QT_ROOT_DIR to that kit's root directory, then build:
 
 ~~~powershell
-$env:QT_ROOT_DIR = "C:\Qt\6.8.3\android_x86_64"
+$env:QT_ROOT_DIR = "C:\Qt\6.12.1\android_x86_64"
 $env:QT_ANDROID_KEYSTORE_PATH = "$PWD\kinetiqo-local-dev.jks"
 $env:QT_ANDROID_KEYSTORE_ALIAS = "kinetiqo-dev"
 $env:QT_ANDROID_KEYSTORE_STORE_PASS = "replace-with-a-local-password"

@@ -13,6 +13,9 @@ rustc --version
 cmake --version | head -n1
 ninja --version
 qmake6 -query QT_VERSION
+[[ "$(qmake6 -query QT_VERSION)" == "6.12.1" ]]
+test -f "${QT_ROOT_DIR}/lib/cmake/Qt6/Qt6Config.cmake"
+test -f "${QT_ROOT_DIR}/plugins/sqldrivers/libqsqlite.so"
 file --version | head -n1
 
 for tool in linuxdeploy linuxdeploy-plugin-qt linuxdeploy-plugin-appimage; do

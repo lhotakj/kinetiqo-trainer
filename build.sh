@@ -6,7 +6,7 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-IMAGE="${KINETIQO_BUILDER_IMAGE:-ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2}"
+IMAGE="${KINETIQO_BUILDER_IMAGE:-ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate}"
 PLATFORM="linux/amd64"
 BUILD_DIR="build"
 CONFIG="Release"
@@ -25,7 +25,7 @@ Usage: ./build.sh [options]
 Options:
   -p, --platform <target>  linux-x64 (default) or linux-arm64
       --image <ref>        Shared builder image reference
-      --rebuild-image      Rebuild the v2 shared image locally before compiling
+      --rebuild-image      Rebuild the v3 candidate builder image locally before compiling
       --no-pull            Do not pull the image; require it to exist locally
   -b, --build-dir <path>   Host build directory (default: build / build-arm64)
   -c, --config <name>      CMake configuration (default: Release)
@@ -94,8 +94,8 @@ fi
 
 if [[ "$REBUILD_IMAGE" == true ]]; then
   echo "[INFO] Building shared builder image for $PLATFORM"
-  docker buildx build --platform "$PLATFORM" -f docker/Dockerfile -t kinetiqo-trainer-builder:local-v2 --load .
-  IMAGE="kinetiqo-trainer-builder:local-v2"
+  docker buildx build --platform "$PLATFORM" -f docker/Dockerfile -t kinetiqo-trainer-builder:local-v3 --load .
+  IMAGE="kinetiqo-trainer-builder:local-v3"
 elif [[ "$NO_PULL" == false ]]; then
   echo "[INFO] Pulling shared multi-architecture image: $IMAGE"
   docker pull --platform "$PLATFORM" "$IMAGE"
@@ -122,7 +122,7 @@ if command -v cygpath >/dev/null 2>&1; then
   CARGO_CACHE_PATH="$(cygpath -m "$CARGO_CACHE_PATH")"
 fi
 
-echo "[INFO] Testing and building the ANT+ bridge with the v2 image for $PLATFORM"
+echo "[INFO] Testing and building the ANT+ bridge with the v3 image for $PLATFORM"
 docker run --rm --platform "$PLATFORM" \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CARGO_HOME=/workspace/.cache/cargo \

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.25)
 if(DEFINED KINETIQO_TRAINER_VERSION AND NOT KINETIQO_TRAINER_VERSION STREQUAL "")
     set(_trainer_version "${KINETIQO_TRAINER_VERSION}")
 else()
@@ -19,13 +19,13 @@ project(KinetiqoTrainer VERSION ${_cmake_project_version} LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network)
 if(NOT WIN32 AND NOT ANDROID)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
 qt_standard_project_setup()
 set(CMAKE_AUTORCC ON)
-qt_add_executable(kinetiqo-trainer
+qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/main.cpp
     resources.qrc
     src/mainwindow.cpp src/mainwindow.h
@@ -63,7 +63,6 @@ if(ANDROID)
     set(KINETIQO_ANDROID_VERSION_CODE 1 CACHE STRING "Monotonically increasing Android versionCode")
     set(QT_ANDROID_VERSION_CODE "${KINETIQO_ANDROID_VERSION_CODE}")
     set(QT_ANDROID_VERSION_NAME "${_trainer_version}")
-    set(QT_ANDROID_TARGET_SDK_VERSION 36)
     set(KINETIQO_ANDROID_ABI "arm64-v8a" CACHE STRING "Android ABI: arm64-v8a or x86_64")
     set_property(CACHE KINETIQO_ANDROID_ABI PROPERTY STRINGS arm64-v8a x86_64)
     if(NOT KINETIQO_ANDROID_ABI MATCHES "^(arm64-v8a|x86_64)$")
@@ -85,6 +84,8 @@ if(ANDROID)
         QT_ANDROID_PACKAGE_NAME "${_android_package_name}"
         QT_ANDROID_APP_NAME "${_android_app_name}"
         QT_ANDROID_MIN_SDK_VERSION 28
+        QT_ANDROID_TARGET_SDK_VERSION 36
+        QT_ANDROID_COMPILE_SDK_VERSION 36
         QT_ANDROID_ABIS "${KINETIQO_ANDROID_ABI}"
     )
 endif()
@@ -115,6 +116,8 @@ if(WIN32)
     target_sources(kinetiqo-trainer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/kinetiqo-trainer.rc")
 endif()
 
+# Apply all platform-specific target properties before Qt generates Android deployment settings.
+qt_finalize_target(kinetiqo-trainer)
 
 # The desktop ANT+ implementation is a Rust USB sidecar. Android uses the
 # native ANT+ SDK/Plugins integration planned in concepts/android-port.md;
