@@ -189,7 +189,7 @@ jobs:
   linux-arm64:
     if: needs.platforms.outputs.arm64 == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
     name: Linux ARM64
-    needs: version
+    needs: [version, platforms]
     # Native ARM64 avoids the QEMU emulation overhead of the previous x64 runner.
     runs-on: ubuntu-24.04-arm
     steps:
@@ -558,8 +558,8 @@ jobs:
               fi
             done
             echo
-            echo "Android phone build configured: $ANDROID_PHONE_CONFIGURED (Android build job not yet implemented)"
-            echo "Android TV build configured: $ANDROID_TV_CONFIGURED (Android build job not yet implemented)"
+            echo "Android phone build configured: $ANDROID_PHONE_CONFIGURED (see the separate Build Android packages workflow for the ARM64 APK artifact)"
+            echo "Android TV build configured: $ANDROID_TV_CONFIGURED (see the separate Build Android packages workflow for the ARM64 APK artifact)"
             echo
             echo "Artifacts are retained for 90 days. Download links require access to this repository."
           } >> "$GITHUB_STEP_SUMMARY"
