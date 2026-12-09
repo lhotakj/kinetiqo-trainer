@@ -2436,8 +2436,7 @@ public:
 
     void flushPendingRrIntervals(WorkoutEngine &engine)
     {
-        const auto intervals = engine.takeRrIntervals();
-        if (!m_samples.isEmpty()) m_samples.last().rrIntervalsMs.append(intervals);
+        if (!m_samples.isEmpty()) m_samples.last().rrIntervalsMs.append(engine.takeRrIntervals());
     }
 
     RecordedActivity buildRecordedActivity() const
