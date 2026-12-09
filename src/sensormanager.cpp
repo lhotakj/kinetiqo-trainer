@@ -1762,7 +1762,7 @@ void SensorManager::setTrainerTargetPower(int watts)
             (requested < 0 || m_lastAntPlusTargetPowerAtMs == 0 || nowMs - m_lastAntPlusTargetPowerAtMs >= 1000)) {
             const QJsonObject command{{QStringLiteral("command"), QStringLiteral("setTargetPower")},
                                       {QStringLiteral("watts"), antTarget}};
-            m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\\n');
+            m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\n');
             m_lastAntPlusTargetPowerWatts = antTarget;
             m_lastAntPlusTargetPowerAtMs = nowMs;
             qInfo() << "[ANT-FEC] Requested target power" << antTarget << "W";
