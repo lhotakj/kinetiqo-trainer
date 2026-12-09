@@ -16,15 +16,15 @@ The Android workflow produces two independent GitHub Actions artifacts:
 
 | Artifact | APK filename | Package ID | Intended device |
 |---|---|---|---|
-| kinetiqo-trainer-android-phone | kinetiqo-trainer-phone-arm64-dev.apk | org.kinetiqo.trainer | ARM64 Android phone/tablet |
-| kinetiqo-trainer-android-tv | kinetiqo-trainer-tv-arm64-dev.apk | org.kinetiqo.trainer.tv | ARM64 Android TV / Google TV |
+| kinetiqo-trainer-android-phone | kinetiqo-trainer-phone-arm64-<version>.apk | org.kinetiqo.trainer | ARM64 Android phone/tablet |
+| kinetiqo-trainer-android-tv | kinetiqo-trainer-tv-arm64-<version>.apk | org.kinetiqo.trainer.tv | ARM64 Android TV / Google TV |
 
 These package IDs are provisional until the publisher confirms the final
 application identity. A published Android package ID cannot be casually
 renamed. Phone and TV have separate IDs so both variants can be installed on
 one device at the same time and can later have separate Play listings.
 
-The initial CI artifacts are **APK-only, ARM64, development-signed**. They are
+The CI artifacts are **APK-only, ARM64, development-signed**. Their APK manifest embeds the resolved application version as `versionName` and the GitHub Actions run number as `versionCode`; the version is also included in each APK filename. CI verifies both values with `aapt dump badging` before uploading the artifact. They are
 not production builds and are not ready for Play Store submission. The
 workflow generates a fresh self-signed RSA-3072 development keystore for each
 workflow run, signs the APK, verifies the signature and package identity, and
