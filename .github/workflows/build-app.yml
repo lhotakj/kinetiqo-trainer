@@ -446,6 +446,7 @@ jobs:
       startsWith(github.ref_name, 'v') &&
       needs.version.result == 'success' &&
       needs.platforms.result == 'success' &&
+      (needs.platforms.outputs.linux == 'true' || needs.platforms.outputs.arm64 == 'true' || needs.platforms.outputs.win64 == 'true') &&
       (needs.linux-amd64.result == 'success' || (needs.platforms.outputs.linux != 'true' && needs.linux-amd64.result == 'skipped')) &&
       (needs.linux-arm64.result == 'success' || (needs.platforms.outputs.arm64 != 'true' && needs.linux-arm64.result == 'skipped')) &&
       (needs.windows-x64.result == 'success' || (needs.platforms.outputs.win64 != 'true' && needs.windows-x64.result == 'skipped'))
