@@ -62,7 +62,7 @@ Options:
   -Config <name>       Release (default), Debug, RelWithDebInfo, or MinSizeRel
   -BuildDir <path>     CMake build directory (default: build)
   -PackageDir <path>   Runtime deployment directory (default: package/kinetiqo-trainer)
-  -QtRoot <path>       Path to Qt 6 MSVC kit (e.g. C:\Qt\6.8.3\msvc2022_64)
+  -QtRoot <path>       Path to Qt 6 MSVC kit (e.g. C:\Qt\6.12.1\msvc2022_64)
   -Generator <name>    Auto (default), Ninja, or VisualStudio
   -Jobs <n>            Parallel compile jobs (default: CPU count)
   -Version <version>   Explicit version override (Cmdiqo-compatible)
@@ -72,13 +72,13 @@ Options:
   -ForceDeploy         Force full windeployqt runtime redeployment
   -Zip                 Create kinetiqo-trainer-windows-x64-<version>.zip
   -Run                 Launch kinetiqo-trainer.exe after building
-  -Bootstrap           Install missing Rust, Qt 6.8.3 (into .cache\qt), and Pillow
+  -Bootstrap           Install missing Rust, Qt 6.12.1 (into .cache\qt), and Pillow
   -Help, -h            Show this help
 
 Examples:
   .\build.ps1
   .\build.ps1 -Bootstrap -Run
-  .\build.ps1 -QtRoot C:\Qt\6.8.3\msvc2022_64 -Clean -Zip
+  .\build.ps1 -QtRoot C:\Qt\6.12.1\msvc2022_64 -Clean -Zip
 "@ -ForegroundColor Cyan
 }
 
@@ -405,19 +405,19 @@ function Ensure-QtRoot {
 
     $qtCacheRoot = Join-Path $RepoRoot ".cache\qt"
     New-Item -ItemType Directory -Force -Path $qtCacheRoot | Out-Null
-    Write-Info "Installing Qt 6.8.3 (win64_msvc2022_64 + qtconnectivity) into $qtCacheRoot..."
+    Write-Info "Installing Qt 6.12.1 (win64_msvc2022_64 + qtconnectivity) into $qtCacheRoot..."
 
     $uv = Get-Command uv.exe -ErrorAction SilentlyContinue
     if ($uv) {
-        Invoke-Checked "Install Qt 6.8.3 via aqtinstall (uv)" {
-            & $uv.Source tool run --from aqtinstall aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtconnectivity -O $qtCacheRoot
+        Invoke-Checked "Install Qt 6.12.1 via aqtinstall (uv)" {
+            & $uv.Source tool run --from aqtinstall aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtconnectivity -O $qtCacheRoot
         }
     } else {
         Invoke-Checked "Install aqtinstall via pip" {
             & $PythonInfo.Executable @($PythonInfo.PrefixArgs) -m pip install --disable-pip-version-check aqtinstall
         }
-        Invoke-Checked "Install Qt 6.8.3 via aqtinstall" {
-            & $PythonInfo.Executable @($PythonInfo.PrefixArgs) -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -m qtconnectivity -O $qtCacheRoot
+        Invoke-Checked "Install Qt 6.12.1 via aqtinstall" {
+            & $PythonInfo.Executable @($PythonInfo.PrefixArgs) -m aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtconnectivity -O $qtCacheRoot
         }
     }
 
