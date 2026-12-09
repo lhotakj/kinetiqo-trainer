@@ -256,6 +256,8 @@ public:
         m_refreshTimer.start();
     }
 
+    qint64 elapsed() const { return m_clock.elapsed(); }
+
 protected:
     void paintEvent(QPaintEvent *) override
     {

@@ -49,7 +49,9 @@ Semi-transparent status text appears centered at two-thirds of the screen
 height, sized relative to screen height, and fades in/out while rotating through
 database, activity and workout-library preparation messages at one-second
 intervals. The page remains visible for at least five seconds and longer only
-if startup initialization itself takes longer.
+if startup initialization itself takes longer. The minimum duration uses the
+same monotonic timer as the status animation, so initialization time counts
+toward the five seconds.
 
 During this time the application opens or recovers the local SQLite database,
 initializes its schema and verifies database integrity, prepares the main
