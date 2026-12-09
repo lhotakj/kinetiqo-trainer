@@ -22,7 +22,7 @@ upload do not exist, this addendum supersedes those statements.
 | FIT export | Shared FIT activity encoder and file export | Reuse the encoder for local share/export and provider uploads |
 | BLE telemetry | Qt Bluetooth discovery/GATT for FTMS Indoor Bike Data, CSC, Cycling Power and Heart Rate | Reimplement transport/lifecycle with Android BLE APIs or validate Qt Android Bluetooth support on target devices |
 | BLE trainer control | FTMS Fitness Machine Control Point: Request Control, Set Target Power, Stop | Port as a distinct control capability; validate Android GATT write/indication semantics and reconnect safety |
-| ANT+ telemetry/control | Rust USB bridge; supported HR, bicycle power and FE-C; FE-C acknowledged Data Page 49 target power | Existing desktop sidecar is not directly portable; Android USB Host permissions and an NDK/JNI or native Rust integration are a separate feasibility item |
+| ANT+ telemetry/control | Rust USB bridge; supported HR, bicycle power and FE-C; FE-C acknowledged Data Page 49 target power | Desktop sidecar is not directly portable; use Android ANT+ Plugins / ANT Radio Service through a Kotlin/Java platform adapter, then normalize events into the shared C++ sensor interface |
 | Coaching | Power ±10%, cadence target/range, visual cues and optional rate-limited sound | Keep coaching logic shared; adapt audio, accessibility and display presentation |
 | Garmin Connect | UI-integrated but unofficial SSO/MFA and private-endpoint FIT upload; optional auto/manual upload | Do not blindly port password-based unofficial auth; security/legal review and OS credential storage required |
 | Strava | UI-integrated official API v3 OAuth2 and FIT upload; own app credentials and activity:write scope | OAuth browser return must use Android App Links/custom URI handling and secure token storage |
@@ -1614,7 +1614,7 @@ Tasks:
 - TV does not display stale phone telemetry as live.
 - Direct TV BLE continues to work independently when available.
 
-### Phase 8 — ANT+ USB feasibility and optional implementation
+### Phase 8 — ANT+ USB proof of concept and optional implementation
 
 **Goal:** determine whether external ANT+ can be supported safely and reliably on selected Android hardware.
 
