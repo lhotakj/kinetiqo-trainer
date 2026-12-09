@@ -104,6 +104,40 @@ jobs:
         shell: bash
         run: echo "QT_ANDROID_ARMV7_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
 
+      - name: Install Qt 6.12.1 for Android x86_64
+        if: needs.platforms.outputs.android_tv == 'true'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_x86_64
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt x86_64 root
+        if: needs.platforms.outputs.android_tv == 'true'
+        shell: bash
+        run: echo "QT_ANDROID_X86_64_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android x86
+        if: needs.platforms.outputs.android_tv == 'true'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_x86
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt x86 root
+        if: needs.platforms.outputs.android_tv == 'true'
+        shell: bash
+        run: echo "QT_ANDROID_X86_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
       - name: Resolve application version
         id: version
         shell: bash
@@ -178,7 +212,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Configure and package Android TV APKs (ARMv7 + ARM64)
+      - name: Configure and package Android TV APKs (ARMv7 + ARM64 + x86_64 + x86)
         if: needs.platforms.outputs.android_tv == 'true'
         shell: bash
         env:
@@ -193,7 +227,11 @@ jobs:
           test -x "$AAPT"
           mkdir -p dist/tv
 
-          for target in "armv7|armeabi-v7a|$QT_ANDROID_ARMV7_ROOT" "arm64|arm64-v8a|$QT_ANDROID_ARM64_ROOT"; do
+          for target in \
+            "armv7|armeabi-v7a|$QT_ANDROID_ARMV7_ROOT" \
+            "arm64|arm64-v8a|$QT_ANDROID_ARM64_ROOT" \
+            "x86_64|x86_64|$QT_ANDROID_X86_64_ROOT" \
+            "x86|x86|$QT_ANDROID_X86_ROOT"; do
             IFS='|' read -r abi_tag abi qt_root <<< "$target"
             build_dir="build-android-tv-${abi_tag}"
             "$qt_root/bin/qt-cmake" \

@@ -270,7 +270,7 @@ fail the configuration step rather than silently selecting the wrong targets.
 | `linux` | `linux-amd64` | Linux x64 AppImage |
 | `arm64` | `linux-arm64` | Linux ARM64 AppImage |
 | `android-phone` | `.github/workflows/build-app.yml` | ARM64 phone/tablet development APK |
-| `android-tv` | `.github/workflows/build-app.yml` | ARMv7 (`armeabi-v7a`) and ARM64 (`arm64-v8a`) Android TV development APKs |
+| `android-tv` | `.github/workflows/build-app.yml` | ARMv7 (`armeabi-v7a`), ARM64 (`arm64-v8a`), `x86_64`, and `x86` Android TV development APKs |
 
 The main pipeline reads these same keys and produces phone and TV APK artifacts alongside the desktop targets when enabled. Android APKs are development-signed for ADB testing, not Play Store releases.
 
@@ -323,7 +323,7 @@ Successful desktop jobs upload:
 The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. The AppImage is built with the official Kinetiqo logo and Qt runtime deployment. The Windows artifact is a ZIP containing the GUI executable, ANT+ bridge sidecar, and curated Qt runtime. These per-run CI artifacts are retained for 90 days; public, versioned releases are published separately when a `vMAJOR.MINOR.PATCH` tag is pushed.
 
 The `android-phone` and `android-tv` jobs in `.github/workflows/build-app.yml` also upload `kinetiqo-trainer-android-phone` (ARM64 APK) and
-`kinetiqo-trainer-android-tv` (ARMv7 and ARM64 APKs) artifacts, each development-signed (and included in tagged releases). See [docs/ANDROID.md](ANDROID.md) for install, ADB, emulator and
+`kinetiqo-trainer-android-tv` (ARMv7, ARM64, x86_64, and x86 APKs) artifacts, each development-signed (and included in tagged releases). See [docs/ANDROID.md](ANDROID.md) for install, ADB, emulator and
 Google Play guidance.
 
 ## GitHub Releases
@@ -710,7 +710,7 @@ fail the configuration step rather than silently selecting the wrong targets.
 | `linux` | `linux-amd64` | Linux x64 AppImage |
 | `arm64` | `linux-arm64` | Linux ARM64 AppImage |
 | `android-phone` | `.github/workflows/build-app.yml` | ARM64 phone/tablet development APK |
-| `android-tv` | `.github/workflows/build-app.yml` | ARMv7 (`armeabi-v7a`) and ARM64 (`arm64-v8a`) Android TV development APKs |
+| `android-tv` | `.github/workflows/build-app.yml` | ARMv7 (`armeabi-v7a`), ARM64 (`arm64-v8a`), `x86_64`, and `x86` Android TV development APKs |
 
 The main pipeline reads these same keys and produces phone and TV APK artifacts alongside the desktop targets when enabled. Android APKs are development-signed for ADB testing, not Play Store releases.
 
@@ -763,7 +763,7 @@ Successful desktop jobs upload:
 The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. The AppImage is built with the official Kinetiqo logo and Qt runtime deployment. The Windows artifact is a ZIP containing the GUI executable, ANT+ bridge sidecar, and curated Qt runtime. These per-run CI artifacts are retained for 90 days; public, versioned releases are published separately when a `vMAJOR.MINOR.PATCH` tag is pushed.
 
 The `android-phone` and `android-tv` jobs in `.github/workflows/build-app.yml` also upload `kinetiqo-trainer-android-phone` (ARM64 APK) and
-`kinetiqo-trainer-android-tv` (ARMv7 and ARM64 APKs) artifacts, each development-signed (and included in tagged releases). See [docs/ANDROID.md](ANDROID.md) for install, ADB, emulator and
+`kinetiqo-trainer-android-tv` (ARMv7, ARM64, x86_64, and x86 APKs) artifacts, each development-signed (and included in tagged releases). See [docs/ANDROID.md](ANDROID.md) for install, ADB, emulator and
 Google Play guidance.
 
 ## GitHub Releases

@@ -541,7 +541,7 @@ jobs:
   android-tv:
     needs: [version, platforms]
     if: needs.platforms.outputs.android_tv == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
-    name: Android TV (ARMv7 + ARM64)
+    name: Android TV (ARMv7 + ARM64 + x86_64 + x86)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -587,6 +587,36 @@ jobs:
         shell: bash
         run: echo "QT_ANDROID_ARMV7_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
 
+      - name: Install Qt 6.12.1 for Android x86_64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_x86_64
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt x86_64 root
+        shell: bash
+        run: echo "QT_ANDROID_X86_64_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android x86
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_x86
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt x86 root
+        shell: bash
+        run: echo "QT_ANDROID_X86_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
       - name: Generate temporary self-signed development key
         shell: bash
         run: |
@@ -607,7 +637,7 @@ jobs:
             echo "QT_ANDROID_KEYSTORE_KEY_PASS=$KEY_PASS"
           } >> "$GITHUB_ENV"
 
-      - name: Configure and package Android TV APKs (ARMv7 + ARM64)
+      - name: Configure and package Android TV APKs (ARMv7 + ARM64 + x86_64 + x86)
         shell: bash
         env:
           APP_VERSION: ${{ needs.version.outputs.version }}
@@ -621,7 +651,11 @@ jobs:
           test -x "$AAPT"
           mkdir -p dist/tv
 
-          for target in "armv7|armeabi-v7a|$QT_ANDROID_ARMV7_ROOT" "arm64|arm64-v8a|$QT_ANDROID_ARM64_ROOT"; do
+          for target in \
+            "armv7|armeabi-v7a|$QT_ANDROID_ARMV7_ROOT" \
+            "arm64|arm64-v8a|$QT_ANDROID_ARM64_ROOT" \
+            "x86_64|x86_64|$QT_ANDROID_X86_64_ROOT" \
+            "x86|x86|$QT_ANDROID_X86_ROOT"; do
             IFS='|' read -r abi_tag abi qt_root <<< "$target"
             build_dir="build-android-tv-${abi_tag}"
             "$qt_root/bin/qt-cmake" \
@@ -707,6 +741,8 @@ jobs:
           if [[ "$ENABLE_ANDROID_TV" == "true" ]]; then
             test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-tv-armv7-*.apk' -print -quit)"
             test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-tv-arm64-*.apk' -print -quit)"
+            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-tv-x86_64-*.apk' -print -quit)"
+            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-tv-x86-*.apk' -print -quit)"
           fi
           if ! find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-*' -print -quit | grep -q .; then
             echo "::error::No implemented platform is enabled in platforms.yaml."
@@ -718,7 +754,7 @@ jobs:
             [[ "$ENABLE_LINUX_ARM64" == "true" ]] && echo "- **Linux ARM64** — self-contained AppImage"
             [[ "$ENABLE_WINDOWS_X64" == "true" ]] && echo "- **Windows x64** — ZIP with versioned application EXE and required Qt runtime"
             [[ "$ENABLE_ANDROID_PHONE" == "true" ]] && echo "- **Android Phone (ARM64)** — development-signed APK"
-            [[ "$ENABLE_ANDROID_TV" == "true" ]] && echo "- **Android TV (ARMv7 + ARM64)** — development-signed APKs"
+            [[ "$ENABLE_ANDROID_TV" == "true" ]] && echo "- **Android TV (ARMv7 + ARM64 + x86_64 + x86)** — development-signed APKs"
             echo
             echo "The platform list is controlled by `platforms.yaml` in the tagged commit."
             echo "SHA256SUMS contains SHA-256 checksums for every downloadable asset."
@@ -776,7 +812,7 @@ jobs:
             echo
             echo "| Deliverable | Build status | Download |"
             echo "|---|---|---|"
-            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64" "Android phone ARM64|$ANDROID_PHONE|$ANDROID_PHONE_CONFIGURED|kinetiqo-trainer-android-phone" "Android TV (ARMv7 + ARM64)|$ANDROID_TV|$ANDROID_TV_CONFIGURED|kinetiqo-trainer-android-tv"; do
+            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64" "Android phone ARM64|$ANDROID_PHONE|$ANDROID_PHONE_CONFIGURED|kinetiqo-trainer-android-phone" "Android TV (ARMv7 + ARM64 + x86_64 + x86)|$ANDROID_TV|$ANDROID_TV_CONFIGURED|kinetiqo-trainer-android-tv"; do
               IFS='|' read -r label status enabled name <<< "$item"
               if [[ "$enabled" != "true" ]]; then
                 echo "| $label | disabled by platforms.yaml | — |"

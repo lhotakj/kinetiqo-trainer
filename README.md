@@ -57,12 +57,12 @@ For systems without FUSE support, try `APPIMAGE_EXTRACT_AND_RUN=1`.
 
 ### Android development builds
 
-The Android workflow creates independent **development APKs** for phones/tablets (`arm64-v8a`) and Android TV (`armeabi-v7a` and `arm64-v8a`):
+The Android workflow creates independent **development APKs** for phones/tablets (`arm64-v8a`) and Android TV (`armeabi-v7a`, `arm64-v8a`, `x86_64`, `x86`):
 
-| Target | Package ID | Minimum Android | Target Android |
-|---|---|---:|---:|
-| Phone and tablet | `org.kinetiqo.trainer` | Android 9 (API 28) | Android 16 (API 36) |
-| Android TV / Google TV | `org.kinetiqo.trainer.tv` | Android 9 (API 28) | Android 16 (API 36) |
+| Target | Package ID | ABIs & common devices | Minimum Android | Target Android |
+|---|---|---|---:|---:|
+| Phone and tablet | `org.kinetiqo.trainer` | `arm64-v8a` (64-bit ARM phones/tablets) | Android 9 (API 28) | Android 16 (API 36) |
+| Android TV / Google TV | `org.kinetiqo.trainer.tv` | `armeabi-v7a` (Chromecast with Google TV, Google TV Streamer, Xiaomi Mi Box / TV Box S, Onn 4K / Pro, most Sony/TCL/Philips TVs); `arm64-v8a` (NVIDIA Shield TV / Pro, 64-bit boxes); `x86_64` & `x86` (emulators, AndroidTV-x86) | Android 9 (API 28) | Android 16 (API 36) |
 
 These are experimental compatibility builds, not production mobile releases.
 They share the current Qt Widgets interface; touch optimization, Android
@@ -79,7 +79,7 @@ Select a successful run and download `kinetiqo-trainer-android-phone` or
 
 The Android build uses Qt 6.12.1, Temurin JDK 21, Android SDK platform/build
 tools 36 and NDK 27.2.12479018. CI packages ARM64 (`arm64-v8a`) phone APKs plus
-ARMv7 (`armeabi-v7a`) and ARM64 (`arm64-v8a`) Android TV APKs, and
+ARMv7 (`armeabi-v7a`), ARM64 (`arm64-v8a`), `x86_64`, and `x86` Android TV APKs, and
 verifies their package IDs, version metadata and development signatures.
 Each workflow run uses a temporary development signing key. Consequently,
 installing an APK from a later CI run requires uninstalling the previous
@@ -176,8 +176,8 @@ not currently supported.
 
 ### Android compatibility status
 
-Android builds currently target ARM64 phones/tablets and 32-bit ARMv7 / 64-bit
-ARM64 Android TV / Google TV devices, with **Android 9 (API 28) minimum** and
+Android builds currently target ARM64 phones/tablets and Android TV / Google TV
+devices across `armeabi-v7a`, `arm64-v8a`, `x86_64`, and `x86`, with **Android 9 (API 28) minimum** and
 **API 36 target**. The
 shared desktop Qt Widgets interface has not yet received its dedicated touch
 or TV remote UX pass. Android runtime Bluetooth permission handling,

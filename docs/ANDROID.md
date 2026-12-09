@@ -17,14 +17,14 @@ The Android workflow produces two independent GitHub Actions artifacts:
 | Artifact | APK filename | Package ID | Intended device |
 |---|---|---|---|
 | kinetiqo-trainer-android-phone | kinetiqo-trainer-phone-arm64-<version>.apk | org.kinetiqo.trainer | ARM64 Android phone/tablet |
-| kinetiqo-trainer-android-tv | kinetiqo-trainer-tv-armv7-<version>.apk, kinetiqo-trainer-tv-arm64-<version>.apk | org.kinetiqo.trainer.tv | 32-bit ARMv7 (`armeabi-v7a`) and 64-bit ARM64 (`arm64-v8a`) Android TV / Google TV |
+| kinetiqo-trainer-android-tv | kinetiqo-trainer-tv-armv7-<version>.apk, kinetiqo-trainer-tv-arm64-<version>.apk, kinetiqo-trainer-tv-x86_64-<version>.apk, kinetiqo-trainer-tv-x86-<version>.apk | org.kinetiqo.trainer.tv | 32-bit ARMv7 (`armeabi-v7a`: Chromecast, Google TV Streamer, Mi Box, Onn, most TVs), 64-bit ARM64 (`arm64-v8a`: NVIDIA Shield TV), `x86_64` & `x86` (emulators / AndroidTV-x86) |
 
 These package IDs are provisional until the publisher confirms the final
 application identity. A published Android package ID cannot be casually
 renamed. Phone and TV have separate IDs so both variants can be installed on
 one device at the same time and can later have separate Play listings.
 
-The CI artifacts are **APK-only, development-signed** (ARM64 for phone/tablet, and both ARMv7 `armeabi-v7a` and ARM64 `arm64-v8a` for Android TV). Their APK manifest embeds the resolved application version as `versionName` and the GitHub Actions run number as `versionCode`; the version is also included in each APK filename. CI verifies both values with `aapt dump badging` before uploading the artifact. They are
+The CI artifacts are **APK-only, development-signed** (ARM64 for phone/tablet, and ARMv7 `armeabi-v7a`, ARM64 `arm64-v8a`, `x86_64`, and `x86` for Android TV). Their APK manifest embeds the resolved application version as `versionName` and the GitHub Actions run number as `versionCode`; the version is also included in each APK filename. CI verifies both values with `aapt dump badging` before uploading the artifact. They are
 not production builds and are not ready for Play Store submission. The
 workflow generates a fresh self-signed RSA-3072 development keystore for each
 workflow run, signs the APK, verifies the signature and package identity, and
@@ -75,7 +75,7 @@ keys default to enabled. The workflow currently uses:
 
 - Ubuntu 24.04 GitHub-hosted runner.
 - Temurin JDK 21.
-- Qt 6.12.1 for Android (`arm64-v8a` and `armeabi-v7a` ABIs), with Qt Connectivity.
+- Qt 6.12.1 for Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86` ABIs), with Qt Connectivity.
 - Android SDK platform/build tools 36.
 - Minimum Android API 28 and target API 36, configured through CMake Qt Android properties (not `<uses-sdk>` manifest tags, which AGP 9 rejects).
 - Android NDK 27.2.12479018.
@@ -84,8 +84,8 @@ keys default to enabled. The workflow currently uses:
 
 The CMake flavors are selected with KINETIQO_ANDROID_FLAVOR=phone|tv.
 KINETIQO_ANDROID_ABI defaults to arm64-v8a; it can also be set to armeabi-v7a for
-32-bit ARM devices (such as Android TVs reporting `armeabi-v7a,armeabi`) or
-x86_64 for a Windows-hosted emulator build when the matching Qt kit is
+32-bit ARM devices (such as Android TVs reporting `armeabi-v7a,armeabi`), or
+x86_64 / x86 for emulator and AndroidTV-x86 builds when the matching Qt kit is
 installed.
 
 The Android targets intentionally do not build the desktop Rust ANT+ sidecar.
@@ -96,7 +96,7 @@ cross-compile. Desktop Linux and Windows test jobs remain unchanged.
 
 1. Open the [Build Kinetiqo Trainer workflow](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-app.yml) (or [Build Android packages](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-android.yml) for a manual Android-only run).
 2. Select the run for the branch/commit you want.
-3. Wait for the **Android phone ARM64** and **Android TV (ARMv7 + ARM64)** jobs to finish.
+3. Wait for the **Android phone ARM64** and **Android TV (ARMv7 + ARM64 + x86_64 + x86)** jobs to finish.
 4. Download the corresponding artifact:
    - kinetiqo-trainer-android-phone
    - kinetiqo-trainer-android-tv
