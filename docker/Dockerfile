@@ -68,6 +68,7 @@ RUN mkdir -p /opt/kinetiqo-tools/bin /tmp/linuxdeploy-download \
 ENV CC=gcc \
     CXX=g++ \
     CARGO_HOME=/tmp/cargo \
+    CCACHE_DIR=/workspace/.cache/ccache \
     APPIMAGE_EXTRACT_AND_RUN=1
 
 # Fail the image build if a required compiler, Qt module or packaging binary
