@@ -5820,10 +5820,14 @@ void MainWindow::openSetup()
     const int pad = qMax(12, qRound(screenH * 0.018));
     columns->setContentsMargins(pad, pad, pad, pad);
     columns->setSpacing(qMax(24, qRound(screenH * 0.04)));
+    columns->setAlignment(Qt::AlignTop);
 
-    const int headingPx = qMax(18, qRound(screenH * 0.028));
-    const int controlPx = qMax(14, qRound(screenH * 0.022));
-    const int hintPx = qMax(12, qRound(screenH * 0.017));
+    // Keep typography proportional to the active display, with a more legible
+    // baseline for large-format and 4K screens.
+    const int headingPx = qMax(20, qRound(screenH * 0.032));
+    const int controlPx = qMax(16, qRound(screenH * 0.026));
+    const int hintPx = qMax(14, qRound(screenH * 0.020));
+    const int tabIconPx = qMax(20, qRound(screenH * 0.030));
 
     const QString comboStyle = QStringLiteral(
         "QComboBox{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
@@ -5851,7 +5855,9 @@ void MainWindow::openSetup()
     smoothingCombo->setCurrentIndex(qMax(0, smoothingCombo->findData(savedSmoothing)));
     smoothingCombo->setStyleSheet(comboStyle);
     smoothingCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.062)));
-    leftLayout->addWidget(smoothingCombo);
+    smoothingCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    smoothingCombo->setFixedWidth(smoothingCombo->sizeHint().width() + qMax(8, qRound(screenH * 0.010)));
+    leftLayout->addWidget(smoothingCombo, 0, Qt::AlignLeft | Qt::AlignTop);
 
     auto *smoothingBadge = new QLabel(leftCol);
     smoothingBadge->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:600;color:#65d8ff;background:transparent;").arg(controlPx));
@@ -5886,12 +5892,16 @@ void MainWindow::openSetup()
     rightLayout->addWidget(rightHeading);
 
     auto *tabs = new QTabWidget(rightCol);
-    tabs->setStyleSheet(QStringLiteral(
-        "QTabWidget::pane{border:none;background:transparent;padding-top:10px;}"
-        "QTabBar::tab{background:rgba(255,255,255,14);color:#b9c3d0;padding:8px 20px;margin-right:6px;border-radius:10px;font-size:%1px;font-weight:600;}"
-        "QTabBar::tab:selected{background:rgba(101,216,255,48);color:white;border:1px solid rgba(101,216,255,140);}"
-        "QTabBar::tab:hover:!selected{background:rgba(255,255,255,24);}")
+    tabs->setIconSize(QSize(tabIconPx, tabIconPx));
+    tabs->tabBar()->setExpanding(false);
+    tabs->tabBar()->setDrawBase(true);
+    tabs->tabBar()->setStyleSheet(QStringLiteral(
+        "QTabBar{border-bottom:1px solid rgba(255,255,255,48);}"
+        "QTabBar::tab{background:transparent;color:#8996a8;padding:10px 18px 12px 18px;margin-right:14px;border:0;border-bottom:3px solid transparent;font-size:%1px;font-weight:600;}"
+        "QTabBar::tab:selected{color:#ffffff;font-weight:750;border-bottom:3px solid #65d8ff;}"
+        "QTabBar::tab:hover:!selected{color:#dce5f2;border-bottom:3px solid rgba(101,216,255,90);}")
         .arg(controlPx));
+    tabs->setStyleSheet(QStringLiteral("QTabWidget::pane{border:none;background:transparent;padding-top:12px;}"));
 
     auto addTelemetryTab = [&](const QString &tabTitle, const QString &switchText,
                                const QString &extraHint,
@@ -5922,15 +5932,17 @@ void MainWindow::openSetup()
             auto *label = new QLabel(labelText, controls);
             label->setMinimumWidth(qMax(72, qRound(controlPx * 3.5)));
             label->setStyleSheet(QStringLiteral("font-size:%1px;color:#b9c3d0;background:transparent;").arg(controlPx));
-            row->addWidget(label);
-            row->addWidget(control, 1);
+            row->addWidget(label, 0, Qt::AlignLeft | Qt::AlignVCenter);
+            row->addWidget(control, 0, Qt::AlignLeft | Qt::AlignVCenter);
+            row->addStretch(1);
             controlsLayout->addLayout(row);
         };
 
         auto *style = new TelemetryLineStyle(initialStyle);
         auto *colorButton = new QPushButton(controls);
         colorButton->setCursor(Qt::PointingHandCursor);
-        colorButton->setMinimumHeight(qMax(40, qRound(screenH * 0.054)));
+        colorButton->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
+        colorButton->setFixedWidth(qMax(qRound(screenH * 0.15), qRound(controlPx * 7.5)));
         auto updateColor = [colorButton, controlPx](const QString &hex) {
             const QColor color(hex);
             const QColor foreground = color.lightness() > 145 ? QColor("#101318") : QColor("#ffffff");
@@ -5956,8 +5968,10 @@ void MainWindow::openSetup()
         styleCombo->addItem(QStringLiteral("Dotted"), QStringLiteral("dotted"));
         styleCombo->addItem(QStringLiteral("Dashed"), QStringLiteral("dashed"));
         styleCombo->setCurrentIndex(qMax(0, styleCombo->findData(style->style)));
-        styleCombo->setMinimumHeight(qMax(40, qRound(screenH * 0.054)));
+        styleCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
         styleCombo->setStyleSheet(comboStyle);
+        styleCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        styleCombo->setFixedWidth(styleCombo->sizeHint().width() + qMax(8, qRound(screenH * 0.010)));
         addRow(QStringLiteral("Style"), styleCombo);
 
         auto *sizeCombo = new QComboBox(controls);
@@ -5965,11 +5979,13 @@ void MainWindow::openSetup()
         sizeCombo->addItem(QStringLiteral("Medium"), QStringLiteral("medium"));
         sizeCombo->addItem(QStringLiteral("Thick"), QStringLiteral("thick"));
         sizeCombo->setCurrentIndex(qMax(0, sizeCombo->findData(style->size)));
-        sizeCombo->setMinimumHeight(qMax(40, qRound(screenH * 0.054)));
+        sizeCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
         sizeCombo->setStyleSheet(comboStyle);
+        sizeCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        sizeCombo->setFixedWidth(sizeCombo->sizeHint().width() + qMax(8, qRound(screenH * 0.010)));
         addRow(QStringLiteral("Size"), sizeCombo);
 
-        tabLayout->addWidget(controls);
+        tabLayout->addWidget(controls, 0, Qt::AlignLeft | Qt::AlignTop);
         if (!extraHint.isEmpty()) {
             auto *note = new QLabel(extraHint, tab);
             note->setWordWrap(true);
@@ -5994,7 +6010,10 @@ void MainWindow::openSetup()
             QString error;
             if (!saveStyle(*style, &error)) showAppError(this, QStringLiteral("Could not save chart settings"), error);
         });
-        tabs->addTab(tab, tabTitle);
+        QString iconPath = QStringLiteral(":/icons/chart.png");
+        if (tabTitle == QStringLiteral("Power")) iconPath = QStringLiteral(":/icons/power.png");
+        else if (tabTitle == QStringLiteral("HR")) iconPath = QStringLiteral(":/icons/hr.png");
+        tabs->addTab(tab, QIcon(iconPath), tabTitle);
     };
 
     addTelemetryTab(QStringLiteral("Power"), QStringLiteral("Display Watts"), QString(),
@@ -6014,10 +6033,10 @@ void MainWindow::openSetup()
                         return m_repository.setHrvLineStyle(style, error);
                     });
 
-    rightLayout->addWidget(tabs, 1);
+    rightLayout->addWidget(tabs, 0, Qt::AlignTop);
 
-    columns->addWidget(leftCol, 2);
-    columns->addWidget(rightCol, 3);
+    columns->addWidget(leftCol, 2, Qt::AlignTop);
+    columns->addWidget(rightCol, 3, Qt::AlignTop);
     page.middleLayout()->addWidget(card, 1);
     page.execFullscreen();
 }
