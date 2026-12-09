@@ -102,6 +102,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
           host: all_os
           target: android
           arch: android_arm64_v8a
