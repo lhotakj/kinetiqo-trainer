@@ -372,9 +372,9 @@ function Ensure-RustToolchain {
             & $rustupInit -y --default-host x86_64-pc-windows-msvc --profile minimal
         }
     } else {
-        Invoke-Checked "Install stable-x86_64-pc-windows-msvc toolchain" {
-            & $rustupExe toolchain install stable-x86_64-pc-windows-msvc --profile minimal
-            & $rustupExe default stable-x86_64-pc-windows-msvc
+        Invoke-Checked "Install 1.100.1-x86_64-pc-windows-msvc toolchain" {
+            & $rustupExe toolchain install 1.100.1-x86_64-pc-windows-msvc --profile minimal
+            & $rustupExe default 1.100.1-x86_64-pc-windows-msvc
         }
     }
 
