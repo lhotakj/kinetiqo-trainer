@@ -17,7 +17,7 @@ matching image architecture when pulled/run on x64 or ARM64.
 
 The application CI and local `build.sh` consume this same multi-architecture
 image. V3 contains Ubuntu 24.04, GCC/G++, CMake 3.28, Ninja, official Qt 6.12.1
-kits for both Linux architectures (including Qt Connectivity/Bluetooth), Rust stable/Cargo, the AppImage packaging
+kits for both Linux architectures (including Qt Connectivity/Bluetooth), Rust 1.100.1/Cargo, the AppImage packaging
 tools, and the complete native dependency inventory in
 `docker/apt-packages.txt`. Linux workflows no longer install Rust or download
 linuxdeploy tools on each run.
@@ -50,7 +50,7 @@ Prerequisites:
 - Network access from the build container to crates.io and the pinned ANT+ git
   dependency when the bridge dependencies are not already cached
 
-A Rust toolchain on the host is **not required** by `build.sh`. Rust stable
+A Rust toolchain on the host is **not required** by `build.sh`. Rust 1.100.1
 and Cargo are already installed in the v3 candidate image. The script runs the bridge
 tests and release build with Cargo `--locked`; its registry cache is persisted
 under `.cache/cargo/` and the bridge's `target/` outputs are written into the
