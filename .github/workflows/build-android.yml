@@ -186,7 +186,7 @@ jobs:
         run: |
           set -euo pipefail
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/26.1.10909125"
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
           "$QT_ROOT_DIR/bin/qt-cmake" \
             -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
             -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
