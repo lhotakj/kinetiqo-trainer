@@ -12,3 +12,10 @@ AppDir/
 *.AppImage
 
 antplus-bridge/target/
+
+# Android signing material and local SDK configuration
+*.jks
+*.keystore
+*.p12
+*.pfx
+local.properties
