@@ -4,7 +4,7 @@
 #  define NOMINMAX
 #  include <windows.h>
 #  include <bcrypt.h>
-#else
+#elif !defined(Q_OS_ANDROID)
 #  include <openssl/evp.h>
 #endif
 
@@ -68,6 +68,21 @@ bool crypt(bool encrypt, const QByteArray &input, const QByteArray &aad, const Q
     if (alg) BCryptCloseAlgorithmProvider(alg, 0);
     if (status < 0) return false;
     *output = result; return true;
+}
+#elif defined(Q_OS_ANDROID)
+// Android credential encryption is intentionally fail-closed until this store
+// is replaced with Android Keystore-backed AES-GCM. Do not fall back to a
+// hard-coded key or persist provider credentials in plaintext.
+bool crypt(bool encrypt, const QByteArray &input, const QByteArray &aad, const QByteArray &nonce,
+           QByteArray *output, QByteArray *tag)
+{
+    Q_UNUSED(encrypt);
+    Q_UNUSED(input);
+    Q_UNUSED(aad);
+    Q_UNUSED(nonce);
+    Q_UNUSED(output);
+    Q_UNUSED(tag);
+    return false;
 }
 #else
 bool crypt(bool encrypt, const QByteArray &input, const QByteArray &aad, const QByteArray &nonce,
