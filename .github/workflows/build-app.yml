@@ -656,6 +656,9 @@ jobs:
             "x86_64|x86_64|$QT_ANDROID_X86_64_ROOT" \
             "x86|x86|$QT_ANDROID_X86_ROOT"; do
             IFS='|' read -r abi_tag abi qt_root <<< "$target"
+            export QT_ROOT_DIR="$qt_root"
+            export Qt6_DIR="$qt_root/lib/cmake/Qt6"
+            export CMAKE_PREFIX_PATH="$qt_root"
             build_dir="build-android-tv-${abi_tag}"
             "$qt_root/bin/qt-cmake" \
               -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \

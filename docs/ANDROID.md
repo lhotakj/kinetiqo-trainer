@@ -75,7 +75,7 @@ keys default to enabled. The workflow currently uses:
 
 - Ubuntu 24.04 GitHub-hosted runner.
 - Temurin JDK 21.
-- Qt 6.12.1 for Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86` ABIs), with Qt Connectivity.
+- Qt 6.12.1 for Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86` ABIs), with Qt Connectivity; each ABI build isolates `QT_ROOT_DIR`, `Qt6_DIR`, and `CMAKE_PREFIX_PATH` to its matching kit.
 - Android SDK platform/build tools 36.
 - Minimum Android API 28 and target API 36, configured through CMake Qt Android properties (not `<uses-sdk>` manifest tags, which AGP 9 rejects).
 - Android NDK 27.2.12479018.
