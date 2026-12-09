@@ -51,7 +51,7 @@ After the developer account is active:
 7. Complete the required policy/export declarations and accept the Play App Signing terms.
 8. Create the app.
 
-**Important package-name decision:** the Android application ID/package name is permanent once the app is published. Choose it deliberately before producing the first release (for example, a reverse-domain identifier under a domain controlled by the publisher). Do not assume the desktop product name or GitHub repository name is an appropriate package ID. Phone and TV can share one package if delivered as one app supporting both device categories; separate listings/flavors require a deliberate product decision.
+**Important package-name decision:** the Android application ID/package name is permanent once the app is published. Choose it deliberately before producing the first release (for example, a reverse-domain identifier under a domain controlled by the publisher). Do not assume the desktop product name or GitHub repository name is an appropriate package ID. The current experimental CI setup uses separate provisional package IDs: org.kinetiqo.trainer for phone/tablet and org.kinetiqo.trainer.tv for TV. This implies separate Play app listings if we retain the split. Confirm the final IDs before creating either listing; changing a published package ID requires a new app.
 
 Official guide: https://support.google.com/googleplay/android-developer/answer/9859152
 
@@ -134,7 +134,7 @@ If Kinetiqo later uses Google APIs, OAuth restrictions, App Links or other servi
 
 ## 3. Future GitHub Actions integration
 
-When Android AAB builds are implemented and the Play upload flow is ready, add repository **Actions secrets** (or environment-scoped secrets for production):
+The current Android CI creates short-lived self-signed APKs for ADB testing only. It does not create Play-ready AABs. When stable upload-key signing and Android AAB builds are implemented, add repository **Actions secrets** (or environment-scoped secrets for production):
 
 | Secret | Value |
 |---|---|
