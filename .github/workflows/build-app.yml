@@ -5,7 +5,7 @@ on:
     branches: [main]
     tags: ["v*.*.*"]
   pull_request:
-    paths: [".gitignore", "platforms.yaml", "concepts/**", ".github/release.yml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "tests/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", ".github/workflows/**", "docker/**", "rust-toolchain.toml", "antplus-bridge/Cargo.lock"]
+    paths: [".gitignore", "platforms.yaml", "concepts/**", ".github/release.yml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "tests/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", "build.ps1", ".github/workflows/**", "docker/**", "rust-toolchain.toml", "antplus-bridge/Cargo.lock"]
   workflow_dispatch:
 
 permissions:
