@@ -16,7 +16,12 @@
 #include <QStandardPaths>
 #include <QPainter>
 #include <QElapsedTimer>
-#include <QPropertyAnimation>\n#include <QSplashScreen>\n#include <QScreen>\n#include <QTimer>\n#include <QEventLoop>\n#include <QColor>
+#include <QPropertyAnimation>
+#include <QSplashScreen>
+#include <QScreen>
+#include <QTimer>
+#include <QEventLoop>
+#include <QColor>
 #include <QThread>
 #include <QTextStream>
 #include <cstdio>
