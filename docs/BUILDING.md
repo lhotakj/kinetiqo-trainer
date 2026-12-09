@@ -55,7 +55,8 @@ A Rust toolchain on the host is **not required** by `build.sh`. Rust stable
 and Cargo are already installed in the v2 image. The script runs the bridge
 tests and release build with Cargo `--locked`; its registry cache is persisted
 under `.cache/cargo/` and the bridge's `target/` outputs are written into the
-mounted repository.
+mounted repository. Ccache is enabled as the CMake C++ compiler launcher and
+its cache is persisted in `.cache/ccache/`.
 
 Make the script executable on Unix-like systems:
 
@@ -165,8 +166,8 @@ Pillow, Visual Studio 2022 C++ tools, CMake, and the same Qt 6.8.3
 `QT_ROOT_DIR` points to that Qt kit, run:
 
 ```powershell
-cargo test --manifest-path antplus-bridge/Cargo.toml
-cargo build --release --manifest-path antplus-bridge/Cargo.toml
+cargo test --locked --manifest-path antplus-bridge/Cargo.toml
+cargo build --locked --release --manifest-path antplus-bridge/Cargo.toml
 python -m pip install --disable-pip-version-check pillow
 python -c "from PIL import Image; Image.open('packaging/kinetiqo-trainer.png').convert('RGBA').save('packaging/kinetiqo-trainer.ico', format='ICO', sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])"
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
