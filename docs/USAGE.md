@@ -42,7 +42,7 @@ codecs, SVG/touch support, extra SQL drivers and the software OpenGL fallback
 are intentionally omitted. Do not delete or move any of the files that remain.
 
 At launch, a full-screen branded loading page displays the image bundled from
-`design/splash_logo.jpeg`. The artwork is scaled proportionally to cover the
+`design/splash_4k.png`. The artwork is stored as a metadata-clean 3840×2160 PNG and is scaled proportionally to cover the
 entire active screen (including 4K displays), centered horizontally and pinned
 to the top edge; any overflow is cropped rather than distorting the image.
 Semi-transparent status text appears centered at two-thirds of the screen
