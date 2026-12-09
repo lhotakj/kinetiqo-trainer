@@ -2474,6 +2474,16 @@ void SensorManager::handleAntPlusMessage(const QJsonObject &message)
             session.heartRateBpm = data.value("heartRate").toInt();
             session.heartRateAvailable = true;
         }
+        const QJsonArray rrIntervals = data.value("rrIntervalsMs").toArray();
+        if (!rrIntervals.isEmpty()) {
+            QList<double> validIntervals;
+            validIntervals.reserve(rrIntervals.size());
+            for (const QJsonValue &value : rrIntervals) {
+                const double rrMs = value.toDouble();
+                if (rrMs >= 250.0 && rrMs <= 2500.0) validIntervals.append(rrMs);
+            }
+            if (!validIntervals.isEmpty()) emit rrIntervalsReceived(validIntervals);
+        }
         reconcileAntPlusTelemetry();
     } else if (type == "disconnected") {
         const QString antKey = antPlusKeyForId(message.value("id").toObject());

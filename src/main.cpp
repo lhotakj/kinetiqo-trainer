@@ -276,11 +276,11 @@ protected:
         }
 
         static const QStringList messages = {
-            QStringLiteral("CHECKING DATABASE"),
-            QStringLiteral("LOADING ACTIVITIES"),
-            QStringLiteral("PREPARING WORKOUT LIBRARY"),
-            QStringLiteral("VALIDATING ACTIVITY SUMMARIES"),
-            QStringLiteral("PREPARING YOUR TRAINING SPACE")
+            QStringLiteral("Checking database …"),
+            QStringLiteral("Loading activities …"),
+            QStringLiteral("Preparing workout library …"),
+            QStringLiteral("Validating activity summaries …"),
+            QStringLiteral("Preparing your training space …")
         };
         const qint64 elapsed = m_clock.elapsed();
         const int messageIndex = static_cast<int>((elapsed / 1000) % messages.size());
@@ -298,6 +298,17 @@ protected:
         const int baselineCenterY = qRound(height() * (2.0 / 3.0));
         painter.drawText(QRect(0, baselineCenterY - font.pixelSize(), width(), font.pixelSize() * 2),
                          Qt::AlignHCenter | Qt::AlignVCenter, messages.at(messageIndex));
+
+        QFont versionFont(QStringLiteral("Inter"));
+        versionFont.setPixelSize(qMax(11, qRound(height() * 0.014)));
+        versionFont.setWeight(QFont::Normal);
+        painter.setFont(versionFont);
+        painter.setPen(QColor(210, 218, 230, 150));
+        const QString versionText = QStringLiteral("v") + QString::fromLatin1(KINETIQO_TRAINER_VERSION);
+        const int margin = qMax(18, qRound(height() * 0.018));
+        painter.drawText(QRect(margin, height() - margin - versionFont.pixelSize() * 2,
+                               width() - margin * 2, versionFont.pixelSize() * 2),
+                         Qt::AlignRight | Qt::AlignVCenter, versionText);
     }
 
 private:
@@ -406,10 +417,16 @@ int main(int argc, char *argv[])
         minimumSplashLoop.exec();
     }
 
+    // Paint the destination window while the always-on-top splash remains visible.
+    // Finish the splash only after the main window has a rendered frame.
+    window.setAttribute(Qt::WA_ShowWithoutActivating, true);
     window.showFullScreen();
+    window.repaint();
+    app.processEvents(QEventLoop::AllEvents);
+    splash.finish(&window);
+    window.setAttribute(Qt::WA_ShowWithoutActivating, false);
     window.raise();
     window.activateWindow();
-    splash.finish(&window);
 
     const int exitCode = app.exec();
     qInfo() << "Kinetiqo Trainer exiting; exitCode=" << exitCode;

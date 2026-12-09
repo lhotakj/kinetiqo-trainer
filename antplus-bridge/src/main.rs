@@ -265,6 +265,49 @@ struct PairedSlot {
     connected_at: Instant,
     last_data_at: Option<Instant>,
     cadence_tracker: CrankCadenceTracker,
+    heart_rate_rr_tracker: HeartRateRrTracker,
+}
+
+#[derive(Default, Clone)]
+struct HeartRateRrTracker {
+    last_beat: Option<(u8, u16)>,
+}
+
+impl HeartRateRrTracker {
+    // ANT+ HRM page 4 carries previous/current event timestamps and beat count.
+    // Page 0 carries the current event timestamp/count; consecutive samples are
+    // a compatible fallback. Event time is a wrapping 16-bit 1/1024 s clock.
+    fn parse(&mut self, payload: &[u8]) -> Vec<f64> {
+        if payload.len() < 8 { return Vec::new(); }
+        let page = payload[0] & 0x7f;
+        let mut result = Vec::new();
+        if page == 4 {
+            let previous = u16::from_le_bytes([payload[2], payload[3]]);
+            let current = u16::from_le_bytes([payload[4], payload[5]]);
+            let beat_count = payload[6];
+            let delta_ticks = current.wrapping_sub(previous);
+            let consecutive = self.last_beat.map_or(true, |(last_count, _)| beat_count.wrapping_sub(last_count) == 1);
+            if consecutive && delta_ticks > 0 {
+                let rr_ms = f64::from(delta_ticks) * 1000.0 / 1024.0;
+                if (250.0..=2500.0).contains(&rr_ms) { result.push(rr_ms); }
+            }
+            self.last_beat = Some((beat_count, current));
+        } else if page == 0 {
+            let current = u16::from_le_bytes([payload[4], payload[5]]);
+            let beat_count = payload[6];
+            if let Some((last_count, last_time)) = self.last_beat {
+                if beat_count.wrapping_sub(last_count) == 1 {
+                    let delta_ticks = current.wrapping_sub(last_time);
+                    let rr_ms = f64::from(delta_ticks) * 1000.0 / 1024.0;
+                    if delta_ticks > 0 && (250.0..=2500.0).contains(&rr_ms) {
+                        result.push(rr_ms);
+                    }
+                }
+            }
+            self.last_beat = Some((beat_count, current));
+        }
+        result
+    }
 }
 
 #[derive(Clone)]
@@ -527,6 +570,7 @@ impl AntEngine {
             connected_at: Instant::now(),
             last_data_at: None,
             cadence_tracker: CrankCadenceTracker::default(),
+            heart_rate_rr_tracker: HeartRateRrTracker::default(),
         });
         log_line(
             LogLevel::Info,
@@ -662,7 +706,7 @@ impl AntEngine {
                         }
                     }
                     ChannelSlot::Paired(paired) => {
-                        let telemetry = if let Some(parsed) =
+                        let mut telemetry = if let Some(parsed) =
                             ant_data::parse_device_data(paired.id.device_type, payload)
                         {
                             Some(telemetry_json(parsed))
@@ -673,6 +717,19 @@ impl AntEngine {
                                 &mut paired.cadence_tracker,
                             )
                         };
+                        if paired.id.device_type == DeviceType::HeartRate.as_u8() {
+                            let rr_intervals = paired.heart_rate_rr_tracker.parse(payload);
+                            if !rr_intervals.is_empty() {
+                                if let Some(ref mut data) = telemetry {
+                                    data["rrIntervalsMs"] = json!(rr_intervals);
+                                } else {
+                                    telemetry = Some(json!({
+                                        "power": null, "cadence": null, "heartRate": null,
+                                        "rrIntervalsMs": rr_intervals
+                                    }));
+                                }
+                            }
+                        }
                         if paired.last_data_at.is_none() {
                             log_line(
                                 LogLevel::Info,
@@ -1070,6 +1127,32 @@ mod tests {
         assert_eq!(id3.device_type, 11);
         assert_eq!(id3.transmission_type, 5);
     }
+    #[test]
+    fn parses_ant_plus_hrm_page4_rr_intervals_and_rollover() {
+        let mut tracker = HeartRateRrTracker::default();
+        let first = [0x04, 0xff, 0x00, 0x04, 0x00, 0x08, 0x2a, 0x64];
+        assert_eq!(tracker.parse(&first), vec![1000.0]);
+        let next = [0x04, 0xff, 0x00, 0x08, 0x00, 0x0c, 0x2b, 0x64];
+        assert_eq!(tracker.parse(&next), vec![1000.0]);
+
+        let mut rollover = HeartRateRrTracker::default();
+        let before = [0x04, 0xff, 0x00, 0x00, 0xe8, 0xfd, 0x10, 0x64];
+        let after = [0x04, 0xff, 0xe8, 0xfd, 0xd0, 0x01, 0x11, 0x64];
+        assert_eq!(rollover.parse(&before), vec![ (65000.0 * 1000.0 / 1024.0) - 0.0 ]);
+        assert_eq!(rollover.parse(&after), vec![1000.0]);
+    }
+
+    #[test]
+    fn derives_ant_plus_hrm_rr_from_consecutive_page0_samples() {
+        let mut tracker = HeartRateRrTracker::default();
+        let first = [0x00, 0xff, 0xff, 0xff, 0x00, 0x04, 0x20, 0x64];
+        let second = [0x00, 0xff, 0xff, 0xff, 0x00, 0x08, 0x21, 0x64];
+        assert!(tracker.parse(&first).is_empty());
+        assert_eq!(tracker.parse(&second), vec![1000.0]);
+        let skipped = [0x00, 0xff, 0xff, 0xff, 0x00, 0x0c, 0x23, 0x64];
+        assert!(tracker.parse(&skipped).is_empty());
+    }
+
     #[test]
     fn computes_cadence_from_bike_cadence_pages() {
         let mut tracker = CrankCadenceTracker::default();

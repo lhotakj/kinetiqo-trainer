@@ -3081,7 +3081,7 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     : QMainWindow(parent), m_garminSync(m_repository, this), m_stravaSync(m_repository, this)
 {
     if (startupSplash) {
-        startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n◌  Building application interface…"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
+        startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n◌  Building application interface …"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
         qApp->processEvents(QEventLoop::AllEvents, 25);
     }
     loadEmbeddedAudio(QStringLiteral(":/sounds/click.wav"));
@@ -5909,7 +5909,10 @@ void MainWindow::openSetup()
                                const TelemetryLineStyle &initialStyle, auto saveStyle) {
         auto *tab = new QWidget(tabs);
         tab->setStyleSheet(QStringLiteral("background:transparent;"));
+        // Keep identical page geometry across Power, HR and HRV tabs to avoid jumps.
+        tab->setMinimumHeight(qMax(260, qRound(screenH * 0.36)));
         auto *tabLayout = new QVBoxLayout(tab);
+        tabLayout->setAlignment(Qt::AlignTop);
         tabLayout->setContentsMargins(4, 8, 4, 4);
         tabLayout->setSpacing(qMax(10, qRound(screenH * 0.014)));
 
@@ -6014,6 +6017,7 @@ void MainWindow::openSetup()
         QString iconPath = QStringLiteral(":/icons/chart.png");
         if (tabTitle == QStringLiteral("Power")) iconPath = QStringLiteral(":/icons/power.png");
         else if (tabTitle == QStringLiteral("HR")) iconPath = QStringLiteral(":/icons/hr.png");
+        else if (tabTitle == QStringLiteral("HRV")) iconPath = QStringLiteral(":/icons/hrv.png");
         tabs->addTab(tab, QIcon(iconPath), tabTitle);
     };
 
@@ -6028,7 +6032,7 @@ void MainWindow::openSetup()
                         return m_repository.setHeartRateLineStyle(style, error);
                     });
     addTelemetryTab(QStringLiteral("HRV"), QStringLiteral("Show HRV"),
-                    QStringLiteral("HRV is supported only via BLE."),
+                    QStringLiteral("RR intervals are supported via BLE Heart Rate Service and compatible ANT+ Heart Rate Monitor profiles (data pages 0 and 4)."),
                     m_repository.hrvLineStyle(),
                     [this](const TelemetryLineStyle &style, QString *error) {
                         return m_repository.setHrvLineStyle(style, error);
@@ -6038,7 +6042,7 @@ void MainWindow::openSetup()
 
     columns->addWidget(leftCol, 2, Qt::AlignTop);
     columns->addWidget(rightCol, 3, Qt::AlignTop);
-    page.middleLayout()->addWidget(card, 1);
+    page.middleLayout()->addWidget(card, 1, Qt::AlignTop);
     page.execFullscreen();
 }
 
