@@ -540,6 +540,13 @@ jobs:
           set -euo pipefail
           RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           ARTIFACTS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts")"
+          ANDROID_RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build-android.yml/runs?per_page=30" --jq ".workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .event == \"$GITHUB_EVENT_NAME\") | .id" | head -n1 || true)"
+          ANDROID_RUN_STATUS="not triggered"
+          ANDROID_ARTIFACTS='{"artifacts":[]}'
+          if [[ -n "$ANDROID_RUN_ID" ]]; then
+            ANDROID_RUN_STATUS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$ANDROID_RUN_ID" --jq '.conclusion // .status')"
+            ANDROID_ARTIFACTS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$ANDROID_RUN_ID/artifacts")"
+          fi
           {
             echo "# Kinetiqo Trainer build deliverables"
             echo
@@ -549,23 +556,27 @@ jobs:
             echo
             echo "| Deliverable | Build status | Download |"
             echo "|---|---|---|"
-            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64"; do
-              IFS='|' read -r label status enabled name <<< "$item"
+            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64|desktop" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64|desktop" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64|desktop" "Android phone ARM64|$ANDROID_RUN_STATUS|$ANDROID_PHONE_CONFIGURED|kinetiqo-trainer-android-phone|android" "Android TV ARM64|$ANDROID_RUN_STATUS|$ANDROID_TV_CONFIGURED|kinetiqo-trainer-android-tv|android"; do
+              IFS='|' read -r label status enabled name source <<< "$item"
               if [[ "$enabled" != "true" ]]; then
                 echo "| $label | disabled by platforms.yaml | — |"
                 continue
               fi
-              artifact_id="$(echo "$ARTIFACTS" | jq -r --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | .id' | head -n1)"
-              if [[ -n "$artifact_id" ]]; then
-                link="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${artifact_id}"
+              if [[ "$source" == "android" ]]; then
+                artifact_id="$(echo "$ANDROID_ARTIFACTS" | jq -r --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | .id' | head -n1)"
+                artifact_run_id="$ANDROID_RUN_ID"
+              else
+                artifact_id="$(echo "$ARTIFACTS" | jq -r --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | .id' | head -n1)"
+                artifact_run_id="$GITHUB_RUN_ID"
+              fi
+              if [[ -n "$artifact_id" && -n "$artifact_run_id" ]]; then
+                link="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${artifact_run_id}/artifacts/${artifact_id}"
                 echo "| $label | $status | [Download]($link) |"
               else
-                echo "| $label | $status | Not uploaded |"
+                echo "| $label | $status | Not uploaded yet |"
               fi
             done
             echo
-            echo "Android phone build configured: $ANDROID_PHONE_CONFIGURED (see the separate Build Android packages workflow for the ARM64 APK artifact)"
-            echo "Android TV build configured: $ANDROID_TV_CONFIGURED (see the separate Build Android packages workflow for the ARM64 APK artifact)"
-            echo
-            echo "Artifacts are retained for 90 days. Download links require access to this repository."
+            echo "All desktop and Android binary deliverables are listed above. Android artifacts come from the matching-commit Android workflow run."
+            echo "Artifact links require repository access; retention is controlled by each workflow."
           } >> "$GITHUB_STEP_SUMMARY"
