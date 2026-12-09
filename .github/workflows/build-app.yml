@@ -86,14 +86,13 @@ jobs:
         shell: bash
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-            if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [[ ! "$TAG_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "::error::Release tags must use vMAJOR.MINOR.PATCH, for example v0.4.0."
               exit 1
             fi
-          else
-            VERSION="$(python development/update_version.py --print-version)"
           fi
+          VERSION="$(python development/update_version.py --print-version)"
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
           echo "KINETIQO_TRAINER_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "Build version: $VERSION"

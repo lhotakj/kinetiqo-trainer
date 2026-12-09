@@ -351,8 +351,8 @@ both operations, so no personal access token is required. The ordinary main
 branch build is skipped for `/release` commits to avoid building the same
 commit twice.
 
-The tag uses `vMAJOR.MINOR.PATCH`. The tagged build takes the release version
-directly from the tag and builds each implemented target enabled in
+The tag uses `vMAJOR.MINOR.PATCH`. The tagged build resolves its package version
+using `development/update_version.py` (`MAJOR.MINOR.GITHUB_RUN_NUMBER`) and builds each implemented target enabled in
 `platforms.yaml`. Publication waits for every enabled target to pass; a failed
 or missing enabled platform prevents publication. Disabled targets are omitted
 from release asset validation and release notes.
@@ -791,8 +791,8 @@ both operations, so no personal access token is required. The ordinary main
 branch build is skipped for `/release` commits to avoid building the same
 commit twice.
 
-The tag uses `vMAJOR.MINOR.PATCH`. The tagged build takes the release version
-directly from the tag and builds each implemented target enabled in
+The tag uses `vMAJOR.MINOR.PATCH`. The tagged build resolves its package version
+using `development/update_version.py` (`MAJOR.MINOR.GITHUB_RUN_NUMBER`) and builds each implemented target enabled in
 `platforms.yaml`. Publication waits for every enabled target to pass; a failed
 or missing enabled platform prevents publication. Disabled targets are omitted
 from release asset validation and release notes.
