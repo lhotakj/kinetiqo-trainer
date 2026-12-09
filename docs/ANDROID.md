@@ -409,11 +409,13 @@ The release process is prepared as follows:
    `ANDROID_UPLOAD_KEY_ALIAS`, and `ANDROID_UPLOAD_KEY_PASSWORD`.
 7. Dispatch **Build Android packages (manual)** from a matching `vMAJOR.MINOR.PATCH`
    tag and enable **Build signed phone and TV AABs**. The workflow checks the
-   tag against the application version, builds both multi-ABI bundles, verifies
-   their signatures and ABI contents, and uploads separate
+   tag's major/minor against `version.txt`, uses the full tag as `versionName`
+   and the workflow run number as `versionCode`, builds both multi-ABI bundles,
+   verifies their signatures and ABI contents, and uploads separate
    `kinetiqo-trainer-play-phone` and `kinetiqo-trainer-play-tv` artifacts.
    The job is protected by the environment approval; it does not upload to
-   Google Play.
+   Google Play. Start a new workflow run for each Play upload so the
+   `versionCode` increases; rerunning the same run reuses its code.
 8. Upload each AAB to its corresponding Play Console internal testing track.
    Verify the app
    on physical phone and TV devices before closed/open testing or production.

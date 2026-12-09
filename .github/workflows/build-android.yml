@@ -395,12 +395,16 @@ jobs:
           export QT_ANDROID_KEYSTORE_KEY_PASS="$ANDROID_UPLOAD_KEY_PASSWORD"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
-          APP_VERSION="$(python3 development/update_version.py --print-version)"
+          export QT_ROOT_DIR="$QT_ANDROID_ARM64_ROOT"
+          export Qt6_DIR="$QT_ROOT_DIR/lib/cmake/Qt6"
+          export CMAKE_PREFIX_PATH="$QT_ROOT_DIR"
           TAG_VERSION="${GITHUB_REF_NAME#v}"
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "$TAG_VERSION" != "$APP_VERSION" ]]; then
-            echo "::error::Play bundles require a vMAJOR.MINOR.PATCH tag matching the application version."
+          BASE_VERSION="$(cut -d. -f1-2 version.txt)"
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "${TAG_VERSION%.*}" != "$BASE_VERSION" ]]; then
+            echo "::error::Play bundles require a vMAJOR.MINOR.PATCH tag matching the current major.minor version."
             exit 1
           fi
+          APP_VERSION="$TAG_VERSION"
           VERSION_CODE="${GITHUB_RUN_NUMBER}"
           mkdir -p dist/play
 

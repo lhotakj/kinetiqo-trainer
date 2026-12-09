@@ -139,9 +139,12 @@ The manual `.github/workflows/build-android.yml` workflow can also build a
 separately signed multi-ABI AAB for each current phone/TV package ID. It only
 runs the AAB job for a manual dispatch from a `vMAJOR.MINOR.PATCH` tag with
 **Build signed phone and TV AABs** enabled. The tag must match the application
-version. The build verifies each AAB signature and confirms all four ABI
-directories are present. It uploads separate artifacts for manual Play
-Console upload and does not upload them to Google.
+major/minor in `version.txt`; the complete tag becomes `versionName` and the
+workflow run number is `versionCode`. Start a new workflow run for each Play
+upload because rerunning the same run reuses its code. The build verifies each
+AAB signature and confirms all four ABI directories are present. It uploads
+separate artifacts for manual Play Console upload and does not upload them to
+Google.
 
 Create a protected GitHub Actions environment named `android-play-release`.
 Restrict allowed deployments to trusted version tags and require reviewer
