@@ -121,6 +121,7 @@ for prerequisites, CI, packaging and releases.
 - `packaging/` and `resources.qrc` — desktop packaging and application assets
 - `docker/` and `build.sh` / `build.ps1` — build tooling
 - `.github/workflows/` — platform builds, releases and documentation validation
+- `platforms.yaml` — per-branch CI platform selection
 - `.agents/skills/` — coding-agent workflows and repository conventions
 - `docs/` — user, build and implementation documentation
 - `concepts/` — future architecture proposals, including Android and Android TV
