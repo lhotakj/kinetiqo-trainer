@@ -110,8 +110,9 @@ jobs:
         with:
           path: |
             .cache/cargo
+            .cache/ccache
             antplus-bridge/target
-          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust-toolchain.toml', 'antplus-bridge/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('rust-toolchain.toml', 'antplus-bridge/Cargo.lock', 'docker/Dockerfile', 'docker/apt-packages.txt') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-cargo-
       - name: Authenticate to GHCR
@@ -137,7 +138,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p .cache/cargo
+          mkdir -p .cache/cargo .cache/ccache
           docker run --rm --platform linux/amd64 \
             --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/workspace/.cache/cargo \
             -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" \
@@ -145,7 +146,7 @@ jobs:
       - name: Validate local development version format
         run: docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B /tmp/kinetiqo-version-smoke -G Ninja -DKINETIQO_TRAINER_VERSION="0.3.devel+ABC123"
       - name: Configure application
-        run: docker run --rm --platform linux/amd64 -e KINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}" -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
+        run: docker run --rm --platform linux/amd64 -e KINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}" -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DKINETIQO_TRAINER_VERSION="${{ needs.version.outputs.version }}"
       - name: Compile application
         run: docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace "$BUILDER_IMAGE" cmake --build build --parallel 2
       - name: Run C++ integration tests (Garmin + Strava)
