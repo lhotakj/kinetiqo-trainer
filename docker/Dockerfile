@@ -44,6 +44,8 @@ RUN python3 -m venv /opt/aqt-venv \
     && qt_install_dir="$(find "/opt/Qt/${QT_VERSION}" -mindepth 1 -maxdepth 1 -type d -print -quit)" \
     && test -n "${qt_install_dir}" \
     && ln -s "${qt_install_dir}" /opt/Qt/current \
+    && find /opt/Qt/current/plugins/sqldrivers -maxdepth 1 -type f -name 'libqsql*.so' ! -name 'libqsqlite.so' -delete \
+    && test -f /opt/Qt/current/plugins/sqldrivers/libqsqlite.so \
     && ln -s /opt/Qt/current/bin/qmake /usr/local/bin/qmake6 \
     && /opt/Qt/current/bin/qmake -query QT_VERSION | grep -Fx "${QT_VERSION}"
 
