@@ -8,7 +8,7 @@ The current application version baseline is maintained separately in `version.tx
 
 Kinetiqo Trainer uses **one versioned, multi-architecture Linux builder image**:
 
-`ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2`
+`ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate`
 
 The image is built once from `docker/Dockerfile`, verified for both
 `linux/amd64` and `linux/arm64`, then published as one multi-platform
@@ -22,8 +22,7 @@ tools, and the complete native dependency inventory in
 `docker/apt-packages.txt`. Linux workflows no longer install Rust or download
 linuxdeploy tools on each run.
 
-The previous `ubuntu24.04-qt6` tag remains available and unchanged for
-rollback. V2 is published separately as `ubuntu24.04-qt6-v2`. Rebuild and
+The previous `ubuntu24.04-qt6` and `ubuntu24.04-qt6-v2` tags remain available and unchanged for rollback. Builder v3 is tested on `builder-3` and published as the candidate tag `ubuntu24.04-qt6-v3-candidate`; the stable `ubuntu24.04-qt6-v3` tag is reserved for promotion after integration. Rebuild and
 republish the image only when `docker/Dockerfile`, its package inventory,
 Rust toolchain input, or packaging-tool checksums change.
 
@@ -34,10 +33,10 @@ Rust toolchain input, or packaging-tool checksums change.
 | Linux x64 | Shared image, `linux/amd64` | Native container build |
 | Linux ARM64 | Same shared image, `linux/arm64` | Native on the `ubuntu-24.04-arm` CI runner; QEMU is only needed for local x64 hosts |
 | Windows x64 GUI | Windows Server + MSVC 2022 + Qt 6 | Native Windows CI job; not cross-compiled by the Linux image |
-| Android phone/tablet | Ubuntu 24.04 + Qt 6.8.3 Android ARM64 + Android SDK/NDK | Separate ARM64 APK workflow; self-signed development key |
+| Android phone/tablet | Ubuntu 24.04 + Qt 6.12.1 Android ARM64 + Android SDK 36 / NDK 27.2.12479018 / JDK 21 | Separate ARM64 APK workflow; self-signed development key |
 | Android TV | Same Android toolchain, TV-specific manifest | Separate Leanback launcher APK; self-signed development key |
 
-The shared image is a Linux Qt development environment. It does not contain
+The Linux image installs Qt 6.12.1 from the official Qt binary archives using aqtinstall 3.3.0. It selects the native `linux_gcc_64` or `linux_gcc_arm64` kit so both Linux architectures compile against the same Qt release. The image keeps Qt separate from Ubuntu's older distro Qt packages. CMake 3.25 or newer is required by Qt 6.12. It does not contain
 the Windows MSVC toolchain or a Windows Qt kit. Windows is deliberately built
 on a native Windows runner to produce a supported MSVC Qt application.
 
@@ -52,7 +51,7 @@ Prerequisites:
   dependency when the bridge dependencies are not already cached
 
 A Rust toolchain on the host is **not required** by `build.sh`. Rust stable
-and Cargo are already installed in the v2 image. The script runs the bridge
+and Cargo are already installed in the v3 image. The script runs the bridge
 tests and release build with Cargo `--locked`; its registry cache is persisted
 under `.cache/cargo/` and the bridge's `target/` outputs are written into the
 mounted repository. Ccache is enabled as the CMake C++ compiler launcher and
@@ -133,7 +132,7 @@ Examples:
 To use a different published image tag:
 
 ```bash
-KINETIQO_BUILDER_IMAGE=ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2 ./build.sh
+KINETIQO_BUILDER_IMAGE=ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate ./build.sh
 ```
 
 If GHCR requires authentication for your account/package, authenticate with
@@ -153,15 +152,15 @@ Windows x64 is built natively using:
 - Rust stable (MSVC target) for the ANT+ USB bridge
 - Windows Server 2022
 - Visual Studio 2022 / MSVC x64
-- Qt 6.8.3 desktop kit (`win64_msvc2022_64`) with Qt Connectivity
-- CMake and Ninja/Visual Studio generator
+- Qt 6.12.1 desktop kit (`win64_msvc2022_64`) with Qt Connectivity
+- CMake 3.25+ and Ninja/Visual Studio generator
 
 The GitHub Actions workflow tests and builds `antplus-bridge` with the native Rust toolchain, installs the Qt kit, configures CMake, stages the bridge beside the GUI, compiles the GUI, runs `windeployqt` and uploads
 `kinetiqo-trainer-windows-x64.zip`.
 
-The Linux v2 builder image is not used for this target: it is not a Windows
+The Linux v3 builder image is not used for this target: it is not a Windows
 cross-compilation image. A local native Windows build requires the Rust MSVC toolchain, Python with
-Pillow, Visual Studio 2022 C++ tools, CMake, and the same Qt 6.8.3
+Pillow, Visual Studio 2022 C++ tools, CMake, and the same Qt 6.12.1
 `win64_msvc2022_64` kit with Qt Connectivity. In a Developer PowerShell where
 `QT_ROOT_DIR` points to that Qt kit, run:
 
@@ -247,8 +246,8 @@ ANT+ dependency graph. No QEMU emulation is needed. It publishes the v2
 multi-platform image to GHCR only after both native verification jobs pass.
 BuildKit GitHub Actions cache avoids rebuilding unchanged layers.
 
-The old `ubuntu24.04-qt6` tag is not overwritten. The isolated v2 tag is
-`ubuntu24.04-qt6-v2`; a future incompatible toolchain change should receive a
+The old `ubuntu24.04-qt6` tag is not overwritten. The isolated v3 candidate tag is
+`ubuntu24.04-qt6-v3-candidate`; a future incompatible toolchain change should receive a
 new tag rather than silently changing the meaning of an existing one.
 
 ## Per-branch platform selection
@@ -305,10 +304,10 @@ It resolves the enabled targets from the root `platforms.yaml` file, then runs t
 - `linux-amd64`: pulls the v2 shared image, tests/builds the Rust ANT+ bridge
   inside the `linux/amd64` container, then configures, compiles, tests and
   packages the desktop application in that same toolchain.
-- `linux-arm64`: uses the same v2 image for native Rust, C++ and AppImage
+- `linux-arm64`: uses the same v3 image for native Rust, C++ and AppImage
   packaging on a native `ubuntu-24.04-arm` runner. The workflow waits for the
-  v2 image to be available before compiling.
-- `windows-x64`: uses `windows-2022`, native MSVC 2022, Rust MSVC and Qt 6.8.3;
+  v3 image to be available before compiling.
+- `windows-x64`: uses `windows-2022`, native MSVC 2022, Rust MSVC and Qt 6.12.1;
   it builds the GUI, deploys a curated Qt runtime with `windeployqt`, prunes unused plugins/modules, stages the ANT+ sidecar,
   checks version metadata and validates the ZIP contents.
 
