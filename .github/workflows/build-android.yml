@@ -164,6 +164,7 @@ jobs:
             -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
             -DKINETIQO_ANDROID_FLAVOR="${{ matrix.flavor }}" \
             -DKINETIQO_ANDROID_ABI=arm64-v8a \
+            -DKINETIQO_ANDROID_VERSION_CODE="${{ github.run_number }}" \
             -DBUILD_TESTING=OFF \
             -DQT_ANDROID_SIGN_APK=ON
 
