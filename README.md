@@ -125,3 +125,8 @@ for prerequisites, CI, packaging and releases.
 - `.agents/skills/` — coding-agent workflows and repository conventions
 - `docs/` — user, build and implementation documentation
 - `concepts/` — future architecture proposals, including Android and Android TV
+
+
+## Android builds
+
+Android phone/tablet and Android TV build, ADB installation, Windows emulator testing and Google Play deployment instructions are documented in [docs/ANDROID.md](docs/ANDROID.md). The Android CI workflow produces separate development-signed ARM64 APK artifacts.
