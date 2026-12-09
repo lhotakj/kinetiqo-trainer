@@ -329,12 +329,12 @@ Google Play guidance.
 ## GitHub Releases
 
 On `main`, a commit whose message contains `/release` opts in to release
-creation. The release-command workflow reads `version.txt`, finds the highest
-existing patch tag for that major/minor baseline, creates the next
-`vMAJOR.MINOR.PATCH` tag on that commit, and dispatches the application
-workflow for the tag. Ordinary main-branch commits run CI but do not publish a
-release. A manually pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged
-application workflow.
+creation directly inside `.github/workflows/build-app.yml`. All enabled
+platforms build once on that commit with version `MAJOR.MINOR.GITHUB_RUN_NUMBER`,
+and when every enabled platform passes, the `release` job creates the matching
+`vMAJOR.MINOR.GITHUB_RUN_NUMBER` tag and publishes the GitHub Release.
+Ordinary main-branch commits run CI without publishing a release. A manually
+pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow.
 
 Example:
 
@@ -343,19 +343,12 @@ git commit -m "Prepare next desktop release /release"
 git push origin main
 ```
 
-The release-command workflow reads the `MAJOR.MINOR` baseline from
-`version.txt`, finds the highest existing matching `vMAJOR.MINOR.PATCH` tag,
-creates the next patch tag on that exact commit, and explicitly dispatches the
-application workflow against the new tag. It uses GitHub Actions' token for
-both operations, so no personal access token is required. The ordinary main
-branch build is skipped for `/release` commits to avoid building the same
-commit twice.
-
-The tag uses `vMAJOR.MINOR.PATCH`. The tagged build resolves its package version
-using `development/update_version.py` (`MAJOR.MINOR.GITHUB_RUN_NUMBER`) and builds each implemented target enabled in
-`platforms.yaml`. Publication waits for every enabled target to pass; a failed
-or missing enabled platform prevents publication. Disabled targets are omitted
-from release asset validation and release notes.
+Using `build-app.yml` directly for `/release` commits guarantees that the
+published GitHub Release tag (`vMAJOR.MINOR.GITHUB_RUN_NUMBER`) matches the
+compiled package versions and avoids skipped branch checks. Publication waits
+for every enabled target to pass; a failed or missing enabled platform prevents
+tag creation and publication. Disabled targets are omitted from release asset
+validation and release notes.
 
 The release job downloads the enabled desktop CI artifacts, verifies that
 each selected package exists, generates a `SHA256SUMS` manifest and publishes
@@ -769,12 +762,12 @@ Google Play guidance.
 ## GitHub Releases
 
 On `main`, a commit whose message contains `/release` opts in to release
-creation. The release-command workflow reads `version.txt`, finds the highest
-existing patch tag for that major/minor baseline, creates the next
-`vMAJOR.MINOR.PATCH` tag on that commit, and dispatches the application
-workflow for the tag. Ordinary main-branch commits run CI but do not publish a
-release. A manually pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged
-application workflow.
+creation directly inside `.github/workflows/build-app.yml`. All enabled
+platforms build once on that commit with version `MAJOR.MINOR.GITHUB_RUN_NUMBER`,
+and when every enabled platform passes, the `release` job creates the matching
+`vMAJOR.MINOR.GITHUB_RUN_NUMBER` tag and publishes the GitHub Release.
+Ordinary main-branch commits run CI without publishing a release. A manually
+pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow.
 
 Example:
 
@@ -783,19 +776,12 @@ git commit -m "Prepare next desktop release /release"
 git push origin main
 ```
 
-The release-command workflow reads the `MAJOR.MINOR` baseline from
-`version.txt`, finds the highest existing matching `vMAJOR.MINOR.PATCH` tag,
-creates the next patch tag on that exact commit, and explicitly dispatches the
-application workflow against the new tag. It uses GitHub Actions' token for
-both operations, so no personal access token is required. The ordinary main
-branch build is skipped for `/release` commits to avoid building the same
-commit twice.
-
-The tag uses `vMAJOR.MINOR.PATCH`. The tagged build resolves its package version
-using `development/update_version.py` (`MAJOR.MINOR.GITHUB_RUN_NUMBER`) and builds each implemented target enabled in
-`platforms.yaml`. Publication waits for every enabled target to pass; a failed
-or missing enabled platform prevents publication. Disabled targets are omitted
-from release asset validation and release notes.
+Using `build-app.yml` directly for `/release` commits guarantees that the
+published GitHub Release tag (`vMAJOR.MINOR.GITHUB_RUN_NUMBER`) matches the
+compiled package versions and avoids skipped branch checks. Publication waits
+for every enabled target to pass; a failed or missing enabled platform prevents
+tag creation and publication. Disabled targets are omitted from release asset
+validation and release notes.
 
 The release job downloads the enabled desktop CI artifacts, verifies that
 each selected package exists, generates a `SHA256SUMS` manifest and publishes

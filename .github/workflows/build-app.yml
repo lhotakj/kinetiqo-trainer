@@ -71,7 +71,6 @@ jobs:
           PY
 
   version:
-    if: github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release')
     name: Resolve build version
     runs-on: ubuntu-latest
     outputs:
@@ -98,7 +97,7 @@ jobs:
           echo "Build version: $VERSION"
 
   linux-amd64:
-    if: needs.platforms.outputs.linux == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
+    if: needs.platforms.outputs.linux == 'true'
     name: Linux x64
     needs: [version, platforms]
     runs-on: ubuntu-latest
@@ -189,7 +188,7 @@ jobs:
           retention-days: 90
 
   linux-arm64:
-    if: needs.platforms.outputs.arm64 == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
+    if: needs.platforms.outputs.arm64 == 'true'
     name: Linux ARM64
     needs: [version, platforms]
     # Native ARM64 avoids the QEMU emulation overhead of the previous x64 runner.
@@ -276,7 +275,7 @@ jobs:
           retention-days: 90
 
   windows-x64:
-    if: needs.platforms.outputs.win64 == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
+    if: needs.platforms.outputs.win64 == 'true'
     name: Windows x64 GUI
     needs: [version, platforms]
     runs-on: windows-2022
@@ -445,7 +444,7 @@ jobs:
 
   android-phone:
     needs: [version, platforms]
-    if: needs.platforms.outputs.android_phone == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
+    if: needs.platforms.outputs.android_phone == 'true'
     name: Android phone ARM64
     runs-on: ubuntu-24.04
     steps:
@@ -539,7 +538,7 @@ jobs:
 
   android-tv:
     needs: [version, platforms]
-    if: needs.platforms.outputs.android_tv == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
+    if: needs.platforms.outputs.android_tv == 'true'
     name: Android TV (ARMv7 + ARM64 + x86_64 + x86)
     runs-on: ubuntu-24.04
     steps:
@@ -696,8 +695,8 @@ jobs:
     name: Publish GitHub release
     if: >-
       always() &&
-      github.ref_type == 'tag' &&
-      startsWith(github.ref_name, 'v') &&
+      ((github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '/release'))) &&
       needs.version.result == 'success' &&
       needs.platforms.result == 'success' &&
       (needs.platforms.outputs.linux == 'true' || needs.platforms.outputs.arm64 == 'true' || needs.platforms.outputs.win64 == 'true' || needs.platforms.outputs.android_phone == 'true' || needs.platforms.outputs.android_tv == 'true') &&
@@ -764,11 +763,31 @@ jobs:
           cd release-assets
           sha256sum kinetiqo-trainer-* > SHA256SUMS
           ls -lh
+      - name: Resolve and create release tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+          else
+            RELEASE_TAG="v${VERSION}"
+            if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+              echo "Creating tag ${RELEASE_TAG} at ${GITHUB_SHA}"
+              gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+                -f "ref=refs/tags/${RELEASE_TAG}" \
+                -f "sha=${GITHUB_SHA}"
+            fi
+          fi
+          echo "tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
       - name: Publish release and attach platform downloads
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Kinetiqo Trainer ${{ github.ref_name }}
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: Kinetiqo Trainer ${{ steps.tag.outputs.tag }}
           body_path: ${{ runner.temp }}/release-notes.md
           generate_release_notes: true
           files: release-assets/*
@@ -779,7 +798,7 @@ jobs:
 
   summary:
     name: Build deliverables summary
-    if: always() && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
+    if: always()
     needs: [version, platforms, linux-amd64, linux-arm64, windows-x64, android-phone, android-tv]
     runs-on: ubuntu-latest
     permissions:
