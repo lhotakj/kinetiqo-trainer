@@ -33,6 +33,8 @@ second image as part of an ordinary application build.
 | Linux x64 | Shared image, `linux/amd64` | Native container build |
 | Linux ARM64 | Same shared image, `linux/arm64` | Native on the `ubuntu-24.04-arm` CI runner; QEMU is only needed for local x64 hosts |
 | Windows x64 GUI | Windows Server + MSVC 2022 + Qt 6 | Native Windows CI job; not cross-compiled by the Linux image |
+| Android phone/tablet | Ubuntu 24.04 + Qt 6.8.3 Android ARM64 + Android SDK/NDK | Separate ARM64 APK workflow; self-signed development key |
+| Android TV | Same Android toolchain, TV-specific manifest | Separate Leanback launcher APK; self-signed development key |
 
 The shared image is a Linux Qt development environment. It does not contain
 the Windows MSVC toolchain or a Windows Qt kit. Windows is deliberately built
@@ -271,14 +273,10 @@ fail the configuration step rather than silently selecting the wrong targets.
 | `win64` | `windows-x64` | Windows x64 desktop package |
 | `linux` | `linux-amd64` | Linux x64 AppImage |
 | `arm64` | `linux-arm64` | Linux ARM64 AppImage |
-| `android-phone` | Planned | Reserved for the Android phone APK/AAB job |
-| `android-tv` | Planned | Reserved for the Android TV APK/AAB job |
+| `android-phone` | `.github/workflows/build-android.yml` | ARM64 phone/tablet development APK |
+| `android-tv` | `.github/workflows/build-android.yml` | ARM64 Android TV development APK |
 
-The Android keys are parsed and shown in the build summary now, but their
-Android build jobs are not enabled until the Android port and Android toolchain
-are implemented. Setting those keys to `true` does not yet produce an APK.
-This avoids a misleading placeholder build while keeping one stable
-configuration contract for the upcoming targets.
+The separate Android workflow reads these same keys and produces phone and TV APK artifacts when enabled. Android builds are not part of the desktop release workflow yet; they are development-signed APKs for ADB testing, not Play Store releases.
 
 For a focused working branch, set unused desktop targets to `false`, for
 example:
@@ -299,7 +297,7 @@ desktop release. The build summary explicitly marks disabled jobs.
 
 ## CI application builds and artifacts
 
-Workflow: `.github/workflows/build-app.yml`
+Workflows: `.github/workflows/build-app.yml` for desktop and `.github/workflows/build-android.yml` for Android.
 
 It resolves the enabled targets from the root `platforms.yaml` file, then runs the version-resolution and selected platform jobs:
 - `linux-amd64`: pulls the shared image and builds/tests Linux x64 in the
@@ -317,12 +315,18 @@ an offscreen startup smoke test before packaging the self-contained AppImage.
 The Windows job runs the Rust bridge tests/build, compiles the Qt application,
 runs the same C++ CTest suite, then packages and verifies the Windows runtime.
 
-Successful jobs upload:
+Successful desktop jobs upload:
 - `kinetiqo-trainer-linux-x64` (AppImage)
 - `kinetiqo-trainer-linux-arm64` (AppImage)
 - `kinetiqo-trainer-windows-x64`
 
 The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. The AppImage is built with the official Kinetiqo logo and Qt runtime deployment. The Windows artifact is a ZIP containing the GUI executable, ANT+ bridge sidecar, and curated Qt runtime. These per-run CI artifacts are retained for 90 days; public, versioned releases are published separately when a `vMAJOR.MINOR.PATCH` tag is pushed.
+
+The Android workflow separately uploads `kinetiqo-trainer-android-phone` and
+`kinetiqo-trainer-android-tv` artifacts, each containing one development-signed
+ARM64 APK. See [docs/ANDROID.md](ANDROID.md) for install, ADB, emulator and
+Google Play guidance. These APKs are not yet included in versioned desktop
+GitHub Releases.
 
 ## GitHub Releases
 
@@ -450,7 +454,9 @@ the gate so documentation cannot silently drift.
 - `build.sh` — local Linux x64/ARM64 build driver
 - `docker/Dockerfile` — single multi-architecture Linux Qt builder image
 - `.github/workflows/build-and-publish.yml` — verifies and publishes the image
-- `.github/workflows/build-app.yml` — builds and packages enabled application targets
+- `.github/workflows/build-app.yml` — builds and packages enabled desktop targets
+- `.github/workflows/build-android.yml` — builds separate phone and TV Android APKs
+- `docs/ANDROID.md` — Android build, ADB install, emulator test and Play deployment guide
 - `platforms.yaml` — per-branch CI platform selection
 - `.github/workflows/documentation-validation.yml` — checks documentation coverage and local links on pushes and pull requests
 - `scripts/check_documentation.py` — local/CI documentation validator
