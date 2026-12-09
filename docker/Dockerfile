@@ -41,7 +41,9 @@ RUN python3 -m venv /opt/aqt-venv \
       *) echo "Unsupported TARGETARCH for Qt: ${TARGETARCH}" >&2; exit 1;; \
     esac \
     && /opt/aqt-venv/bin/aqt install-qt "${qt_host}" desktop "${QT_VERSION}" "${qt_arch}" -m qtconnectivity --outputdir /opt/Qt \
-    && ln -s "/opt/Qt/${QT_VERSION}/${qt_dir}" /opt/Qt/current \
+    && qt_install_dir="$(find "/opt/Qt/${QT_VERSION}" -mindepth 1 -maxdepth 1 -type d -print -quit)" \
+    && test -n "${qt_install_dir}" \
+    && ln -s "${qt_install_dir}" /opt/Qt/current \
     && ln -s /opt/Qt/current/bin/qmake /usr/local/bin/qmake6 \
     && /opt/Qt/current/bin/qmake -query QT_VERSION | grep -Fx "${QT_VERSION}"
 
