@@ -556,7 +556,7 @@ jobs:
             echo
             echo "| Deliverable | Build status | Download |"
             echo "|---|---|---|"
-            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64|desktop" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64|desktop" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64|desktop" "Android phone ARM64|$ANDROID_RUN_STATUS|$ANDROID_PHONE_CONFIGURED|kinetiqo-trainer-android-phone|android" "Android TV ARM64|$ANDROID_RUN_STATUS|$ANDROID_TV_CONFIGURED|kinetiqo-trainer-android-tv|android"; do
+            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64|desktop" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64|desktop" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64|desktop" "Android phone ARM64|$ANDROID_RUN_STATUS|$ANDROID_PHONE_CONFIGURED|kinetiqo-trainer-android-phone|android" "Android TV (ARMv7 + ARM64)|$ANDROID_RUN_STATUS|$ANDROID_TV_CONFIGURED|kinetiqo-trainer-android-tv|android"; do
               IFS='|' read -r label status enabled name source <<< "$item"
               if [[ "$enabled" != "true" ]]; then
                 echo "| $label | disabled by platforms.yaml | — |"

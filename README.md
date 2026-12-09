@@ -57,7 +57,7 @@ For systems without FUSE support, try `APPIMAGE_EXTRACT_AND_RUN=1`.
 
 ### Android development builds
 
-The Android workflow creates two independent **ARM64 development APKs**:
+The Android workflow creates independent **development APKs** for phones/tablets (`arm64-v8a`) and Android TV (`armeabi-v7a` and `arm64-v8a`):
 
 | Target | Package ID | Minimum Android | Target Android |
 |---|---|---:|---:|
@@ -76,7 +76,8 @@ select a successful run, and download `kinetiqo-trainer-android-phone` or
 `kinetiqo-trainer-android-tv`. Artifacts are retained for 30 days.
 
 The Android build uses Qt 6.12.1, Temurin JDK 21, Android SDK platform/build
-tools 36 and NDK 27.2.12479018. CI packages ARM64 (`arm64-v8a`) APKs and
+tools 36 and NDK 27.2.12479018. CI packages ARM64 (`arm64-v8a`) phone APKs plus
+ARMv7 (`armeabi-v7a`) and ARM64 (`arm64-v8a`) Android TV APKs, and
 verifies their package IDs, version metadata and development signatures.
 Each workflow run uses a temporary development signing key. Consequently,
 installing an APK from a later CI run requires uninstalling the previous
@@ -173,8 +174,9 @@ not currently supported.
 
 ### Android compatibility status
 
-Android builds currently target ARM64 phones/tablets and Android TV / Google
-TV devices, with **Android 9 (API 28) minimum** and **API 36 target**. The
+Android builds currently target ARM64 phones/tablets and 32-bit ARMv7 / 64-bit
+ARM64 Android TV / Google TV devices, with **Android 9 (API 28) minimum** and
+**API 36 target**. The
 shared desktop Qt Widgets interface has not yet received its dedicated touch
 or TV remote UX pass. Android runtime Bluetooth permission handling,
 foreground-service workout continuity, Android-native ANT+ support and

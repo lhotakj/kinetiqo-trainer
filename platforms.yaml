@@ -3,7 +3,7 @@
 # Missing keys default to true to preserve the full build matrix.
 #
 # Android APK jobs run in .github/workflows/build-android.yml.
-# Phone/tablet and TV targets are independent ARM64 development packages.
+# Phone/tablet targets ARM64; TV builds both ARMv7 (armeabi-v7a) and ARM64 (arm64-v8a) development packages.
 win64: true
 linux: true
 arm64: true
