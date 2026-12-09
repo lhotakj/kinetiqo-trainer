@@ -8,23 +8,24 @@ The current application version baseline is maintained separately in `version.tx
 
 Kinetiqo Trainer uses **one versioned, multi-architecture Linux builder image**:
 
-`ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6`
+`ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2`
 
 The image is built once from `docker/Dockerfile`, verified for both
 `linux/amd64` and `linux/arm64`, then published as one multi-platform
 OCI image index to GitHub Container Registry (GHCR). Docker selects the
 matching image architecture when pulled/run on x64 or ARM64.
 
-The application CI and local `build.sh` both consume this same image; neither
-creates a private per-platform application builder. The image contains Ubuntu
-24.04, GCC/G++, CMake, Ninja, Qt 6 development packages (including Bluetooth),
-and the common native build dependencies. It does not contain Rust: the local
-script installs Rust stable inside its Linux build container when Cargo is not
-already available, while CI installs the Rust toolchain in each native runner.
+The application CI and local `build.sh` consume this same multi-architecture
+image. V2 contains Ubuntu 24.04, GCC/G++, CMake, Ninja, Qt 6 development
+packages (including Bluetooth), Rust stable/Cargo, the AppImage packaging
+tools, and the complete native dependency inventory in
+`docker/apt-packages.txt`. Linux workflows no longer install Rust or download
+linuxdeploy tools on each run.
 
-Rebuild and republish the shared image only when `docker/Dockerfile` or its
-toolchain/dependency inputs change. Do not change the image tag or build a
-second image as part of an ordinary application build.
+The previous `ubuntu24.04-qt6` tag remains available and unchanged for
+rollback. V2 is published separately as `ubuntu24.04-qt6-v2`. Rebuild and
+republish the image only when `docker/Dockerfile`, its package inventory,
+Rust toolchain input, or packaging-tool checksums change.
 
 ### Platform build strategy
 
@@ -47,13 +48,14 @@ Prerequisites:
 - Python 3 (used by `development/update_version.py`)
 - Git and Bash (Linux, macOS, WSL2, or Git Bash)
 - Network access to GHCR to pull the published builder image
-- Network access from the build container to Rust distribution/crates sources
-  when the ANT+ bridge is built for the first time
+- Network access from the build container to crates.io and the pinned ANT+ git
+  dependency when the bridge dependencies are not already cached
 
-A Rust toolchain on the host is **not required** by `build.sh`. The script
-checks for Cargo inside the builder container, installs Rust stable there if
-needed, then runs the bridge tests and release build. The bridge's `target/`
-outputs are written into the mounted repository.
+A Rust toolchain on the host is **not required** by `build.sh`. Rust stable
+and Cargo are already installed in the v2 image. The script runs the bridge
+tests and release build with Cargo `--locked`; its registry cache is persisted
+under `.cache/cargo/` and the bridge's `target/` outputs are written into the
+mounted repository.
 
 Make the script executable on Unix-like systems:
 
@@ -130,7 +132,7 @@ Examples:
 To use a different published image tag:
 
 ```bash
-KINETIQO_BUILDER_IMAGE=ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6 ./build.sh
+KINETIQO_BUILDER_IMAGE=ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2 ./build.sh
 ```
 
 If GHCR requires authentication for your account/package, authenticate with
@@ -156,7 +158,7 @@ Windows x64 is built natively using:
 The GitHub Actions workflow tests and builds `antplus-bridge` with the native Rust toolchain, installs the Qt kit, configures CMake, stages the bridge beside the GUI, compiles the GUI, runs `windeployqt` and uploads
 `kinetiqo-trainer-windows-x64.zip`.
 
-The Linux builder image is not used for this target: it is not a Windows
+The Linux v2 builder image is not used for this target: it is not a Windows
 cross-compilation image. A local native Windows build requires the Rust MSVC toolchain, Python with
 Pillow, Visual Studio 2022 C++ tools, CMake, and the same Qt 6.8.3
 `win64_msvc2022_64` kit with Qt Connectivity. In a Developer PowerShell where
@@ -236,18 +238,18 @@ docker run --privileged --rm tonistiigi/binfmt --install arm64
 docker buildx build --platform linux/arm64 -f docker/Dockerfile -t kinetiqo-trainer-builder:arm64 --load .
 ```
 
-The CI workflow `.github/workflows/build-and-publish.yml` runs its two
-architecture verification builds on `ubuntu-latest` with QEMU/Buildx, then
-publishes one multi-platform image tag to GHCR only after both verification
-jobs pass. BuildKit GitHub Actions cache avoids rebuilding unchanged layers.
-This builder-image workflow's QEMU use is distinct from application CI: the
-Linux ARM64 application is compiled and smoke-tested on a native
-`ubuntu-24.04-arm` runner.
+The CI workflow `.github/workflows/build-and-publish.yml` verifies both
+architectures on `ubuntu-latest` with QEMU/Buildx, loads each image and runs
+`docker/verify-builder.sh` against the embedded compilers, Qt and locked
+ANT+ dependency graph. It publishes the v2 multi-platform image to GHCR only
+after both verification jobs pass. BuildKit GitHub Actions cache avoids
+rebuilding unchanged layers. This builder-image workflow's QEMU use is
+distinct from application CI: Linux ARM64 application builds run natively on
+`ubuntu-24.04-arm`.
 
-The published image tag is intentionally stable for the Ubuntu 24.04 / Qt 6
-toolchain. The Dockerfile is the source of truth for compiler and package
-versions. If a breaking toolchain change is introduced, publish a new versioned
-tag rather than silently changing the meaning of an old immutable release tag.
+The old `ubuntu24.04-qt6` tag is not overwritten. The isolated v2 tag is
+`ubuntu24.04-qt6-v2`; a future incompatible toolchain change should receive a
+new tag rather than silently changing the meaning of an existing one.
 
 ## Per-branch platform selection
 
@@ -300,18 +302,22 @@ desktop release. The build summary explicitly marks disabled jobs.
 Workflows: `.github/workflows/build-app.yml` for desktop and `.github/workflows/build-android.yml` for Android.
 
 It resolves the enabled targets from the root `platforms.yaml` file, then runs the version-resolution and selected platform jobs:
-- `linux-amd64`: pulls the shared image and builds/tests Linux x64 in the
-  `linux/amd64` container.
-- `linux-arm64`: pulls the same image and builds/tests Linux ARM64 in the
-  `linux/arm64` container on a native `ubuntu-24.04-arm` runner. The workflow
-  waits for the shared image to be available before compiling.
+- `linux-amd64`: pulls the v2 shared image, tests/builds the Rust ANT+ bridge
+  inside the `linux/amd64` container, then configures, compiles, tests and
+  packages the desktop application in that same toolchain.
+- `linux-arm64`: uses the same v2 image for native Rust, C++ and AppImage
+  packaging on a native `ubuntu-24.04-arm` runner. The workflow waits for the
+  v2 image to be available before compiling.
 - `windows-x64`: uses `windows-2022`, native MSVC 2022, Rust MSVC and Qt 6.8.3;
   it builds the GUI, deploys a curated Qt runtime with `windeployqt`, prunes unused plugins/modules, stages the ANT+ sidecar,
   checks version metadata and validates the ZIP contents.
 
-Each Linux job runs the Rust ANT+ bridge tests/build, configures and compiles
-the Qt application, runs the C++ integration/unit suite with CTest, and performs
-an offscreen startup smoke test before packaging the self-contained AppImage.
+Each Linux job uses the Rust/Cargo and AppImage tools already embedded in v2.
+Cargo runs with `--locked`; its registry and build outputs are cached by
+architecture. The job configures and compiles the Qt application, runs the C++
+integration/unit suite with CTest, and performs an offscreen startup smoke test
+before packaging the self-contained AppImage. No per-run apt installation or
+linuxdeploy download is required.
 The Windows job runs the Rust bridge tests/build, compiles the Qt application,
 runs the same C++ CTest suite, then packages and verifies the Windows runtime.
 
