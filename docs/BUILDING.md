@@ -8,7 +8,7 @@ The current application version baseline is maintained separately in `version.tx
 
 Kinetiqo Trainer uses **one versioned, multi-architecture Linux builder image**:
 
-`ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-sqlite`
+`ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-appimage`
 
 The image is built once from `docker/Dockerfile`, verified for both
 `linux/amd64` and `linux/arm64`, then published as one multi-platform
@@ -22,7 +22,7 @@ tools, and the complete native dependency inventory in
 `docker/apt-packages.txt`. Linux workflows no longer install Rust or download
 linuxdeploy tools on each run.
 
-The previous `ubuntu24.04-qt6` and `ubuntu24.04-qt6-v2` tags remain available and unchanged for rollback. Builder v3 is tested on `builder-3` and published as the candidate tag `ubuntu24.04-qt6-v3-candidate-sqlite`; the stable `ubuntu24.04-qt6-v3` tag is reserved for promotion after integration. Rebuild and
+The previous `ubuntu24.04-qt6` and `ubuntu24.04-qt6-v2` tags remain available and unchanged for rollback. Builder v3 is tested on `builder-3` and published as the candidate tag `ubuntu24.04-qt6-v3-candidate-appimage`; the stable `ubuntu24.04-qt6-v3` tag is reserved for promotion after integration. Rebuild and
 republish the image only when `docker/Dockerfile`, its package inventory,
 Rust toolchain input, or packaging-tool checksums change.
 
@@ -132,7 +132,7 @@ Examples:
 To use a different published image tag:
 
 ```bash
-KINETIQO_BUILDER_IMAGE=ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-sqlite ./build.sh
+KINETIQO_BUILDER_IMAGE=ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-appimage ./build.sh
 ```
 
 If GHCR requires authentication for your account/package, authenticate with
@@ -246,7 +246,7 @@ ANT+ dependency graph. No QEMU emulation is needed. It publishes the v3 candidat
 BuildKit GitHub Actions cache avoids rebuilding unchanged layers.
 
 The legacy `ubuntu24.04-qt6` and `ubuntu24.04-qt6-v2` tags are not overwritten. The isolated v3 candidate tag is
-`ubuntu24.04-qt6-v3-candidate-sqlite`; a future incompatible toolchain change should receive a
+`ubuntu24.04-qt6-v3-candidate-appimage`; a future incompatible toolchain change should receive a
 new tag rather than silently changing the meaning of an existing one.
 
 ## Per-branch platform selection
