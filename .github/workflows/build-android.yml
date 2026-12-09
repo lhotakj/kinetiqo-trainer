@@ -1,0 +1,199 @@
+name: Build Android packages
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*.*.*"]
+    paths:
+      - "platforms.yaml"
+      - "CMakeLists.txt"
+      - "src/**"
+      - "tests/**"
+      - "resources.qrc"
+      - "packaging/android/**"
+      - "development/**"
+      - "version.txt"
+      - "docs/ANDROID.md"
+      - "concepts/android-port.md"
+      - ".github/workflows/build-android.yml"
+  pull_request:
+    paths:
+      - "platforms.yaml"
+      - "CMakeLists.txt"
+      - "src/**"
+      - "tests/**"
+      - "resources.qrc"
+      - "packaging/android/**"
+      - "development/**"
+      - "version.txt"
+      - "docs/ANDROID.md"
+      - "concepts/android-port.md"
+      - ".github/workflows/build-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trainer-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  platforms:
+    name: Resolve Android platform selection
+    runs-on: ubuntu-latest
+    outputs:
+      android_phone: ${{ steps.config.outputs.android_phone }}
+      android_tv: ${{ steps.config.outputs.android_tv }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: config
+        name: Read platforms.yaml
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          from pathlib import Path
+          mapping = {"android-phone": "android_phone", "android-tv": "android_tv"}
+          enabled = {key: True for key in mapping}
+          path = Path("platforms.yaml")
+          if path.exists():
+              for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                  line = raw_line.split("#", 1)[0].strip()
+                  if not line:
+                      continue
+                  key, separator, raw_value = line.partition(":")
+                  key = key.strip()
+                  value = raw_value.strip().strip('"').strip("'").lower()
+                  if not separator or key not in mapping:
+                      continue
+                  if value in {"true", "1", "yes", "on"}:
+                      enabled[key] = True
+                  elif value in {"false", "0", "no", "off"}:
+                      enabled[key] = False
+                  else:
+                      raise SystemExit(f"Invalid boolean value for {key} on line {line_number}: {raw_value}")
+          for key, output_name in mapping.items():
+              print(f"{output_name}={str(enabled[key]).lower()}")
+          PY
+
+  android:
+    name: Android ${{ matrix.label }}
+    needs: platforms
+    if: >-
+      (matrix.flavor == 'phone' && needs.platforms.outputs.android_phone == 'true') ||
+      (matrix.flavor == 'tv' && needs.platforms.outputs.android_tv == 'true')
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavor: phone
+            label: Phone and tablet
+            package_id: org.kinetiqo.trainer
+            artifact: kinetiqo-trainer-android-phone
+            source_dir: packaging/android/phone
+          - flavor: tv
+            label: Android TV
+            package_id: org.kinetiqo.trainer.tv
+            artifact: kinetiqo-trainer-android-tv
+            source_dir: packaging/android/tv
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;26.1.10909125"
+
+      - name: Install Qt 6.8.3 for Android ARM64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.8.3
+          host: linux
+          target: android
+          arch: android_arm64_v8a
+          modules: qtconnectivity
+          cache: true
+
+      - name: Resolve application version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 development/update_version.py --print-version)"
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Android build version: $VERSION"
+
+      - name: Generate temporary self-signed development key
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/kinetiqo-android-dev.jks"
+          STORE_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$(openssl rand -hex 24)"
+          keytool -genkeypair -v \
+            -keystore "$KEYSTORE" \
+            -alias kinetiqo-dev \
+            -keyalg RSA -keysize 3072 -validity 3650 \
+            -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
+            -dname "CN=Kinetiqo Trainer Development, OU=Development, O=Kinetiqo, L=Prague, ST=Prague, C=CZ"
+          {
+            echo "QT_ANDROID_KEYSTORE_PATH=$KEYSTORE"
+            echo "QT_ANDROID_KEYSTORE_ALIAS=kinetiqo-dev"
+            echo "QT_ANDROID_KEYSTORE_STORE_PASS=$STORE_PASS"
+            echo "QT_ANDROID_KEYSTORE_KEY_PASS=$KEY_PASS"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure Android ${{ matrix.flavor }} package
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          "$QT_ROOT_DIR/bin/qt-cmake" \
+            -S . -B "build-android-${{ matrix.flavor }}" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
+            -DKINETIQO_ANDROID_FLAVOR="${{ matrix.flavor }}" \
+            -DBUILD_TESTING=OFF \
+            -DQT_ANDROID_SIGN_APK=ON
+
+      - name: Compile and package APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake --build "build-android-${{ matrix.flavor }}" --target apk --parallel 2
+          mkdir -p "dist/${{ matrix.flavor }}"
+          APK="$(find "build-android-${{ matrix.flavor }}" -type f -name '*.apk' -path '*/build/outputs/apk/*' -print -quit)"
+          if [[ -z "$APK" ]]; then
+            APK="$(find "build-android-${{ matrix.flavor }}" -type f -name '*.apk' -print -quit)"
+          fi
+          test -n "$APK"
+          cp "$APK" "dist/${{ matrix.flavor }}/kinetiqo-trainer-${{ matrix.flavor }}-arm64-dev.apk"
+
+      - name: Verify APK signature and package identity
+        shell: bash
+        env:
+          EXPECTED_PACKAGE: ${{ matrix.package_id }}
+        run: |
+          set -euo pipefail
+          APK="dist/${{ matrix.flavor }}/kinetiqo-trainer-${{ matrix.flavor }}-arm64-dev.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          test -x "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          "$AAPT" dump badging "$APK" | grep -F "package: name='$EXPECTED_PACKAGE'"
+          "$AAPT" dump badging "$APK" | grep -F "sdkVersion:'26'"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.flavor }}/*.apk
+          if-no-files-found: error
+          retention-days: 30
