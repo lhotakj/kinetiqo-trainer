@@ -95,7 +95,7 @@ fi
 if [[ "$REBUILD_IMAGE" == true ]]; then
   echo "[INFO] Building shared builder image for $PLATFORM"
   docker buildx build --platform "$PLATFORM" -f docker/Dockerfile -t kinetiqo-trainer-builder:local-v3 --load .
-  IMAGE="kinetiqo-trainer-builder:local-v2"
+  IMAGE="kinetiqo-trainer-builder:local-v3"
 elif [[ "$NO_PULL" == false ]]; then
   echo "[INFO] Pulling shared multi-architecture image: $IMAGE"
   docker pull --platform "$PLATFORM" "$IMAGE"
@@ -122,7 +122,7 @@ if command -v cygpath >/dev/null 2>&1; then
   CARGO_CACHE_PATH="$(cygpath -m "$CARGO_CACHE_PATH")"
 fi
 
-echo "[INFO] Testing and building the ANT+ bridge with the v2 image for $PLATFORM"
+echo "[INFO] Testing and building the ANT+ bridge with the v3 image for $PLATFORM"
 docker run --rm --platform "$PLATFORM" \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CARGO_HOME=/workspace/.cache/cargo \
