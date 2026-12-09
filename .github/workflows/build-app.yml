@@ -178,7 +178,7 @@ jobs:
               export LINUXDEPLOY_OUTPUT_VERSION="$KINETIQO_TRAINER_VERSION"
               export LDAI_OUTPUT="kinetiqo-trainer-linux-x64-$KINETIQO_TRAINER_VERSION.AppImage"
               # CMake needs the complete QtSql plugin metadata; prune unused drivers only after the build.
-              find "$QT_ROOT_DIR/plugins/sqldrivers" -maxdepth 1 -type f -name "libqsql*.so" ! -name "libqsqlite.so" -delete
+              find "$QT_ROOT_DIR/plugins/sqldrivers" -maxdepth 1 -name "libqsql*.so" ! -name "libqsqlite.so" -delete
               linuxdeploy --appdir AppDir --executable build/kinetiqo-trainer --executable build/antplus-bridge --desktop-file packaging/kinetiqo-trainer.desktop --icon-file packaging/kinetiqo-trainer.png --plugin qt --output appimage
               test -s "$LDAI_OUTPUT"
             '
@@ -265,7 +265,7 @@ jobs:
               export LINUXDEPLOY_OUTPUT_VERSION="$KINETIQO_TRAINER_VERSION"
               export LDAI_OUTPUT="kinetiqo-trainer-linux-arm64-$KINETIQO_TRAINER_VERSION.AppImage"
               # CMake needs the complete QtSql plugin metadata; prune unused drivers only after the build.
-              find "$QT_ROOT_DIR/plugins/sqldrivers" -maxdepth 1 -type f -name "libqsql*.so" ! -name "libqsqlite.so" -delete
+              find "$QT_ROOT_DIR/plugins/sqldrivers" -maxdepth 1 -name "libqsql*.so" ! -name "libqsqlite.so" -delete
               linuxdeploy --appdir AppDir --executable build-arm64/kinetiqo-trainer --executable build-arm64/antplus-bridge --desktop-file packaging/kinetiqo-trainer.desktop --icon-file packaging/kinetiqo-trainer.png --plugin qt --output appimage
               test -s "$LDAI_OUTPUT"
             '
