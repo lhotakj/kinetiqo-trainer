@@ -90,8 +90,10 @@ jobs:
               echo "::error::Release tags must use vMAJOR.MINOR.PATCH, for example v0.4.0."
               exit 1
             fi
+            VERSION="$(python development/update_version.py --version "$TAG_VERSION" --print-version)"
+          else
+            VERSION="$(python development/update_version.py --print-version)"
           fi
-          VERSION="$(python development/update_version.py --print-version)"
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
           echo "KINETIQO_TRAINER_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "Build version: $VERSION"
@@ -580,7 +582,7 @@ jobs:
             cmake --build "$build_dir" --target apk --parallel 2
             APK="$(find "$build_dir" -type f -name '*.apk' -print -quit)"
             test -n "$APK"
-            OUT_APK="dist/phone/kinetiqo-trainer-phone-${abi_tag}-${APP_VERSION}.apk"
+            OUT_APK="dist/phone/kinetiqo-trainer-android-phone-${abi_tag}-${APP_VERSION}.apk"
             cp "$APK" "$OUT_APK"
             "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
             PHONE_BADGING="$("$AAPT" dump badging "$OUT_APK")"
@@ -736,7 +738,7 @@ jobs:
             cmake --build "$build_dir" --target apk --parallel 2
             APK="$(find "$build_dir" -type f -name '*.apk' -print -quit)"
             test -n "$APK"
-            OUT_APK="dist/tv/kinetiqo-trainer-tv-${abi_tag}-${APP_VERSION}.apk"
+            OUT_APK="dist/tv/kinetiqo-trainer-android-tv-${abi_tag}-${APP_VERSION}.apk"
             cp "$APK" "$OUT_APK"
             "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
             TV_BADGING="$("$AAPT" dump badging "$OUT_APK")"
@@ -787,27 +789,31 @@ jobs:
           ENABLE_WINDOWS_X64: ${{ needs.platforms.outputs.win64 }}
           ENABLE_ANDROID_PHONE: ${{ needs.platforms.outputs.android_phone }}
           ENABLE_ANDROID_TV: ${{ needs.platforms.outputs.android_tv }}
+          VERSION: ${{ needs.version.outputs.version }}
         shell: bash
         run: |
           set -euo pipefail
           if [[ "$ENABLE_LINUX_X64" == "true" ]]; then
-            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-linux-x64-*.AppImage' -print -quit)"
+            test -f "release-assets/kinetiqo-trainer-linux-x64-${VERSION}.AppImage"
           fi
           if [[ "$ENABLE_LINUX_ARM64" == "true" ]]; then
-            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-linux-arm64-*.AppImage' -print -quit)"
+            test -f "release-assets/kinetiqo-trainer-linux-arm64-${VERSION}.AppImage"
           fi
           if [[ "$ENABLE_WINDOWS_X64" == "true" ]]; then
-            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-windows-x64-*.zip' -print -quit)"
+            test -f "release-assets/kinetiqo-trainer-windows-x64-${VERSION}.zip"
           fi
-          if [[ "$ENABLE_ANDROID_PHONE" == "true" ]]; then
-            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-phone-arm64-*.apk' -print -quit)"
-          fi
-          if [[ "$ENABLE_ANDROID_TV" == "true" ]]; then
-            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-tv-armv7-*.apk' -print -quit)"
-            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-tv-arm64-*.apk' -print -quit)"
-            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-tv-x86_64-*.apk' -print -quit)"
-            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-tv-x86-*.apk' -print -quit)"
-          fi
+          for flavor in phone tv; do
+            if [[ "$flavor" == phone ]]; then enabled="$ENABLE_ANDROID_PHONE"; else enabled="$ENABLE_ANDROID_TV"; fi
+            if [[ "$enabled" == "true" ]]; then
+              for abi in armv7 arm64 x86_64 x86; do
+                file="release-assets/kinetiqo-trainer-android-${flavor}-${abi}-${VERSION}.apk"
+                if [[ ! -f "$file" ]]; then
+                  echo "::error::Missing release asset: $file"
+                  exit 1
+                fi
+              done
+            fi
+          done
           if ! find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-*' -print -quit | grep -q .; then
             echo "::error::No implemented platform is enabled in platforms.yaml."
             exit 1
@@ -817,10 +823,16 @@ jobs:
             [[ "$ENABLE_LINUX_X64" == "true" ]] && echo "- **Linux x64** — self-contained AppImage"
             [[ "$ENABLE_LINUX_ARM64" == "true" ]] && echo "- **Linux ARM64** — self-contained AppImage"
             [[ "$ENABLE_WINDOWS_X64" == "true" ]] && echo "- **Windows x64** — ZIP with versioned application EXE and required Qt runtime"
-            [[ "$ENABLE_ANDROID_PHONE" == "true" ]] && echo "- **Android Phone (ARM64)** — development-signed APK"
-            [[ "$ENABLE_ANDROID_TV" == "true" ]] && echo "- **Android TV (ARMv7 + ARM64 + x86_64 + x86)** — development-signed APKs"
+            for flavor in phone tv; do
+              if [[ "$flavor" == phone ]]; then enabled="$ENABLE_ANDROID_PHONE"; else enabled="$ENABLE_ANDROID_TV"; fi
+              if [[ "$enabled" == "true" ]]; then
+                for abi in armv7 arm64 x86_64 x86; do
+                  echo "- **Android ${flavor} / ${abi}** — \`kinetiqo-trainer-android-${flavor}-${abi}-${VERSION}.apk\` (development-signed)"
+                done
+              fi
+            done
             echo
-            echo "The platform list is controlled by `platforms.yaml` in the tagged commit."
+            echo "The platform list is controlled by \`platforms.yaml\` in the tagged commit."
             echo "SHA256SUMS contains SHA-256 checksums for every downloadable asset."
           } > "$RUNNER_TEMP/release-notes.md"
           cd release-assets
@@ -896,7 +908,7 @@ jobs:
             echo
             echo "| Deliverable | Build status | Download |"
             echo "|---|---|---|"
-            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64" "Android phone (ARMv7 + ARM64 + x86_64 + x86)|$ANDROID_PHONE|$ANDROID_PHONE_CONFIGURED|kinetiqo-trainer-android-phone" "Android TV (ARMv7 + ARM64 + x86_64 + x86)|$ANDROID_TV|$ANDROID_TV_CONFIGURED|kinetiqo-trainer-android-tv"; do
+            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64"; do
               IFS='|' read -r label status enabled name <<< "$item"
               if [[ "$enabled" != "true" ]]; then
                 echo "| $label | disabled by platforms.yaml | — |"
@@ -909,6 +921,28 @@ jobs:
               else
                 echo "| $label | $status | Not uploaded yet |"
               fi
+            done
+            for flavor in phone tv; do
+              if [[ "$flavor" == phone ]]; then
+                status="$ANDROID_PHONE"
+                enabled="$ANDROID_PHONE_CONFIGURED"
+              else
+                status="$ANDROID_TV"
+                enabled="$ANDROID_TV_CONFIGURED"
+              fi
+              name="kinetiqo-trainer-android-${flavor}"
+              artifact_id="$(echo "$ARTIFACTS" | jq -r --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | .id' | head -n1)"
+              for abi in armv7 arm64 x86_64 x86; do
+                label="Android ${flavor} / ${abi} (\`kinetiqo-trainer-android-${flavor}-${abi}-${VERSION}.apk\`)"
+                if [[ "$enabled" != "true" ]]; then
+                  echo "| $label | disabled by platforms.yaml | — |"
+                elif [[ -n "$artifact_id" ]]; then
+                  link="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${artifact_id}"
+                  echo "| $label | $status | [Download ${flavor} APK ZIP]($link) |"
+                else
+                  echo "| $label | $status | Not uploaded yet |"
+                fi
+              done
             done
             echo
             echo "All desktop and Android binary deliverables are listed above."

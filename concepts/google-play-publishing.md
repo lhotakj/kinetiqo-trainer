@@ -143,8 +143,9 @@ major/minor in `version.txt`; the complete tag becomes `versionName` and the
 workflow run number is `versionCode`. Start a new workflow run for each Play
 upload because rerunning the same run reuses its code. The build verifies each
 AAB signature and confirms all four ABI directories are present. It uploads
-separate artifacts for manual Play Console upload and does not upload them to
-Google.
+separate artifacts containing `kinetiqo-trainer-android-phone-multi-abi-<version>.aab`
+and `kinetiqo-trainer-android-tv-multi-abi-<version>.aab` for manual Play
+Console upload and does not upload them to Google or the ordinary GitHub Release.
 
 Create a protected GitHub Actions environment named `android-play-release`.
 Restrict allowed deployments to trusted version tags and require reviewer

@@ -75,7 +75,10 @@ workflow (and can also be triggered standalone via the
 [Android build workflow](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-android.yml)).
 Select a successful run and download `kinetiqo-trainer-android-phone` or
 `kinetiqo-trainer-android-tv`. Artifacts in `build-app.yml` are retained for
-30 days and attached to tagged releases.
+30 days. Each contains four APKs named
+`kinetiqo-trainer-android-<phone|tv>-<armv7|arm64|x86_64|x86>-<version>.apk`.
+Enabled APKs are also attached individually to GitHub Releases. A `/release`
+commit on `main` uses the build run number as the version's patch component.
 
 The Android build uses Qt 6.12.1, Temurin JDK 21, Android SDK platform/build
 tools 36 and NDK 27.2.12479018. CI packages ARMv7 (`armeabi-v7a`), ARM64
@@ -89,8 +92,10 @@ See the [Android build, ADB and testing guide](docs/ANDROID.md) for installation
 on phones and TVs, Windows emulator setup, limitations and the Google Play
 bundle workflow. Development APKs are not signed for Google Play; signed AABs
 for manual Play Console upload can be requested from a protected version tag
-after configuring the release environment secrets. The Android apps are not
-otherwise production-ready.
+after configuring the release environment secrets. They are named
+`kinetiqo-trainer-android-<phone|tv>-multi-abi-<version>.aab` and are not
+attached to the ordinary GitHub Release. The Android apps are not otherwise
+production-ready.
 
 ## What it does
 

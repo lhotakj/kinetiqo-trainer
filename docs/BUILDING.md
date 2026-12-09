@@ -336,7 +336,8 @@ platforms build once on that commit with version `MAJOR.MINOR.GITHUB_RUN_NUMBER`
 and when every enabled platform passes, the `release` job creates the matching
 `vMAJOR.MINOR.GITHUB_RUN_NUMBER` tag and publishes the GitHub Release.
 Ordinary main-branch commits run CI without publishing a release. A manually
-pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow.
+pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow;
+that build uses the tag's version so its asset versions match the release tag.
 
 Example:
 
@@ -352,13 +353,15 @@ for every enabled target to pass; a failed or missing enabled platform prevents
 tag creation and publication. Disabled targets are omitted from release asset
 validation and release notes.
 
-The release job downloads the enabled desktop CI artifacts, verifies that
-each selected package exists, generates a `SHA256SUMS` manifest and publishes
+The release job downloads the enabled desktop and Android CI artifacts, verifies
+that each selected versioned package exists, generates a `SHA256SUMS` manifest and publishes
 one GitHub Release containing the selected packages:
 
 - Linux x64 self-contained AppImage
 - Linux ARM64 self-contained AppImage
 - Windows x64 ZIP with the GUI executable, ANT+ bridge sidecar and curated Qt runtime
+- Android phone and TV development-signed APKs for each enabled flavor and ABI:
+  `kinetiqo-trainer-android-<phone|tv>-<armv7|arm64|x86_64|x86>-<version>.apk`
 - SHA-256 checksum manifest
 
 GitHub generates the release notes from the changes since the previous tag;
@@ -467,12 +470,14 @@ its own patch/build identifier using the same convention as Cmdiqo.
 | Build context | Resolved version | Example |
 |---|---|---|
 | Local build | `MAJOR.MINOR.devel+HEX_TIMESTAMP` | `0.7.devel+6A9C0B2D` |
-| GitHub Actions | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.7.127` |
+| GitHub Actions (branch or `/release`) | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.7.127` |
+| Application workflow on a version tag | Tag version | `0.7.127` |
 | Explicit override | Supplied version | `0.7.1` |
 
 The timestamp is the Unix epoch in uppercase hexadecimal, matching
-`development/update_version.py` in Cmdiqo. GitHub Actions uses the workflow
-run number as the third numeric component. No source file needs a manual
+`development/update_version.py` in Cmdiqo. Branch CI and `/release` use the
+workflow run number as the third numeric component. Tagged application builds
+instead preserve the tag version. No source file needs a manual
 version edit when a build runs.
 
 Resolve the version manually:
@@ -494,14 +499,17 @@ from `0.11.2` to `0.11.3`. Do not edit the CMake project version separately.
 
 At the end of each application workflow, the **Build deliverables summary**
 job writes a Markdown table to the GitHub Actions run summary. It reports the
-resolved version and commit, status of each platform, and individual download
+resolved version and commit, status of each platform, and download
 links for every artifact successfully uploaded:
 
 - Linux x64 `.AppImage` (Qt runtime and official Kinetiqo logo bundled)
 - Linux ARM64 `.AppImage` (Qt runtime and official Kinetiqo logo bundled)
 - Windows x64 GUI `.zip` (includes Qt runtime deployment)
+- Android phone and TV APKs, with a row for each of the four ABIs; each row
+  links to its flavor's ZIP containing all four APKs
 
-Artifacts are retained for 90 days. The links are repository-access controlled
+Desktop artifacts are retained for 90 days and Android artifacts for 30 days.
+The links are repository-access controlled
 and open the specific artifact download from that workflow run. If a platform
 job fails, the summary still runs and marks that deliverable as unavailable
 rather than presenting a broken download link.
@@ -771,7 +779,8 @@ platforms build once on that commit with version `MAJOR.MINOR.GITHUB_RUN_NUMBER`
 and when every enabled platform passes, the `release` job creates the matching
 `vMAJOR.MINOR.GITHUB_RUN_NUMBER` tag and publishes the GitHub Release.
 Ordinary main-branch commits run CI without publishing a release. A manually
-pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow.
+pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow;
+that build uses the tag's version so its asset versions match the release tag.
 
 Example:
 
@@ -787,13 +796,15 @@ for every enabled target to pass; a failed or missing enabled platform prevents
 tag creation and publication. Disabled targets are omitted from release asset
 validation and release notes.
 
-The release job downloads the enabled desktop CI artifacts, verifies that
-each selected package exists, generates a `SHA256SUMS` manifest and publishes
+The release job downloads the enabled desktop and Android CI artifacts, verifies
+that each selected versioned package exists, generates a `SHA256SUMS` manifest and publishes
 one GitHub Release containing the selected packages:
 
 - Linux x64 self-contained AppImage
 - Linux ARM64 self-contained AppImage
 - Windows x64 ZIP with the GUI executable, ANT+ bridge sidecar and curated Qt runtime
+- Android phone and TV development-signed APKs for each enabled flavor and ABI:
+  `kinetiqo-trainer-android-<phone|tv>-<armv7|arm64|x86_64|x86>-<version>.apk`
 - SHA-256 checksum manifest
 
 GitHub generates the release notes from the changes since the previous tag;
@@ -902,12 +913,14 @@ its own patch/build identifier using the same convention as Cmdiqo.
 | Build context | Resolved version | Example |
 |---|---|---|
 | Local build | `MAJOR.MINOR.devel+HEX_TIMESTAMP` | `0.7.devel+6A9C0B2D` |
-| GitHub Actions | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.7.127` |
+| GitHub Actions (branch or `/release`) | `MAJOR.MINOR.GITHUB_RUN_NUMBER` | `0.7.127` |
+| Application workflow on a version tag | Tag version | `0.7.127` |
 | Explicit override | Supplied version | `0.7.1` |
 
 The timestamp is the Unix epoch in uppercase hexadecimal, matching
-`development/update_version.py` in Cmdiqo. GitHub Actions uses the workflow
-run number as the third numeric component. No source file needs a manual
+`development/update_version.py` in Cmdiqo. Branch CI and `/release` use the
+workflow run number as the third numeric component. Tagged application builds
+instead preserve the tag version. No source file needs a manual
 version edit when a build runs.
 
 Resolve the version manually:
@@ -929,14 +942,17 @@ from `0.11.2` to `0.11.3`. Do not edit the CMake project version separately.
 
 At the end of each application workflow, the **Build deliverables summary**
 job writes a Markdown table to the GitHub Actions run summary. It reports the
-resolved version and commit, status of each platform, and individual download
+resolved version and commit, status of each platform, and download
 links for every artifact successfully uploaded:
 
 - Linux x64 `.AppImage` (Qt runtime and official Kinetiqo logo bundled)
 - Linux ARM64 `.AppImage` (Qt runtime and official Kinetiqo logo bundled)
 - Windows x64 GUI `.zip` (includes Qt runtime deployment)
+- Android phone and TV APKs, with a row for each of the four ABIs; each row
+  links to its flavor's ZIP containing all four APKs
 
-Artifacts are retained for 90 days. The links are repository-access controlled
+Desktop artifacts are retained for 90 days and Android artifacts for 30 days.
+The links are repository-access controlled
 and open the specific artifact download from that workflow run. If a platform
 job fails, the summary still runs and marks that deliverable as unavailable
 rather than presenting a broken download link.

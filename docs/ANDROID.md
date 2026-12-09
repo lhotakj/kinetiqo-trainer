@@ -16,8 +16,8 @@ The default Android development build produces two independent GitHub Actions ar
 
 | Artifact | APK filename | Package ID | Intended device |
 |---|---|---|---|
-| kinetiqo-trainer-android-phone | `kinetiqo-trainer-phone-{armv7,arm64,x86_64,x86}-<version>.apk` | org.kinetiqo.trainer | ARMv7 and ARM64 Android phone/tablet; x86/x86_64 emulators |
-| kinetiqo-trainer-android-tv | kinetiqo-trainer-tv-armv7-<version>.apk, kinetiqo-trainer-tv-arm64-<version>.apk, kinetiqo-trainer-tv-x86_64-<version>.apk, kinetiqo-trainer-tv-x86-<version>.apk | org.kinetiqo.trainer.tv | 32-bit ARMv7 (`armeabi-v7a`: Chromecast, Google TV Streamer, Mi Box, Onn, most TVs), 64-bit ARM64 (`arm64-v8a`: NVIDIA Shield TV), `x86_64` & `x86` (emulators / AndroidTV-x86) |
+| kinetiqo-trainer-android-phone | `kinetiqo-trainer-android-phone-{armv7,arm64,x86_64,x86}-<version>.apk` | org.kinetiqo.trainer | ARMv7 and ARM64 Android phone/tablet; x86/x86_64 emulators |
+| kinetiqo-trainer-android-tv | `kinetiqo-trainer-android-tv-{armv7,arm64,x86_64,x86}-<version>.apk` | org.kinetiqo.trainer.tv | 32-bit ARMv7 (`armeabi-v7a`), 64-bit ARM64 (`arm64-v8a`), `x86_64` and `x86` |
 
 These package IDs are provisional until the publisher confirms the final
 application identity. A published Android package ID cannot be casually
@@ -39,7 +39,10 @@ as a GitHub secret.
 The manual Android workflow can additionally create separately signed
 multi-ABI AABs for the phone and TV listings. This requires the protected
 `android-play-release` GitHub environment and a stable upload keystore supplied
-through its Actions secrets; see [Google Play deployment](#8-google-play-deployment--production-path).
+through its Actions secrets. The files are named
+`kinetiqo-trainer-android-phone-multi-abi-<version>.aab` and
+`kinetiqo-trainer-android-tv-multi-abi-<version>.aab`; see
+[Google Play deployment](#8-google-play-deployment--production-path).
 
 Because the CI development key changes on every run, Android treats a later
 artifact as signed by a different publisher. To install a newer CI artifact,
@@ -116,7 +119,12 @@ cross-compile. Desktop Linux and Windows test jobs remain unchanged.
 5. Extract the ZIP artifact. Each contains four ABI-specific APKs; install the APK matching the device ABI.
 
 The two artifacts are independent; either can be downloaded and installed
-without the other.
+without the other. The build summary lists each ABI separately but links to
+the corresponding phone or TV artifact ZIP. On a successful `/release` build,
+all four APKs for each enabled flavor are also individual GitHub Release assets.
+The release tag and filenames use `MAJOR.MINOR.GITHUB_RUN_NUMBER`; the build
+checks each expected file before publishing. AABs are a separate manual workflow
+and are not included in the ordinary GitHub Release.
 
 ## 4. Install on an Android phone or tablet using ADB
 
@@ -143,7 +151,7 @@ From the directory containing the extracted APK:
 
 ~~~powershell
 # Choose the ABI matching the device, e.g. arm64-v8a:
-adb install -r .\kinetiqo-trainer-phone-arm64-0.14.0.apk
+adb install -r .\kinetiqo-trainer-android-phone-arm64-0.14.0.apk
 adb shell monkey -p org.kinetiqo.trainer 1
 ~~~
 
@@ -153,7 +161,7 @@ different CI run). Remove the old development build and install again:
 
 ~~~powershell
 adb uninstall org.kinetiqo.trainer
-adb install .\kinetiqo-trainer-phone-arm64-0.14.0.apk
+adb install .\kinetiqo-trainer-android-phone-arm64-0.14.0.apk
 ~~~
 
 Uninstalling deletes the application's local data. Export anything important
@@ -210,7 +218,7 @@ to the computer using a data-capable USB cable and authorize the host.
 ~~~powershell
 # Use -armv7- on 32-bit Android TVs (ro.product.cpu.abilist = armeabi-v7a,armeabi)
 # or -arm64- on 64-bit Android TVs.
-adb install -r .\kinetiqo-trainer-tv-armv7-dev.apk
+adb install -r .\kinetiqo-trainer-android-tv-armv7-0.14.0.apk
 adb shell am start -n org.kinetiqo.trainer.tv/org.qtproject.qt.android.bindings.QtActivity
 ~~~
 
@@ -218,7 +226,7 @@ If replacing an APK from a different CI run, uninstall first:
 
 ~~~powershell
 adb uninstall org.kinetiqo.trainer.tv
-adb install .\kinetiqo-trainer-tv-armv7-dev.apk
+adb install .\kinetiqo-trainer-android-tv-armv7-0.14.0.apk
 ~~~
 
 Use the TV remote to inspect focus movement, Back behavior, readability at

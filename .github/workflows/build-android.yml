@@ -207,7 +207,7 @@ jobs:
             cmake --build "$build_dir" --target apk --parallel 2
             APK="$(find "$build_dir" -type f -name '*.apk' -print -quit)"
             test -n "$APK"
-            OUT_APK="dist/phone/kinetiqo-trainer-phone-${abi_tag}-${APP_VERSION}.apk"
+            OUT_APK="dist/phone/kinetiqo-trainer-android-phone-${abi_tag}-${APP_VERSION}.apk"
             cp "$APK" "$OUT_APK"
             "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
             PHONE_BADGING="$("$AAPT" dump badging "$OUT_APK")"
@@ -266,7 +266,7 @@ jobs:
             cmake --build "$build_dir" --target apk --parallel 2
             APK="$(find "$build_dir" -type f -name '*.apk' -print -quit)"
             test -n "$APK"
-            OUT_APK="dist/tv/kinetiqo-trainer-tv-${abi_tag}-${APP_VERSION}.apk"
+            OUT_APK="dist/tv/kinetiqo-trainer-android-tv-${abi_tag}-${APP_VERSION}.apk"
             cp "$APK" "$OUT_APK"
             "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
             TV_BADGING="$("$AAPT" dump badging "$OUT_APK")"
@@ -435,20 +435,20 @@ jobs:
             for abi in armeabi-v7a arm64-v8a x86_64 x86; do
               grep -F "base/lib/${abi}/" <<< "$AAB_CONTENTS"
             done
-            OUT_AAB="dist/play/kinetiqo-trainer-${flavor}-${APP_VERSION}.aab"
+            OUT_AAB="dist/play/kinetiqo-trainer-android-${flavor}-multi-abi-${APP_VERSION}.aab"
             cp "$AAB" "$OUT_AAB"
           done
 
       - uses: actions/upload-artifact@v4
         with:
           name: kinetiqo-trainer-play-phone
-          path: dist/play/kinetiqo-trainer-phone-*.aab
+          path: dist/play/kinetiqo-trainer-android-phone-multi-abi-*.aab
           if-no-files-found: error
           retention-days: 30
 
       - uses: actions/upload-artifact@v4
         with:
           name: kinetiqo-trainer-play-tv
-          path: dist/play/kinetiqo-trainer-tv-*.aab
+          path: dist/play/kinetiqo-trainer-android-tv-multi-abi-*.aab
           if-no-files-found: error
           retention-days: 30
