@@ -61,8 +61,12 @@ if(ANDROID)
     set(KINETIQO_ANDROID_FLAVOR "phone" CACHE STRING "Android package flavor: phone or tv")
     set_property(CACHE KINETIQO_ANDROID_FLAVOR PROPERTY STRINGS phone tv)
     set(KINETIQO_ANDROID_VERSION_CODE 1 CACHE STRING "Monotonically increasing Android versionCode")
-    set(QT_ANDROID_VERSION_CODE "${KINETIQO_ANDROID_VERSION_CODE}")
-    set(QT_ANDROID_VERSION_NAME "${_trainer_version}")
+    # Qt consumes these as target properties when generating AndroidManifest.xml.
+    # Plain CMake variables silently leave the APK at Qt's default 1.0 / 1.
+    set_target_properties(kinetiqo-trainer PROPERTIES
+        QT_ANDROID_VERSION_CODE "${KINETIQO_ANDROID_VERSION_CODE}"
+        QT_ANDROID_VERSION_NAME "${_trainer_version}"
+    )
     set(KINETIQO_ANDROID_ABI "arm64-v8a" CACHE STRING "Android ABI: arm64-v8a or x86_64")
     set_property(CACHE KINETIQO_ANDROID_ABI PROPERTY STRINGS arm64-v8a x86_64)
     if(NOT KINETIQO_ANDROID_ABI MATCHES "^(arm64-v8a|x86_64)$")
