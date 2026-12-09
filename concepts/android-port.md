@@ -58,6 +58,99 @@ or refactor the shared workout model, interval calculations, coaching rules,
 FIT/ZWO parsing, activity data structures and repository contracts into a
 platform-neutral core before migrating UI code.
 
+### ANT+ support on Android — research update (2026-12-09)
+
+This section supersedes the earlier statement that external ANT+ USB support is
+only an unverified possibility. Garmin's Android ANT SDK explicitly supports
+ANT hardware built into Android devices and external ANT USB sticks on devices
+with USB Host / USB OTG support. This makes both phone and TV support technically
+possible, but neither should be assumed for every model.
+
+#### Supported connection routes
+
+| Route | Requirements | Kinetiqo recommendation |
+|---|---|---|
+| Built-in ANT radio | ANT-capable phone/tablet hardware, vendor firmware/HAL, ANT Radio Service; ANT+ Plugins Service for profile APIs | Detect at runtime and offer as an optional transport. Do not infer support from the manufacturer or model family. |
+| External ANT USB | Android USB Host mode, compatible ANT USB stick, suitable USB-C OTG adapter/hub, ANT USB Service and ANT Radio Service; ANT+ Plugins Service for ANT+ profile APIs | Implement as the preferred fallback for phones/tablets without built-in ANT. |
+| TV with USB ANT | Android TV hardware exposing USB Host, adequate USB power, compatible dongle and compatible ANT services | Feasible in principle; validate each TV model. A powered USB hub may be required. |
+| Phone sensor hub for TV | Phone owns ANT+/BLE sensors and relays normalized telemetry over authenticated local Wi-Fi | Keep as the reliable fallback when the TV lacks USB Host, power, ANT services or dependable BLE. |
+
+The official ANT USB Service documentation specifies USB Host support and an
+OTG adapter for external sticks. It also explicitly excludes older ANT USB1
+sticks from compatibility with the current service. Some Android devices may
+suspend USB when the screen turns off, so long-running workouts must be tested
+with the display off and with the app's foreground-service lifecycle. Android
+USB Host availability is ultimately hardware-dependent, not guaranteed by the
+Android version alone.
+
+For a phone, the practical setup is a USB-C OTG adapter or hub plus a supported
+ANT USB receiver. Prefer a powered hub with USB-C power pass-through for long
+training sessions if the phone otherwise has to power the receiver and remain
+charged. For a TV, verify that its USB port is a real USB Host port, that the
+Android image permits the ANT services, and that it supplies stable power;
+USB sockets intended only for media playback or service may not be sufficient.
+
+#### Android software integration
+
+Use Garmin's Android ANT+ SDK / Plugins API first. Its high-level API manages
+profile discovery, pairing, data decoding and device state, and the published
+Android profile library includes Fitness Equipment Controls. This is the most
+promising route for retaining the existing heart-rate, bicycle-power and FE-C
+capabilities. Use the lower-level Android ANT SDK / AntLib only where a required
+profile or control operation is not exposed by the profile API.
+
+The application should:
+- Detect ANT Radio Service, ANT+ Plugins Service and (for USB) ANT USB Service
+  at runtime; show a clear install/help action when a required service is absent.
+- Detect built-in ANT and attached USB adapters as separate capabilities.
+- Handle USB attach/detach, Android USB permission prompts, service disconnects,
+  radio-off state and reconnect without losing the active workout.
+- Keep ANT+ as an optional sensor transport alongside BLE; do not make it a
+  mandatory installation requirement.
+- Verify HR, power and FE-C data/control against the current desktop behavior,
+  including the existing FE-C acknowledged target-power command, on physical
+  devices. A successful emulator build is not hardware acceptance.
+- Run an active workout in the appropriate Android foreground service and test
+  USB continuity through screen-off, standby, app switching and power changes.
+
+The ANT-Android-SDKs repository currently documents Android ANT SDK v.C.B7 and
+ANT+ SDK v.P.B7 dated 2023-06-05. The SDK and service route is therefore real
+and documented, but its age is a maintenance risk: pin the dependency, build a
+small proof of concept early, and test against current Android API levels and
+current target devices before committing to it as a supported product feature.
+
+#### ANT+ network key: how to obtain and handle it
+
+ANT+ interoperability is governed by Garmin's ANT+ Adopter Agreement. The
+developer (or an authorized representative accepting on behalf of a company)
+must accept that agreement before using ANT+ in a product or accessing the
+restricted ANT+ profiles and design materials. An individual may accept for
+personal use; accepting for an entity requires the entity's full legal name,
+the signer's full name and title, and authority to bind that entity.
+
+After acceptance, use Garmin's ANT+ Downloads / Network Keys documentation.
+The ANT+ network key is the standardized key for devices that implement the
+ANT+ Device Profiles; it is not an app-specific API token. Do not confuse it
+with the ANT-FS key, Garmin Developer key or public ANT network key. The ANT+
+key and ANT+ RF frequency are restricted to compliant ANT+ devices and profile
+implementations.
+
+**Do not copy the key into this public repository, documentation, source files,
+workflow logs or a public issue.** Prefer the Android ANT+ Plugins service API,
+which owns the profile-level ANT+ communication path, instead of implementing
+the ANT+ network setup manually. If a low-level implementation genuinely needs
+the raw key, inject it only from a protected local configuration or a GitHub
+Actions secret at build time, and review the applicable agreement before
+distributing the resulting APK. A CI secret protects the source repository; it
+does not make a value embedded in a distributed APK secret.
+
+Garmin's current downloads page states that the ANT+ membership program and
+product certification program, including associated engineering support,
+ended on 2025-06-30. The current site still exposes the adopter agreement and
+ANT+ technical downloads, but the Android SDK itself has not had a documented
+release since June 2023. Do not plan on new certification or direct engineering
+support being available; retain interoperability testing as our responsibility.
+
 ### Android phone/tablet connectivity and lifecycle
 
 - Use Android's BLE central APIs (or a validated Qt Android Bluetooth backend)
