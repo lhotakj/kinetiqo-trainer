@@ -91,11 +91,7 @@ jobs:
       - name: Install Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-            ndk;26.1.10909125
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;26.1.10909125'
       - name: Install Qt 6.8.3 for Android ARM64
         uses: jurplel/install-qt-action@v4
         with:
