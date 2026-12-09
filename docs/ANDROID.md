@@ -47,6 +47,10 @@ Current functional gaps:
 - The desktop Rust ANT+ USB sidecar is deliberately excluded from Android APKs.
   Native Android ANT+ SDK / Plugins integration is a separate implementation
   task. BLE compatibility must be validated on real devices.
+- Android runtime Bluetooth permission prompts and a foreground service for
+  long-running workouts are not implemented in this initial compile slice.
+  BLE scanning on Android 12+ and workout continuity while backgrounded or
+  screen-off must be treated as unaccepted until those lifecycle changes land.
 - The existing desktop AES-GCM credential store is not used on Android.
   Android builds fail closed for credential encryption until an Android
   Keystore-backed implementation is added. Do not expect Garmin/Strava
