@@ -64,8 +64,10 @@ jobs:
                   key, separator, raw_value = line.partition(":")
                   key = key.strip()
                   value = raw_value.strip().strip('"').strip("'").lower()
-                  if not separator or key not in mapping:
+                  if not separator:
                       raise SystemExit(f"Invalid platforms.yaml entry on line {line_number}: {raw_line}")
+                  if key not in mapping:
+                      continue
                   if value in {"true", "1", "yes", "on"}:
                       enabled[key] = True
                   elif value in {"false", "0", "no", "off"}:
