@@ -115,7 +115,7 @@ jobs:
           set -euo pipefail
           KEYSTORE="$RUNNER_TEMP/kinetiqo-android-dev.jks"
           STORE_PASS="$(openssl rand -hex 24)"
-          KEY_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$STORE_PASS"
           keytool -genkeypair -v -storetype JKS \
             -keystore "$KEYSTORE" \
             -alias kinetiqo-dev \
@@ -216,7 +216,7 @@ jobs:
           set -euo pipefail
           KEYSTORE="$RUNNER_TEMP/kinetiqo-android-dev.jks"
           STORE_PASS="$(openssl rand -hex 24)"
-          KEY_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$STORE_PASS"
           keytool -genkeypair -v -storetype JKS \
             -keystore "$KEYSTORE" \
             -alias kinetiqo-dev \
