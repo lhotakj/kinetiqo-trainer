@@ -5,7 +5,7 @@ on:
     branches: [main]
     tags: ["v*.*.*"]
   pull_request:
-    paths: [".gitignore", "platforms.yaml", "concepts/**", ".github/release.yml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "tests/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", ".github/workflows/**", "docker/Dockerfile"]
+    paths: [".gitignore", "platforms.yaml", "concepts/**", ".github/release.yml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "tests/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "README.md", "docs/**", "build.sh", ".github/workflows/**", "docker/**", "rust-toolchain.toml", "antplus-bridge/Cargo.lock"]
   workflow_dispatch:
 
 permissions:
@@ -278,8 +278,12 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
-      - name: Install Rust toolchain and test ANT+ bridge
+      - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust dependencies and bridge build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "antplus-bridge -> target"
       - name: Test and build ANT+ USB bridge
         shell: pwsh
         run: |
