@@ -1847,8 +1847,9 @@ branch. This is a build/toolchain milestone, not completion of the Android port.
   Android Keystore-backed implementation. Garmin/Strava credential persistence
   is therefore not supported by this initial Android compile target.
 - The current desktop Qt Widgets interface is packaged unchanged. Phone touch
-  UX, Android foreground workout lifecycle, D-pad focus/TV HUD, Android BLE
-  lifecycle, and physical-device acceptance remain outstanding.
+  UX, Android runtime Bluetooth permission requests, foreground workout service,
+  D-pad focus/TV HUD, Android BLE lifecycle, and physical-device acceptance
+  remain outstanding.
 
 See [docs/ANDROID.md](../docs/ANDROID.md) for the concrete build, ADB install,
 Windows emulator, validation checklist and Play Store release procedure.
