@@ -239,14 +239,13 @@ docker run --privileged --rm tonistiigi/binfmt --install arm64
 docker buildx build --platform linux/arm64 -f docker/Dockerfile -t kinetiqo-trainer-builder:arm64 --load .
 ```
 
-The CI workflow `.github/workflows/build-and-publish.yml` verifies both
-architectures on `ubuntu-latest` with QEMU/Buildx, loads each image and runs
-`docker/verify-builder.sh` against the embedded compilers, Qt and locked
-ANT+ dependency graph. It publishes the v2 multi-platform image to GHCR only
-after both verification jobs pass. BuildKit GitHub Actions cache avoids
-rebuilding unchanged layers. This builder-image workflow's QEMU use is
-distinct from application CI: Linux ARM64 application builds run natively on
-`ubuntu-24.04-arm`.
+The CI workflow `.github/workflows/build-and-publish.yml` verifies
+`linux/amd64` on `ubuntu-latest` and `linux/arm64` on the native
+`ubuntu-24.04-arm` runner. Each job loads its single-architecture image and
+runs `docker/verify-builder.sh` against the embedded compilers, Qt and locked
+ANT+ dependency graph. No QEMU emulation is needed. It publishes the v2
+multi-platform image to GHCR only after both native verification jobs pass.
+BuildKit GitHub Actions cache avoids rebuilding unchanged layers.
 
 The old `ubuntu24.04-qt6` tag is not overwritten. The isolated v2 tag is
 `ubuntu24.04-qt6-v2`; a future incompatible toolchain change should receive a
