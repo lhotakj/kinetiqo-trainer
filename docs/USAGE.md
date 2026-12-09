@@ -41,15 +41,24 @@ ZIP is a curated portable runtime: optional Qt translations, unused image
 codecs, SVG/touch support, extra SQL drivers and the software OpenGL fallback
 are intentionally omitted. Do not delete or move any of the files that remain.
 
-At launch, a branded Kinetiqo splash screen fades in while the application
-opens the local SQLite database and checks its integrity, prepares the library
+At launch, a full-screen branded loading page displays the image bundled from
+`design/splash_logo.jpeg`. The artwork is scaled proportionally to cover the
+entire active screen (including 4K displays), centered horizontally and pinned
+to the top edge; any overflow is cropped rather than distorting the image.
+Semi-transparent status text appears centered at two-thirds of the screen
+height, sized relative to screen height, and fades in/out while rotating through
+database, activity and workout-library preparation messages at one-second
+intervals. The page remains visible for at least five seconds and longer only
+if startup initialization itself takes longer.
+
+During this time the application opens or recovers the local SQLite database,
+initializes its schema and verifies database integrity, prepares the main
 interface, loads the workout list, and queries recorded activities and their
-Garmin/Strava upload states. The checklist updates as these startup steps
-complete. The splash remains visible briefly after initialization so the logo
-animation is perceptible; it does not wait for sensor discovery or provider
-network activity. Activity data remains in the local database—the startup
-activity pass prepares the visible library and its summary/provider indicators,
-not a duplicate in-memory copy of every telemetry sample.
+Garmin/Strava upload states. Activity data remains in the local database—the
+startup activity pass prepares the visible library and its summary/provider
+indicators, not a duplicate in-memory copy of every telemetry sample. Sensor
+discovery and provider network activity are not prerequisites for completing
+the loading page.
 
 ## 2. Set your FTP
 
