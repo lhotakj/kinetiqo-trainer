@@ -219,6 +219,35 @@ The emulator is useful for app startup, navigation, layout and log inspection.
 It does not reproduce all real-device Bluetooth behavior, USB OTG behavior,
 Android TV vendor firmware, USB power management or ANT+ hardware.
 
+### Install the Windows build prerequisites
+
+Open PowerShell and install a JDK, CMake and Ninja. These are command-line
+tools only; you do not need to install Android Studio or a third-party
+emulator suite.
+
+~~~powershell
+winget install --id EclipseAdoptium.Temurin.17.JDK -e
+winget install --id Kitware.CMake -e
+winget install --id Ninja-build.Ninja -e
+~~~
+
+Close and reopen PowerShell, then verify:
+
+~~~powershell
+java -version
+keytool -help
+cmake --version
+ninja --version
+~~~
+
+Install Qt 6.8.3 using the official
+[Qt Online Installer](https://www.qt.io/download-qt-installer-oss). Under the
+Qt 6.8.3 component tree select the **Android x86_64** kit and the Qt
+Connectivity module. Qt Creator is optional; omit it if you want the smallest
+installation. The Android SDK/NDK will be installed separately in the next
+step. The expected Qt kit path in this guide is
+C:\\Qt\\6.8.3\\android_x86_64.
+
 ### Install only the required Android SDK tools
 
 1. Download the official **Command line tools only** package from
@@ -234,6 +263,7 @@ Android TV vendor firmware, USB power management or ANT+ hardware.
 ~~~powershell
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
+$env:ANDROID_NDK_ROOT = "$env:ANDROID_HOME\\ndk\\26.1.10909125"
 $env:Path = "$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\emulator;$env:Path"
 $sdkmanager = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
 & $sdkmanager --licenses
