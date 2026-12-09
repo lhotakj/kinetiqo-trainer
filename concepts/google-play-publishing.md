@@ -62,7 +62,7 @@ Do this only after deciding the final Android application ID and publisher. Gene
 Install a current JDK so that keytool is available. Then run:
 
 ~~~bash
-keytool -genkeypair -v \
+keytool -genkeypair -v -storetype JKS \
   -keystore kinetiqo-upload.jks \
   -alias kinetiqo-upload \
   -keyalg RSA \
