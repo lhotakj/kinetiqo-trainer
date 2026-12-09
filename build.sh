@@ -1,152 +1,944 @@
 #!/usr/bin/env bash
-# Kinetiqo Trainer local build driver. Linux targets use one shared multi-arch
-# Qt 6 builder image; Windows x64 is built natively on Windows with Qt/MSVC.
+# build.sh — Unified build & Docker Hub publishing driver for Kinetiqo Trainer.
+#
+# Uses one unified builder image on Docker Hub:
+#   kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4
+#   - linux/amd64: Ubuntu 24.04, Qt 6.12.1 desktop, Rust, linuxdeploy, PLUS
+#                  OpenJDK 21, Android SDK/NDK, all 4 Qt 6.12.1 Android ABI kits,
+#                  and a pre-seeded Gradle cache.
+#   - linux/arm64: Ubuntu 24.04, Qt 6.12.1 desktop (ARM64), Rust, linuxdeploy.
+#
+# Usage:
+#   ./build.sh <TARGET>... [OPTIONS]
+#   ./build.sh                  (defaults to linux-x64 for backward compatibility)
 set -Eeuo pipefail
+
+CURRENT_STAGE="startup"
+on_error() {
+  local status="$1" line="$2"
+  error "${CURRENT_STAGE} failed near build.sh:${line} (exit ${status}). Scroll up for the command output."
+  exit "$status"
+}
+trap 'on_error "$?" "$LINENO"' ERR
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-IMAGE="${KINETIQO_BUILDER_IMAGE:-ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate}"
-PLATFORM="linux/amd64"
-BUILD_DIR="build"
+# ---------------------------------------------------------------------------
+# ANSI Colors (enabled on TTY and GitHub Actions unless TERM=dumb)
+# ---------------------------------------------------------------------------
+if [[ -t 1 || -n "${GITHUB_ACTIONS:-}" ]] && [[ "${TERM:-}" != "dumb" ]]; then
+  C_RESET=$'\033[0m'
+  C_BOLD=$'\033[1m'
+  C_DIM=$'\033[2m'
+  C_RED=$'\033[1;31m'
+  C_GREEN=$'\033[1;32m'
+  C_YELLOW=$'\033[1;33m'
+  C_BLUE=$'\033[1;34m'
+  C_MAGENTA=$'\033[1;35m'
+  C_CYAN=$'\033[1;36m'
+  C_WHITE=$'\033[1;37m'
+  C_GRAY=$'\033[0;90m'
+else
+  C_RESET="" C_BOLD="" C_DIM="" C_RED="" C_GREEN="" C_YELLOW=""
+  C_BLUE="" C_MAGENTA="" C_CYAN="" C_WHITE="" C_GRAY=""
+fi
+
+info()    { printf "%s[INFO]%s %s\n" "${C_BLUE}" "${C_RESET}" "$1"; }
+warn()    { printf "%s[WARN]%s %s\n" "${C_YELLOW}" "${C_RESET}" "$1" >&2; }
+error()   { printf "%s[ERROR]%s %s\n" "${C_RED}" "${C_RESET}" "$1" >&2; }
+success() {
+  local message="$1"
+  [[ "${DRY_RUN:-false}" != true ]] || message="[DRY-RUN] ${message} (planned only)"
+  printf "%s[SUCCESS]%s %s\n" "${C_GREEN}" "${C_RESET}" "$message"
+}
+target_header() {
+  echo ""
+  printf "%s━━━ [TARGET: %s%s%s] ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n" \
+    "${C_BOLD}${C_CYAN}" "${C_WHITE}" "$1" "${C_CYAN}" "${C_RESET}"
+}
+
+# ---------------------------------------------------------------------------
+# Defaults
+# ---------------------------------------------------------------------------
+DOCKER_ORG="${DOCKER_ORG:-kinetiqo}"
+BUILDER_REPO="${BUILDER_REPO:-kinetiqo-trainer-builder}"
+BUILDER_TAG="${BUILDER_TAG:-ubuntu24.04-qt6-v4}"
+IMAGE_OVERRIDE="${KINETIQO_BUILDER_IMAGE:-}"
+DOCKER_USERNAME="${DOCKER_USERNAME:-${DOCKERHUB_USERNAME:-}}"
+DOCKER_TOKEN="${DOCKER_TOKEN:-${DOCKERHUB_TOKEN:-${DOCKER_PASSWORD:-}}}"
+
+TARGETS=()
+PLATFORM_OVERRIDE=""
 CONFIG="Release"
-REBUILD_IMAGE=false
-NO_PULL=false
-CLEAN=false
+BUILD_DIR_OVERRIDE=""
 JOBS="${BUILD_JOBS:-2}"
 VERSION_OVERRIDE=""
+ANDROID_VERSION_CODE="${KINETIQO_ANDROID_VERSION_CODE:-${GITHUB_RUN_NUMBER:-1}}"
+ANDROID_ABIS_ARG="all"
+ANDROID_ABIS_SET=false
+ANDROID_VERSION_CODE_SET=false
+BUILD_AAB=false
+PUSH_IMAGE=false
+NO_PULL=false
+NO_CACHE=false
+NO_VERIFY=false
+CLEAN=false
+SKIP_TESTS=false
+SKIP_PACKAGE=false
+DRY_RUN="${DRY_RUN:-false}"
+REBUILD_IMAGE_LEGACY=false
 
 usage() {
-  cat <<'EOF'
-Kinetiqo Trainer build
+  cat <<EOF
+${C_BOLD}${C_CYAN}╔══════════════════════════════════════════════════════════════════════════════╗
+║                     ${C_WHITE}KINETIQO TRAINER UNIFIED BUILD${C_CYAN}                           ║
+╚══════════════════════════════════════════════════════════════════════════════╝${C_RESET}
 
-Usage: ./build.sh [options]
+${C_BOLD}${C_YELLOW}USAGE:${C_RESET}
+  ${C_BOLD}./build.sh${C_RESET} ${C_GREEN}[TARGET...]${C_RESET} ${C_CYAN}[OPTIONS]${C_RESET}
 
-Options:
-  -p, --platform <target>  linux-x64 (default) or linux-arm64
-      --image <ref>        Shared builder image reference
-      --rebuild-image      Rebuild the v3 candidate builder image locally before compiling
-      --no-pull            Do not pull the image; require it to exist locally
-  -b, --build-dir <path>   Host build directory (default: build / build-arm64)
-  -c, --config <name>      CMake configuration (default: Release)
-      --jobs <n>           Parallel compile jobs (default: 2)
-      --version <version>  Explicit version override (Cmdiqo-compatible)
-      --clean              Remove the selected build directory first
-  -h, --help               Show this help
+${C_BOLD}${C_MAGENTA}TARGETS:${C_RESET} ${C_DIM}(defaults to linux-x64 if omitted)${C_RESET}
+  ${C_BOLD}${C_GREEN}builder${C_RESET}          Build the unified Docker builder image (verify with verify-builder)
+                   ${C_DIM}With --push: build multi-arch (linux/amd64,linux/arm64) & push to Docker Hub${C_RESET}
+                   ${C_DIM}Without --push: load one local architecture (default linux/amd64)${C_RESET}
+  ${C_BOLD}${C_GREEN}linux-x64${C_RESET}        Compile, test, and package Linux x64 AppImage  -> dist/linux/
+  ${C_BOLD}${C_GREEN}linux-arm64${C_RESET}      Compile, test, and package Linux ARM64 AppImage -> dist/linux/
+  ${C_BOLD}${C_GREEN}android-phone${C_RESET}    Compile, sign, and verify Android phone APKs     -> dist/phone/
+  ${C_BOLD}${C_GREEN}android-tv${C_RESET}       Compile, sign, and verify Android TV APKs        -> dist/tv/
+  ${C_BOLD}${C_GREEN}android${C_RESET}          Build both Android targets (android-phone + android-tv)
+  ${C_BOLD}${C_GREEN}app${C_RESET}              Build all local deliverables (linux-x64, linux-arm64, android)
+  ${C_BOLD}${C_GREEN}all${C_RESET}              Build builder (pushing if --push), then build all deliverables
 
-Examples:
-  ./build.sh
-  ./build.sh --platform linux-arm64
-  ./build.sh --clean --platform linux-x64
-  ./build.sh --rebuild-image
-  KINETIQO_BUILDER_IMAGE=ghcr.io/lhotakj/kinetiqo-trainer-builder:tag ./build.sh
+${C_BOLD}${C_MAGENTA}DOCKER HUB / BUILDER OPTIONS:${C_RESET}
+  ${C_BOLD}${C_CYAN}--push${C_RESET}                 Authenticate and push multi-arch builder to Docker Hub (builder/all only)
+  ${C_BOLD}${C_CYAN}-u, --username${C_RESET} ${C_YELLOW}USER${C_RESET}    Docker Hub username (default: \$DOCKER_USERNAME or '${DOCKER_ORG}')
+  ${C_BOLD}${C_CYAN}-t, --token${C_RESET} ${C_YELLOW}TOKEN${C_RESET}      Docker Hub token/password (default: \$DOCKER_TOKEN)
+  ${C_BOLD}${C_CYAN}--org${C_RESET} ${C_YELLOW}ORG${C_RESET}              Docker Hub namespace/org (default: '${DOCKER_ORG}')
+  ${C_BOLD}${C_CYAN}--tag${C_RESET} ${C_YELLOW}TAG${C_RESET}              Builder image tag (default: '${BUILDER_TAG}')
+  ${C_BOLD}${C_CYAN}--image${C_RESET} ${C_YELLOW}REF${C_RESET}            Override full builder image reference
+  ${C_BOLD}${C_CYAN}--no-pull${C_RESET}              Use local image only; never pull from Docker Hub
+  ${C_BOLD}${C_CYAN}--no-cache${C_RESET}             Build builder image with --no-cache
+  ${C_BOLD}${C_CYAN}--no-verify${C_RESET}            Skip verify-builder check after local builder build
+  ${C_BOLD}${C_CYAN}--rebuild-image${C_RESET}        Legacy alias: build the local builder before the default Linux target
 
-Windows x64 GUI builds are native MSVC/Qt builds and are currently provided
-by the Windows GitHub Actions job. See docs/BUILDING.md.
+${C_BOLD}${C_MAGENTA}BUILD OPTIONS:${C_RESET}
+  ${C_BOLD}${C_CYAN}-p, --platform${C_RESET} ${C_YELLOW}TARGET${C_RESET}  Default Linux target or local builder architecture (linux-x64 or linux-arm64)
+  ${C_BOLD}${C_CYAN}--abi${C_RESET} ${C_YELLOW}LIST${C_RESET}             Android ABIs: 'all' (default), 'none' (with --aab), or comma list (armv7,arm64,x86_64,x86)
+  ${C_BOLD}${C_CYAN}--aab${C_RESET}                  Also build signed multi-ABI Play App Bundle (.aab) -> dist/play/
+  ${C_BOLD}${C_CYAN}-b, --build-dir${C_RESET} ${C_YELLOW}PATH${C_RESET}   Custom build directory (single desktop target)
+  ${C_BOLD}${C_CYAN}-c, --config${C_RESET} ${C_YELLOW}NAME${C_RESET}      CMake build type (default: Release)
+  ${C_BOLD}${C_CYAN}--jobs${C_RESET} ${C_YELLOW}N${C_RESET}               Parallel compile jobs (default: ${JOBS})
+  ${C_BOLD}${C_CYAN}-v, --version${C_RESET} ${C_YELLOW}VER${C_RESET}      Explicit version override (Cmdiqo-compatible)
+  ${C_BOLD}${C_CYAN}--version-code${C_RESET} ${C_YELLOW}N${C_RESET}       Android versionCode (default: GITHUB_RUN_NUMBER or 1)
+  ${C_BOLD}${C_CYAN}--clean${C_RESET}                Remove target build/dist directories before building
+  ${C_BOLD}${C_CYAN}--skip-tests${C_RESET}           Skip ctest and startup smoke tests on Linux targets
+  ${C_BOLD}${C_CYAN}--skip-package${C_RESET}         Skip AppImage packaging on Linux targets
+  ${C_BOLD}${C_CYAN}--dry-run${C_RESET}              Print planned operations without Docker or filesystem changes
+  ${C_BOLD}${C_CYAN}-h, --help${C_RESET}             Show this help
+
+${C_BOLD}${C_MAGENTA}EXAMPLES:${C_RESET}
+  ${C_DIM}# Build unified builder locally and verify desktop + Android toolchains:${C_RESET}
+  ${C_WHITE}./build.sh builder${C_RESET}
+
+  ${C_DIM}# Build multi-arch builder (amd64 + arm64) and push to Docker Hub:${C_RESET}
+  ${C_WHITE}./build.sh builder --push${C_RESET} ${C_DIM}(prompts for Docker Hub token if needed)${C_RESET}
+
+  ${C_DIM}# Build all local deliverables (Linux x64, Linux ARM64, Phone APKs, TV APKs):${C_RESET}
+  ${C_WHITE}./build.sh app${C_RESET}
+
+  ${C_DIM}# Build only ARMv7 + ARM64 Android TV APKs:${C_RESET}
+  ${C_WHITE}./build.sh android-tv --abi armv7,arm64${C_RESET}
+
+  ${C_DIM}# Full release workflow: build & push builder, then compile all deliverables:${C_RESET}
+  ${C_WHITE}DOCKER_TOKEN=... ./build.sh all --push${C_RESET} ${C_DIM}(or use an existing docker login)${C_RESET}
+
+  ${C_DIM}# Windows x64 GUI builds use .\build.ps1 natively with MSVC + Qt 6.12.1.${C_RESET}
 EOF
 }
 
 while (($#)); do
   case "$1" in
+    builder|linux-x64|linux-arm64|android-phone|android-tv|android|app|all)
+      TARGETS+=("$1"); shift ;;
+    linux|linux64|amd64|x86_64)
+      TARGETS+=(linux-x64); shift ;;
+    arm64|aarch64)
+      TARGETS+=(linux-arm64); shift ;;
     -p|--platform)
-      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 2; }
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
       case "${2,,}" in
-        linux|linux-x64|linux64|amd64|x86_64) PLATFORM="linux/amd64"; BUILD_DIR="build" ;;
-        linux-arm64|arm64|aarch64) PLATFORM="linux/arm64"; BUILD_DIR="build-arm64" ;;
-        *) echo "Unsupported platform: $2" >&2; exit 2 ;;
+        linux|linux-x64|linux64|amd64|x86_64|linux/amd64) PLATFORM_OVERRIDE="linux-x64" ;;
+        linux-arm64|arm64|aarch64|linux/arm64) PLATFORM_OVERRIDE="linux-arm64" ;;
+        *) error "Unsupported platform: $2"; exit 2 ;;
       esac
       shift 2 ;;
+    --push) PUSH_IMAGE=true; shift ;;
+    -u|--username)
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
+      DOCKER_USERNAME="$2"; shift 2 ;;
+    -t|--token)
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
+      DOCKER_TOKEN="$2"; shift 2 ;;
+    --org)
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
+      DOCKER_ORG="$2"; shift 2 ;;
+    --tag)
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
+      BUILDER_TAG="$2"; shift 2 ;;
     --image)
-      [[ $# -ge 2 ]] || { echo "Missing value for --image" >&2; exit 2; }
-      IMAGE="$2"; shift 2 ;;
-    --rebuild-image) REBUILD_IMAGE=true; shift ;;
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
+      IMAGE_OVERRIDE="$2"; shift 2 ;;
+    --abi)
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
+      ANDROID_ABIS_ARG="$2"; ANDROID_ABIS_SET=true; shift 2 ;;
+    --aab) BUILD_AAB=true; shift ;;
+    --rebuild-image) REBUILD_IMAGE_LEGACY=true; shift ;;
     --no-pull) NO_PULL=true; shift ;;
+    --no-cache) NO_CACHE=true; shift ;;
+    --no-verify) NO_VERIFY=true; shift ;;
     -b|--build-dir)
-      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 2; }
-      BUILD_DIR="$2"; shift 2 ;;
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
+      BUILD_DIR_OVERRIDE="$2"; shift 2 ;;
     -c|--config)
-      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 2; }
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
       CONFIG="$2"; shift 2 ;;
     --jobs)
-      [[ $# -ge 2 ]] || { echo "Missing value for --jobs" >&2; exit 2; }
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
       JOBS="$2"; shift 2 ;;
     --version|-v)
-      [[ $# -ge 2 ]] || { echo "Missing value for $1" >&2; exit 2; }
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
       VERSION_OVERRIDE="$2"; shift 2 ;;
+    --version-code)
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
+      ANDROID_VERSION_CODE="$2"; ANDROID_VERSION_CODE_SET=true; shift 2 ;;
     --clean) CLEAN=true; shift ;;
+    --skip-tests) SKIP_TESTS=true; shift ;;
+    --skip-package) SKIP_PACKAGE=true; shift ;;
+    --dry-run) DRY_RUN=true; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+    *) error "Unknown option or target: $1"; echo ""; usage >&2; exit 2 ;;
   esac
 done
 
-command -v docker >/dev/null 2>&1 || { echo "Docker CLI is required." >&2; exit 1; }
-docker info >/dev/null 2>&1 || { echo "Docker daemon is not running. Start Docker Desktop or Docker Engine." >&2; exit 1; }
-command -v python3 >/dev/null 2>&1 || { echo "Python 3 is required to resolve the build version." >&2; exit 1; }
-VERSION_ARGS=(--print-version)
-[[ -z "$VERSION_OVERRIDE" ]] || VERSION_ARGS+=(--version "$VERSION_OVERRIDE")
-VERSION="$(python3 development/update_version.py "${VERSION_ARGS[@]}")"
-echo "[INFO] Build version: $VERSION"
+DOCKER_USERNAME="${DOCKER_USERNAME:-$DOCKER_ORG}"
 
-if [[ "$CLEAN" == true ]]; then
-  echo "[INFO] Cleaning $BUILD_DIR"
-  rm -rf -- "$BUILD_DIR"
+# Default target selection (preserves legacy `./build.sh [--platform ...]` behavior)
+HAD_EXPLICIT_TARGETS=false
+(( ${#TARGETS[@]} == 0 )) || HAD_EXPLICIT_TARGETS=true
+if [[ ${#TARGETS[@]} -eq 0 ]]; then
+  default_desktop="${PLATFORM_OVERRIDE:-linux-x64}"
+  if [[ "$REBUILD_IMAGE_LEGACY" == true ]]; then
+    TARGETS=(builder "$default_desktop")
+  else
+    TARGETS=("$default_desktop")
+  fi
+elif [[ "$REBUILD_IMAGE_LEGACY" == true ]]; then
+  TARGETS=(builder "${TARGETS[@]}")
 fi
 
-if [[ "$REBUILD_IMAGE" == true ]]; then
-  echo "[INFO] Building shared builder image for $PLATFORM"
-  docker buildx build --platform "$PLATFORM" -f docker/Dockerfile -t kinetiqo-trainer-builder:local-v3 --load .
-  IMAGE="kinetiqo-trainer-builder:local-v3"
-elif [[ "$NO_PULL" == false ]]; then
-  echo "[INFO] Pulling shared multi-architecture image: $IMAGE"
-  docker pull --platform "$PLATFORM" "$IMAGE"
-else
-  docker image inspect "$IMAGE" >/dev/null 2>&1 || {
-    echo "Image '$IMAGE' is not available locally; remove --no-pull or build it with --rebuild-image." >&2
-    exit 1
-  }
+IMAGE="${IMAGE_OVERRIDE:-${DOCKER_ORG}/${BUILDER_REPO}:${BUILDER_TAG}}"
+IMAGE_LATEST="${DOCKER_ORG}/${BUILDER_REPO}:latest"
+[[ -z "$IMAGE_OVERRIDE" ]] || IMAGE_LATEST=""
+LOCAL_BUILDER_PLATFORM=""
+LOCAL_BUILDER_IMAGE=""
+IMAGE_FOR_TARGET="$IMAGE"
+
+# Expand composite targets (`android`, `app`, `all`) while deduplicating order.
+EXPANDED_TARGETS=()
+add_target_once() {
+  local candidate="$1" existing
+  for existing in "${EXPANDED_TARGETS[@]:-}"; do
+    [[ "$existing" == "$candidate" ]] && return 0
+  done
+  EXPANDED_TARGETS+=("$candidate")
+}
+for t in "${TARGETS[@]}"; do
+  case "$t" in
+    android) add_target_once android-phone; add_target_once android-tv ;;
+    app)     add_target_once linux-x64; add_target_once linux-arm64; add_target_once android-phone; add_target_once android-tv ;;
+    all)     add_target_once builder; add_target_once linux-x64; add_target_once linux-arm64; add_target_once android-phone; add_target_once android-tv ;;
+    *)       add_target_once "$t" ;;
+  esac
+done
+
+if [[ "$HAD_EXPLICIT_TARGETS" == true && -n "$PLATFORM_OVERRIDE" ]]; then
+  if ((${#EXPANDED_TARGETS[@]} != 1)) || { [[ "${EXPANDED_TARGETS[0]}" != "builder" && "${EXPANDED_TARGETS[0]}" != "$PLATFORM_OVERRIDE" ]]; }; then
+    error "--platform can only be used with a matching single Linux target or builder. Use the explicit target name for multi-target builds."
+    exit 2
+  fi
 fi
 
-mkdir -p "$BUILD_DIR"
-HOST_PATH="$ROOT_DIR"
-BUILD_PATH="$ROOT_DIR/$BUILD_DIR"
+contains_target() {
+  local wanted="$1" item
+  for item in "${EXPANDED_TARGETS[@]}"; do
+    [[ "$item" == "$wanted" ]] && return 0
+  done
+  return 1
+}
+if [[ ! "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
+  error "--jobs must be a positive integer; got '${JOBS}'."
+  exit 2
+fi
+if { contains_target android-phone || contains_target android-tv; } && { [[ ! "$ANDROID_VERSION_CODE" =~ ^[1-9][0-9]*$ ]] || ((${#ANDROID_VERSION_CODE} > 10)) || (( 10#$ANDROID_VERSION_CODE > 2147483647 )); }; then
+  error "Android versionCode must be an integer from 1 to 2147483647; got '${ANDROID_VERSION_CODE}'."
+  exit 2
+fi
+if [[ "$PUSH_IMAGE" == true ]] && ! contains_target builder; then
+  error "--push requires the builder or all target; it only publishes the Docker builder image."
+  exit 2
+fi
+if [[ "$PUSH_IMAGE" == true && "$NO_PULL" == true ]] && { contains_target linux-x64 || contains_target linux-arm64 || contains_target android-phone || contains_target android-tv; }; then
+  error "--no-pull conflicts with --push when building artifacts; the pushed multi-arch image must be pulled for local builds."
+  exit 2
+fi
+if [[ "$BUILD_AAB" == true ]] && ! contains_target android-phone && ! contains_target android-tv; then
+  error "--aab requires an Android target."
+  exit 2
+fi
+if [[ "$ANDROID_ABIS_SET" == true || "$ANDROID_VERSION_CODE_SET" == true ]] && ! contains_target android-phone && ! contains_target android-tv; then
+  error "--abi and --version-code require an Android target."
+  exit 2
+fi
+if [[ -n "$BUILD_DIR_OVERRIDE" ]] && { ((${#EXPANDED_TARGETS[@]} != 1)) || { [[ "${EXPANDED_TARGETS[0]}" != "linux-x64" && "${EXPANDED_TARGETS[0]}" != "linux-arm64" ]]; }; }; then
+  error "--build-dir can only be used with one Linux desktop target."
+  exit 2
+fi
+if [[ "$ANDROID_ABIS_ARG" == "none" && "$BUILD_AAB" != true ]] && { contains_target android-phone || contains_target android-tv; }; then
+  error "--abi none requires --aab; otherwise no Android artifact would be built."
+  exit 2
+fi
+if [[ "$ANDROID_ABIS_ARG" != "all" && "$ANDROID_ABIS_ARG" != "none" ]]; then
+  IFS=',' read -ra _requested_abis <<< "$ANDROID_ABIS_ARG"
+  ((${#_requested_abis[@]} > 0)) || { error "--abi requires at least one ABI."; exit 2; }
+fi
+
+# ---------------------------------------------------------------------------
+# Path & Command Helpers
+# ---------------------------------------------------------------------------
+to_docker_path() {
+  local p="$1"
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$p"
+  else
+    printf '%s' "$p"
+  fi
+}
+
 if command -v cygpath >/dev/null 2>&1; then
-  HOST_PATH="$(cygpath -m "$HOST_PATH")"
-  BUILD_PATH="$(cygpath -m "$BUILD_PATH")"
   export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 fi
 
+HOST_PATH="$(to_docker_path "$ROOT_DIR")"
 
-mkdir -p "$ROOT_DIR/.cache/cargo" "$ROOT_DIR/.cache/ccache"
-CARGO_CACHE_PATH="$ROOT_DIR/.cache/cargo"
-if command -v cygpath >/dev/null 2>&1; then
-  CARGO_CACHE_PATH="$(cygpath -m "$CARGO_CACHE_PATH")"
+run_docker() {
+  if [[ "$DRY_RUN" == true ]]; then
+    local -a display_args=("$@")
+    local i rendered
+    for i in "${!display_args[@]}"; do
+      case "${display_args[$i]}" in
+        QT_ANDROID_KEYSTORE_STORE_PASS=*|QT_ANDROID_KEYSTORE_KEY_PASS=*)
+          display_args[$i]="${display_args[$i]%%=*}=<redacted>" ;;
+      esac
+    done
+    printf -v rendered '%q ' docker "${display_args[@]}"
+    info "${C_YELLOW}[DRY-RUN]${C_RESET} ${C_DIM}${rendered% }${C_RESET}"
+    return 0
+  fi
+  docker "$@"
+}
+
+ensure_docker() {
+  if [[ "$DRY_RUN" == true ]]; then
+    return 0
+  fi
+  command -v docker >/dev/null 2>&1 || { error "Docker CLI is required."; exit 1; }
+  docker info >/dev/null 2>&1 || { error "Docker daemon is not running. Start Docker Desktop or Docker Engine."; exit 1; }
+}
+
+find_python() {
+  local candidate
+  for candidate in python3 python; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+      if "$candidate" --version 2>/dev/null | grep -qE '^Python 3\.'; then
+        PYTHON_CMD=("$candidate")
+        return 0
+      fi
+    fi
+  done
+  if command -v py >/dev/null 2>&1; then
+    if py -3 --version 2>/dev/null | grep -qE '^Python 3\.'; then
+      PYTHON_CMD=(py -3)
+      return 0
+    fi
+  fi
+  error "Python 3 is required to resolve the build version."
+  exit 1
+}
+
+resolve_version() {
+  if [[ -n "${VERSION:-}" ]]; then
+    return 0
+  fi
+  find_python
+  local version_args=(--print-version)
+  [[ -z "$VERSION_OVERRIDE" ]] || version_args+=(--version "$VERSION_OVERRIDE")
+  VERSION="$("${PYTHON_CMD[@]}" development/update_version.py "${version_args[@]}")"
+  info "Resolved build version: ${C_WHITE}${VERSION}${C_RESET} (Android versionCode: ${C_YELLOW}${ANDROID_VERSION_CODE}${C_RESET})"
+}
+
+docker_login() {
+  info "Preparing Docker Hub authentication..."
+  if [[ "$DRY_RUN" == true ]]; then
+    info "${C_YELLOW}[DRY-RUN]${C_RESET} Simulated docker login for user '${C_WHITE}${DOCKER_USERNAME}${C_RESET}'"
+    return 0
+  fi
+  if [[ -n "$DOCKER_TOKEN" ]]; then
+    info "Logging in to Docker Hub as '${C_WHITE}${DOCKER_USERNAME}${C_RESET}'..."
+    if printf '%s\n' "$DOCKER_TOKEN" | docker login -u "$DOCKER_USERNAME" --password-stdin; then
+      success "Docker Hub login successful."
+    else
+      error "Docker Hub login failed. Check DOCKER_USERNAME and DOCKER_TOKEN."
+      exit 1
+    fi
+  elif [[ -t 0 ]]; then
+    warn "DOCKER_TOKEN not set in environment."
+    read -r -p "Enter Docker Hub username [${DOCKER_USERNAME}]: " input_user
+    [[ -z "$input_user" ]] || DOCKER_USERNAME="$input_user"
+    read -r -s -p "Enter Docker Hub access token or password: " DOCKER_TOKEN
+    echo ""
+    if [[ -z "$DOCKER_TOKEN" ]]; then
+      error "Docker token/password cannot be empty when pushing."
+      exit 1
+    fi
+    if printf '%s\n' "$DOCKER_TOKEN" | docker login -u "$DOCKER_USERNAME" --password-stdin; then
+      success "Docker Hub login successful."
+    else
+      error "Docker Hub login failed."
+      exit 1
+    fi
+  elif [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+    info "Running in GitHub Actions without explicit DOCKER_TOKEN; using workflow Docker session."
+  else
+    warn "DOCKER_TOKEN not set and shell is non-interactive; proceeding with existing Docker credentials."
+  fi
+}
+
+ensure_multiarch_builder() {
+  if [[ "$DRY_RUN" == true ]]; then
+    info "${C_YELLOW}[DRY-RUN]${C_RESET} Ensure buildx builder 'kinetiqo-builder' (docker-container driver)"
+    return 0
+  fi
+  if ! docker buildx inspect kinetiqo-builder >/dev/null 2>&1; then
+    info "Creating buildx builder 'kinetiqo-builder' (docker-container) for multi-arch builds..."
+    docker buildx create --name kinetiqo-builder --driver docker-container >/dev/null
+  fi
+  docker buildx inspect kinetiqo-builder --bootstrap >/dev/null
+}
+
+ensure_image_for_platform() {
+  local platform="$1"
+  if [[ "$LOCAL_BUILDER_PLATFORM" == "$platform" ]]; then
+    IMAGE_FOR_TARGET="$LOCAL_BUILDER_IMAGE"
+    if [[ "$DRY_RUN" == true ]] || docker image inspect "$IMAGE_FOR_TARGET" >/dev/null 2>&1; then
+      info "Using locally built builder image for ${platform}."
+      return 0
+    fi
+  fi
+  IMAGE_FOR_TARGET="$IMAGE"
+  if [[ "$DRY_RUN" == true ]]; then
+    if [[ "$NO_PULL" == false ]]; then
+      info "${C_YELLOW}[DRY-RUN]${C_RESET} docker pull --platform $platform $IMAGE"
+    fi
+    return 0
+  fi
+  if [[ "$NO_PULL" == false ]]; then
+    info "Pulling builder image ${C_WHITE}${IMAGE}${C_RESET} (${platform})..."
+    if ! docker pull --platform "$platform" "$IMAGE"; then
+      local cached_platform=""
+      cached_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE" 2>/dev/null || true)"
+      if [[ "$cached_platform" == "$platform" ]]; then
+        warn "Could not pull '${IMAGE}'; falling back to local cached image."
+      else
+        error "Could not pull '${IMAGE}' for ${platform}; cached image platform is '${cached_platform:-missing}'. Run './build.sh builder --platform ${platform##*/}'."
+        exit 1
+      fi
+    fi
+  else
+    local cached_platform=""
+    cached_platform="$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE" 2>/dev/null || true)"
+    [[ "$cached_platform" == "$platform" ]] || {
+      if [[ -n "$LOCAL_BUILDER_PLATFORM" && "$LOCAL_BUILDER_PLATFORM" != "$platform" ]]; then
+        error "Local builder is for ${LOCAL_BUILDER_PLATFORM}, but ${platform} is required. Build/pull the matching image or remove --no-pull."
+      else
+        error "Image '${IMAGE}' for ${platform} is not available locally (found '${cached_platform:-missing}'); remove --no-pull or build/pull the matching architecture."
+      fi
+      exit 1
+    }
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Target: builder
+# ---------------------------------------------------------------------------
+build_builder() {
+  CURRENT_STAGE="builder image build/push"
+  target_header "builder"
+  local cache_args=()
+  [[ "$NO_CACHE" == true ]] && cache_args+=(--no-cache)
+
+  if [[ "$PUSH_IMAGE" == true ]]; then
+    docker_login
+    ensure_multiarch_builder
+    info "Building & pushing multi-arch unified builder (${C_CYAN}linux/amd64,linux/arm64${C_RESET})..."
+    info "Publishing tag: ${C_WHITE}${IMAGE}${C_RESET}${IMAGE_LATEST:+ and ${C_WHITE}${IMAGE_LATEST}${C_RESET}}"
+    local push_tags=(-t "$IMAGE")
+    [[ -z "$IMAGE_LATEST" ]] || push_tags+=(-t "$IMAGE_LATEST")
+    run_docker buildx build \
+      --builder kinetiqo-builder \
+      --platform linux/amd64,linux/arm64 \
+      "${cache_args[@]}" \
+      -f docker/Dockerfile \
+      "${push_tags[@]}" \
+      --push \
+      .
+    success "Pushed multi-arch builder to Docker Hub: ${IMAGE}"
+    LOCAL_BUILDER_PLATFORM=""
+    return 0
+  fi
+
+  local local_platform="linux/amd64"
+  if [[ "$PLATFORM_OVERRIDE" == "linux-arm64" ]]; then
+    local_platform="linux/arm64"
+  fi
+  LOCAL_BUILDER_PLATFORM="$local_platform"
+  LOCAL_BUILDER_IMAGE="${IMAGE}-local-${local_platform##*/}"
+  info "Building unified builder locally for ${C_CYAN}${local_platform}${C_RESET} -> ${C_WHITE}${IMAGE}${C_RESET}"
+  local local_tags=(-t "$IMAGE")
+  local_tags+=(-t "$LOCAL_BUILDER_IMAGE")
+  [[ -z "$IMAGE_LATEST" ]] || local_tags+=(-t "$IMAGE_LATEST")
+  run_docker buildx build \
+    --platform "$local_platform" \
+    "${cache_args[@]}" \
+    -f docker/Dockerfile \
+    "${local_tags[@]}" \
+    --load \
+    .
+
+  if [[ "$NO_VERIFY" == false ]]; then
+    info "Verifying builder toolchain with /usr/local/bin/verify-builder..."
+    run_docker run --rm --platform "$local_platform" \
+      -v "$HOST_PATH:/workspace" -w /workspace \
+      "$LOCAL_BUILDER_IMAGE" /usr/local/bin/verify-builder
+  fi
+  IMAGE_FOR_TARGET="$LOCAL_BUILDER_IMAGE"
+  success "Local builder ready: ${IMAGE} (${local_platform})"
+}
+
+# ---------------------------------------------------------------------------
+# Target: Linux desktop (x64 / arm64)
+# ---------------------------------------------------------------------------
+build_linux_target() {
+  CURRENT_STAGE="Linux target ${1}"
+  local target_name="$1"
+  local platform="$2"
+  local build_dir="$3"
+  local arch_label="$4"
+  [[ -z "$BUILD_DIR_OVERRIDE" ]] || build_dir="$BUILD_DIR_OVERRIDE"
+  case "$build_dir" in
+    ""|/|/*|.|..|../*|*/../*|*/..)
+      error "Build directory must be a relative path inside the repository: '${build_dir}'."
+      exit 2
+      ;;
+  esac
+
+  target_header "$target_name"
+  resolve_version
+  ensure_image_for_platform "$platform"
+
+  if [[ "$CLEAN" == true && "$DRY_RUN" == false ]]; then
+    info "Cleaning $build_dir and dist/linux/${arch_label} artifacts"
+    rm -rf -- "$build_dir"
+    rm -f -- "dist/linux/kinetiqo-trainer-${arch_label}-"*.AppImage 2>/dev/null || true
+  elif [[ "$CLEAN" == true ]]; then
+    info "[DRY-RUN] Would clean ${build_dir} and matching dist/linux/${arch_label} AppImages."
+  fi
+
+  if [[ "$DRY_RUN" == false ]]; then
+    mkdir -p "$build_dir" "$ROOT_DIR/.cache/cargo" "$ROOT_DIR/.cache/ccache" "$ROOT_DIR/dist/linux"
+  fi
+  local build_path cargo_cache_path ccache_path
+  build_path="$(to_docker_path "$ROOT_DIR/$build_dir")"
+  cargo_cache_path="$(to_docker_path "$ROOT_DIR/.cache/cargo")"
+  ccache_path="$(to_docker_path "$ROOT_DIR/.cache/ccache")"
+
+  local uid_gid
+  uid_gid="$(id -u):$(id -g)"
+
+  info "Testing and building ANT+ bridge (${platform})..."
+  run_docker run --rm --platform "$platform" \
+    --user "$uid_gid" \
+    -e HOME=/tmp -e CARGO_HOME=/workspace/.cache/cargo \
+    -v "$HOST_PATH:/workspace" \
+    -v "$cargo_cache_path:/workspace/.cache/cargo" \
+    -w /workspace "$IMAGE_FOR_TARGET" \
+    bash -lc 'set -euo pipefail; cargo test --locked --manifest-path antplus-bridge/Cargo.toml; cargo build --locked --release --manifest-path antplus-bridge/Cargo.toml'
+
+  info "Configuring CMake (${target_name}, ${CONFIG})..."
+  run_docker run --rm --platform "$platform" \
+    --user "$uid_gid" \
+    -e HOME=/tmp \
+    -e "KINETIQO_TRAINER_VERSION=$VERSION" \
+    -v "$HOST_PATH:/workspace" \
+    -v "$build_path:/workspace/$build_dir" \
+    -v "$ccache_path:/workspace/.cache/ccache" \
+    -w /workspace "$IMAGE_FOR_TARGET" \
+    cmake -S . -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE="$CONFIG" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DKINETIQO_TRAINER_VERSION="$VERSION"
+
+  info "Compiling Kinetiqo Trainer (${target_name})..."
+  run_docker run --rm --platform "$platform" \
+    --user "$uid_gid" \
+    -e HOME=/tmp \
+    -v "$HOST_PATH:/workspace" \
+    -v "$build_path:/workspace/$build_dir" \
+    -v "$ccache_path:/workspace/.cache/ccache" \
+    -w /workspace "$IMAGE_FOR_TARGET" \
+    cmake --build "$build_dir" --parallel "$JOBS"
+
+  if [[ "$SKIP_TESTS" == false ]]; then
+    info "Running C++ test suite (${target_name})..."
+    run_docker run --rm --platform "$platform" \
+      --user "$uid_gid" \
+      -e HOME=/tmp \
+      -v "$HOST_PATH:/workspace" \
+      -v "$build_path:/workspace/$build_dir" \
+      -w /workspace "$IMAGE_FOR_TARGET" \
+      ctest --test-dir "$build_dir" --output-on-failure
+
+    info "Running offscreen startup & ANT+ bridge smoke tests (${target_name})..."
+    run_docker run --rm --platform "$platform" \
+      --user "$uid_gid" \
+      -e HOME=/tmp -e QT_QPA_PLATFORM=offscreen \
+      -v "$HOST_PATH:/workspace" \
+      -v "$build_path:/workspace/$build_dir" \
+      -w /workspace "$IMAGE_FOR_TARGET" \
+      bash -lc "
+        set -euo pipefail
+        ./${build_dir}/antplus-bridge --self-test
+        set +e
+        timeout 5s ./${build_dir}/kinetiqo-trainer
+        status=\$?
+        if [[ \"\$status\" -ne 124 ]]; then
+          echo \"Application exited unexpectedly during smoke test (exit: \$status).\" >&2
+          exit \"\$status\"
+        fi
+      "
+  fi
+
+  if [[ "$SKIP_PACKAGE" == false ]]; then
+    local appimage_name="kinetiqo-trainer-${arch_label}-${VERSION}.AppImage"
+    info "Packaging AppImage -> dist/linux/${appimage_name}"
+    run_docker run --rm --platform "$platform" \
+      --user "$uid_gid" \
+      -e HOME=/tmp \
+      -e APPIMAGE_EXTRACT_AND_RUN=1 \
+      -e "KINETIQO_TRAINER_VERSION=$VERSION" \
+      -e "BUILD_DIR=$build_dir" \
+      -e "APPIMAGE_OUT=dist/linux/${appimage_name}" \
+      -v "$HOST_PATH:/workspace" \
+      -v "$build_path:/workspace/$build_dir" \
+      -w /workspace "$IMAGE_FOR_TARGET" \
+      bash -euo pipefail -c '
+        export QMAKE="$(command -v qmake6)"
+        export LINUXDEPLOY_OUTPUT_VERSION="$KINETIQO_TRAINER_VERSION"
+        STAGE="/tmp/kinetiqo-appdir-$$"
+        rm -rf "$STAGE"
+        trap "rm -rf \"$STAGE\"" EXIT
+        linuxdeploy --appdir "$STAGE" \
+          --executable "${BUILD_DIR}/kinetiqo-trainer" \
+          --executable "${BUILD_DIR}/antplus-bridge" \
+          --desktop-file packaging/kinetiqo-trainer.desktop \
+          --icon-file packaging/kinetiqo-trainer.png \
+          --plugin qt
+        # Keep only the SQLite QtSql driver in the AppImage.
+        if [[ -d "$STAGE/usr/plugins/sqldrivers" ]]; then
+          find "$STAGE/usr/plugins/sqldrivers" -maxdepth 1 -name "libqsql*.so" ! -name "libqsqlite.so" -delete
+        fi
+        LDAI_OUTPUT="$APPIMAGE_OUT" linuxdeploy --appdir "$STAGE" --output appimage
+        test -s "$APPIMAGE_OUT"
+      '
+    success "Built Linux package: dist/linux/${appimage_name}"
+  else
+    success "Build completed: ${build_dir}/kinetiqo-trainer"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Target: Android (phone / tv)
+# ---------------------------------------------------------------------------
+resolve_android_abis() {
+  local raw="$ANDROID_ABIS_ARG"
+  if [[ "$raw" == "none" ]]; then
+    ANDROID_ABI_SPECS=()
+    return 0
+  fi
+  if [[ "$raw" == "all" ]]; then
+    ANDROID_ABI_SPECS=("armv7|armeabi-v7a|android_armv7" "arm64|arm64-v8a|android_arm64_v8a" "x86_64|x86_64|android_x86_64" "x86|x86|android_x86")
+    return 0
+  fi
+  ANDROID_ABI_SPECS=()
+  local item
+  IFS=',' read -ra items <<< "$raw"
+  for item in "${items[@]}"; do
+    case "${item,,}" in
+      armv7|armeabi-v7a) ANDROID_ABI_SPECS+=("armv7|armeabi-v7a|android_armv7") ;;
+      arm64|arm64-v8a)   ANDROID_ABI_SPECS+=("arm64|arm64-v8a|android_arm64_v8a") ;;
+      x86_64)            ANDROID_ABI_SPECS+=("x86_64|x86_64|android_x86_64") ;;
+      x86)               ANDROID_ABI_SPECS+=("x86|x86|android_x86") ;;
+      *) error "Unsupported Android ABI '${item}'. Use: all, none, or comma list of armv7,arm64,x86_64,x86"; exit 2 ;;
+    esac
+  done
+}
+
+prepare_android_keystore() {
+  if [[ -n "${QT_ANDROID_KEYSTORE_PATH:-}" ]]; then
+    if [[ "$DRY_RUN" == false && ! -f "$QT_ANDROID_KEYSTORE_PATH" ]]; then
+      error "QT_ANDROID_KEYSTORE_PATH does not exist: $QT_ANDROID_KEYSTORE_PATH"
+      exit 1
+    fi
+    ANDROID_KEYSTORE_HOST_DIR="$(cd -- "$(dirname -- "$QT_ANDROID_KEYSTORE_PATH")" && pwd)"
+    ANDROID_KEYSTORE_FILENAME="$(basename -- "$QT_ANDROID_KEYSTORE_PATH")"
+    ANDROID_KEYSTORE_ALIAS="${QT_ANDROID_KEYSTORE_ALIAS:-kinetiqo-dev}"
+    ANDROID_KEYSTORE_STORE_PASS="${QT_ANDROID_KEYSTORE_STORE_PASS:-}"
+    ANDROID_KEYSTORE_KEY_PASS="${QT_ANDROID_KEYSTORE_KEY_PASS:-$ANDROID_KEYSTORE_STORE_PASS}"
+    return 0
+  fi
+
+  local ks_dir="$ROOT_DIR/.cache/android"
+  local ks_file="$ks_dir/kinetiqo-android-dev.jks"
+  local ks_env="$ks_dir/keystore.env"
+  if [[ "$DRY_RUN" == true ]]; then
+    info "[DRY-RUN] Would generate or reuse the local development keystore under .cache/android/."
+    ANDROID_KEYSTORE_HOST_DIR="$ks_dir"
+    ANDROID_KEYSTORE_FILENAME="kinetiqo-android-dev.jks"
+    ANDROID_KEYSTORE_ALIAS="kinetiqo-dev"
+    ANDROID_KEYSTORE_STORE_PASS="<dry-run-pass>"
+    ANDROID_KEYSTORE_KEY_PASS="<dry-run-pass>"
+    return 0
+  fi
+  mkdir -p "$ks_dir"
+  if [[ -f "$ks_file" && -f "$ks_env" ]]; then
+    # shellcheck disable=SC1090
+    source "$ks_env"
+  else
+    local pass
+    command -v openssl >/dev/null 2>&1 || { error "OpenSSL is required to generate a secure local Android development keystore password."; exit 1; }
+    pass="$(openssl rand -hex 24)"
+    info "Generating reusable local Android development keystore at .cache/android/kinetiqo-android-dev.jks"
+    local ks_dir_docker
+    ks_dir_docker="$(to_docker_path "$ks_dir")"
+    export QT_ANDROID_KEYSTORE_STORE_PASS="$pass" QT_ANDROID_KEYSTORE_KEY_PASS="$pass"
+    run_docker run --rm --platform linux/amd64 \
+      --user "$(id -u):$(id -g)" \
+      -e QT_ANDROID_KEYSTORE_STORE_PASS -e QT_ANDROID_KEYSTORE_KEY_PASS \
+      -v "$ks_dir_docker:/ks" \
+      "$IMAGE_FOR_TARGET" \
+      keytool -genkeypair -v -storetype JKS \
+        -keystore /ks/kinetiqo-android-dev.jks \
+        -alias kinetiqo-dev \
+        -keyalg RSA -keysize 3072 -validity 3650 \
+        -storepass:env QT_ANDROID_KEYSTORE_STORE_PASS -keypass:env QT_ANDROID_KEYSTORE_KEY_PASS \
+        -dname "CN=Kinetiqo Trainer Development, OU=Development, O=Kinetiqo, L=Prague, ST=Prague, C=CZ"
+    if [[ "$DRY_RUN" == false ]]; then
+      cat > "$ks_env" <<EOF
+QT_ANDROID_KEYSTORE_ALIAS=kinetiqo-dev
+QT_ANDROID_KEYSTORE_STORE_PASS=$pass
+QT_ANDROID_KEYSTORE_KEY_PASS=$pass
+EOF
+      chmod 600 "$ks_env" 2>/dev/null || true
+    fi
+    QT_ANDROID_KEYSTORE_ALIAS="kinetiqo-dev"
+    QT_ANDROID_KEYSTORE_STORE_PASS="$pass"
+    QT_ANDROID_KEYSTORE_KEY_PASS="$pass"
+  fi
+  ANDROID_KEYSTORE_HOST_DIR="$ks_dir"
+  ANDROID_KEYSTORE_FILENAME="kinetiqo-android-dev.jks"
+  ANDROID_KEYSTORE_ALIAS="$QT_ANDROID_KEYSTORE_ALIAS"
+  ANDROID_KEYSTORE_STORE_PASS="$QT_ANDROID_KEYSTORE_STORE_PASS"
+  ANDROID_KEYSTORE_KEY_PASS="$QT_ANDROID_KEYSTORE_KEY_PASS"
+}
+
+build_android_flavor() {
+  CURRENT_STAGE="Android target android-${1}"
+  local flavor="$1"
+  local expected_pkg="org.kinetiqo.trainer"
+  [[ "$flavor" == "tv" ]] && expected_pkg="org.kinetiqo.trainer.tv"
+
+  target_header "android-${flavor}"
+  resolve_version
+  resolve_android_abis
+  ensure_image_for_platform "linux/amd64"
+  prepare_android_keystore
+
+  if [[ "$CLEAN" == true && "$DRY_RUN" == false ]]; then
+    info "Cleaning build-android-${flavor}-* and dist/${flavor}"
+    rm -rf -- "$ROOT_DIR"/build-android-"$flavor"-* "$ROOT_DIR/dist/$flavor"
+  elif [[ "$CLEAN" == true ]]; then
+    info "[DRY-RUN] Would clean build-android-${flavor}-* and dist/${flavor}."
+  fi
+
+  if [[ "$DRY_RUN" == false ]]; then
+    mkdir -p "$ROOT_DIR/dist/$flavor" "$ROOT_DIR/.cache/gradle" "$ROOT_DIR/.cache/ccache"
+  fi
+  local ks_host_docker gradle_cache_docker ccache_docker
+  ks_host_docker="$(to_docker_path "$ANDROID_KEYSTORE_HOST_DIR")"
+  gradle_cache_docker="$(to_docker_path "$ROOT_DIR/.cache/gradle")"
+  ccache_docker="$(to_docker_path "$ROOT_DIR/.cache/ccache")"
+
+  local uid_gid
+  uid_gid="$(id -u):$(id -g)"
+
+  local abi_list_joined=""
+  local spec
+  for spec in "${ANDROID_ABI_SPECS[@]}"; do
+    abi_list_joined="${abi_list_joined:+$abi_list_joined;}${spec}"
+  done
+
+  export QT_ANDROID_KEYSTORE_ALIAS="$ANDROID_KEYSTORE_ALIAS"
+  export QT_ANDROID_KEYSTORE_STORE_PASS="$ANDROID_KEYSTORE_STORE_PASS"
+  export QT_ANDROID_KEYSTORE_KEY_PASS="$ANDROID_KEYSTORE_KEY_PASS"
+
+  info "Building ${flavor} APKs (${ANDROID_ABIS_ARG}) inside ${C_WHITE}${IMAGE}${C_RESET}..."
+  run_docker run --rm --platform linux/amd64 \
+    --user "$uid_gid" \
+    -e HOME=/tmp \
+    -e GRADLE_USER_HOME=/workspace/.cache/gradle \
+    -e "APP_VERSION=$VERSION" \
+    -e "ANDROID_FLAVOR=$flavor" \
+    -e "EXPECTED_PKG=$expected_pkg" \
+    -e "ANDROID_VERSION_CODE=$ANDROID_VERSION_CODE" \
+    -e "CMAKE_CONFIG=$CONFIG" \
+    -e "BUILD_JOBS=$JOBS" \
+    -e "ABI_SPECS=$abi_list_joined" \
+    -e "BUILD_AAB=$BUILD_AAB" \
+    -e "QT_ANDROID_KEYSTORE_PATH=/keystore/$ANDROID_KEYSTORE_FILENAME" \
+    -e QT_ANDROID_KEYSTORE_ALIAS \
+    -e QT_ANDROID_KEYSTORE_STORE_PASS \
+    -e QT_ANDROID_KEYSTORE_KEY_PASS \
+    -v "$HOST_PATH:/workspace" \
+    -v "$ks_host_docker:/keystore:ro" \
+    -v "$gradle_cache_docker:/workspace/.cache/gradle" \
+    -v "$ccache_docker:/workspace/.cache/ccache" \
+    -w /workspace "$IMAGE_FOR_TARGET" \
+    bash -euo pipefail -c '
+      if [[ ! -d /workspace/.cache/gradle/wrapper && -d "${GRADLE_SEED_HOME:-/opt/gradle-cache}/wrapper" ]]; then
+        echo "[INFO] Seeding writable Gradle cache from ${GRADLE_SEED_HOME:-/opt/gradle-cache}..."
+        cp -a "${GRADLE_SEED_HOME:-/opt/gradle-cache}/." /workspace/.cache/gradle/
+      fi
+
+      APKSIGNER="${ANDROID_SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS_VERSION:-36.0.0}/apksigner"
+      AAPT="${ANDROID_SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS_VERSION:-36.0.0}/aapt"
+      test -x "$APKSIGNER"
+      test -x "$AAPT"
+
+      IFS=";" read -ra specs <<< "$ABI_SPECS"
+      for spec in "${specs[@]}"; do
+        IFS="|" read -r abi_tag abi qt_arch <<< "$spec"
+        qt_root="${QT_ANDROID_BASE}/${qt_arch}"
+        export QT_ROOT_DIR="$qt_root"
+        export Qt6_DIR="${qt_root}/lib/cmake/Qt6"
+        export CMAKE_PREFIX_PATH="$qt_root"
+        build_dir="build-android-${ANDROID_FLAVOR}-${abi_tag}"
+
+        echo "[INFO] Configuring ${ANDROID_FLAVOR} (${abi}) using ${qt_root}..."
+        "${qt_root}/bin/qt-cmake" \
+          -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+          -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+          -S . -B "$build_dir" -G Ninja \
+          -DCMAKE_BUILD_TYPE="$CMAKE_CONFIG" \
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+          -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
+          -DKINETIQO_ANDROID_FLAVOR="$ANDROID_FLAVOR" \
+          -DKINETIQO_ANDROID_ABI="$abi" \
+          -DKINETIQO_ANDROID_VERSION_CODE="$ANDROID_VERSION_CODE" \
+          -DBUILD_TESTING=OFF \
+          -DQT_ANDROID_SIGN_APK=ON
+
+        cmake --build "$build_dir" --target apk --parallel "$BUILD_JOBS"
+        APK="$(find "$build_dir" -type f -name "*.apk" -print -quit)"
+        test -n "$APK"
+        OUT_APK="dist/${ANDROID_FLAVOR}/kinetiqo-trainer-android-${ANDROID_FLAVOR}-${abi_tag}-${APP_VERSION}.apk"
+        cp "$APK" "$OUT_APK"
+
+        "$APKSIGNER" verify --verbose --print-certs "$OUT_APK" >/dev/null
+        BADGING="$("$AAPT" dump badging "$OUT_APK")"
+        grep -F "package: name='\''${EXPECTED_PKG}'\''" <<< "$BADGING" >/dev/null
+        grep -F "versionCode='\''${ANDROID_VERSION_CODE}'\'' versionName='\''${APP_VERSION}'\''" <<< "$BADGING" >/dev/null
+        grep -F "sdkVersion:'\''28'\''" <<< "$BADGING" >/dev/null
+        grep -F "targetSdkVersion:'\''36'\''" <<< "$BADGING" >/dev/null
+        grep -F "native-code: '\''${abi}'\''" <<< "$BADGING" >/dev/null
+        echo "[OK] Verified ${OUT_APK}"
+      done
+
+      if [[ "$BUILD_AAB" == "true" ]]; then
+        mkdir -p dist/play
+        qt_root="${QT_ANDROID_BASE}/android_arm64_v8a"
+        export QT_ROOT_DIR="$qt_root"
+        export Qt6_DIR="${qt_root}/lib/cmake/Qt6"
+        export CMAKE_PREFIX_PATH="$qt_root"
+        aab_dir="build-android-play-${ANDROID_FLAVOR}"
+        "${qt_root}/bin/qt-cmake" \
+          -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+          -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+          -S . -B "$aab_dir" -G Ninja \
+          -DCMAKE_BUILD_TYPE="$CMAKE_CONFIG" \
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+          -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
+          -DKINETIQO_ANDROID_FLAVOR="$ANDROID_FLAVOR" \
+          "-DKINETIQO_ANDROID_ABIS=armeabi-v7a;arm64-v8a;x86_64;x86" \
+          "-DQT_PATH_ANDROID_ABI_armeabi-v7a=${QT_ANDROID_BASE}/android_armv7" \
+          "-DQT_PATH_ANDROID_ABI_arm64-v8a=${QT_ANDROID_BASE}/android_arm64_v8a" \
+          "-DQT_PATH_ANDROID_ABI_x86_64=${QT_ANDROID_BASE}/android_x86_64" \
+          "-DQT_PATH_ANDROID_ABI_x86=${QT_ANDROID_BASE}/android_x86" \
+          -DKINETIQO_ANDROID_VERSION_CODE="$ANDROID_VERSION_CODE" \
+          -DBUILD_TESTING=OFF \
+          -DQT_ANDROID_SIGN_AAB=ON
+        cmake --build "$aab_dir" --target aab --parallel "$BUILD_JOBS"
+        AAB="$(find "$aab_dir" -type f -name "*.aab" -print -quit)"
+        test -n "$AAB"
+        OUT_AAB="dist/play/kinetiqo-trainer-android-${ANDROID_FLAVOR}-multi-abi-${APP_VERSION}.aab"
+        cp "$AAB" "$OUT_AAB"
+        jarsigner -verify -certs "$OUT_AAB" | grep -F "jar verified." >/dev/null
+        AAB_CONTENTS="$(unzip -Z1 "$OUT_AAB")"
+        for abi in armeabi-v7a arm64-v8a x86_64 x86; do
+          grep -F "base/lib/${abi}/" <<< "$AAB_CONTENTS" >/dev/null
+        done
+        echo "[OK] Verified ${OUT_AAB}"
+      fi
+    '
+  success "Android ${flavor} packages ready in dist/${flavor}/"
+}
+
+# ---------------------------------------------------------------------------
+# Execution
+# ---------------------------------------------------------------------------
+ensure_docker
+
+for target in "${EXPANDED_TARGETS[@]}"; do
+  case "$target" in
+    builder)       build_builder ;;
+    linux-x64)     build_linux_target "linux-x64" "linux/amd64" "build" "linux-x64" ;;
+    linux-arm64)   build_linux_target "linux-arm64" "linux/arm64" "build-arm64" "linux-arm64" ;;
+    android-phone) build_android_flavor "phone" ;;
+    android-tv)    build_android_flavor "tv" ;;
+  esac
+done
+
+echo ""
+success "All requested build targets completed: ${EXPANDED_TARGETS[*]}"
+if [[ "$DRY_RUN" == false && -d "$ROOT_DIR/dist" ]]; then
+  info "Generated artifacts under dist/:"
+  find "$ROOT_DIR/dist" -maxdepth 2 -type f | sort | while IFS= read -r f; do
+    printf "  %s- %s%s\n" "${C_DIM}" "${f#"$ROOT_DIR/"}" "${C_RESET}"
+  done
 fi
-
-echo "[INFO] Testing and building the ANT+ bridge with the v3 image for $PLATFORM"
-docker run --rm --platform "$PLATFORM" \
-  --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp -e CARGO_HOME=/workspace/.cache/cargo \
-  -v "$HOST_PATH:/workspace" \
-  -v "$CARGO_CACHE_PATH:/workspace/.cache/cargo" \
-  -w /workspace "$IMAGE" \
-  bash -lc 'set -euo pipefail; cargo test --locked --manifest-path antplus-bridge/Cargo.toml; cargo build --locked --release --manifest-path antplus-bridge/Cargo.toml'
-echo "[INFO] Configuring $PLATFORM using $IMAGE"
-docker run --rm --platform "$PLATFORM" \
-  --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp \
-  -e "KINETIQO_TRAINER_VERSION=$VERSION" \
-  -v "$HOST_PATH:/workspace" \
-  -v "$BUILD_PATH:/workspace/$BUILD_DIR" \
-  -w /workspace "$IMAGE" \
-  cmake -S . -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE="$CONFIG" -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DKINETIQO_TRAINER_VERSION="$VERSION"
-
-echo "[INFO] Compiling Kinetiqo Trainer ($PLATFORM)"
-docker run --rm --platform "$PLATFORM" \
-  --user "$(id -u):$(id -g)" \
-  -e HOME=/tmp \
-  -v "$HOST_PATH:/workspace" \
-  -v "$BUILD_PATH:/workspace/$BUILD_DIR" \
-  -w /workspace "$IMAGE" \
-  cmake --build "$BUILD_DIR" --parallel "$JOBS"
-
-echo "[SUCCESS] Build completed: $BUILD_DIR/kinetiqo-trainer"

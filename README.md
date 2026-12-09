@@ -80,10 +80,13 @@ Select a successful run and download `kinetiqo-trainer-android-phone` or
 Enabled APKs are also attached individually to GitHub Releases. A `/release`
 commit on `main` uses the build run number as the version's patch component.
 
-The Android build uses Qt 6.12.1, Temurin JDK 21, Android SDK platform/build
-tools 36 and NDK 27.2.12479018. CI packages ARMv7 (`armeabi-v7a`), ARM64
-(`arm64-v8a`), `x86_64`, and `x86` APKs for both phone and Android TV, and
-verifies their package IDs, version metadata and development signatures.
+The Android build uses the unified Docker Hub builder image
+(`kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4` with OpenJDK 21,
+Android SDK platform/build tools 36, NDK 27.2.12479018, Qt 6.12.1 for
+`armeabi-v7a`, `arm64-v8a`, `x86_64`, and `x86`, and a pre-seeded Gradle
+cache). CI and `./build.sh` package ARMv7 (`armeabi-v7a`), ARM64 (`arm64-v8a`),
+`x86_64`, and `x86` APKs for both phone and Android TV, and
+verify their package IDs, version metadata and development signatures.
 Each workflow run uses a temporary development signing key. Consequently,
 installing an APK from a later CI run requires uninstalling the previous
 development build first, which also deletes its local app data.
@@ -202,24 +205,23 @@ and validation checklist.
 
 The application uses **C++20 and Qt 6.12 or newer**.
 
-Linux x64:
+Build all Linux and Android artifacts locally using the unified Docker Hub
+builder image (`kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4`):
 
 ```bash
 chmod +x build.sh
-./build.sh
+./build.sh linux-x64        # Linux x64 AppImage -> dist/linux/
+./build.sh linux-arm64      # Linux ARM64 AppImage -> dist/linux/
+./build.sh android-phone    # Android phone APKs -> dist/phone/
+./build.sh android-tv       # Android TV APKs -> dist/tv/
+./build.sh app              # Build all Linux + Android artifacts into dist/
+./build.sh builder --push   # Build multi-arch builder and push to Docker Hub
 ```
 
-Linux ARM64:
-
-```bash
-./build.sh --platform linux-arm64
-```
-
-Linux builds use the shared multi-architecture Qt builder image. Windows x64
-is built natively with MSVC 2022 and Qt 6. Android builds use the dedicated
-GitHub Actions workflow and Qt's Android toolchain; see the
-[Build guide](docs/BUILDING.md) and [Android guide](docs/ANDROID.md) for
-prerequisites and commands.
+Windows x64 is built natively with MSVC 2022 and Qt 6 using `.\build.ps1`. See
+the [Docker builder guide](docker/README.md), [Build guide](docs/BUILDING.md),
+and [Android guide](docs/ANDROID.md) for prerequisites, options, and publishing
+details.
 
 ## Project structure
 

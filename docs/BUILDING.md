@@ -6,56 +6,43 @@ The current application version baseline is maintained separately in `version.tx
 
 ## Build architecture
 
-Kinetiqo Trainer uses **one versioned, multi-architecture Linux builder image**:
+Kinetiqo Trainer uses **one unified, multi-architecture Docker Hub builder image**:
 
-`ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-appimage`
+`kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4` (also tagged `:latest`)
 
-The image is built once from `docker/Dockerfile`, verified for both
-`linux/amd64` and `linux/arm64`, then published as one multi-platform
-OCI image index to GitHub Container Registry (GHCR). Docker selects the
+The image is built from [`docker/Dockerfile`](../docker/Dockerfile) for both
+`linux/amd64` and `linux/arm64` and published to Docker Hub. Docker selects the
 matching image architecture when pulled/run on x64 or ARM64.
 
-The application CI and local `build.sh` consume this same multi-architecture
-image. V3 contains Ubuntu 24.04, GCC/G++, CMake 3.28, Ninja, official Qt 6.12.1
-kits for both Linux architectures (including Qt Connectivity/Bluetooth), Rust 1.100.1/Cargo, the AppImage packaging
-tools, and the complete native dependency inventory in
-`docker/apt-packages.txt`. Linux workflows no longer install Rust or download
-linuxdeploy tools on each run.
+Both CI workflows and local `./build.sh` consume this same image:
+- **`linux/amd64` (unified fat image):** Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, official desktop Qt `6.12.1` (`linux_gcc_64` + `qtconnectivity`), Rust `1.100.1`/Cargo, checksum-pinned `linuxdeploy` AppImage tooling, **plus** OpenJDK 21, Android SDK (`platform-tools`, `platforms;android-36`, `build-tools;36.0.0`), Android NDK `27.2.12479018`, all four Qt `6.12.1` Android ABI kits (`android_arm64_v8a`, `android_armv7`, `android_x86_64`, `android_x86` + `qtconnectivity`), and a pre-seeded Gradle cache (`/opt/gradle-cache`).
+- **`linux/arm64`:** Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, official desktop Qt `6.12.1` (`linux_gcc_arm64` + `qtconnectivity`), Rust `1.100.1`/Cargo, and ARM64 `linuxdeploy` AppImage tooling.
 
-The previous `ubuntu24.04-qt6` and `ubuntu24.04-qt6-v2` tags remain available and unchanged for rollback. Builder v3 is tested on `builder-3` and published as the candidate tag `ubuntu24.04-qt6-v3-candidate-appimage`; the stable `ubuntu24.04-qt6-v3` tag is reserved for promotion after integration. Rebuild and
-republish the image only when `docker/Dockerfile`, its package inventory,
-Rust toolchain input, or packaging-tool checksums change.
+See [`docker/README.md`](../docker/README.md) for full image contents, Docker Hub publishing, and rollback instructions.
 
 ### Platform build strategy
 
 | Application target | Build environment | Notes |
 |---|---|---|
-| Linux x64 | Shared image, `linux/amd64` | Native container build |
-| Linux ARM64 | Same shared image, `linux/arm64` | Native on the `ubuntu-24.04-arm` CI runner; QEMU is only needed for local x64 hosts |
-| Windows x64 GUI | Windows Server + MSVC 2022 + Qt 6.12.1 | Native Windows CI job; not cross-compiled by the Linux image |
-| Android phone/tablet | Ubuntu 24.04 + Qt 6.12.1 Android ARMv7, ARM64, x86_64 and x86 + Android SDK 36 / NDK 27.2.12479018 / JDK 21 | Four ABI-specific APKs; self-signed development key |
-| Android TV | Same Android toolchain, TV-specific manifest | Separate Leanback launcher APK; self-signed development key |
+| Linux x64 | Unified image, `linux/amd64` | Native container build + AppImage via `./build.sh linux-x64` |
+| Linux ARM64 | Unified image, `linux/arm64` | Native on `ubuntu-24.04-arm` CI runner (QEMU on x64 hosts) via `./build.sh linux-arm64` |
+| Windows x64 GUI | Windows Server + MSVC 2022 + Qt 6.12.1 | Native Windows build (`build.ps1` / CI job); not cross-compiled by Linux image |
+| Android phone/tablet | Unified image, `linux/amd64` | Four ABI-specific APKs (`armv7`, `arm64`, `x86_64`, `x86`) + optional `.aab` via `./build.sh android-phone` |
+| Android TV | Unified image, `linux/amd64` | Separate Leanback launcher APKs (`armv7`, `arm64`, `x86_64`, `x86`) + optional `.aab` via `./build.sh android-tv` |
 
 The Linux image installs Qt 6.12.1 from the official Qt binary archives using aqtinstall pinned to commit `4c759852b1108cc801d8e24979136b895b5155d4`. It selects the native `linux_gcc_64` or `linux_gcc_arm64` kit so both Linux architectures compile against the same Qt release. The image keeps Qt separate from Ubuntu's older distro Qt packages. CMake 3.25 or newer is required by Qt 6.12. The apt inventory explicitly includes Qt's XCB/X11, font, and Bluetooth runtime dependencies. The application uses SQLite only. The Linux AppImage packaging step keeps the complete QtSql metadata available through CMake configuration, then removes unused MySQL/ODBC/PostgreSQL plugin binaries immediately before linuxdeploy so the bundle does not require external database clients. It does not contain
 the Windows MSVC toolchain or a Windows Qt kit. Windows is deliberately built
 on a native Windows runner to produce a supported MSVC Qt application.
 
-## Quick start: local Linux build
+## Quick start: local unified Docker builds (`build.sh`)
 
 Prerequisites:
-- Docker Engine or Docker Desktop with Linux containers enabled
+- Docker Engine or Docker Desktop with Linux containers enabled (`buildx` for multi-arch `--push`); QEMU/binfmt is needed to run a non-native architecture locally
 - Python 3 (used by `development/update_version.py`)
 - Git and Bash (Linux, macOS, WSL2, or Git Bash)
-- Network access to GHCR to pull the published builder image
-- Network access from the build container to crates.io and the pinned ANT+ git
-  dependency when the bridge dependencies are not already cached
+- Network access to Docker Hub (`docker.io`) when pulling/pushing `kinetiqo/kinetiqo-trainer-builder` (not needed when all required architecture images are already local and `--no-pull` is used)
 
-A Rust toolchain on the host is **not required** by `build.sh`. Rust 1.100.1
-and Cargo are already installed in the v3 candidate image. The script runs the bridge
-tests and release build with Cargo `--locked`; its registry cache is persisted
-under `.cache/cargo/` and the bridge's `target/` outputs are written into the
-mounted repository. Ccache is enabled as the CMake C++ compiler launcher and
-its cache is persisted in `.cache/ccache/`.
+A Rust toolchain, Qt SDK, or Android SDK on the host is **not required** by `build.sh`—everything is embedded in `kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4`. Cargo caches persist under `.cache/cargo/`, Gradle caches under `.cache/gradle/`, Ccache under `.cache/ccache/`, and reusable local Android dev keystores under `.cache/android/`.
 
 Make the script executable on Unix-like systems:
 
@@ -63,27 +50,40 @@ Make the script executable on Unix-like systems:
 chmod +x build.sh
 ```
 
-Build Linux x64 (default):
+Common commands:
 
 ```bash
-./build.sh
+# Build & verify the unified builder image locally
+./build.sh builder
+
+# Build multi-arch builder (amd64 + arm64) and push to Docker Hub
+./build.sh builder --push   # prompts for a token on an interactive terminal
+
+# Build individual targets
+./build.sh linux-x64       # -> dist/linux/kinetiqo-trainer-linux-x64-<ver>.AppImage
+./build.sh linux-arm64     # -> dist/linux/kinetiqo-trainer-linux-arm64-<ver>.AppImage
+./build.sh android-phone   # -> dist/phone/kinetiqo-trainer-android-phone-<abi>-<ver>.apk
+./build.sh android-tv      # -> dist/tv/kinetiqo-trainer-android-tv-<abi>-<ver>.apk
+
+# Build all local Linux + Android artifacts into dist/
+./build.sh app
+
+# Build & push builder, then compile all Linux + Android artifacts
+./build.sh all --push
+
+# Preview the planned work without Docker or filesystem changes
+./build.sh all --push --dry-run
 ```
 
-Build Linux ARM64:
+Generated deliverables are placed under `dist/` (`dist/linux/`, `dist/phone/`, `dist/tv/`, and `dist/play/` when `--aab` is set), while incremental CMake build directories (`build/`, `build-arm64/`, `build-android-*`) persist on the host. Running `./build.sh` with no arguments defaults to `linux-x64` for backward compatibility.
 
-```bash
-./build.sh --platform linux-arm64
-```
-
-The executable is written to:
-- x64: `build/kinetiqo-trainer`
-- ARM64: `build-arm64/kinetiqo-trainer`
-
-The build directories and Rust `antplus-bridge/target/` outputs are on the host
-and persist between runs. CMake/Ninja incremental builds therefore work
-normally. The container runs with the host UID/GID on Linux to avoid root-owned
-build outputs. `build.sh` builds the executable and bridge; it does not create
-an AppImage. AppImage creation is part of the Linux CI packaging jobs.
+A local `builder` build loads one architecture into Docker (AMD64 by default;
+use `./build.sh builder --platform linux-arm64` to load ARM64). `./build.sh all`
+uses that local image for its matching target and pulls the other architecture
+from Docker Hub when needed. Adding `--no-pull` requires every target's matching
+image to already exist locally. `./build.sh all --push` publishes the multi-arch
+image first, then builds artifacts using both variants. On x64, Linux ARM64
+requires Docker QEMU/binfmt; on ARM64, Android still requires AMD64 emulation.
 
 ### RR recording regression test
 
@@ -105,55 +105,66 @@ the relevant profile data; verify with physical sensor acceptance testing.
 ## Build script options
 
 ```text
-./build.sh [options]
+./build.sh [TARGET...] [OPTIONS]
 
--p, --platform <target>  linux-x64 (default) or linux-arm64
-    --image <ref>        Override the shared builder image
-    --rebuild-image      Build a local single-architecture image from docker/Dockerfile
-    --no-pull            Require the image to already exist locally
--b, --build-dir <path>   Override build output directory
--c, --config <name>      CMake configuration (default: Release)
-    --jobs <n>           Parallel compile jobs (default: 2)
-    --version <version>  Explicit version override (Cmdiqo-compatible)
-    --clean              Remove selected build directory before configuring
--h, --help               Show usage
+Targets:
+  builder          Build local builder (with --push: multi-arch -> Docker Hub)
+  linux-x64        Compile, test, and package Linux x64 AppImage
+  linux-arm64      Compile, test, and package Linux ARM64 AppImage
+  android-phone    Compile, sign, and verify Android phone APKs
+  android-tv       Compile, sign, and verify Android TV APKs
+  android          Build both android-phone and android-tv
+  app              Build all local deliverables (linux + android)
+  all              Build builder (push if --push) then app
+
+Options:
+  --push                 Authenticate and push multi-arch builder to Docker Hub (builder/all only)
+  -u, --username <user>  Docker Hub username (default: $DOCKER_USERNAME or 'kinetiqo')
+  -t, --token <token>    Docker Hub token/password (default: $DOCKER_TOKEN)
+  --org <org>            Docker Hub org/namespace (default: 'kinetiqo')
+  --tag <tag>            Builder image tag (default: 'ubuntu24.04-qt6-v4')
+  --image <ref>          Override full builder image reference
+  --abi <list>           Android ABIs: 'all' (default), 'none' (with --aab), or comma list
+  --aab                  Also build signed multi-ABI Play App Bundle (.aab)
+  -p, --platform <plat>  Platform override for single-target runs (linux-x64 / linux-arm64)
+  --no-pull              Require the builder image locally
+  --no-cache             Build Docker image with --no-cache
+  --no-verify            Skip verify-builder after local builder build
+  -b, --build-dir <path> Override build output directory (single desktop target)
+  -c, --config <name>    CMake configuration (default: Release)
+  --jobs <n>             Parallel compile jobs (default: 2)
+  -v, --version <ver>    Explicit version override (Cmdiqo-compatible)
+  --version-code <n>     Android versionCode (default: GITHUB_RUN_NUMBER or 1)
+  --clean                Remove target build/dist directories before configuring
+  --skip-tests           Skip CTest and startup smoke tests on Linux targets
+  --skip-package         Skip AppImage packaging on Linux targets
+  --dry-run              Print planned Docker operations; no Docker or file changes
+  -h, --help             Show usage
 ```
 
 Examples:
 
 ```bash
-# Clean Linux x64 build
-./build.sh --clean --platform linux-x64
+# Build & push multi-arch builder to Docker Hub, then build all artifacts locally
+./build.sh all --push  # prompts on a TTY; otherwise use DOCKER_USERNAME/DOCKER_TOKEN
 
-# Build a local x64 image from docker/Dockerfile, then compile x64
-./build.sh --rebuild-image
+# Clean Linux x64 build & AppImage package
+./build.sh linux-x64 --clean --jobs 6
 
-# Build a local ARM64 image from docker/Dockerfile, then compile ARM64
-./build.sh --platform linux-arm64 --rebuild-image
+# Build only ARMv7 + ARM64 Android TV APKs using local cached image
+./build.sh android-tv --abi armv7,arm64 --no-pull
 
-# Use a custom parallelism level
-./build.sh --jobs 6
-
-# Use a locally available image without contacting GHCR
-./build.sh --no-pull
+# Preview every Docker command without running it
+./build.sh all --push --dry-run
 ```
 
 To use a different published image tag:
 
 ```bash
-KINETIQO_BUILDER_IMAGE=ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-appimage ./build.sh
+KINETIQO_BUILDER_IMAGE=kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4 ./build.sh app
 ```
 
-If GHCR requires authentication for your account/package, authenticate with
-a GitHub token that has `read:packages` permission. This is needed for pulling
-the published image; it is not needed when using `--rebuild-image` or an image
-already present locally:
-
-```bash
-echo "$GHCR_READ_TOKEN" | docker login ghcr.io -u YOUR_GITHUB_USERNAME --password-stdin
-```
-
-Do not commit the token or put it in shell history.
+See [`docker/README.md`](../docker/README.md) for Docker Hub credentials and local keystore details.
 
 ## Windows x64 GUI build
 
@@ -164,56 +175,20 @@ Windows x64 is built natively using:
 - Qt 6.12.1 desktop kit (`win64_msvc2022_64`) with Qt Connectivity
 - CMake 3.25+ and Ninja/Visual Studio generator
 
-The GitHub Actions workflow tests and builds `antplus-bridge` with the native Rust toolchain, installs the Qt kit, configures CMake, stages the bridge beside the GUI, compiles the GUI, runs `windeployqt` and uploads
-`kinetiqo-trainer-windows-x64.zip`.
+GitHub Actions and local Windows builds both use [`build.ps1`](../build.ps1).
+The script tests and builds `antplus-bridge`, configures and compiles the GUI,
+runs CTest, deploys and verifies the curated Qt runtime, and creates the
+versioned ZIP.
 
-The Linux v3 builder image is not used for this target: it is not a Windows
+The Linux builder image is not used for this target: it is not a Windows
 cross-compilation image. A local native Windows build requires the Rust MSVC toolchain, Python with
 Pillow, Visual Studio 2022 C++ tools, CMake, and the same Qt 6.12.1
 `win64_msvc2022_64` kit with Qt Connectivity. In a Developer PowerShell where
 `QT_ROOT_DIR` points to that Qt kit, run:
 
 ```powershell
-cargo test --locked --manifest-path antplus-bridge/Cargo.toml
-cargo build --locked --release --manifest-path antplus-bridge/Cargo.toml
 python -m pip install --disable-pip-version-check pillow
-python -c "from PIL import Image; Image.open('packaging/kinetiqo-trainer.png').convert('RGBA').save('packaging/kinetiqo-trainer.ico', format='ICO', sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])"
-cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH="$env:QT_ROOT_DIR"
-cmake --build build --config Release --parallel
-
-$package = "package/kinetiqo-trainer"
-New-Item -ItemType Directory -Force -Path $package | Out-Null
-# Deploy the Qt Widgets runtime without optional translations or the software OpenGL fallback.
-& "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir $package build/Release/kinetiqo-trainer.exe
-if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
-
-# Remove plugins and modules not used by the current application.
-$unusedPlugins = @(
-  "generic/qtuiotouchplugin.dll",
-  "Qt6Svg.dll",
-  "iconengines/qsvgicon.dll",
-  "imageformats/qgif.dll",
-  "imageformats/qico.dll",
-  "imageformats/qjpeg.dll",
-  "imageformats/qsvg.dll",
-  "sqldrivers/qsqlmimer.dll",
-  "sqldrivers/qsqlodbc.dll",
-  "sqldrivers/qsqlpsql.dll"
-)
-foreach ($relativePath in $unusedPlugins) {
-  $candidate = Join-Path $package $relativePath
-  if (Test-Path -LiteralPath $candidate) { Remove-Item -LiteralPath $candidate -Force }
-}
-Get-ChildItem -LiteralPath $package -Directory -Recurse |
-  Sort-Object FullName -Descending |
-  Where-Object { @(Get-ChildItem -LiteralPath $_.FullName -Force).Count -eq 0 } |
-  Remove-Item -Force
-
-Copy-Item build/Release/kinetiqo-trainer.exe $package/kinetiqo-trainer.exe -Force
-Copy-Item build/antplus-bridge.exe $package/antplus-bridge.bin -Force
-& build/antplus-bridge.exe --self-test
-if ($LASTEXITCODE -ne 0) { throw "ANT+ bridge self-test failed" }
-Compress-Archive -Path "$package/*" -DestinationPath kinetiqo-trainer-windows-x64.zip -Force
+.\build.ps1 -Zip -Jobs 2
 ```
 
 The package ZIP contains the GUI executable, the ANT+ bridge sidecar, and a
@@ -234,29 +209,25 @@ one application `.exe`.
 
 Source: `docker/Dockerfile`
 
-Build and load one architecture locally:
+Build and verify locally using `build.sh`:
 
 ```bash
-docker buildx build --platform linux/amd64 -f docker/Dockerfile -t kinetiqo-trainer-builder:local --load .
+./build.sh builder
 ```
 
-For ARM64 on an x64 machine, ensure QEMU/binfmt support is installed:
+Build and push the multi-architecture (`linux/amd64,linux/arm64`) image to Docker Hub:
 
 ```bash
-docker run --privileged --rm tonistiigi/binfmt --install arm64
-docker buildx build --platform linux/arm64 -f docker/Dockerfile -t kinetiqo-trainer-builder:arm64 --load .
+./build.sh builder --push
 ```
 
 The CI workflow `.github/workflows/build-and-publish.yml` verifies
-`linux/amd64` on `ubuntu-latest` and `linux/arm64` on the native
-`ubuntu-24.04-arm` runner. Each job loads its single-architecture image and
-runs `docker/verify-builder.sh` against the embedded compilers, Qt and locked
-ANT+ dependency graph. No QEMU emulation is needed. It publishes the v3 candidate multi-platform image to GHCR only after both native verification jobs pass.
-BuildKit GitHub Actions cache avoids rebuilding unchanged layers.
-
-The legacy `ubuntu24.04-qt6` and `ubuntu24.04-qt6-v2` tags are not overwritten. The isolated v3 candidate tag is
-`ubuntu24.04-qt6-v3-candidate-appimage`; a future incompatible toolchain change should receive a
-new tag rather than silently changing the meaning of an existing one.
+`linux/amd64` on `ubuntu-latest` and `linux/arm64` on `ubuntu-24.04-arm`
+using `docker/verify-builder.sh` (checking desktop compilers, Qt, locked ANT+
+Rust dependencies, plus Android SDK/NDK, JDK 21, Gradle cache, and all 4 Qt
+Android ABI kits on `x86_64`). When `DOCKERHUB_TOKEN` is configured on `main`,
+CI publishes `kinetiqo/kinetiqo-trainer-builder:ubuntu24.04-qt6-v4` and `:latest`
+to Docker Hub.
 
 ## Per-branch platform selection
 
@@ -306,27 +277,36 @@ desktop release. The build summary explicitly marks disabled jobs.
 
 ## CI application builds and artifacts
 
-Workflows: `.github/workflows/build-app.yml` for desktop and `.github/workflows/build-android.yml` for Android.
+Workflows: `.github/workflows/build-app.yml` for the main desktop and Android
+pipeline, and `.github/workflows/build-android.yml` for manual Android-only
+and Play bundle runs.
 
-It resolves the enabled targets from the root `platforms.yaml` file, then runs the version-resolution and selected platform jobs:
-- `linux-amd64`: pulls the v3 candidate shared image, tests/builds the Rust ANT+ bridge
-  inside the `linux/amd64` container, then configures, compiles, tests and
-  packages the desktop application in that same toolchain.
-- `linux-arm64`: uses the same v3 image for native Rust, C++ and AppImage
-  packaging on a native `ubuntu-24.04-arm` runner. The workflow waits for the
-  v3 image to be available before compiling.
+It resolves enabled targets from `platforms.yaml`, resolves the version once,
+and runs selected platform jobs. Linux and Android compilation/package logic
+comes from `build.sh`; Windows uses `build.ps1`. Both Linux and Android use the
+same pinned Docker Hub builder image:
+- `linux-amd64`: pulls the image (`linux/amd64`) and runs `./build.sh linux-x64` (ANT+ bridge tests/build, CMake/Ninja, CTest, smoke tests, and AppImage packaging).
+- `linux-arm64`: pulls the same Docker Hub image (`linux/arm64`) on `ubuntu-24.04-arm` and runs `./build.sh linux-arm64`.
+- `android-phone` / `android-tv`: pull the same Docker Hub image (`linux/amd64`) and run `./build.sh android-phone` / `./build.sh android-tv`. The script creates an ephemeral development key in the runner workspace, then compiles, signs, and verifies all four ABI APKs (`armv7`, `arm64`, `x86_64`, `x86`) with no per-run JDK/SDK/Qt bootstrap.
 - `windows-x64`: uses `windows-2022`, native MSVC 2022, Rust MSVC and Qt 6.12.1;
-  it builds the GUI, deploys a curated Qt runtime with `windeployqt`, prunes unused plugins/modules, stages the ANT+ sidecar,
-  checks version metadata and validates the ZIP contents.
+  it runs `build.ps1 -Version <resolved-version> -Zip -Jobs 2` to build/test the
+  GUI, deploy a curated Qt runtime with `windeployqt`, stage the ANT+ sidecar,
+  and verify the version metadata and ZIP contents.
 
-Each Linux job uses the Rust/Cargo, Qt 6.12.1 and AppImage tools already embedded in v3.
+Each Linux job uses the Rust/Cargo, Qt 6.12.1 and AppImage tools already embedded in the v4 builder image.
 Cargo runs with `--locked`; its registry and build outputs are cached by
 architecture. The job configures and compiles the Qt application, runs the C++
 integration/unit suite with CTest, and performs an offscreen startup smoke test
 before packaging the self-contained AppImage. No per-run apt installation or
 linuxdeploy download is required.
-The Windows job runs the Rust bridge tests/build, compiles the Qt application,
-runs the same C++ CTest suite, then packages and verifies the Windows runtime.
+The Windows job runs `build.ps1`, which owns the Rust bridge tests/build, CMake
+compile, CTest run, runtime deployment, package verification, and ZIP creation.
+The builder-image workflow continues to use Docker's Buildx action for
+multi-architecture publishing and GitHub Actions layer-cache support; the
+Dockerfile remains the single source for builder contents.
+Documentation-only pull requests run the documentation validation workflow
+without scheduling the full application build matrix. Main-branch pushes still
+run the app workflow so `/release` commits are handled consistently.
 
 Successful desktop jobs upload:
 - `kinetiqo-trainer-linux-x64` (AppImage)
@@ -394,9 +374,8 @@ version instead.
 
 ## Troubleshooting
 
-### Docker cannot pull the image
-Check GHCR authentication and package visibility. Use `docker login ghcr.io`
-with a token carrying `read:packages`, then retry.
+### Docker cannot pull or push the image
+For pulls from Docker Hub, check network access or rate limits; authenticate with `./build.sh builder --push` or `docker login` using a Docker Hub username and access token (`DOCKER_USERNAME` / `DOCKER_TOKEN`).
 
 ### Local ARM64 build fails on an x64 host
 Confirm Docker Buildx and QEMU/binfmt support. The local script pulls/runs the
@@ -410,12 +389,7 @@ On Linux, `build.sh` runs the container with the current UID/GID. If an old
 build directory was created by root, remove it or correct its ownership.
 
 ### Qt package/configuration missing
-For a quick local check, rebuild only the selected architecture from
-`docker/Dockerfile` with `./build.sh --rebuild-image`. This creates/uses a local
-single-architecture tag; it does not publish or update the shared GHCR image.
-To update the shared image, change the Dockerfile and push to `main` so
-`.github/workflows/build-and-publish.yml` verifies both architectures and
-publishes the multi-platform tag.
+Rebuild the local builder from `docker/Dockerfile` with `./build.sh builder` (which also runs `/usr/local/bin/verify-builder`). To publish an updated multi-architecture image to Docker Hub, run `./build.sh builder --push` or push `docker/` changes to `main`.
 
 ### Windows executable starts but reports missing Qt DLL/plugin
 Use the packaged directory generated by `windeployqt`, not the bare

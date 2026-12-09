@@ -67,7 +67,7 @@ Options:
   -Jobs <n>            Parallel compile jobs (default: CPU count)
   -Version <version>   Explicit version override (Cmdiqo-compatible)
   -Clean               Remove build and package directories before building
-  -SkipTests           Skip cargo test and antplus-bridge --self-test
+  -SkipTests           Skip cargo test, CTest, and antplus-bridge --self-test
   -SkipDeploy          Skip windeployqt runtime deployment
   -ForceDeploy         Force full windeployqt runtime redeployment
   -Zip                 Create kinetiqo-trainer-windows-x64-<version>.zip
@@ -863,6 +863,13 @@ try {
     }
     Invoke-Checked "CMake build" {
         cmake @buildArgs
+    }
+
+    if (-not $SkipTests) {
+        Write-Info "Running C++ test suite (CTest)"
+        Invoke-Checked "CTest" {
+            ctest --test-dir $buildPath -C $Config --output-on-failure
+        }
     }
 
     $exeCandidates = if ($cmakeGen.IsMultiConfig) {

@@ -1,18 +1,20 @@
-name: Build and publish Qt 6.12.1 builder v3
+name: Build and publish unified Qt 6.12.1 builder v4
 
 on:
   push:
-    branches: [main, builder-3]
+    branches: [main, builder-4]
     paths:
       - "docker/**"
       - "rust-toolchain.toml"
       - "antplus-bridge/Cargo.lock"
+      - "build.sh"
       - ".github/workflows/build-and-publish.yml"
   pull_request:
     paths:
       - "docker/**"
       - "rust-toolchain.toml"
       - "antplus-bridge/Cargo.lock"
+      - "build.sh"
       - ".github/workflows/build-and-publish.yml"
   workflow_dispatch:
 
@@ -22,7 +24,10 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
+
+env:
+  DOCKER_REPO: kinetiqo/kinetiqo-trainer-builder
+  BUILDER_TAG: ubuntu24.04-qt6-v4
 
 jobs:
   verify:
@@ -41,66 +46,75 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - name: Login to GHCR for branch image publication
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build architecture-specific image
+      - name: Validate build scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n build.sh
+          bash -n docker/verify-builder.sh
+          ./build.sh all --dry-run >/dev/null
+      - name: Build architecture-specific unified image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
           platforms: ${{ matrix.platform }}
-          push: ${{ github.event_name != 'pull_request' }}
-          load: ${{ github.event_name == 'pull_request' }}
-          tags: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-appimage-${{ matrix.arch }}
-          cache-from: type=gha,scope=verify-${{ matrix.arch }}
-          cache-to: type=gha,mode=max,scope=verify-${{ matrix.arch }}
-      - name: Pull published architecture image
-        if: github.event_name != 'pull_request'
+          load: true
+          tags: ${{ env.DOCKER_REPO }}:${{ env.BUILDER_TAG }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=verify-v4-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=verify-v4-${{ matrix.arch }}
+      - name: Verify embedded desktop, Rust, AppImage, and Android toolchains
         shell: bash
         env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-appimage-${{ matrix.arch }}
-        run: docker pull --platform "${{ matrix.platform }}" "$IMAGE"
-      - name: Verify embedded toolchain and locked ANT+ dependencies
-        shell: bash
-        env:
-          IMAGE: ghcr.io/${{ github.repository_owner }}/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate-appimage-${{ matrix.arch }}
+          IMAGE: ${{ env.DOCKER_REPO }}:${{ env.BUILDER_TAG }}-${{ matrix.arch }}
         run: |
           set -euo pipefail
-          bash -n build.sh docker/verify-builder.sh
           docker run --rm --platform "${{ matrix.platform }}" \
             -v "$PWD:/workspace" -w /workspace \
             "$IMAGE" /usr/local/bin/verify-builder
 
-  publish:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/builder-3')
-    needs: verify
+  publish_credentials:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
     steps:
-      - uses: docker/setup-buildx-action@v3
-      - name: Login to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Create multi-architecture manifest from verified images
+      - id: check
+        name: Check whether Docker Hub publishing is configured
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         shell: bash
         run: |
-          set -euo pipefail
-          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER}/kinetiqo-trainer-builder"
-          # Publish the isolated v3 candidate from builder-3; only main promotes the stable v3 tag.
-          docker buildx imagetools create \
-            --tag "$IMAGE:ubuntu24.04-qt6-v3-candidate-appimage" \
-            "$IMAGE:ubuntu24.04-qt6-v3-candidate-appimage-amd64" \
-            "$IMAGE:ubuntu24.04-qt6-v3-candidate-appimage-arm64"
-          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-            docker buildx imagetools create \
-              --tag "$IMAGE:ubuntu24.04-qt6-v3" \
-              "$IMAGE:ubuntu24.04-qt6-v3-candidate-appimage-amd64" \
-              "$IMAGE:ubuntu24.04-qt6-v3-candidate-appimage-arm64"
+          if [[ -n "$DOCKERHUB_TOKEN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Docker Hub publishing skipped because DOCKERHUB_TOKEN is not configured."
           fi
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.publish_credentials.outputs.configured == 'true'
+    needs: [verify, publish_credentials]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME || 'kinetiqo' }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push multi-architecture manifest to Docker Hub
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.DOCKER_REPO }}:${{ env.BUILDER_TAG }}
+            ${{ env.DOCKER_REPO }}:latest
+          cache-from: |
+            type=gha,scope=verify-v4-amd64
+            type=gha,scope=verify-v4-arm64
