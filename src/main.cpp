@@ -330,7 +330,7 @@ int main(int argc, char *argv[])
             CliOptions opts;
             configureCliParser(parser, opts);
             if (!parser.parse(cliApp.arguments())) {
-                writeCliOutput(stderr, parser.errorText() + QLatin1Char('\\n') + parser.helpText());
+                writeCliOutput(stderr, parser.errorText() + QLatin1Char('\n') + parser.helpText());
                 return 1;
             }
             if (parser.isSet(opts.help)) {
@@ -338,14 +338,14 @@ int main(int argc, char *argv[])
                 return 0;
             }
             if (parser.isSet(opts.version)) {
-                writeCliOutput(stdout, QString("%1 %2\\n")
+                writeCliOutput(stdout, QString("%1 %2\n")
                     .arg(QCoreApplication::applicationName(), QCoreApplication::applicationVersion()));
                 return 0;
             }
             if (parser.isSet(opts.info)) {
                 const QString dbPath = QDir::toNativeSeparators(resolveDatabasePath());
                 const QString logPath = QDir::toNativeSeparators(resolveLogPath(false));
-                const QString out = QString("Kinetiqo Trainer %1\\nDatabase: %2\\nLog file: %3\\n")
+                const QString out = QString("Kinetiqo Trainer %1\nDatabase: %2\nLog file: %3\n")
                     .arg(QCoreApplication::applicationVersion(), dbPath, logPath);
                 writeCliOutput(stdout, out);
                 return 0;
