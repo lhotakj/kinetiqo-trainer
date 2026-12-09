@@ -167,12 +167,12 @@ jobs:
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
-          "$APKSIGNER" verify --verbose --print-certs dist/phone/kinetiqo-trainer-phone-arm64-dev.apk
+          "$APKSIGNER" verify --verbose --print-certs dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk
           PHONE_BADGING="$("$AAPT" dump badging "dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk")"
           grep -F "package: name='org.kinetiqo.trainer'" <<< "$PHONE_BADGING"
           grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$PHONE_BADGING"
           grep -F "sdkVersion:'28'" <<< "$PHONE_BADGING"
-          "$AAPT" dump badging dist/phone/kinetiqo-trainer-phone-arm64-dev.apk | grep -F "targetSdkVersion:'36'"
+          "$AAPT" dump badging dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk | grep -F "targetSdkVersion:'36'"
 
       - uses: actions/upload-artifact@v4
         if: needs.platforms.outputs.android_phone == 'true'
@@ -211,12 +211,12 @@ jobs:
           AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
           test -x "$APKSIGNER"
           test -x "$AAPT"
-          "$APKSIGNER" verify --verbose --print-certs dist/tv/kinetiqo-trainer-tv-arm64-dev.apk
+          "$APKSIGNER" verify --verbose --print-certs dist/tv/kinetiqo-trainer-tv-arm64-${APP_VERSION}.apk
           TV_BADGING="$("$AAPT" dump badging "dist/tv/kinetiqo-trainer-tv-arm64-${APP_VERSION}.apk")"
           grep -F "package: name='org.kinetiqo.trainer.tv'" <<< "$TV_BADGING"
           grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$TV_BADGING"
           grep -F "sdkVersion:'28'" <<< "$TV_BADGING"
-          "$AAPT" dump badging dist/tv/kinetiqo-trainer-tv-arm64-dev.apk | grep -F "targetSdkVersion:'36'"
+          "$AAPT" dump badging dist/tv/kinetiqo-trainer-tv-arm64-${APP_VERSION}.apk | grep -F "targetSdkVersion:'36'"
 
       - uses: actions/upload-artifact@v4
         if: needs.platforms.outputs.android_tv == 'true'
