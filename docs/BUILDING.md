@@ -32,11 +32,11 @@ Rust toolchain input, or packaging-tool checksums change.
 |---|---|---|
 | Linux x64 | Shared image, `linux/amd64` | Native container build |
 | Linux ARM64 | Same shared image, `linux/arm64` | Native on the `ubuntu-24.04-arm` CI runner; QEMU is only needed for local x64 hosts |
-| Windows x64 GUI | Windows Server + MSVC 2022 + Qt 6 | Native Windows CI job; not cross-compiled by the Linux image |
+| Windows x64 GUI | Windows Server + MSVC 2022 + Qt 6.12.1 | Native Windows CI job; not cross-compiled by the Linux image |
 | Android phone/tablet | Ubuntu 24.04 + Qt 6.12.1 Android ARM64 + Android SDK 36 / NDK 27.2.12479018 / JDK 21 | Separate ARM64 APK workflow; self-signed development key |
 | Android TV | Same Android toolchain, TV-specific manifest | Separate Leanback launcher APK; self-signed development key |
 
-The Linux image installs Qt 6.12.1 from the official Qt binary archives using aqtinstall 3.3.0. It selects the native `linux_gcc_64` or `linux_gcc_arm64` kit so both Linux architectures compile against the same Qt release. The image keeps Qt separate from Ubuntu's older distro Qt packages. CMake 3.25 or newer is required by Qt 6.12. It does not contain
+The Linux image installs Qt 6.12.1 from the official Qt binary archives using aqtinstall 3.3.0. It selects the native `linux_gcc_64` or `linux_gcc_arm64` kit so both Linux architectures compile against the same Qt release. The image keeps Qt separate from Ubuntu's older distro Qt packages. CMake 3.25 or newer is required by Qt 6.12. The apt inventory explicitly includes Qt's XCB/X11, font, and Bluetooth runtime dependencies. It does not contain
 the Windows MSVC toolchain or a Windows Qt kit. Windows is deliberately built
 on a native Windows runner to produce a supported MSVC Qt application.
 
@@ -245,7 +245,7 @@ runs `docker/verify-builder.sh` against the embedded compilers, Qt and locked
 ANT+ dependency graph. No QEMU emulation is needed. It publishes the v3 candidate multi-platform image to GHCR only after both native verification jobs pass.
 BuildKit GitHub Actions cache avoids rebuilding unchanged layers.
 
-The legacy `ubuntu24.04-qt6` and v2 tags are not overwritten. The isolated v3 candidate tag is
+The legacy `ubuntu24.04-qt6` and `ubuntu24.04-qt6-v2` tags are not overwritten. The isolated v3 candidate tag is
 `ubuntu24.04-qt6-v3-candidate`; a future incompatible toolchain change should receive a
 new tag rather than silently changing the meaning of an existing one.
 
