@@ -60,6 +60,7 @@ if(ANDROID)
     # Phone and TV are separate installable packages, sharing the same C++ core.
     set(KINETIQO_ANDROID_FLAVOR "phone" CACHE STRING "Android package flavor: phone or tv")
     set_property(CACHE KINETIQO_ANDROID_FLAVOR PROPERTY STRINGS phone tv)
+    set(KINETIQO_ANDROID_VERSION_CODE 1 CACHE STRING "Monotonically increasing Android versionCode")
     set(KINETIQO_ANDROID_ABI "arm64-v8a" CACHE STRING "Android ABI: arm64-v8a or x86_64")
     set_property(CACHE KINETIQO_ANDROID_ABI PROPERTY STRINGS arm64-v8a x86_64)
     if(NOT KINETIQO_ANDROID_ABI MATCHES "^(arm64-v8a|x86_64)$")
@@ -81,7 +82,7 @@ if(ANDROID)
         QT_ANDROID_PACKAGE_NAME "${_android_package_name}"
         QT_ANDROID_APP_NAME "${_android_app_name}"
         QT_ANDROID_VERSION_NAME "${_trainer_version}"
-        QT_ANDROID_VERSION_CODE 1
+        QT_ANDROID_VERSION_CODE "${KINETIQO_ANDROID_VERSION_CODE}"
         QT_ANDROID_MIN_SDK_VERSION 26
         QT_ANDROID_TARGET_SDK_VERSION 35
         QT_ANDROID_ABIS "${KINETIQO_ANDROID_ABI}"
