@@ -87,21 +87,21 @@ jobs:
       - uses: actions/checkout@v4
 
       # The Android toolchain is installed once and reused by both flavors.
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Install Android SDK and NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;26.1.10909125'
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018'
 
-      - name: Install Qt 6.8.3 for Android ARM64
+      - name: Install Qt 6.12.1 for Android ARM64
         uses: jurplel/install-qt-action@v4
         with:
-          version: 6.8.3
+          version: 6.12.1
           host: all_os
           target: android
           arch: android_arm64_v8a
@@ -145,7 +145,7 @@ jobs:
         run: |
           set -euo pipefail
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/26.1.10909125"
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
           "$QT_ROOT_DIR/bin/qt-cmake" \
             -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
             -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
