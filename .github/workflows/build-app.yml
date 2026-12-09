@@ -223,7 +223,7 @@ jobs:
           done
           echo "::error::Builder image was not available after 20 minutes."
           exit 1
-      - name: Test and build ANT+ USB bridge in v2 builder
+      - name: Test and build ANT+ USB bridge in v3 builder
         shell: bash
         run: |
           set -euo pipefail
