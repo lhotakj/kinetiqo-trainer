@@ -61,10 +61,9 @@ Current functional gaps:
 
 ## 2. CI build configuration
 
-Workflow: [build-android.yml](../.github/workflows/build-android.yml)
+Workflows: [build-app.yml](../.github/workflows/build-app.yml) (main pipeline, runs on push/PR/tag/dispatch) and [build-android.yml](../.github/workflows/build-android.yml) (manual Android-only dispatch)
 
-The workflow runs on relevant pushes, pull requests and manual dispatches. It
-reads the Android switches from the root platforms.yaml:
+Both workflows read the Android switches from the root platforms.yaml:
 
 ~~~yaml
 android-phone: true
@@ -95,9 +94,9 @@ cross-compile. Desktop Linux and Windows test jobs remain unchanged.
 
 ## 3. Download the CI APKs
 
-1. Open the [Kinetiqo Trainer Android workflow](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-android.yml).
+1. Open the [Build Kinetiqo Trainer workflow](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-app.yml) (or [Build Android packages](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-android.yml) for a manual Android-only run).
 2. Select the run for the branch/commit you want.
-3. Wait for **Android Phone and tablet** and **Android TV** jobs to finish.
+3. Wait for the **Android phone ARM64** and **Android TV (ARMv7 + ARM64)** jobs to finish.
 4. Download the corresponding artifact:
    - kinetiqo-trainer-android-phone
    - kinetiqo-trainer-android-tv

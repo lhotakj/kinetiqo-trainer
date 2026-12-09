@@ -444,6 +444,218 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+  android-phone:
+    needs: [version, platforms]
+    if: needs.platforms.outputs.android_phone == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
+    name: Android phone ARM64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018'
+
+      - name: Install Qt 6.12.1 for Android ARM64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_arm64_v8a
+          modules: qtconnectivity
+          cache: true
+
+      - name: Generate temporary self-signed development key
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/kinetiqo-android-dev.jks"
+          STORE_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$STORE_PASS"
+          keytool -genkeypair -v -storetype JKS \
+            -keystore "$KEYSTORE" \
+            -alias kinetiqo-dev \
+            -keyalg RSA -keysize 3072 -validity 3650 \
+            -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
+            -dname "CN=Kinetiqo Trainer Development, OU=Development, O=Kinetiqo, L=Prague, ST=Prague, C=CZ"
+          {
+            echo "QT_ANDROID_KEYSTORE_PATH=$KEYSTORE"
+            echo "QT_ANDROID_KEYSTORE_ALIAS=kinetiqo-dev"
+            echo "QT_ANDROID_KEYSTORE_STORE_PASS=$STORE_PASS"
+            echo "QT_ANDROID_KEYSTORE_KEY_PASS=$KEY_PASS"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure and package Android phone APK
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          "$QT_ROOT_DIR/bin/qt-cmake" \
+            -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+            -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+            -S . -B build-android-phone -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
+            -DKINETIQO_ANDROID_FLAVOR=phone \
+            -DKINETIQO_ANDROID_ABI=arm64-v8a \
+            -DKINETIQO_ANDROID_VERSION_CODE="${{ github.run_number }}" \
+            -DBUILD_TESTING=OFF \
+            -DQT_ANDROID_SIGN_APK=ON
+          cmake --build build-android-phone --target apk --parallel 2
+          mkdir -p dist/phone
+          APK="$(find build-android-phone -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          OUT_APK="dist/phone/kinetiqo-trainer-phone-arm64-${APP_VERSION}.apk"
+          cp "$APK" "$OUT_APK"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
+          PHONE_BADGING="$("$AAPT" dump badging "$OUT_APK")"
+          grep -F "package: name='org.kinetiqo.trainer'" <<< "$PHONE_BADGING"
+          grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$PHONE_BADGING"
+          grep -F "sdkVersion:'28'" <<< "$PHONE_BADGING"
+          grep -F "targetSdkVersion:'36'" <<< "$PHONE_BADGING"
+          grep -F "native-code: 'arm64-v8a'" <<< "$PHONE_BADGING"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinetiqo-trainer-android-phone
+          path: dist/phone/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  android-tv:
+    needs: [version, platforms]
+    if: needs.platforms.outputs.android_tv == 'true' && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
+    name: Android TV (ARMv7 + ARM64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.2.12479018'
+
+      - name: Install Qt 6.12.1 for Android ARM64
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_arm64_v8a
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt ARM64 root
+        shell: bash
+        run: echo "QT_ANDROID_ARM64_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Install Qt 6.12.1 for Android ARMv7
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.1
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
+          host: all_os
+          target: android
+          arch: android_armv7
+          modules: qtconnectivity
+          cache: true
+
+      - name: Record Qt ARMv7 root
+        shell: bash
+        run: echo "QT_ANDROID_ARMV7_ROOT=$QT_ROOT_DIR" >> "$GITHUB_ENV"
+
+      - name: Generate temporary self-signed development key
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/kinetiqo-android-dev.jks"
+          STORE_PASS="$(openssl rand -hex 24)"
+          KEY_PASS="$STORE_PASS"
+          keytool -genkeypair -v -storetype JKS \
+            -keystore "$KEYSTORE" \
+            -alias kinetiqo-dev \
+            -keyalg RSA -keysize 3072 -validity 3650 \
+            -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
+            -dname "CN=Kinetiqo Trainer Development, OU=Development, O=Kinetiqo, L=Prague, ST=Prague, C=CZ"
+          {
+            echo "QT_ANDROID_KEYSTORE_PATH=$KEYSTORE"
+            echo "QT_ANDROID_KEYSTORE_ALIAS=kinetiqo-dev"
+            echo "QT_ANDROID_KEYSTORE_STORE_PASS=$STORE_PASS"
+            echo "QT_ANDROID_KEYSTORE_KEY_PASS=$KEY_PASS"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure and package Android TV APKs (ARMv7 + ARM64)
+        shell: bash
+        env:
+          APP_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/27.2.12479018"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          test -x "$APKSIGNER"
+          test -x "$AAPT"
+          mkdir -p dist/tv
+
+          for target in "armv7|armeabi-v7a|$QT_ANDROID_ARMV7_ROOT" "arm64|arm64-v8a|$QT_ANDROID_ARM64_ROOT"; do
+            IFS='|' read -r abi_tag abi qt_root <<< "$target"
+            build_dir="build-android-tv-${abi_tag}"
+            "$qt_root/bin/qt-cmake" \
+              -DANDROID_SDK_ROOT="$ANDROID_SDK_ROOT" \
+              -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+              -S . -B "$build_dir" -G Ninja \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
+              -DKINETIQO_ANDROID_FLAVOR=tv \
+              -DKINETIQO_ANDROID_ABI="$abi" \
+              -DKINETIQO_ANDROID_VERSION_CODE="${{ github.run_number }}" \
+              -DBUILD_TESTING=OFF \
+              -DQT_ANDROID_SIGN_APK=ON
+            cmake --build "$build_dir" --target apk --parallel 2
+            APK="$(find "$build_dir" -type f -name '*.apk' -print -quit)"
+            test -n "$APK"
+            OUT_APK="dist/tv/kinetiqo-trainer-tv-${abi_tag}-${APP_VERSION}.apk"
+            cp "$APK" "$OUT_APK"
+            "$APKSIGNER" verify --verbose --print-certs "$OUT_APK"
+            TV_BADGING="$("$AAPT" dump badging "$OUT_APK")"
+            grep -F "package: name='org.kinetiqo.trainer.tv'" <<< "$TV_BADGING"
+            grep -F "versionCode='${GITHUB_RUN_NUMBER}' versionName='${APP_VERSION}'" <<< "$TV_BADGING"
+            grep -F "sdkVersion:'28'" <<< "$TV_BADGING"
+            grep -F "targetSdkVersion:'36'" <<< "$TV_BADGING"
+            grep -F "native-code: '${abi}'" <<< "$TV_BADGING"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kinetiqo-trainer-android-tv
+          path: dist/tv/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
   release:
     name: Publish GitHub release
     if: >-
@@ -452,11 +664,13 @@ jobs:
       startsWith(github.ref_name, 'v') &&
       needs.version.result == 'success' &&
       needs.platforms.result == 'success' &&
-      (needs.platforms.outputs.linux == 'true' || needs.platforms.outputs.arm64 == 'true' || needs.platforms.outputs.win64 == 'true') &&
+      (needs.platforms.outputs.linux == 'true' || needs.platforms.outputs.arm64 == 'true' || needs.platforms.outputs.win64 == 'true' || needs.platforms.outputs.android_phone == 'true' || needs.platforms.outputs.android_tv == 'true') &&
       (needs.linux-amd64.result == 'success' || (needs.platforms.outputs.linux != 'true' && needs.linux-amd64.result == 'skipped')) &&
       (needs.linux-arm64.result == 'success' || (needs.platforms.outputs.arm64 != 'true' && needs.linux-arm64.result == 'skipped')) &&
-      (needs.windows-x64.result == 'success' || (needs.platforms.outputs.win64 != 'true' && needs.windows-x64.result == 'skipped'))
-    needs: [version, platforms, linux-amd64, linux-arm64, windows-x64]
+      (needs.windows-x64.result == 'success' || (needs.platforms.outputs.win64 != 'true' && needs.windows-x64.result == 'skipped')) &&
+      (needs.android-phone.result == 'success' || (needs.platforms.outputs.android_phone != 'true' && needs.android-phone.result == 'skipped')) &&
+      (needs.android-tv.result == 'success' || (needs.platforms.outputs.android_tv != 'true' && needs.android-tv.result == 'skipped'))
+    needs: [version, platforms, linux-amd64, linux-arm64, windows-x64, android-phone, android-tv]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -473,6 +687,8 @@ jobs:
           ENABLE_LINUX_X64: ${{ needs.platforms.outputs.linux }}
           ENABLE_LINUX_ARM64: ${{ needs.platforms.outputs.arm64 }}
           ENABLE_WINDOWS_X64: ${{ needs.platforms.outputs.win64 }}
+          ENABLE_ANDROID_PHONE: ${{ needs.platforms.outputs.android_phone }}
+          ENABLE_ANDROID_TV: ${{ needs.platforms.outputs.android_tv }}
         shell: bash
         run: |
           set -euo pipefail
@@ -485,8 +701,15 @@ jobs:
           if [[ "$ENABLE_WINDOWS_X64" == "true" ]]; then
             test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-windows-x64-*.zip' -print -quit)"
           fi
+          if [[ "$ENABLE_ANDROID_PHONE" == "true" ]]; then
+            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-phone-arm64-*.apk' -print -quit)"
+          fi
+          if [[ "$ENABLE_ANDROID_TV" == "true" ]]; then
+            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-tv-armv7-*.apk' -print -quit)"
+            test -n "$(find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-tv-arm64-*.apk' -print -quit)"
+          fi
           if ! find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-*' -print -quit | grep -q .; then
-            echo "::error::No implemented desktop platform is enabled in platforms.yaml."
+            echo "::error::No implemented platform is enabled in platforms.yaml."
             exit 1
           fi
           {
@@ -494,6 +717,8 @@ jobs:
             [[ "$ENABLE_LINUX_X64" == "true" ]] && echo "- **Linux x64** — self-contained AppImage"
             [[ "$ENABLE_LINUX_ARM64" == "true" ]] && echo "- **Linux ARM64** — self-contained AppImage"
             [[ "$ENABLE_WINDOWS_X64" == "true" ]] && echo "- **Windows x64** — ZIP with versioned application EXE and required Qt runtime"
+            [[ "$ENABLE_ANDROID_PHONE" == "true" ]] && echo "- **Android Phone (ARM64)** — development-signed APK"
+            [[ "$ENABLE_ANDROID_TV" == "true" ]] && echo "- **Android TV (ARMv7 + ARM64)** — development-signed APKs"
             echo
             echo "The platform list is controlled by `platforms.yaml` in the tagged commit."
             echo "SHA256SUMS contains SHA-256 checksums for every downloadable asset."
@@ -517,7 +742,7 @@ jobs:
   summary:
     name: Build deliverables summary
     if: always() && (github.event_name != 'push' || github.ref_type != 'branch' || !contains(github.event.head_commit.message, '/release'))
-    needs: [version, platforms, linux-amd64, linux-arm64, windows-x64]
+    needs: [version, platforms, linux-amd64, linux-arm64, windows-x64, android-phone, android-tv]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -530,6 +755,8 @@ jobs:
           LINUX_X64: ${{ needs.linux-amd64.result }}
           LINUX_ARM64: ${{ needs.linux-arm64.result }}
           WINDOWS_X64: ${{ needs.windows-x64.result }}
+          ANDROID_PHONE: ${{ needs.android-phone.result }}
+          ANDROID_TV: ${{ needs.android-tv.result }}
           ENABLE_LINUX_X64: ${{ needs.platforms.outputs.linux }}
           ENABLE_LINUX_ARM64: ${{ needs.platforms.outputs.arm64 }}
           ENABLE_WINDOWS_X64: ${{ needs.platforms.outputs.win64 }}
@@ -540,13 +767,6 @@ jobs:
           set -euo pipefail
           RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           ARTIFACTS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts")"
-          ANDROID_RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/build-android.yml/runs?per_page=30" --jq ".workflow_runs[] | select(.head_sha == \"$GITHUB_SHA\" and .event == \"$GITHUB_EVENT_NAME\") | .id" | head -n1 || true)"
-          ANDROID_RUN_STATUS="not triggered"
-          ANDROID_ARTIFACTS='{"artifacts":[]}'
-          if [[ -n "$ANDROID_RUN_ID" ]]; then
-            ANDROID_RUN_STATUS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$ANDROID_RUN_ID" --jq '.conclusion // .status')"
-            ANDROID_ARTIFACTS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$ANDROID_RUN_ID/artifacts")"
-          fi
           {
             echo "# Kinetiqo Trainer build deliverables"
             echo
@@ -556,27 +776,21 @@ jobs:
             echo
             echo "| Deliverable | Build status | Download |"
             echo "|---|---|---|"
-            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64|desktop" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64|desktop" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64|desktop" "Android phone ARM64|$ANDROID_RUN_STATUS|$ANDROID_PHONE_CONFIGURED|kinetiqo-trainer-android-phone|android" "Android TV (ARMv7 + ARM64)|$ANDROID_RUN_STATUS|$ANDROID_TV_CONFIGURED|kinetiqo-trainer-android-tv|android"; do
-              IFS='|' read -r label status enabled name source <<< "$item"
+            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64" "Android phone ARM64|$ANDROID_PHONE|$ANDROID_PHONE_CONFIGURED|kinetiqo-trainer-android-phone" "Android TV (ARMv7 + ARM64)|$ANDROID_TV|$ANDROID_TV_CONFIGURED|kinetiqo-trainer-android-tv"; do
+              IFS='|' read -r label status enabled name <<< "$item"
               if [[ "$enabled" != "true" ]]; then
                 echo "| $label | disabled by platforms.yaml | — |"
                 continue
               fi
-              if [[ "$source" == "android" ]]; then
-                artifact_id="$(echo "$ANDROID_ARTIFACTS" | jq -r --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | .id' | head -n1)"
-                artifact_run_id="$ANDROID_RUN_ID"
-              else
-                artifact_id="$(echo "$ARTIFACTS" | jq -r --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | .id' | head -n1)"
-                artifact_run_id="$GITHUB_RUN_ID"
-              fi
-              if [[ -n "$artifact_id" && -n "$artifact_run_id" ]]; then
-                link="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${artifact_run_id}/artifacts/${artifact_id}"
+              artifact_id="$(echo "$ARTIFACTS" | jq -r --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | .id' | head -n1)"
+              if [[ -n "$artifact_id" ]]; then
+                link="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${artifact_id}"
                 echo "| $label | $status | [Download]($link) |"
               else
                 echo "| $label | $status | Not uploaded yet |"
               fi
             done
             echo
-            echo "All desktop and Android binary deliverables are listed above. Android artifacts come from the matching-commit Android workflow run."
+            echo "All desktop and Android binary deliverables are listed above."
             echo "Artifact links require repository access; retention is controlled by each workflow."
           } >> "$GITHUB_STEP_SUMMARY"

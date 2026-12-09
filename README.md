@@ -69,11 +69,13 @@ They share the current Qt Widgets interface; touch optimization, Android
 lifecycle behavior, TV remote navigation and hardware validation are still
 in progress. The desktop ANT+ USB sidecar is not included in Android packages.
 
-Android APKs are published as GitHub Actions workflow artifacts, not as assets
-in the desktop GitHub Releases. Open the
-[Android build workflow](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-android.yml),
-select a successful run, and download `kinetiqo-trainer-android-phone` or
-`kinetiqo-trainer-android-tv`. Artifacts are retained for 30 days.
+Android APKs are built as part of the main
+[Build Kinetiqo Trainer](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-app.yml)
+workflow (and can also be triggered standalone via the
+[Android build workflow](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-android.yml)).
+Select a successful run and download `kinetiqo-trainer-android-phone` or
+`kinetiqo-trainer-android-tv`. Artifacts in `build-app.yml` are retained for
+30 days and attached to tagged releases.
 
 The Android build uses Qt 6.12.1, Temurin JDK 21, Android SDK platform/build
 tools 36 and NDK 27.2.12479018. CI packages ARM64 (`arm64-v8a`) phone APKs plus

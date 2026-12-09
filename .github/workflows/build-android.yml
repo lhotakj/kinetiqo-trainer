@@ -1,34 +1,8 @@
-name: Build Android packages
+name: Build Android packages (manual)
 
+# Android builds run automatically as part of .github/workflows/build-app.yml.
+# Keep workflow_dispatch here for standalone Android-only runs.
 on:
-  push:
-    branches: ["**"]
-    tags: ["v*.*.*"]
-    paths:
-      - "platforms.yaml"
-      - "CMakeLists.txt"
-      - "src/**"
-      - "tests/**"
-      - "resources.qrc"
-      - "packaging/android/**"
-      - "development/**"
-      - "version.txt"
-      - "docs/ANDROID.md"
-      - "concepts/android-port.md"
-      - ".github/workflows/build-android.yml"
-  pull_request:
-    paths:
-      - "platforms.yaml"
-      - "CMakeLists.txt"
-      - "src/**"
-      - "tests/**"
-      - "resources.qrc"
-      - "packaging/android/**"
-      - "development/**"
-      - "version.txt"
-      - "docs/ANDROID.md"
-      - "concepts/android-port.md"
-      - ".github/workflows/build-android.yml"
   workflow_dispatch:
 
 permissions:
