@@ -149,7 +149,7 @@ Do not commit the token or put it in shell history.
 ## Windows x64 GUI build
 
 Windows x64 is built natively using:
-- Rust stable (MSVC target) for the ANT+ USB bridge
+- Rust 1.100.1 (MSVC target) for the ANT+ USB bridge
 - Windows Server 2022
 - Visual Studio 2022 / MSVC x64
 - Qt 6.12.1 desktop kit (`win64_msvc2022_64`) with Qt Connectivity
