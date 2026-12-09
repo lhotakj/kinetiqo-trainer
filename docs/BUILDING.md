@@ -16,8 +16,8 @@ OCI image index to GitHub Container Registry (GHCR). Docker selects the
 matching image architecture when pulled/run on x64 or ARM64.
 
 The application CI and local `build.sh` consume this same multi-architecture
-image. V2 contains Ubuntu 24.04, GCC/G++, CMake, Ninja, Qt 6 development
-packages (including Bluetooth), Rust stable/Cargo, the AppImage packaging
+image. V3 contains Ubuntu 24.04, GCC/G++, CMake 3.28, Ninja, official Qt 6.12.1
+kits for both Linux architectures (including Qt Connectivity/Bluetooth), Rust stable/Cargo, the AppImage packaging
 tools, and the complete native dependency inventory in
 `docker/apt-packages.txt`. Linux workflows no longer install Rust or download
 linuxdeploy tools on each run.
@@ -51,7 +51,7 @@ Prerequisites:
   dependency when the bridge dependencies are not already cached
 
 A Rust toolchain on the host is **not required** by `build.sh`. Rust stable
-and Cargo are already installed in the v3 image. The script runs the bridge
+and Cargo are already installed in the v3 candidate image. The script runs the bridge
 tests and release build with Cargo `--locked`; its registry cache is persisted
 under `.cache/cargo/` and the bridge's `target/` outputs are written into the
 mounted repository. Ccache is enabled as the CMake C++ compiler launcher and
@@ -242,11 +242,10 @@ The CI workflow `.github/workflows/build-and-publish.yml` verifies
 `linux/amd64` on `ubuntu-latest` and `linux/arm64` on the native
 `ubuntu-24.04-arm` runner. Each job loads its single-architecture image and
 runs `docker/verify-builder.sh` against the embedded compilers, Qt and locked
-ANT+ dependency graph. No QEMU emulation is needed. It publishes the v2
-multi-platform image to GHCR only after both native verification jobs pass.
+ANT+ dependency graph. No QEMU emulation is needed. It publishes the v3 candidate multi-platform image to GHCR only after both native verification jobs pass.
 BuildKit GitHub Actions cache avoids rebuilding unchanged layers.
 
-The old `ubuntu24.04-qt6` tag is not overwritten. The isolated v3 candidate tag is
+The legacy `ubuntu24.04-qt6` and v2 tags are not overwritten. The isolated v3 candidate tag is
 `ubuntu24.04-qt6-v3-candidate`; a future incompatible toolchain change should receive a
 new tag rather than silently changing the meaning of an existing one.
 
@@ -301,7 +300,7 @@ desktop release. The build summary explicitly marks disabled jobs.
 Workflows: `.github/workflows/build-app.yml` for desktop and `.github/workflows/build-android.yml` for Android.
 
 It resolves the enabled targets from the root `platforms.yaml` file, then runs the version-resolution and selected platform jobs:
-- `linux-amd64`: pulls the v2 shared image, tests/builds the Rust ANT+ bridge
+- `linux-amd64`: pulls the v3 candidate shared image, tests/builds the Rust ANT+ bridge
   inside the `linux/amd64` container, then configures, compiles, tests and
   packages the desktop application in that same toolchain.
 - `linux-arm64`: uses the same v3 image for native Rust, C++ and AppImage
@@ -311,7 +310,7 @@ It resolves the enabled targets from the root `platforms.yaml` file, then runs t
   it builds the GUI, deploys a curated Qt runtime with `windeployqt`, prunes unused plugins/modules, stages the ANT+ sidecar,
   checks version metadata and validates the ZIP contents.
 
-Each Linux job uses the Rust/Cargo and AppImage tools already embedded in v2.
+Each Linux job uses the Rust/Cargo, Qt 6.12.1 and AppImage tools already embedded in v3.
 Cargo runs with `--locked`; its registry and build outputs are cached by
 architecture. The job configures and compiles the Qt application, runs the C++
 integration/unit suite with CTest, and performs an offscreen startup smoke test
