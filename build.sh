@@ -6,7 +6,7 @@ set -Eeuo pipefail
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
 
-IMAGE="${KINETIQO_BUILDER_IMAGE:-ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v2}"
+IMAGE="${KINETIQO_BUILDER_IMAGE:-ghcr.io/lhotakj/kinetiqo-trainer-builder:ubuntu24.04-qt6-v3-candidate}"
 PLATFORM="linux/amd64"
 BUILD_DIR="build"
 CONFIG="Release"
@@ -25,7 +25,7 @@ Usage: ./build.sh [options]
 Options:
   -p, --platform <target>  linux-x64 (default) or linux-arm64
       --image <ref>        Shared builder image reference
-      --rebuild-image      Rebuild the v2 shared image locally before compiling
+      --rebuild-image      Rebuild the v3 candidate builder image locally before compiling
       --no-pull            Do not pull the image; require it to exist locally
   -b, --build-dir <path>   Host build directory (default: build / build-arm64)
   -c, --config <name>      CMake configuration (default: Release)
@@ -94,7 +94,7 @@ fi
 
 if [[ "$REBUILD_IMAGE" == true ]]; then
   echo "[INFO] Building shared builder image for $PLATFORM"
-  docker buildx build --platform "$PLATFORM" -f docker/Dockerfile -t kinetiqo-trainer-builder:local-v2 --load .
+  docker buildx build --platform "$PLATFORM" -f docker/Dockerfile -t kinetiqo-trainer-builder:local-v3 --load .
   IMAGE="kinetiqo-trainer-builder:local-v2"
 elif [[ "$NO_PULL" == false ]]; then
   echo "[INFO] Pulling shared multi-architecture image: $IMAGE"
