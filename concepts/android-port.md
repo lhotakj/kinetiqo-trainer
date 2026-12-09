@@ -151,6 +151,16 @@ ANT+ technical downloads, but the Android SDK itself has not had a documented
 release since June 2023. Do not plan on new certification or direct engineering
 support being available; retain interoperability testing as our responsibility.
 
+### Research references
+
+- [ANT+ Adopter Agreement](https://developer.garmin.com/ant-program/licensing/adopter-agreement/)
+- [ANT licensing overview](https://developer.garmin.com/ant-program/licensing/)
+- [ANT+ Network Keys](https://developer.garmin.com/ant-program/ant-antplus/network-keys/)
+- [ANT downloads and Android API packages](https://developer.garmin.com/ant-program/downloads/)
+- [Official ANT Android SDKs](https://github.com/ant-wireless/ANT-Android-SDKs)
+- [ANT USB Service requirements and limitations](https://play.google.com/store/apps/details?id=com.dsi.ant.usbservice)
+- [Android USB Host overview](https://developer.android.com/develop/connectivity/usb)
+
 ### Android phone/tablet connectivity and lifecycle
 
 - Use Android's BLE central APIs (or a validated Qt Android Bluetooth backend)
@@ -247,9 +257,9 @@ session while the TV renders a read-only or limited-control display.
    service on physical hardware.
 3. **Android workout MVP:** library/import, FTP, BLE sensor roles, recording,
    coaching, local persistence, FIT export and reliable screen-off behavior.
-4. **Android trainer control:** implement FTMS control with explicit granted/
-   rejected states and safety stop behavior; then separately investigate
-   ANT+ USB Host feasibility.
+4. **Android trainer control and ANT+:** implement FTMS control with explicit
+   granted/rejected states and safety stop behavior; build an ANT+ SDK proof of
+   concept for built-in ANT and supported USB Host receivers, including FE-C.
 5. **Android phone UX and data portability:** complete responsive portrait/
    landscape layouts, Android document picker, migration and accessibility.
 6. **Android TV MVP:** dedicated Leanback/TV launcher, remote-only navigation,
@@ -874,13 +884,13 @@ The current Rust ANT+ bridge is a separate desktop executable using `rusb` and a
 
 Recommended staged strategy:
 
-**Phase 1:** no ANT+ requirement for the Android or TV MVP. BLE is the supported mobile connectivity path.
+**Phase 1 — research complete:** BLE remains the baseline mobile transport. The official ANT Android SDK confirms built-in ANT and external USB ANT support on Android devices with USB Host/OTG. Android ANT+ Plugins also expose Fitness Equipment Controls. The SDK's latest documented release is June 2023, so maintenance and current-Android compatibility remain proof-of-concept risks.
 
-**Phase 2:** investigate external ANT+ USB receiver feasibility on a defined set of Android devices. Research receiver chipset support, Android USB Host API behavior, kernel/device compatibility, USB permission prompts, power draw, receiver reset and concurrent access.
+**Phase 2 — proof of concept:** use the ANT+ Plugins / ANT Radio Service APIs for built-in ANT and supported USB sticks. Validate a phone/tablet with built-in ANT and a separate USB-OTG receiver path. Validate USB attach/detach, permissions, service availability, USB power, screen-off continuity and FE-C control.
 
-**Phase 3:** if justified, introduce an Android USB adapter that implements the same normalized sensor transport interface. Evaluate whether the existing ANT+ protocol library can be built for Android and whether its USB dependency can be replaced or adapted safely.
+**Phase 3 — platform adapter:** implement the Android-facing adapter in Kotlin/Java around the official service SDK and bridge normalized events/commands to the shared C++ sensor abstraction. Keep the existing Rust `rusb` desktop sidecar unchanged; do not assume it can be launched or reused as an Android executable. Use low-level AntLib only if the profile API does not expose a required operation.
 
-**Phase 4:** test only a documented hardware compatibility matrix. Treat unsupported receiver models and TV USB host differences as explicit limitations.
+**Phase 4 — TV and compatibility matrix:** test selected Android TV / Google TV models for USB Host, stable power, service compatibility and BLE central support. Keep authenticated phone-to-TV sensor relay as the fallback. Publish only verified receiver/device combinations.
 
 Important constraints:
 
@@ -1620,11 +1630,11 @@ Tasks:
 
 Tasks:
 
-1. Research Android USB Host support for target devices.
-2. Test receiver enumeration and permission behavior.
-3. Validate receiver access and required USB transfers.
-4. Assess `antplus-rs` and `rusb` Android compatibility.
-5. Decide whether to retain Rust or implement a different transport adapter.
+1. Verify built-in ANT availability and ANT Radio Service integration on target phones.
+2. Test a supported ANT USB receiver through USB Host/OTG and ANT USB Service.
+3. Test receiver enumeration, runtime USB permission and detach/reconnect behavior.
+4. Integrate the ANT+ Plugins profile API for HR, bicycle power and Fitness Equipment Controls / FE-C.
+5. Use AntLib only for required profile operations not exposed by the profile API; do not assume the desktop `rusb` sidecar is portable.
 6. Implement USB attach/detach lifecycle.
 7. Integrate with normalized sensor orchestration.
 8. Validate network-key handling and licensing requirements.
