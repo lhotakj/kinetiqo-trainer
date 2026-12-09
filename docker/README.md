@@ -25,7 +25,7 @@ mode so dependency resolution cannot silently drift between runs.
 ```bash
 docker buildx build --platform linux/amd64 -f docker/Dockerfile \
   -t kinetiqo-trainer-builder:ubuntu24.04-qt6-v2 --load .
-docker run --rm kinetiqo-trainer-builder:ubuntu24.04-qt6-v2 docker/verify-builder.sh
+docker run --rm -v "$PWD:/workspace" -w /workspace kinetiqo-trainer-builder:ubuntu24.04-qt6-v2 /usr/local/bin/verify-builder
 ```
 
 For ARM64 on an x64 host, install binfmt/QEMU first, then build with
