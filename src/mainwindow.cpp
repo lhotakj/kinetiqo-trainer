@@ -2095,7 +2095,7 @@ public:
                 onPause();
             }
         });
-        m_playBtn->setMinimumSize(qRound(m.buttonIconSize * 1.22), qRound(m.buttonIconSize * 1.22));
+        m_playBtn->setFixedSize(qRound(m.buttonIconSize * 1.22), qRound(m.buttonIconSize * 1.22));
         m_playBtn->setFocusPolicy(Qt::StrongFocus);
         m_pauseBtn->setFocusPolicy(Qt::StrongFocus);
         m_stopBtn->setFocusPolicy(Qt::StrongFocus);
