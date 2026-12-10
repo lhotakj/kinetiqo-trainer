@@ -1333,12 +1333,12 @@ private:
     {
         if (!m_hrIcon) return;
         if (!m_hrConnected) {
-            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(m_iconSize, m_iconSize), QColor("#5a5a5a")));
+            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/heart.png"), QSize(m_iconSize, m_iconSize), QColor("#5a5a5a")));
             m_hrIcon->setGraphicsEffect(nullptr);
             return;
         }
         if (beat) {
-            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(m_iconSize, m_iconSize), m_activeHrColor));
+            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/heart.png"), QSize(m_iconSize, m_iconSize), m_activeHrColor));
             auto *glow = qobject_cast<QGraphicsDropShadowEffect *>(m_hrIcon->graphicsEffect());
             if (!glow) {
                 glow = new QGraphicsDropShadowEffect(m_hrIcon);
@@ -1350,7 +1350,7 @@ private:
             glowColor.setAlpha(235);
             glow->setColor(glowColor);
         } else {
-            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(m_iconSize, m_iconSize), m_activeHrColor.darker(165)));
+            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/heart.png"), QSize(m_iconSize, m_iconSize), m_activeHrColor.darker(165)));
             m_hrIcon->setGraphicsEffect(nullptr);
         }
     }
@@ -1426,27 +1426,27 @@ public:
             painter->restore();
         }
 
-        if (index.column() >= 3) {
+        if (index.column() >= 4) {
             painter->restore();
             return;
         }
 
         QFont font = option.font;
         font.setPixelSize(m_fontPx);
-        font.setWeight(index.column() == 0 ? QFont::Bold : QFont::DemiBold);
+        font.setWeight(index.column() == 1 ? QFont::Bold : QFont::DemiBold);
         painter->setFont(font);
 
         QColor textColor;
         if (hovered) {
-            textColor = (index.column() == 0) ? QColor("#ffffff") : QColor("#dbeafe");
+            textColor = (index.column() == 1) ? QColor("#ffffff") : QColor("#dbeafe");
         } else {
-            textColor = (index.column() == 0) ? QColor("#eef2f8") : QColor("#9ea9ba");
+            textColor = (index.column() == 1) ? QColor("#eef2f8") : QColor("#9ea9ba");
         }
         painter->setPen(textColor);
 
         const int padX = 24;
         const QRect textRect = option.rect.adjusted(padX, 6, -padX, -6);
-        const Qt::Alignment align = (index.column() == 0)
+        const Qt::Alignment align = (index.column() == 1)
             ? (Qt::AlignLeft | Qt::AlignVCenter)
             : (Qt::AlignRight | Qt::AlignVCenter);
         const QString text = QFontMetrics(font).elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideRight, textRect.width());
@@ -1927,7 +1927,7 @@ public:
         buildMetricCard(QStringLiteral("Speed"),      QStringLiteral(":/icons/speed.png"),    QColor("#65d8ff"), true,  QStringLiteral("—"),      nullptr,   &m_speedVal,   &m_speedAvg);
         buildMetricCard(QStringLiteral("Cadence"),    QStringLiteral(":/icons/cadence.png"),  QColor("#35d07f"), true,  QStringLiteral("—"),      nullptr,   &m_cadenceVal, &m_cadenceAvg);
         buildMetricCard(QStringLiteral("Power"),      QStringLiteral(":/icons/power.png"),    QColor("#f5bd4f"), true,  QStringLiteral("—"),      nullptr,   &m_powerVal,   &m_powerAvg);
-        buildMetricCard(QStringLiteral("Heart rate"), QStringLiteral(":/icons/hr.png"),       QColor("#ff647c"), true,  QStringLiteral("—"),      &m_hrIcon, &m_hrVal,      &m_hrAvg);
+        buildMetricCard(QStringLiteral("Heart rate"), QStringLiteral(":/icons/heart.png"),       QColor("#ff647c"), true,  QStringLiteral("—"),      &m_hrIcon, &m_hrVal,      &m_hrAvg);
         buildMetricCard(QStringLiteral("Energy"),     QStringLiteral(":/icons/flame.png"),    QColor("#ff8a4c"), false, QStringLiteral("0 kcal"), nullptr,   &m_energyVal,  nullptr);
         buildMetricCard(QStringLiteral("Distance"),   QStringLiteral(":/icons/distance.png"), QColor("#5eead4"), false, QStringLiteral("0.00 km"), nullptr,  &m_distVal,    nullptr);
         root->addLayout(metricsRow);
@@ -2857,12 +2857,12 @@ private:
     {
         if (!m_hrIcon) return;
         if (m_currentHrBpm <= 0) {
-            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(m_hrIconSize, m_hrIconSize), QColor("#5a5a5a")));
+            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/heart.png"), QSize(m_hrIconSize, m_hrIconSize), QColor("#5a5a5a")));
             m_hrIcon->setGraphicsEffect(nullptr);
             return;
         }
         if (beat) {
-            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(m_hrIconSize, m_hrIconSize), m_activeHrColor));
+            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/heart.png"), QSize(m_hrIconSize, m_hrIconSize), m_activeHrColor));
             auto *glow = qobject_cast<QGraphicsDropShadowEffect *>(m_hrIcon->graphicsEffect());
             if (!glow) {
                 glow = new QGraphicsDropShadowEffect(m_hrIcon);
@@ -2874,7 +2874,7 @@ private:
             gc.setAlpha(235);
             glow->setColor(gc);
         } else {
-            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(m_hrIconSize, m_hrIconSize), m_activeHrColor.darker(165)));
+            m_hrIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/heart.png"), QSize(m_hrIconSize, m_hrIconSize), m_activeHrColor.darker(165)));
             m_hrIcon->setGraphicsEffect(nullptr);
         }
     }
@@ -3001,9 +3001,10 @@ static void configureLibraryTable(QTableWidget *table, int rowFontPx, int rowHei
     table->setAlternatingRowColors(false);
     table->setShowGrid(false);
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table->setSelectionMode(QAbstractItemView::NoSelection);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    table->setFocusPolicy(Qt::NoFocus);
+    table->setFocusPolicy(Qt::StrongFocus);
+    table->setTabKeyNavigation(false);
     table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     table->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     table->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
@@ -3015,6 +3016,7 @@ static void configureLibraryTable(QTableWidget *table, int rowFontPx, int rowHei
     table->setStyleSheet(
         "QTableWidget{background:transparent;border:0;outline:0;gridline-color:transparent;}"
         "QTableWidget::item{background:transparent;border:0;margin:0;padding:0;}"
+        "QTableWidget::item:selected{background:rgba(101,216,255,42);color:#ffffff;}"
         "QTableWidget > QWidget{background:transparent;border:0;}"
         "QScrollBar:vertical{width:8px;background:rgba(255,255,255,15);border-radius:4px;}"
         "QScrollBar::handle:vertical{background:rgba(255,255,255,75);border-radius:4px;min-height:28px;}"
@@ -3311,7 +3313,7 @@ void MainWindow::buildUi()
     m_sensorDevices->hide();
     m_antPlusDevices->hide();
 
-    m_workoutTable = new QTableWidget(0, 6, m_libraryContent);
+    m_workoutTable = new QTableWidget(0, 7, m_libraryContent);
     configureLibraryTable(m_workoutTable, rowFontPx, rowHeight);
 
     QFont rowMeasureFont = m_workoutTable->font();
@@ -3323,50 +3325,42 @@ void MainWindow::buildUi()
         rowFm.horizontalAdvance(QStringLiteral("999 intervals")),
         rowFm.horizontalAdvance(QStringLiteral("0000-00-00 00:00"))) + 48;
 
-    m_workoutTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_workoutTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_workoutTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_workoutTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
-    m_workoutTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
-    m_workoutTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_workoutTable->setColumnWidth(1, durationColW);
-    m_workoutTable->setColumnWidth(2, metaColW);
-    m_workoutTable->setColumnWidth(3, rowBtnIconSize + 24);
-    m_workoutTable->setColumnWidth(4, rowBtnIconSize + 24);
-    m_workoutTable->setColumnWidth(5, rowBtnIconSize + 32);
+    m_workoutTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
+    m_workoutTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    for (int col = 2; col < 7; ++col)
+        m_workoutTable->horizontalHeader()->setSectionResizeMode(col, QHeaderView::Fixed);
+    m_workoutTable->setColumnWidth(0, rowBtnIconSize + 24);
+    m_workoutTable->setColumnWidth(2, durationColW);
+    m_workoutTable->setColumnWidth(3, metaColW);
+    for (int col = 4; col < 7; ++col)
+        m_workoutTable->setColumnWidth(col, rowBtnIconSize + (col == 6 ? 32 : 24));
 
     connect(m_workoutTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
-        if (col >= 3) return;
-        if (auto *item = m_workoutTable->item(row, 0)) {
+        if (col == 0 || col >= 4) return;
+        if (auto *item = m_workoutTable->item(row, 1))
             openWorkoutDetail(item->data(Qt::UserRole).toLongLong());
-        }
     });
     auto *returnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), m_workoutTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
     connect(returnShortcut, &QShortcut::activated, this, &MainWindow::openSelectedWorkout);
     auto *enterShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), m_workoutTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
     connect(enterShortcut, &QShortcut::activated, this, &MainWindow::openSelectedWorkout);
 
-    m_activityTable = new QTableWidget(0, 7, m_libraryContent);
+    m_activityTable = new QTableWidget(0, 8, m_libraryContent);
     configureLibraryTable(m_activityTable, rowFontPx, rowHeight);
-    m_activityTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    m_activityTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
-    m_activityTable->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    m_activityTable->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
-    m_activityTable->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
-    m_activityTable->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Fixed);
-    m_activityTable->horizontalHeader()->setSectionResizeMode(6, QHeaderView::Fixed);
-    m_activityTable->setColumnWidth(1, durationColW);
-    m_activityTable->setColumnWidth(2, metaColW);
-    m_activityTable->setColumnWidth(3, rowBtnIconSize + 24);
-    m_activityTable->setColumnWidth(4, rowBtnIconSize + 24);
-    m_activityTable->setColumnWidth(5, rowBtnIconSize + 24);
-    m_activityTable->setColumnWidth(6, rowBtnIconSize + 32);
+    m_activityTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
+    m_activityTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    for (int col = 2; col < 8; ++col)
+        m_activityTable->horizontalHeader()->setSectionResizeMode(col, QHeaderView::Fixed);
+    m_activityTable->setColumnWidth(0, rowBtnIconSize + 24);
+    m_activityTable->setColumnWidth(2, durationColW);
+    m_activityTable->setColumnWidth(3, metaColW);
+    for (int col = 4; col < 8; ++col)
+        m_activityTable->setColumnWidth(col, rowBtnIconSize + (col == 7 ? 32 : 24));
 
     connect(m_activityTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
-        if (col >= 3) return;
-        if (auto *item = m_activityTable->item(row, 0)) {
+        if (col == 0 || col >= 4) return;
+        if (auto *item = m_activityTable->item(row, 1))
             openActivityResult(item->data(Qt::UserRole).toLongLong());
-        }
     });
     auto *actReturnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), m_activityTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
     connect(actReturnShortcut, &QShortcut::activated, this, &MainWindow::openSelectedActivity);
@@ -4302,7 +4296,7 @@ void MainWindow::openProfile()
         {QStringLiteral("FTP"),        QStringLiteral(":/icons/power.png"),  QStringLiteral("#f5c451"), ftp},
         {QStringLiteral("Height"),     QStringLiteral(":/icons/height.png"), QStringLiteral("#65d8ff"), height},
         {QStringLiteral("Weight"),     QStringLiteral(":/icons/weight.png"), QStringLiteral("#7ee0aa"), weight},
-        {QStringLiteral("Maximum HR"), QStringLiteral(":/icons/hr.png"),     QStringLiteral("#ff647c"), maxHr}
+        {QStringLiteral("Maximum HR"), QStringLiteral(":/icons/heart.png"),     QStringLiteral("#ff647c"), maxHr}
     };
 
     const int fieldIconSize = qMax(18, qRound(fieldLabelPx * 0.90));
@@ -4356,7 +4350,7 @@ void MainWindow::openProfile()
     zonesIcon->setFixedSize(sectionIconSize, sectionIconSize);
     zonesIcon->setAlignment(Qt::AlignCenter);
     zonesIcon->setStyleSheet("background:transparent;border:0;");
-    zonesIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(sectionIconSize, sectionIconSize), QColor("#ff647c")));
+    zonesIcon->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/heart.png"), QSize(sectionIconSize, sectionIconSize), QColor("#ff647c")));
     auto *zonesTitle = new QLabel(QStringLiteral("Heart rate zones"), zonesCard);
     zonesTitle->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(sectionTitlePx));
     auto *maxHrBadge = new QLabel(zonesCard);
@@ -6018,7 +6012,7 @@ void MainWindow::openSetup()
         });
         QString iconPath = QStringLiteral(":/icons/chart.png");
         if (tabTitle == QStringLiteral("Power")) iconPath = QStringLiteral(":/icons/power.png");
-        else if (tabTitle == QStringLiteral("HR")) iconPath = QStringLiteral(":/icons/hr.png");
+        else if (tabTitle == QStringLiteral("HR")) iconPath = QStringLiteral(":/icons/heart.png");
         else if (tabTitle == QStringLiteral("HRV")) iconPath = QStringLiteral(":/icons/hrv.png");
         tabs->addTab(tab, QIcon(iconPath), tabTitle);
     };
@@ -6057,7 +6051,7 @@ void MainWindow::openDeviceSetup()
     const FullscreenMetrics &m = dialog.metrics();
 
     const QString roles[] = {"Heart rate", "Cadence", "Power meter", "Trainer"};
-    const QString roleIcons[] = {":/icons/hr.png", ":/icons/cadence.png", ":/icons/power.png", ":/icons/trainer.png"};
+    const QString roleIcons[] = {":/icons/heart.png", ":/icons/cadence.png", ":/icons/power.png", ":/icons/trainer.png"};
     const QString keys[] = {"heartRate", "cadence", "power", "trainer"};
     const QString accents[] = {"#ff647c", "#65d8ff", "#f5c451", "#7ee0aa"};
 
@@ -6193,7 +6187,7 @@ void MainWindow::openDeviceSetup()
     auto setHeartBeatVisual = [&, cardIconSize](bool beat) {
         if (!cardIconLabels[0]) return;
         if (beat) {
-            cardIconLabels[0]->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(cardIconSize, cardIconSize), QColor("#ff4f6d")));
+            cardIconLabels[0]->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/heart.png"), QSize(cardIconSize, cardIconSize), QColor("#ff4f6d")));
             auto *glow = new QGraphicsDropShadowEffect(cardIconLabels[0]);
             glow->setBlurRadius(24);
             glow->setOffset(0, 0);
@@ -6201,7 +6195,7 @@ void MainWindow::openDeviceSetup()
             cardIconLabels[0]->setGraphicsEffect(glow);
         } else {
             const QColor restColor = (currentHrBpm > 0) ? QColor("#8f4452") : QColor("#ffffff");
-            cardIconLabels[0]->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/hr.png"), QSize(cardIconSize, cardIconSize), restColor));
+            cardIconLabels[0]->setPixmap(tintedIconPixmap(QStringLiteral(":/icons/heart.png"), QSize(cardIconSize, cardIconSize), restColor));
             cardIconLabels[0]->setGraphicsEffect(nullptr);
         }
     };
@@ -6816,27 +6810,30 @@ void MainWindow::refreshWorkouts()
     for (const auto &w : items) {
         const int row = m_workoutTable->rowCount();
         m_workoutTable->insertRow(row);
+        setTableActionCell(m_workoutTable, row, 0, QStringLiteral(":/icons/eye.png"), rowBtnIconSize,
+                           QStringLiteral("View workout details"),
+                           [this, workoutId = w.id] { openWorkoutDetail(workoutId); });
         auto *name = new QTableWidgetItem(w.name);
         name->setData(Qt::UserRole, w.id);
-        m_workoutTable->setItem(row, 0, name);
-        m_workoutTable->setItem(row, 1, new QTableWidgetItem(clockText(w.durationSeconds)));
-        m_workoutTable->setItem(row, 2, new QTableWidgetItem(
+        m_workoutTable->setItem(row, 1, name);
+        m_workoutTable->setItem(row, 2, new QTableWidgetItem(clockText(w.durationSeconds)));
+        m_workoutTable->setItem(row, 3, new QTableWidgetItem(
             QString("%1 %2").arg(w.intervals.size()).arg(w.intervals.size() == 1 ? QStringLiteral("interval") : QStringLiteral("intervals"))));
 
         if (activityByWorkout.contains(w.id)) {
             const qint64 activityId = activityByWorkout.value(w.id);
-            setTableActionCell(m_workoutTable, row, 3, QStringLiteral(":/icons/activity.png"), rowBtnIconSize,
+            setTableActionCell(m_workoutTable, row, 4, QStringLiteral(":/icons/activity.png"), rowBtnIconSize,
                                QStringLiteral("Result — view activity & download .FIT file"),
                                [this, activityId] { openActivityResult(activityId); },
                                QColor("#69ff94"));
         }
 
         const qint64 workoutId = w.id;
-        setTableActionCell(m_workoutTable, row, 4, QStringLiteral(":/icons/button_play.png"), rowBtnIconSize,
+        setTableActionCell(m_workoutTable, row, 5, QStringLiteral(":/icons/button_play.png"), rowBtnIconSize,
                            QStringLiteral("Start workout"),
                            [this, workoutId] { startWorkoutById(workoutId, false); });
 
-        setTableActionCell(m_workoutTable, row, 5, QStringLiteral(":/icons/delete.png"), rowBtnIconSize,
+        setTableActionCell(m_workoutTable, row, 6, QStringLiteral(":/icons/delete.png"), rowBtnIconSize,
                            QStringLiteral("Delete workout"),
                            [this, workoutId] {
                                showLibraryConfirmOverlay(
@@ -6933,22 +6930,25 @@ void MainWindow::refreshActivities()
     for (const auto &a : items) {
         const int row = m_activityTable->rowCount();
         m_activityTable->insertRow(row);
+        setTableActionCell(m_activityTable, row, 0, QStringLiteral(":/icons/eye.png"), rowBtnIconSize,
+                           QStringLiteral("View activity details"),
+                           [this, activityId = a.id] { openActivityResult(activityId); });
         auto *name = new QTableWidgetItem(a.workoutName.isEmpty() ? QStringLiteral("Workout") : a.workoutName);
         name->setData(Qt::UserRole, a.id);
-        m_activityTable->setItem(row, 0, name);
-        m_activityTable->setItem(row, 1, new QTableWidgetItem(clockText(a.durationSeconds)));
+        m_activityTable->setItem(row, 1, name);
+        m_activityTable->setItem(row, 2, new QTableWidgetItem(clockText(a.durationSeconds)));
         const qint64 stampSec = a.startedAtSec > 0 ? a.startedAtSec : a.endedAtSec;
         const QString dtText = stampSec > 0
             ? QDateTime::fromSecsSinceEpoch(stampSec).toString(QStringLiteral("yyyy-MM-dd HH:mm"))
             : QStringLiteral("—");
-        m_activityTable->setItem(row, 2, new QTableWidgetItem(dtText));
+        m_activityTable->setItem(row, 3, new QTableWidgetItem(dtText));
 
         const qint64 activityId = a.id;
         const ActivityUploadState garminState = garminUploadStates.value(activityId);
         const bool garminInFlight = m_garminSync.isUploadingActivity(activityId)
             || garminState.status == QStringLiteral("uploading")
             || garminState.status == QStringLiteral("pending");
-        populateProviderCell(row, 3, activityId, QStringLiteral("Garmin Connect"), garminState, garminInFlight, garminReady,
+        populateProviderCell(row, 4, activityId, QStringLiteral("Garmin Connect"), garminState, garminInFlight, garminReady,
                              QStringLiteral(":/icons/garmin_logo.png"), QColor("#00a3e0"),
                              [this, activityId](bool confirmReupload) { uploadActivityToGarmin(activityId, confirmReupload); });
 
@@ -6956,15 +6956,15 @@ void MainWindow::refreshActivities()
         const bool stravaInFlight = m_stravaSync.isUploadingActivity(activityId)
             || stravaState.status == QStringLiteral("uploading")
             || stravaState.status == QStringLiteral("pending");
-        populateProviderCell(row, 4, activityId, QStringLiteral("Strava"), stravaState, stravaInFlight, stravaReady,
+        populateProviderCell(row, 5, activityId, QStringLiteral("Strava"), stravaState, stravaInFlight, stravaReady,
                              QStringLiteral(":/icons/strava_logo.png"), QColor("#FC4C02"),
                              [this, activityId](bool confirmReupload) { uploadActivityToStrava(activityId, confirmReupload); });
 
-        setTableActionCell(m_activityTable, row, 5, QStringLiteral(":/icons/button_download.png"), rowBtnIconSize,
+        setTableActionCell(m_activityTable, row, 6, QStringLiteral(":/icons/button_download.png"), rowBtnIconSize,
                            QStringLiteral("Download .FIT file"),
                            [this, activityId] { downloadActivityFit(activityId); });
 
-        setTableActionCell(m_activityTable, row, 6, QStringLiteral(":/icons/delete.png"), rowBtnIconSize,
+        setTableActionCell(m_activityTable, row, 7, QStringLiteral(":/icons/delete.png"), rowBtnIconSize,
                            QStringLiteral("Delete activity"),
                            [this, activityId] {
                                showLibraryConfirmOverlay(
@@ -7105,14 +7105,21 @@ void MainWindow::editFtp()
 }
 void MainWindow::openSelectedWorkout()
 {
+    if (!m_workoutTable) return;
     const int row = m_workoutTable->currentRow();
     if (row < 0) {
         showAppNotice(this, QStringLiteral("Select workout"), QStringLiteral("Select a workout first."));
         return;
     }
-    if (auto *item = m_workoutTable->item(row, 0)) {
-        openWorkoutDetail(item->data(Qt::UserRole).toLongLong());
+    const int column = qMax(0, m_workoutTable->currentColumn());
+    if (QWidget *cell = m_workoutTable->cellWidget(row, column)) {
+        if (auto *button = cell->findChild<QPushButton *>()) {
+            if (button->isEnabled()) button->click();
+            return;
+        }
     }
+    if (auto *item = m_workoutTable->item(row, 1))
+        openWorkoutDetail(item->data(Qt::UserRole).toLongLong());
 }
 
 void MainWindow::openSelectedActivity()
@@ -7123,9 +7130,15 @@ void MainWindow::openSelectedActivity()
         showAppNotice(this, QStringLiteral("Select activity"), QStringLiteral("Select an activity first."));
         return;
     }
-    if (auto *item = m_activityTable->item(row, 0)) {
-        openActivityResult(item->data(Qt::UserRole).toLongLong());
+    const int column = qMax(0, m_activityTable->currentColumn());
+    if (QWidget *cell = m_activityTable->cellWidget(row, column)) {
+        if (auto *button = cell->findChild<QPushButton *>()) {
+            if (button->isEnabled()) button->click();
+            return;
+        }
     }
+    if (auto *item = m_activityTable->item(row, 1))
+        openActivityResult(item->data(Qt::UserRole).toLongLong());
 }
 
 void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
@@ -7294,7 +7307,7 @@ void MainWindow::openActivityResult(qint64 activityId)
                        .arg(qRound(activity.normalizedPowerWatts))
                        .arg(QString::number(activity.intensityFactor, 'f', 2))
                        .arg(qRound(activity.tss)));
-    addSummaryCard(QStringLiteral("Heart rate"), QStringLiteral(":/icons/hr.png"), QColor("#ff647c"),
+    addSummaryCard(QStringLiteral("Heart rate"), QStringLiteral(":/icons/heart.png"), QColor("#ff647c"),
                    activity.avgHeartRate > 0 ? QString("%1 bpm").arg(activity.avgHeartRate) : QStringLiteral("—"),
                    activity.maxHeartRate > 0 ? QString("MAX %1 bpm").arg(activity.maxHeartRate) : QStringLiteral("MAX —"));
     vl->addLayout(cardsRow);
