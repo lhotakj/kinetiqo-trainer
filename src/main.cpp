@@ -291,7 +291,7 @@ protected:
 
         QFont font = painter.font();
         font.setFamily(QStringLiteral("Inter"));
-        font.setPixelSize(qMax(16, qRound(height() * 0.04)));
+        font.setPixelSize(qMax(14, qRound(height() * 0.036)));
         font.setWeight(QFont::DemiBold);
         painter.setFont(font);
         painter.setPen(QColor(255, 255, 255, alpha));
@@ -300,7 +300,7 @@ protected:
                          Qt::AlignHCenter | Qt::AlignVCenter, messages.at(messageIndex));
 
         QFont versionFont(QStringLiteral("Inter"));
-        versionFont.setPixelSize(qMax(11, qRound(height() * 0.014)));
+        versionFont.setPixelSize(qMax(10, qRound(height() * 0.0126)));
         versionFont.setWeight(QFont::Normal);
         painter.setFont(versionFont);
         painter.setPen(QColor(210, 218, 230, 150));

@@ -3,6 +3,7 @@
 #include "fitimporter.h"
 #include "zwoimporter.h"
 #include "workoutcoaching.h"
+#include "tvnavigation.h"
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
@@ -425,7 +426,7 @@ public:
         : QWidget(parent), m_text(text)
     {
         setAttribute(Qt::WA_TranslucentBackground);
-        // Keep an explicit QFont so MainWindow's global QSS ("font-size: 13pt") cannot shrink it.
+        // Keep an explicit QFont so MainWindow's global QSS ("font-size:11.7pt") cannot shrink it.
         m_font.setFamily(QStringLiteral("Inter"));
         m_font.setPixelSize(pixelSize);
         m_font.setWeight(QFont::Bold);
@@ -504,9 +505,9 @@ static FullscreenMetrics computeFullscreenMetrics(QWidget *reference)
     m.screenGeom = activeScreen ? activeScreen->geometry() : QRect(0, 0, 1920, 1080);
     m.screenH = qMax(480, m.screenGeom.height());
     m.screenW = qMax(800, m.screenGeom.width());
-    m.headerFontPx = qMax(24, qRound(m.screenH * 0.07));
+    m.headerFontPx = qMax(22, qRound(m.screenH * 0.063));
     m.buttonIconSize = m.headerFontPx;
-    m.regularTextPx = qMax(18, qRound(m.screenH * 0.05));
+    m.regularTextPx = qMax(16, qRound(m.screenH * 0.045));
     m.topSafeHeight = qRound(m.screenH * 0.20);
     m.bottomSafeHeight = qRound(m.screenH * 0.20);
     m.maxMiddleHeight = qMax(180, m.screenH - m.topSafeHeight - m.bottomSafeHeight);
@@ -2026,7 +2027,7 @@ public:
         m_audioCoachCheck = new QCheckBox(QStringLiteral("Audio coach"), m_hudContent);
         m_audioCoachCheck->setChecked(QSettings().value(QStringLiteral("workout/audioCoaching"), true).toBool());
         m_audioCoachCheck->setStyleSheet(QStringLiteral(
-            "QCheckBox{color:#b8c5d6;font-size:14px;font-weight:600;background:transparent;spacing:8px;}"
+            "QCheckBox{color:#b8c5d6;font-size:12.6px;font-weight:600;background:transparent;spacing:8px;}"
             "QCheckBox::indicator{width:18px;height:18px;border:1px solid #718096;border-radius:4px;background:#171c24;}"
             "QCheckBox::indicator:checked{background:#35d07f;border:1px solid #35d07f;}"));
         connect(m_audioCoachCheck, &QCheckBox::toggled, this, [](bool enabled) {
@@ -3130,6 +3131,7 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
         handlePostRideUploadResult(QStringLiteral("Strava"), success, message);
     });
     buildUi();
+    installTvNavigation(this);
     if (startupSplash) {
         startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n✓  Application interface prepared\n◌  Checking recorded activities…"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
         qApp->processEvents(QEventLoop::AllEvents, 25);
@@ -3157,7 +3159,7 @@ void MainWindow::buildUi()
             background: #101318;
             color: #e6eaf0;
             font-family: "Inter", "Segoe UI", sans-serif;
-            font-size: 13pt;
+            font-size:11.7pt;
         }
         QFrame#surfaceCard, QFrame#metricCard {
             background: #191e26;
@@ -3166,7 +3168,7 @@ void MainWindow::buildUi()
         }
         QLabel { color: #e6eaf0; }
         QLabel#mutedLabel { color: #9aa6b5; }
-        QLabel#eyebrow { color: #a6b1c0; font-size: 9pt; font-weight: 700; }
+        QLabel#eyebrow { color: #a6b1c0; font-size:8.1pt; font-weight: 700; }
         QPushButton {
             background: #252c37; color: #e6eaf0;
             border: 1px solid #394454; border-radius: 10px;
@@ -3204,7 +3206,7 @@ void MainWindow::buildUi()
         QHeaderView::section {
             background: #202733; color: #aeb9c8; border: 0;
             border-bottom: 1px solid #303a49; padding: 12px;
-            font-size: 9pt; font-weight: 700;
+            font-size:8.1pt; font-weight: 700;
         }
         QStatusBar { background: #151a21; color: #9aa6b5; border-top: 1px solid #2b3340; }
         QToolTip { background: #252c37; color: #f1f5f9; border: 1px solid #465366; }
@@ -5643,7 +5645,7 @@ public:
         lay->setSpacing(12);
 
         auto *titleLbl = new QLabel(title, card);
-        titleLbl->setStyleSheet(QStringLiteral("font-size:18px;font-weight:700;color:white;background:transparent;border:none;"));
+        titleLbl->setStyleSheet(QStringLiteral("font-size:16.2px;font-weight:700;color:white;background:transparent;border:none;"));
         lay->addWidget(titleLbl);
 
         auto *pickerRow = new QHBoxLayout();
@@ -5696,7 +5698,7 @@ public:
         m_hexEdit->setFixedWidth(96);
         m_hexEdit->setStyleSheet(QStringLiteral(
             "QLineEdit{background:rgba(255,255,255,14);color:white;border:1px solid rgba(255,255,255,45);"
-            "border-radius:8px;padding:4px 8px;font-size:14px;font-weight:700;}"));
+            "border-radius:8px;padding:4px 8px;font-size:12.6px;font-weight:700;}"));
         connect(m_hexEdit, &QLineEdit::editingFinished, this, [this] {
             const QColor c(m_hexEdit->text().trimmed());
             if (c.isValid()) {
