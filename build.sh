@@ -681,6 +681,7 @@ build_linux_target() {
       -v "$build_path:/workspace/$build_dir" \
       -w /workspace "$IMAGE_FOR_TARGET" \
       bash -euo pipefail -c '
+        export LANG=C.UTF-8 LC_ALL=C.UTF-8
         export QMAKE="$(command -v qmake6)"
         export LINUXDEPLOY_OUTPUT_VERSION="$KINETIQO_TRAINER_VERSION"
         LINUXDEPLOY_CMD="$(command -v linuxdeploy)"
