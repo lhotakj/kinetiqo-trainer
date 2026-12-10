@@ -2343,13 +2343,22 @@ public:
         m_distVal->setText(QString("%1 km").arg(QString::number(m_distanceMeters / 1000.0, 'f', 2)));
 
         if (s.telemetry.heartRateAvailable && s.telemetry.heartRateBpm > 0) {
-            const QColor zc = heartRateZoneColor(s.telemetry.heartRateBpm);
+            const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+            m_hrSamples.append(qMakePair(nowMs, s.telemetry.heartRateBpm));
+            while (!m_hrSamples.isEmpty() && nowMs - m_hrSamples.first().first > 2000)
+                m_hrSamples.removeFirst();
+            int hrTotal = 0;
+            for (const auto &sample : m_hrSamples) hrTotal += sample.second;
+            const int averagedBpm = m_hrSamples.isEmpty()
+                ? s.telemetry.heartRateBpm
+                : qRound(double(hrTotal) / m_hrSamples.size());
+            const QColor zc = heartRateZoneColor(averagedBpm);
             m_activeHrColor = zc;
-            m_hrVal->setText(QString("%1 bpm").arg(s.telemetry.heartRateBpm));
+            m_hrVal->setText(QString("%1 bpm").arg(averagedBpm));
             m_hrVal->setStyleSheet(QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;")
                                        .arg(m_hrVal->font().pixelSize() > 0 ? m_hrVal->font().pixelSize() : 46)
                                        .arg(zc.name()));
-            m_currentHrBpm = qBound(30, s.telemetry.heartRateBpm, 220);
+            m_currentHrBpm = qBound(30, averagedBpm, 220);
             const int intervalMs = qRound(60000.0 / m_currentHrBpm);
             const bool wasActive = m_hrBeatTimer->isActive();
             m_hrBeatTimer->setInterval(intervalMs);
@@ -2360,6 +2369,7 @@ public:
             }
         } else {
             m_hrVal->setText(s.telemetry.heartRateAvailable ? QStringLiteral("0 bpm") : QStringLiteral("—"));
+            m_hrSamples.clear();
             m_currentHrBpm = 0;
             m_hrBeatTimer->stop();
             m_hrPulseOffTimer->stop();
@@ -2961,6 +2971,7 @@ private:
     qint64 m_coachDeviationSinceMs = 0;
     qint64 m_lastCoachSoundMs = 0;
     int m_currentHrBpm = 0;
+    QList<QPair<qint64, int>> m_hrSamples;
     QColor m_activeHrColor = QColor("#ff647c");
     QTimer *m_hrBeatTimer = nullptr;
     QTimer *m_hrPulseOffTimer = nullptr;
