@@ -189,3 +189,106 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
 - Bundle and verify **Inter** font across all labels, cards, charts, and tables.
 - Preserve responsive sizing, tooltips, keyboard navigation, and safe zones.
 - Verify Linux x64, Linux ARM64, and Windows x64 compilation cleanly.
+
+## 6. Mandatory Accessibility & Navigation Contract
+
+This section applies to every existing page and every new page, dialog, overlay,
+card, row and control. Accessibility is a design requirement, not a later
+polish task. A page is not complete until its controls work with Tab /
+Shift+Tab, directional keys and the platform's Select/OK action wherever those
+input methods are available.
+
+### 6.1 Focus and tab order
+
+- Every interactive control MUST be reachable with Tab and Shift+Tab. This
+  includes icon-only buttons, buttons inside cards, text fields, combo boxes,
+  spin boxes, sliders, tabs, switches, legal links, refresh/rescan controls and
+  actions inside scrollable lists.
+- Never leave an interactive control at NoFocus. Use StrongFocus; if a control
+  is intentionally not tab-stoppable, document the reason and provide an
+  equivalent accessible action.
+- Set an explicit, predictable tab order for composite pages. Follow visual
+  reading order: top Back / page actions, main content from top-left to
+  bottom-right, then bottom actions from left to right. Avoid focus jumps to
+  unrelated pages or hidden stacked-widget children.
+- A focused control MUST have an unmistakable visible focus indicator. Do not
+  rely on a subtle color change alone. The shared cyan focus ring is the
+  standard. Verify it remains visible over custom button styles and on text
+  fields after leaving an editor.
+- Scroll the nearest scroll area to keep the focused control fully visible.
+- Provide accessible names/descriptions and tooltips for icon-only controls.
+  Labels must describe the action, not only the icon.
+
+### 6.2 Directional keys and activation
+
+- Left / Right / Up / Down MUST either move focus spatially or perform the
+  control's native expected action. Do not swallow arrows from editors,
+  combo boxes, spin boxes, sliders, tab bars, item views or custom directional
+  controls.
+- A closed combo box uses Up / Down to change its current value; Select / OK
+  opens the option list. The open list itself must be navigable and selectable
+  with the same keys.
+- Select / OK and Enter activate focused buttons and rows. Space toggles
+  switches and checkboxes and activates ordinary buttons. Do not make users
+  rely on mouse clicks.
+- A switch MUST be keyboard focusable, have a visible on/off state, respond to
+  Space and Select / OK, and expose its state through its accessible name or
+  description.
+- Text inputs retain normal editing behavior. Select / OK may request the
+  Android soft keyboard, but must not interfere with cursor movement, text
+  selection, clipboard shortcuts or normal typing.
+- List rows and device rows must support directional movement between items.
+  Connect/disconnect actions must be separately focusable and clearly labelled.
+  Refresh/rescan must be reachable by Tab as well as by mouse.
+- For tables, keep a consistent row/column navigation model and focus actual
+  action buttons in action cells.
+
+### 6.3 Page and dialog structure
+
+- Every secondary page MUST have a top Back button, reachable by Tab and
+  directional navigation, and Esc / Android Back must invoke the same action.
+- Important page actions belong in the bottom action bar and must be reachable
+  by Tab. Do not hide essential actions behind hover-only behavior.
+- Result/summary pages must expose their upload, export, retry and close/back
+  actions through keyboard focus.
+- Dialogs with one acknowledgement action (for example Terms or Help) must
+  make that action focusable and default. Set initial focus to it after the
+  dialog is shown.
+- Confirmation dialogs must initially focus the safe dismissal action (Cancel,
+  Back or No), never the destructive confirmation.
+- Do not let hidden pages, hidden tabs or off-screen stacked-widget children
+  enter the tab sequence.
+
+### 6.4 Form consistency and affordances
+
+- Related text fields, combo boxes and buttons in the same form row should use
+  a shared height constant and consistent vertical alignment.
+- Every combo box must visibly look like a dropdown: retain a real down-arrow
+  indicator. Do not hide its arrow or use an empty pseudo-element.
+- Palette, browse, refresh, rescan, upload and other icon actions must have
+  visible affordances, accessible labels and the same focus treatment as text
+  buttons.
+- A focused primary action (especially Start / Play) needs adequate spacing and
+  a large enough hit target so the focus ring and action are easy to identify
+  from TV viewing distance.
+- Do not place a status badge or telemetry-only indicator on a configuration
+  page if it describes live activity state. Put it on the active workout card
+  instead.
+
+### 6.5 Shared-page review checklist
+
+Before marking any UI change complete, review all affected pages and check:
+
+1. Tab / Shift+Tab reaches every interactive control in a logical order.
+2. All four arrows behave correctly, including when a combo popup is open.
+3. Space toggles every switch; Select / OK and Enter activate buttons.
+4. Focus is clearly visible and does not disappear after editing a text field.
+5. Back works from the top button, Esc and Android TV Back.
+6. Bottom actions and legal/help acknowledgement actions are reachable.
+7. Scroll areas follow focus; list rows can connect/disconnect and refresh.
+8. Controls have accessible names/tooltips and consistent sizes.
+9. Windows, Linux x64, Linux ARM64 and Android builds are considered. Shared
+   Qt code must remain platform-neutral; Android-specific soft-keyboard behavior
+   must be guarded by the Android platform check.
+10. Validate with an actual keyboard and TV remote. A successful compile alone
+    does not prove navigation works.
