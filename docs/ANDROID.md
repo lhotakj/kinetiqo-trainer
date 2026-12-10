@@ -4,11 +4,12 @@ This guide covers the experimental Android phone/tablet and Android TV packages
 for Kinetiqo Trainer. The two variants share the current C++/Qt Widgets code
 but have separate Android package IDs and launcher declarations.
 
-> **Current maturity:** Android packaging and compile automation are being
-> introduced. This is not yet a mobile-optimized or Android TV-certified
-> product. The desktop Widgets UI has not been redesigned for touch or remote
-> control. Use these builds to validate startup, compatibility and the Android
-> toolchain, not as a feature-complete mobile release.
+> **Current maturity:** Android packaging and compile automation are
+> available. The shared Qt Widgets UI now has keyboard / D-pad navigation,
+> remote Select activation, list-row actions and Android TV Back-key handling.
+> This is not yet a mobile-optimized or Android TV-certified product: a
+> touch-first layout, Android lifecycle integration and full device validation
+> remain outstanding.
 
 ## 1. Deliverables and current limitations
 
@@ -50,12 +51,15 @@ For iterative local development, create and reuse your own local development
 keystore instead.
 
 Current functional gaps:
-- The Qt Widgets UI is shared unchanged. Touch layout, screen sizing,
-  orientation behavior and Android back-navigation still need a dedicated UX
-  pass.
-- Android TV has a Leanback launcher declaration and landscape orientation,
-  but remote/D-pad focus behavior and the 10-foot workout HUD still require
-  implementation and physical TV testing.
+- The Qt Widgets UI is shared across desktop, phone and TV. A touch-first
+  mobile layout and platform-specific screen/orientation polish are still
+  outstanding.
+- Android TV remote navigation is implemented in the shared UI: directional
+  focus, native text editing, Select/OK activation, row/action navigation,
+  dialog-safe initial focus and Back-key routing. See
+  [TV and keyboard accessibility](../accessibility.md) for behavior and
+  guidance for future controls. The 10-foot workout HUD, vendor key mappings
+  and all visible controls still require validation on each physical TV model.
 - The desktop Rust ANT+ USB sidecar is deliberately excluded from Android APKs.
   Native Android ANT+ SDK / Plugins integration is a separate implementation
   task. BLE compatibility must be validated on real devices.
@@ -229,10 +233,12 @@ adb uninstall org.kinetiqo.trainer.tv
 adb install .\kinetiqo-trainer-android-tv-armv7-0.14.0.apk
 ~~~
 
-Use the TV remote to inspect focus movement, Back behavior, readability at
-viewing distance and landscape layout. The present package is an early
-compatibility build: a successful install does not mean the complete interface
-is already optimized for remote-only operation.
+Use the TV remote to validate the implemented D-pad, Select/OK and Back
+behavior, readability at viewing distance and landscape layout. The
+[accessibility guide](../accessibility.md) documents how focus moves through
+pages, dialogs, tables, device lists and editable controls. A successful install
+does not mean every vendor remote mapping, Bluetooth path or background
+workout behavior is validated.
 
 ## 6. Testing on Windows — recommended free emulator
 
