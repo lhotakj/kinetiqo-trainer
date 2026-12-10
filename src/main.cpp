@@ -295,7 +295,7 @@ protected:
         font.setWeight(QFont::DemiBold);
         painter.setFont(font);
         painter.setPen(QColor(255, 255, 255, alpha));
-        const int baselineCenterY = qRound(height() * (2.0 / 3.0));
+        const int baselineCenterY = qRound(height() * 0.85); // progress text sits about 15% above the bottom edge
         painter.drawText(QRect(0, baselineCenterY - font.pixelSize(), width(), font.pixelSize() * 2),
                          Qt::AlignHCenter | Qt::AlignVCenter, messages.at(messageIndex));
 
