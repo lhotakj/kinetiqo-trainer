@@ -63,6 +63,10 @@ protected:
         if (!widget || !belongsToRoot(widget))
             return QObject::eventFilter(watched, event);
 
+#ifdef Q_OS_ANDROID
+        if (event->type() == QEvent::WindowActivate && widget == m_root)
+            scheduleInitialFocus();
+#endif
         if (event->type() == QEvent::Show) {
             prepareSubtree(widget);
 #ifdef Q_OS_ANDROID
@@ -81,14 +85,7 @@ protected:
                     if (target) target->setFocus(Qt::OtherFocusReason);
                 });
             }
-#ifdef Q_OS_ANDROID
-        else if (event->type() == QEvent::WindowActivate && widget == m_root) {
-            // Some Android devices activate the Qt window after its Show event.
-            // Retry focus assignment at activation rather than relying on startup
-            // timing or requiring the user to touch the screen first.
-            scheduleInitialFocus();
-#endif
-        else if (event->type() == QEvent::MouseButtonPress) {
+        } else if (event->type() == QEvent::MouseButtonPress) {
             m_keyboardMode = false;
             if (QWidget *focused = QApplication::focusWidget())
                 applyFocusStyle(focused, false);
