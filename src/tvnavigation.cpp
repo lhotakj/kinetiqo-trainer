@@ -4,6 +4,7 @@
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
 #include <QKeyEvent>
@@ -13,8 +14,10 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSlider>
 #include <QTabBar>
+#include <QTableWidget>
 #include <QTextEdit>
 #include <QTimer>
 #include <QWidget>
@@ -36,9 +39,8 @@ protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
         auto *widget = qobject_cast<QWidget *>(watched);
-        if (!widget || !belongsToRoot(widget)) {
+        if (!widget || !belongsToRoot(widget))
             return QObject::eventFilter(watched, event);
-        }
 
         if (event->type() == QEvent::Show) {
             prepareSubtree(widget);
@@ -53,9 +55,8 @@ protected:
             }
         } else if (event->type() == QEvent::MouseButtonPress) {
             m_keyboardMode = false;
-            if (QWidget *focused = QApplication::focusWidget()) {
+            if (QWidget *focused = QApplication::focusWidget())
                 applyFocusStyle(focused, false);
-            }
         } else if (event->type() == QEvent::FocusIn) {
             applyFocusStyle(widget, m_keyboardMode);
         } else if (event->type() == QEvent::FocusOut) {
@@ -66,17 +67,36 @@ protected:
                 key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter ||
                 key->key() == Qt::Key_Space || isDirectionKey(key->key())) {
                 m_keyboardMode = true;
-                if (QWidget *focused = QApplication::focusWidget()) {
+                if (QWidget *focused = QApplication::focusWidget())
                     applyFocusStyle(focused, true);
-                }
             }
+
             if (isDirectionKey(key->key())) {
                 QWidget *current = QApplication::focusWidget();
-                if (current && keepsNativeArrowHandling(current)) {
+                // Tables use their native left/right cell navigation and up/down
+                // row selection. At the first/last row, let focus leave the list.
+                if (auto *table = qobject_cast<QAbstractItemView *>(current)) {
+                    const int row = table->currentIndex().row();
+                    const int count = table->model() ? table->model()->rowCount() : 0;
+                    const bool atVerticalEdge =
+                        (key->key() == Qt::Key_Up && row <= 0) ||
+                        (key->key() == Qt::Key_Down && count > 0 && row >= count - 1);
+                    if (atVerticalEdge) {
+                        if (QWidget *target = directionalTarget(current, key->key(), true)) {
+                            target->setFocus(Qt::OtherFocusReason);
+                            key->accept();
+                            return true;
+                        }
+                    }
                     return QObject::eventFilter(watched, event);
                 }
-                QWidget *target = directionalTarget(current, key->key());
-                if (target) {
+
+                // Editable controls and the color-picker's custom palette widgets
+                // own their arrow keys; other controls use spatial D-pad movement.
+                if (current && keepsNativeArrowHandling(current))
+                    return QObject::eventFilter(watched, event);
+
+                if (QWidget *target = directionalTarget(current, key->key())) {
                     target->setFocus(Qt::OtherFocusReason);
                     key->accept();
                     return true;
@@ -99,10 +119,10 @@ private:
         const auto controls = scope->findChildren<QWidget *>();
         for (QWidget *control : controls) {
             if (qobject_cast<QAbstractButton *>(control) ||
-                qobject_cast<QAbstractItemView *>(control)) {
-                if (control->focusPolicy() == Qt::NoFocus) {
+                qobject_cast<QAbstractItemView *>(control) ||
+                control->property("tvDirectionalControl").toBool()) {
+                if (control->focusPolicy() == Qt::NoFocus)
                     control->setFocusPolicy(Qt::StrongFocus);
-                }
             }
         }
     }
@@ -115,7 +135,8 @@ private:
 
     static bool keepsNativeArrowHandling(QWidget *widget)
     {
-        return qobject_cast<QLineEdit *>(widget) ||
+        return widget->property("tvDirectionalControl").toBool() ||
+               qobject_cast<QLineEdit *>(widget) ||
                qobject_cast<QComboBox *>(widget) ||
                qobject_cast<QAbstractSpinBox *>(widget) ||
                qobject_cast<QAbstractItemView *>(widget) ||
@@ -133,9 +154,8 @@ private:
         QWidget *active = QApplication::activeWindow();
         for (QWidget *candidate : widgets) {
             if (!candidate->isVisible() || !candidate->isEnabled() ||
-                candidate->focusPolicy() == Qt::NoFocus) {
+                candidate->focusPolicy() == Qt::NoFocus)
                 continue;
-            }
             if (active && candidate->window() != active) continue;
             const bool supported =
                 qobject_cast<QAbstractButton *>(candidate) ||
@@ -146,7 +166,8 @@ private:
                 qobject_cast<QTabBar *>(candidate) ||
                 qobject_cast<QSlider *>(candidate) ||
                 qobject_cast<QTextEdit *>(candidate) ||
-                qobject_cast<QPlainTextEdit *>(candidate);
+                qobject_cast<QPlainTextEdit *>(candidate) ||
+                candidate->property("tvDirectionalControl").toBool();
             if (supported) candidates.append(candidate);
         }
         return candidates;
@@ -157,7 +178,8 @@ private:
         auto candidates = focusCandidates(dialog);
         if (candidates.isEmpty()) return nullptr;
 
-        // Prefer a safe Cancel/Back/No action when a dialog offers one.
+        // Start on a safe dismissal action where available; otherwise use the
+        // upper-left interactive control in visual reading order.
         for (QWidget *candidate : candidates) {
             auto *button = qobject_cast<QAbstractButton *>(candidate);
             if (!button) continue;
@@ -165,9 +187,9 @@ private:
                                    button->toolTip()).toLower();
             if (label.contains(QStringLiteral("cancel")) ||
                 label.contains(QStringLiteral("back")) ||
-                label.contains(QStringLiteral("no"))) {
+                label == QStringLiteral("no") ||
+                label.startsWith(QStringLiteral("no ")))
                 return candidate;
-            }
         }
 
         return *std::min_element(candidates.begin(), candidates.end(),
@@ -178,13 +200,12 @@ private:
             });
     }
 
-    QWidget *directionalTarget(QWidget *current, int key) const
+    QWidget *directionalTarget(QWidget *current, int key, bool leaveItemView = false) const
     {
         QWidget *scope = m_root;
         if (QWidget *active = QApplication::activeWindow();
-            active && belongsToRoot(active)) {
+            active && belongsToRoot(active))
             scope = active;
-        }
         auto candidates = focusCandidates(scope);
         if (candidates.isEmpty()) return nullptr;
 
@@ -202,6 +223,7 @@ private:
         qreal bestScore = std::numeric_limits<qreal>::max();
         for (QWidget *candidate : candidates) {
             if (candidate == current) continue;
+            if (leaveItemView && current->isAncestorOf(candidate)) continue;
             const QPoint point = candidate->mapToGlobal(candidate->rect().center());
             const int dx = point.x() - origin.x();
             const int dy = point.y() - origin.y();
@@ -253,6 +275,10 @@ private:
             selector = QStringLiteral("QTabBar:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QSlider *>(widget)) {
             selector = QStringLiteral("QSlider:focus{border:2px solid #65d8ff;}");
+        } else if (qobject_cast<QCheckBox *>(widget) || qobject_cast<QRadioButton *>(widget)) {
+            selector = QStringLiteral("QCheckBox:focus,QRadioButton:focus{outline:2px solid #65d8ff;}");
+        } else if (widget->property("tvDirectionalControl").toBool()) {
+            selector = QStringLiteral("QWidget:focus{border:2px solid #65d8ff;}");
         } else {
             return;
         }
