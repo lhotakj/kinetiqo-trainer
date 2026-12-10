@@ -698,6 +698,19 @@ build_linux_target() {
             -o "$TOOL_DIR/linuxdeploy-plugin-qt-aarch64.AppImage"
           chmod +x "$TOOL_DIR/"*.AppImage
 
+          # AppImage Type-2 files carry the "AI" marker at byte offset 8.
+          # Under nested QEMU/binfmt emulation, that marker can cause the
+          # host binfmt handler to treat the ARM64 AppImage as an opaque
+          # AppImage format instead of dispatching its embedded AArch64 ELF
+          # runtime to qemu-aarch64, resulting in:
+          #   cannot execute binary file: Exec format error
+          # Clear the three-byte AppImage marker in the temporary tool copies.
+          # This leaves the ELF header and embedded SquashFS payload intact,
+          # while allowing binfmt_misc to recognize and dispatch the ELF.
+          for tool in "$TOOL_DIR/"*.AppImage; do
+            printf '\\0\\0\\0' | dd of="$tool" bs=1 seek=8 conv=notrunc status=none
+          done
+
           # Validate downloaded release assets before execution. curl -f also
           # accepts some proxy/error pages returned with HTTP 200; those would
           # otherwise surface as the misleading "Exec format error".
