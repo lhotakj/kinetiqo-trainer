@@ -302,4 +302,26 @@ if(BUILD_TESTING AND NOT ANDROID)
         target_link_libraries(test-strava-integration PRIVATE OpenSSL::Crypto)
     endif()
     add_test(NAME strava-integration COMMAND test-strava-integration)
+    
+    # CTest launches test executables directly, before windeployqt stages the
+    # application runtime. On Windows, make the selected Qt kit DLLs and
+    # plugins discoverable to every test process.
+    if(WIN32)
+        set(_windows_qt_tests
+            fit-importer
+            workoutengine-distance
+            workout-cadence-import
+            workout-coaching
+            rr-recording
+            ftms-control
+            garmin-secret-store
+            garmin-integration
+            strava-integration
+        )
+        set_tests_properties(${_windows_qt_tests} PROPERTIES
+            ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+                "QT_PLUGIN_PATH=set:$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
+        )
+    endif()
 endif()
