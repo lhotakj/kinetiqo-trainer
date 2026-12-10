@@ -9,6 +9,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QPushButton>
 #include <QSlider>
 #include <QTabBar>
@@ -41,18 +42,32 @@ protected:
             prepareSubtree(widget);
             if (auto *dialog = qobject_cast<QDialog *>(widget)) {
                 QPointer<QDialog> guardedDialog(dialog);
-                QTimer::singleShot(0, dialog, [this, guardedDialog] {
-                    if (!guardedDialog || !guardedDialog->isVisible()) return;
-                    QWidget *target = firstDialogTarget(guardedDialog);
+                QPointer<TvNavigationFilter> guardedFilter(this);
+                QTimer::singleShot(0, dialog, [guardedFilter, guardedDialog] {
+                    if (!guardedFilter || !guardedDialog || !guardedDialog->isVisible()) return;
+                    QWidget *target = guardedFilter->firstDialogTarget(guardedDialog);
                     if (target) target->setFocus(Qt::OtherFocusReason);
                 });
             }
+        } else if (event->type() == QEvent::MouseButtonPress) {
+            m_keyboardMode = false;
+            if (QWidget *focused = QApplication::focusWidget()) {
+                applyFocusStyle(focused, false);
+            }
         } else if (event->type() == QEvent::FocusIn) {
-            applyFocusStyle(widget, true);
+            applyFocusStyle(widget, m_keyboardMode);
         } else if (event->type() == QEvent::FocusOut) {
             applyFocusStyle(widget, false);
         } else if (event->type() == QEvent::KeyPress) {
             auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab ||
+                key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter ||
+                key->key() == Qt::Key_Space || isDirectionKey(key->key())) {
+                m_keyboardMode = true;
+                if (QWidget *focused = QApplication::focusWidget()) {
+                    applyFocusStyle(focused, true);
+                }
+            }
             if (isDirectionKey(key->key())) {
                 QWidget *current = QApplication::focusWidget();
                 if (current && keepsNativeArrowHandling(current)) {
@@ -243,6 +258,7 @@ private:
     }
 
     QWidget *m_root = nullptr;
+    bool m_keyboardMode = false;
 };
 
 } // namespace
