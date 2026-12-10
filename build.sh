@@ -745,7 +745,7 @@ build_linux_target() {
           export PATH="$TOOL_DIR:$PATH"
 
           # Use plugin binaries from the same continuous release as linuxdeploy.
-          # The builder image's pinned plugins can expose a different plugin API
+          # The builder image plugins can expose a different plugin API
           # from the freshly downloaded linuxdeploy binary.
           if ! "$TOOL_DIR/linuxdeploy-plugin-qt" --plugin-api-version; then
             echo "[ERROR] ARM64 linuxdeploy Qt plugin failed its API-version check." >&2
