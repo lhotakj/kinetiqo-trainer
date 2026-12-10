@@ -654,16 +654,16 @@ build_linux_target() {
         STAGE="/tmp/kinetiqo-appdir-$$"
         rm -rf "$STAGE"
         trap "rm -rf \"$STAGE\"" EXIT
+        # Keep only SQLite before linuxdeploy scans Qt SQL plugin dependencies.
+        if [[ -d "$STAGE/usr/plugins/sqldrivers" ]]; then
+          find "$STAGE/usr/plugins/sqldrivers" -maxdepth 1 -name "libqsql*.so" ! -name "libqsqlite.so" -delete
+        fi
         linuxdeploy --appdir "$STAGE" \
           --executable "${BUILD_DIR}/kinetiqo-trainer" \
           --executable "${BUILD_DIR}/antplus-bridge" \
           --desktop-file packaging/kinetiqo-trainer.desktop \
           --icon-file packaging/kinetiqo-trainer.png \
           --plugin qt
-        # Keep only the SQLite QtSql driver in the AppImage.
-        if [[ -d "$STAGE/usr/plugins/sqldrivers" ]]; then
-          find "$STAGE/usr/plugins/sqldrivers" -maxdepth 1 -name "libqsql*.so" ! -name "libqsqlite.so" -delete
-        fi
         LDAI_OUTPUT="$APPIMAGE_OUT" linuxdeploy --appdir "$STAGE" --output appimage
         test -s "$APPIMAGE_OUT"
       '

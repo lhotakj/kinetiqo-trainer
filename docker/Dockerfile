@@ -82,10 +82,10 @@ RUN if [[ "${TARGETARCH}" == "amd64" ]]; then \
            'cmake_minimum_required(VERSION 3.25)' \
            'project(SeedAndroidGradle LANGUAGES CXX)' \
            'set(CMAKE_CXX_STANDARD 20)' \
-           'find_package(Qt6 6.12 REQUIRED COMPONENTS Core)' \
+           'find_package(Qt6 6.12 REQUIRED COMPONENTS Core Gui)' \
            'qt_standard_project_setup()' \
            'qt_add_executable(seed main.cpp)' \
-           'target_link_libraries(seed PRIVATE Qt6::Core)' \
+           'target_link_libraries(seed PRIVATE Qt6::Core Qt6::Gui)' \
            'set_target_properties(seed PROPERTIES QT_ANDROID_MIN_SDK_VERSION 28 QT_ANDROID_TARGET_SDK_VERSION 36 QT_ANDROID_COMPILE_SDK_VERSION 36 QT_ANDROID_ABIS "arm64-v8a")' \
            > /tmp/qt-android-seed/CMakeLists.txt \
       && printf '%s\n' 'int main(int, char**) { return 0; }' > /tmp/qt-android-seed/main.cpp \
@@ -95,6 +95,7 @@ RUN if [[ "${TARGETARCH}" == "amd64" ]]; then \
          "/opt/Qt/${QT_VERSION}/android_arm64_v8a/bin/qt-cmake" \
            -DANDROID_SDK_ROOT=/opt/Android/Sdk \
            -DANDROID_NDK_ROOT="/opt/Android/Sdk/ndk/${ANDROID_NDK_VERSION}" \
+           -DQT_HOST_PATH=/opt/Qt/current \
            -S /tmp/qt-android-seed -B /tmp/qt-android-seed-build -G Ninja \
            -DCMAKE_BUILD_TYPE=Release \
       && ANDROID_SDK_ROOT=/opt/Android/Sdk \
