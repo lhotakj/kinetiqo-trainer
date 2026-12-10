@@ -2596,9 +2596,39 @@ public:
         m_chart->setLiveTrace(m_samples, s.elapsedSeconds, true);
     }
 
+    void updateHrvMetricsFromIntervals(const QList<double> &intervals)
+    {
+        for (double rr : intervals) {
+            if (rr >= 250.0 && rr <= 2500.0)
+                m_rrHistory.append(rr);
+        }
+        while (m_rrHistory.size() > 60) m_rrHistory.removeFirst();
+        if (m_rrHistory.size() < 2) return;
+
+        double squaredDiffSum = 0.0;
+        for (int i = 1; i < m_rrHistory.size(); ++i) {
+            const double diff = m_rrHistory.at(i) - m_rrHistory.at(i - 1);
+            squaredDiffSum += diff * diff;
+        }
+        const double rmssd = std::sqrt(squaredDiffSum / (m_rrHistory.size() - 1));
+        if (!std::isfinite(rmssd)) return;
+
+        m_hrvSum += rmssd;
+        ++m_hrvCount;
+        m_maxHrv = qMax(m_maxHrv, rmssd);
+        if (m_hrvCard) m_hrvCard->setVisible(true);
+        if (m_hrvVal) m_hrvVal->setText(QString("%1 ms").arg(qRound(rmssd)));
+        if (m_hrvAvg) m_hrvAvg->setText(QString("AVG %1 ms").arg(qRound(m_hrvSum / m_hrvCount)));
+        if (m_hrvMax) m_hrvMax->setText(QString("MAX %1 ms").arg(qRound(m_maxHrv)));
+    }
+
     void flushPendingRrIntervals(WorkoutEngine &engine)
     {
-        if (!m_samples.isEmpty()) m_samples.last().rrIntervalsMs.append(engine.takeRrIntervals());
+        if (m_samples.isEmpty()) return;
+        const QList<double> pending = engine.takeRrIntervals();
+        if (pending.isEmpty()) return;
+        m_samples.last().rrIntervalsMs.append(pending);
+        updateHrvMetricsFromIntervals(pending);
     }
 
     RecordedActivity buildRecordedActivity() const
@@ -2804,28 +2834,7 @@ private:
         sample.hasCadence = s.telemetry.cadenceAvailable;
         sample.hasHeartRate = s.telemetry.heartRateAvailable && s.telemetry.heartRateBpm > 0;
         sample.rrIntervalsMs = engine.takeRrIntervals();
-        for (double rr : sample.rrIntervalsMs) {
-            if (rr >= 250.0 && rr <= 2500.0)
-                m_rrHistory.append(rr);
-        }
-        while (m_rrHistory.size() > 60) m_rrHistory.removeFirst();
-        if (m_rrHistory.size() >= 2) {
-            double squaredDiffSum = 0.0;
-            for (int i = 1; i < m_rrHistory.size(); ++i) {
-                const double diff = m_rrHistory.at(i) - m_rrHistory.at(i - 1);
-                squaredDiffSum += diff * diff;
-            }
-            const double rmssd = std::sqrt(squaredDiffSum / (m_rrHistory.size() - 1));
-            if (std::isfinite(rmssd)) {
-                m_hrvSum += rmssd;
-                ++m_hrvCount;
-                m_maxHrv = qMax(m_maxHrv, rmssd);
-                if (m_hrvCard) m_hrvCard->setVisible(true);
-                if (m_hrvVal) m_hrvVal->setText(QString("%1 ms").arg(qRound(rmssd)));
-                if (m_hrvAvg) m_hrvAvg->setText(QString("AVG %1 ms").arg(qRound(m_hrvSum / m_hrvCount)));
-                if (m_hrvMax) m_hrvMax->setText(QString("MAX %1 ms").arg(qRound(m_maxHrv)));
-            }
-        }
+        updateHrvMetricsFromIntervals(sample.rrIntervalsMs);
         sample.respirationRateBrpm = s.telemetry.respirationRateBrpm;
         sample.hasRespirationRate = s.telemetry.respirationRateAvailable;
         m_samples.append(sample);
@@ -4270,8 +4279,8 @@ public:
         setFocusPolicy(Qt::StrongFocus);
         setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         setStyleSheet(QStringLiteral(
-            "QPushButton{background:transparent;border:0;padding:0;}"
-            "QPushButton:hover,QPushButton:pressed,QPushButton:checked{background:transparent;border:0;padding:0;}"));
+            "QPushButton{background:transparent;border:0;padding:0;border-radius:50%;}"
+            "QPushButton:hover,QPushButton:pressed,QPushButton:checked{background:transparent;border:0;padding:0;border-radius:50%;}"));
         m_glow = new ButtonGlowController(this, true);
         const QPixmap probe = tintedIconPixmap(QStringLiteral(":/icons/toggle_on.png"), QSize(m_height * 3, m_height));
         const int iconW = probe.isNull() ? qRound(m_height * 1.65) : probe.width();
