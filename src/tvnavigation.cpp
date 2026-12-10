@@ -16,6 +16,8 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
+#include <QProxyStyle>
+#include <QStyleOption>
 #include <QRadioButton>
 #include <QSlider>
 #include <QScrollArea>
@@ -29,6 +31,22 @@
 #include <limits>
 
 namespace {
+
+class FocusRectSuppressingStyle final : public QProxyStyle {
+public:
+    explicit FocusRectSuppressingStyle(QStyle *baseStyle)
+        : QProxyStyle(baseStyle) {}
+
+    void drawPrimitive(PrimitiveElement element, const QStyleOption *option,
+                       QPainter *painter, const QWidget *widget = nullptr) const override
+    {
+        // Native PE_FrameFocusRect is usually a square white rectangle. All
+        // interactive controls use the shared rounded cyan QSS focus border.
+        if (element == PE_FrameFocusRect)
+            return;
+        QProxyStyle::drawPrimitive(element, option, painter, widget);
+    }
+};
 
 class TvNavigationFilter final : public QObject {
 public:
@@ -545,6 +563,11 @@ private:
 void installTvNavigation(QWidget *root)
 {
     if (!root || !qApp) return;
+    static bool focusRectStyleInstalled = false;
+    if (!focusRectStyleInstalled) {
+        qApp->setStyle(new FocusRectSuppressingStyle(qApp->style()));
+        focusRectStyleInstalled = true;
+    }
     auto *filter = new TvNavigationFilter(root);
     qApp->installEventFilter(filter);
 }
