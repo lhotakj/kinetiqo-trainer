@@ -72,7 +72,7 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
     (`#69ff94`) when active/connected, render white with the white on-hover
     glow when inactive/disabled, and render dimmed grey (`#5a5a5a`) without
     glow when unsupported.
-- Keep non-prefixed icons (`settings.png`, `bluetooth.png`, `ant.png`, `hr.png`,
+- Keep non-prefixed icons (`settings.png`, `bluetooth.png`, `ant.png`, `heart.png`,
   `power.png`, `cadence.png`, `speed.png`, `trainer.png`, `time.png`,
   `activity.png`, etc.) for headers, metric cards, list rows, and status
   indicators.
@@ -141,7 +141,7 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
   top (`Speed`, `Cadence`, `Power`, `Heart rate`, `Energy`, `Distance`) with
   very light semi-transparent accent-tinted fills and subtle darker morphing
   accent shapes inside each card (`:/icons/speed.png`, `:/icons/cadence.png`,
-  `:/icons/power.png`, `:/icons/hr.png` pulsing when live HR is active,
+  `:/icons/power.png`, `:/icons/heart.png` pulsing when live HR is active,
   `:/icons/flame.png`, and `:/icons/distance.png`). The first four show large
   current values + smaller `AVG` values below; `Energy` (`kcal`) and `Distance`
   (`km`) show totals only.
