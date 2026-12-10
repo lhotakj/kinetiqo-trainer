@@ -695,8 +695,11 @@ build_linux_target() {
             -o "$TOOL_DIR/linuxdeploy-aarch64.AppImage"
           curl --fail --location --retry 3 --silent --show-error \
             "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-aarch64.AppImage" \
-            -o "$TOOL_DIR/linuxdeploy-plugin-qt-aarch64.AppImage"
-          chmod +x "$TOOL_DIR/"*.AppImage
+            -o "$TOOL_DIR/linuxdeploy-plugin-qt"
+          curl --fail --location --retry 3 --silent --show-error \
+            "https://github.com/linuxdeploy/linuxdeploy-plugin-appimage/releases/download/continuous/linuxdeploy-plugin-appimage-aarch64.AppImage" \
+            -o "$TOOL_DIR/linuxdeploy-plugin-appimage"
+          chmod +x "$TOOL_DIR/"*.AppImage "$TOOL_DIR/linuxdeploy-plugin-qt" "$TOOL_DIR/linuxdeploy-plugin-appimage"
 
           # AppImage Type-2 files carry the "AI" marker at byte offset 8.
           # Under nested QEMU/binfmt emulation, that marker can cause the
@@ -724,7 +727,7 @@ build_linux_target() {
           # Validate downloaded release assets before execution. curl -f also
           # accepts some proxy/error pages returned with HTTP 200; those would
           # otherwise surface as the misleading "Exec format error".
-          for tool in "$TOOL_DIR/linuxdeploy-aarch64.AppImage" "$TOOL_DIR/linuxdeploy-plugin-qt-aarch64.AppImage"; do
+          for tool in "$TOOL_DIR/linuxdeploy-aarch64.AppImage" "$TOOL_DIR/linuxdeploy-plugin-qt" "$TOOL_DIR/linuxdeploy-plugin-appimage"; do
             if ! readelf -h "$tool" >/dev/null 2>&1; then
               echo "[ERROR] Downloaded AppImage is not a valid ELF executable: $tool" >&2
               file "$tool" >&2 || true
@@ -740,6 +743,18 @@ build_linux_target() {
 
           LINUXDEPLOY_CMD="$TOOL_DIR/linuxdeploy-aarch64.AppImage"
           export PATH="$TOOL_DIR:$PATH"
+
+          # Use plugin binaries from the same continuous release as linuxdeploy.
+          # The builder image's pinned plugins can expose a different plugin API
+          # from the freshly downloaded linuxdeploy binary.
+          if ! "$TOOL_DIR/linuxdeploy-plugin-qt" --plugin-api-version; then
+            echo "[ERROR] ARM64 linuxdeploy Qt plugin failed its API-version check." >&2
+            exit 1
+          fi
+          if ! "$TOOL_DIR/linuxdeploy-plugin-appimage" --plugin-api-version; then
+            echo "[ERROR] ARM64 linuxdeploy AppImage plugin failed its API-version check." >&2
+            exit 1
+          fi
 
           # Exercise the runtime now, so architecture/emulation problems are
           # reported before Qt staging and dependency collection begin.
