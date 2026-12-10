@@ -1282,7 +1282,7 @@ void SensorManager::subscribeNextService(Peer *peer)
                 [this, peer, uuid, service, advance, enableFtmsControlPoint](QLowEnergyService::ServiceState state) {
             if (!m_peers.contains(peer)) return;
             qInfo() << "[BLE-SVC-STATE]" << peer->info.name() << uuid.toString() << "state=" << state;
-            if (state != QLowEnergyService::ServiceDiscovered) return;
+            if (state != QLowEnergyService::RemoteServiceDiscovered) return;
 
             QBluetoothUuid characteristicUuid;
             if (uuid == ftmsService) {
