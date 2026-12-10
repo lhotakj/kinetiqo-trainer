@@ -7,6 +7,8 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QGuiApplication>
+#include <QInputMethod>
 #include <QKeyEvent>
 #include <QList>
 #include <QPoint>
@@ -92,7 +94,26 @@ protected:
                     return true;
                 }
                 if (auto *combo = qobject_cast<QComboBox *>(focused)) {
-                    combo->showPopup();
+                    if (combo->isEditable() && combo->lineEdit()) {
+                        combo->lineEdit()->setFocus(Qt::OtherFocusReason);
+                        if (QGuiApplication::platformName() == QStringLiteral("android")) {
+                            if (QInputMethod *inputMethod = QGuiApplication::inputMethod())
+                                inputMethod->show();
+                        }
+                    } else {
+                        combo->showPopup();
+                    }
+                    key->accept();
+                    return true;
+                }
+                if (qobject_cast<QLineEdit *>(focused) ||
+                    qobject_cast<QTextEdit *>(focused) ||
+                    qobject_cast<QPlainTextEdit *>(focused) ||
+                    qobject_cast<QAbstractSpinBox *>(focused)) {
+                    if (QGuiApplication::platformName() == QStringLiteral("android")) {
+                        if (QInputMethod *inputMethod = QGuiApplication::inputMethod())
+                            inputMethod->show();
+                    }
                     key->accept();
                     return true;
                 }
