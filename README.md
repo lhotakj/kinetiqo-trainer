@@ -65,9 +65,11 @@ The Android workflow creates independent **development APKs** for phones/tablets
 | Android TV / Google TV | `org.kinetiqo.trainer.tv` | `armeabi-v7a` (Chromecast with Google TV, Google TV Streamer, Xiaomi Mi Box / TV Box S, Onn 4K / Pro, most Sony/TCL/Philips TVs); `arm64-v8a` (NVIDIA Shield TV / Pro, 64-bit boxes); `x86_64` & `x86` (emulators, AndroidTV-x86) | Android 9 (API 28) | Android 16 (API 36) |
 
 These are experimental compatibility builds, not production mobile releases.
-They share the current Qt Widgets interface; touch optimization, Android
-lifecycle behavior, TV remote navigation and hardware validation are still
-in progress. The desktop ANT+ USB sidecar is not included in Android packages.
+They share the current Qt Widgets interface; D-pad focus navigation,
+Select/OK activation, Back-key handling and accessible list actions are
+implemented for Android TV. Touch optimization, Android lifecycle behavior
+and hardware validation remain in progress. The desktop ANT+ USB sidecar is
+not included in Android packages.
 
 Android APKs are built as part of the main
 [Build Kinetiqo Trainer](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-app.yml)
