@@ -356,6 +356,37 @@ ensure_docker() {
   docker info >/dev/null 2>&1 || { error "Docker daemon is not running. Start Docker Desktop or Docker Engine."; exit 1; }
 }
 
+ensure_arm64_emulation() {
+  # Running an ARM64 builder on an x86_64 Linux host requires binfmt_misc/QEMU.
+  # Without it Docker may pull the correct image successfully but fail at
+  # container startup with: exec /usr/bin/bash: exec format error.
+  local host_arch
+  host_arch="$(uname -m)"
+  [[ "$host_arch" != "x86_64" ]] && return 0
+
+  if [[ "$DRY_RUN" == true ]]; then
+    info "${C_YELLOW}[DRY-RUN]${C_RESET} Check/register QEMU binfmt support for linux/arm64 if needed."
+    return 0
+  fi
+
+  if [[ -r /proc/sys/fs/binfmt_misc/qemu-aarch64 ]] &&
+     grep -qE '^enabled' /proc/sys/fs/binfmt_misc/qemu-aarch64; then
+    return 0
+  fi
+
+  info "ARM64 emulation is not registered; installing QEMU binfmt handler..."
+  if ! docker run --privileged --rm tonistiigi/binfmt:latest --install arm64; then
+    error "Could not register ARM64 emulation. Enable binfmt_misc/QEMU on the Docker host, or run: docker run --privileged --rm tonistiigi/binfmt:latest --install arm64"
+    exit 1
+  fi
+
+  if ! docker run --rm --platform linux/arm64 "$IMAGE_FOR_TARGET" bash -lc 'true'; then
+    error "ARM64 container startup still fails after QEMU registration. Check that the Docker daemon supports linux/arm64 emulation."
+    exit 1
+  fi
+  success "ARM64 QEMU emulation is ready."
+}
+
 find_python() {
   local candidate
   for candidate in python3 python; do
@@ -555,6 +586,7 @@ build_linux_target() {
   target_header "$target_name"
   resolve_version
   ensure_image_for_platform "$platform"
+  [[ "$platform" != "linux/arm64" ]] || ensure_arm64_emulation
 
   if [[ "$CLEAN" == true && "$DRY_RUN" == false ]]; then
     info "Cleaning $build_dir and dist/linux/${arch_label} artifacts"
