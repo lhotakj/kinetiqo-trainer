@@ -2136,10 +2136,11 @@ public:
                 if (m_onPlay) m_onPlay();
             }
         });
+        auto handleWorkoutBack = [this] { handleBackRequested(); };
         auto *escShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
-        connect(escShortcut, &QShortcut::activated, this, [this] {
-            handleBackRequested();
-        });
+        auto *backShortcut = new QShortcut(QKeySequence(Qt::Key_Back), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+        connect(escShortcut, &QShortcut::activated, this, handleWorkoutBack);
+        connect(backShortcut, &QShortcut::activated, this, handleWorkoutBack);
         m_countdownTimer = new QTimer(this);
         m_countdownTimer->setInterval(1000);
         connect(m_countdownTimer, &QTimer::timeout, this, [this] { advanceCountdown(); });
@@ -3374,16 +3375,19 @@ void MainWindow::buildUi()
     header->addWidget(quitBtn);
     layout->addLayout(header);
 
-    // Esc on the main screen triggers the same Exit confirmation (or cancels an active overlay).
-    auto *libraryEscShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), library, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
-    connect(libraryEscShortcut, &QShortcut::activated, this, [this, requestQuitConfirm] {
+    // Escape and the Android TV Back key share the main-library back behavior.
+    auto handleLibraryBack = [this, requestQuitConfirm] {
         if (m_pages->currentIndex() != 0) return;
         if (m_libraryConfirmOverlay && m_libraryConfirmOverlay->isVisible()) {
             dismissLibraryConfirmOverlay();
             return;
         }
         requestQuitConfirm();
-    });
+    };
+    auto *libraryEscShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), library, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+    auto *libraryBackShortcut = new QShortcut(QKeySequence(Qt::Key_Back), library, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+    connect(libraryEscShortcut, &QShortcut::activated, this, handleLibraryBack);
+    connect(libraryBackShortcut, &QShortcut::activated, this, handleLibraryBack);
 
     // Hidden compatibility models are retained for SensorManager's existing discovery signals.
     m_sensorStatus = new QLabel(m_sensors.statusText(), m_libraryContent);
@@ -3423,7 +3427,9 @@ void MainWindow::buildUi()
     auto *returnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), m_workoutTable, nullptr, nullptr, Qt::WidgetShortcut);
     connect(returnShortcut, &QShortcut::activated, this, &MainWindow::openSelectedWorkout);
     auto *enterShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), m_workoutTable, nullptr, nullptr, Qt::WidgetShortcut);
+    auto *selectShortcut = new QShortcut(QKeySequence(Qt::Key_Select), m_workoutTable, nullptr, nullptr, Qt::WidgetShortcut);
     connect(enterShortcut, &QShortcut::activated, this, &MainWindow::openSelectedWorkout);
+    connect(selectShortcut, &QShortcut::activated, this, &MainWindow::openSelectedWorkout);
 
     m_activityTable = new QTableWidget(0, 8, m_libraryContent);
     configureLibraryTable(m_activityTable, rowFontPx, rowHeight);
@@ -3445,7 +3451,9 @@ void MainWindow::buildUi()
     auto *actReturnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), m_activityTable, nullptr, nullptr, Qt::WidgetShortcut);
     connect(actReturnShortcut, &QShortcut::activated, this, &MainWindow::openSelectedActivity);
     auto *actEnterShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), m_activityTable, nullptr, nullptr, Qt::WidgetShortcut);
+    auto *actSelectShortcut = new QShortcut(QKeySequence(Qt::Key_Select), m_activityTable, nullptr, nullptr, Qt::WidgetShortcut);
     connect(actEnterShortcut, &QShortcut::activated, this, &MainWindow::openSelectedActivity);
+    connect(actSelectShortcut, &QShortcut::activated, this, &MainWindow::openSelectedActivity);
 
     auto makeEmptyStateStack = [this, activeScreenH](QTableWidget *table, const QString &emptyText) {
         auto *stack = new QStackedWidget(m_libraryContent);
@@ -6794,8 +6802,10 @@ void MainWindow::openDeviceSetup()
                 rowLayout->addWidget(pairBtn);
                 auto *rowReturn = new QShortcut(QKeySequence(Qt::Key_Return), row, nullptr, nullptr, Qt::WidgetShortcut);
                 auto *rowEnter = new QShortcut(QKeySequence(Qt::Key_Enter), row, nullptr, nullptr, Qt::WidgetShortcut);
+                auto *rowSelect = new QShortcut(QKeySequence(Qt::Key_Select), row, nullptr, nullptr, Qt::WidgetShortcut);
                 connect(rowReturn, &QShortcut::activated, pairBtn, &QPushButton::click);
                 connect(rowEnter, &QShortcut::activated, pairBtn, &QPushButton::click);
+                connect(rowSelect, &QShortcut::activated, pairBtn, &QPushButton::click);
                 rowsLayout->addWidget(row);
             }
             if(!connectingButtons.isEmpty()) blinkTimer->start();
