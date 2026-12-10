@@ -5760,6 +5760,7 @@ public:
             auto *sw = new QPushButton(card);
             sw->setFixedSize(32, 32);
             sw->setCursor(Qt::PointingHandCursor);
+            sw->setToolTip(QStringLiteral("Choose color %1").arg(hex));
             sw->setStyleSheet(QStringLiteral(
                 "QPushButton{background:%1;border:1px solid rgba(255,255,255,90);border-radius:12px;}"
                 "QPushButton:hover{border:2px solid white;}").arg(hex));
@@ -5783,6 +5784,7 @@ public:
 
         m_hexEdit = new QLineEdit(card);
         m_hexEdit->setMaxLength(7);
+        m_hexEdit->setToolTip(QStringLiteral("Edit color as hexadecimal #RRGGBB"));
         m_hexEdit->setFixedWidth(144);
         m_hexEdit->setStyleSheet(QStringLiteral(
             "QLineEdit{background:rgba(255,255,255,14);color:white;border:1px solid rgba(255,255,255,45);"
@@ -6072,6 +6074,7 @@ void MainWindow::openSetup()
         colorEditorLayout->setSpacing(8);
         auto *colorHexEdit = new QLineEdit(colorEditor);
         colorHexEdit->setMaxLength(7);
+        colorHexEdit->setToolTip(QStringLiteral("Enter a hexadecimal color value such as #65D8FF"));
         colorHexEdit->setPlaceholderText(QStringLiteral("#RRGGBB"));
         colorHexEdit->setMinimumHeight(qMax(48, qRound(screenH * 0.064)));
         colorHexEdit->setFixedWidth(qMax(qRound(screenH * 0.14), qRound(controlPx * 7.5)));
