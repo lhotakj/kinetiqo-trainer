@@ -106,6 +106,15 @@ protected:
                     key->accept();
                     return true;
                 }
+                if (auto *view = qobject_cast<QAbstractItemView *>(focused);
+                    view && !qobject_cast<QTableWidget *>(view)) {
+                    const QModelIndex index = view->currentIndex();
+                    if (index.isValid()) {
+                        view->activated(index);
+                        key->accept();
+                        return true;
+                    }
+                }
                 if (qobject_cast<QLineEdit *>(focused) ||
                     qobject_cast<QTextEdit *>(focused) ||
                     qobject_cast<QPlainTextEdit *>(focused) ||
