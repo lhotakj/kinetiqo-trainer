@@ -145,6 +145,34 @@ protected:
                     applyFocusStyle(focused, true);
             }
 
+            // Library tables expose their action buttons as an explicit Tab
+            // sequence. The table itself is not a giant focusable rectangle:
+            // Tab enters the first row's eye action, then walks only real
+            // action buttons (including provider upload buttons) row by row.
+            if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) {
+                QWidget *focused = QApplication::focusWidget();
+                if (QTableWidget *table = tableAncestor(focused)) {
+                    int row = table->currentRow();
+                    int column = table->currentColumn();
+                    if (focused != table)
+                        tableCellForWidget(table, focused, row, column);
+                    const int totalCells = table->rowCount() * table->columnCount();
+                    const int currentPosition = (row >= 0 && column >= 0)
+                        ? row * table->columnCount() + column
+                        : (key->key() == Qt::Key_Tab ? -1 : totalCells);
+                    const int firstPosition = currentPosition + (key->key() == Qt::Key_Tab ? 1 : -1);
+                    const int step = key->key() == Qt::Key_Tab ? 1 : -1;
+                    if (focusNextTableAction(table, firstPosition, step)) {
+                        key->accept();
+                        return true;
+                    }
+                    if (focusOutsideTable(table, key->key() == Qt::Key_Backtab)) {
+                        key->accept();
+                        return true;
+                    }
+                }
+            }
+
             if (isDirectionKey(key->key())) {
                 QWidget *current = QApplication::focusWidget();
 
@@ -244,13 +272,70 @@ private:
         if (!table) return;
         if (QWidget *cell = table->cellWidget(row, column)) {
             if (auto *button = cell->findChild<QPushButton *>(); button && button->isEnabled()) {
+                table->setCurrentCell(row, column);
                 button->setFocus(Qt::OtherFocusReason);
                 return;
             }
         }
+        table->setCurrentCell(row, column);
         table->setFocus(Qt::OtherFocusReason);
     }
 
+    static bool tableCellForWidget(QTableWidget *table, QWidget *widget, int &row, int &column)
+    {
+        if (!table || !widget) return false;
+        for (int r = 0; r < table->rowCount(); ++r) {
+            for (int c = 0; c < table->columnCount(); ++c) {
+                QWidget *cell = table->cellWidget(r, c);
+                if (cell && (cell == widget || cell->isAncestorOf(widget))) {
+                    row = r;
+                    column = c;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static bool focusNextTableAction(QTableWidget *table, int position, int step)
+    {
+        if (!table || step == 0) return false;
+        const int total = table->rowCount() * table->columnCount();
+        for (int pos = position; pos >= 0 && pos < total; pos += step) {
+            const int row = pos / table->columnCount();
+            const int column = pos % table->columnCount();
+            QWidget *cell = table->cellWidget(row, column);
+            if (!cell) continue;
+            const auto buttons = cell->findChildren<QAbstractButton *>();
+            for (QAbstractButton *button : buttons) {
+                if (!button || !button->isVisible() || !button->isEnabled() ||
+                    button->focusPolicy() == Qt::NoFocus)
+                    continue;
+                table->setCurrentCell(row, column);
+                button->setFocus(Qt::TabFocusReason);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool focusOutsideTable(QTableWidget *table, bool backwards) const
+    {
+        if (!table) return false;
+        QWidget *candidate = backwards ? table->previousInFocusChain() : table->nextInFocusChain();
+        QWidget *start = candidate;
+        while (candidate) {
+            if (candidate != table && !table->isAncestorOf(candidate) &&
+                !candidate->isAncestorOf(table) && candidate->isVisible() &&
+                candidate->isEnabled() && candidate->focusPolicy() != Qt::NoFocus) {
+                candidate->setFocus(backwards ? Qt::BacktabFocusReason : Qt::TabFocusReason);
+                return true;
+            }
+            candidate = backwards ? candidate->previousInFocusChain() : candidate->nextInFocusChain();
+            if (candidate == start) break;
+        }
+        return false;
+    }
 
     void prepareSubtree(QWidget *scope)
     {
@@ -407,7 +492,7 @@ private:
 
     static void applyFocusStyle(QWidget *widget, bool focused)
     {
-        if (!widget) return;
+        if (!widget || widget->property("tvSuppressFocusStyle").toBool()) return;
         if (!widget->property("tvBaseStyleSaved").toBool()) {
             widget->setProperty("tvBaseStyle", widget->styleSheet());
             widget->setProperty("tvBaseStyleSaved", true);
@@ -420,11 +505,14 @@ private:
 
         QString selector;
         if (qobject_cast<QAbstractButton *>(widget)) {
-            selector = QStringLiteral("QAbstractButton:focus{border:2px solid #65d8ff;}");
+            // Use concrete selectors so page-specific QPushButton rules cannot
+            // override the shared TV focus color. Keep the existing corner
+            // radius while replacing white/yellow focus borders with cyan.
+            selector = QStringLiteral("QPushButton:focus,QToolButton:focus,QCheckBox:focus,QRadioButton:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QLineEdit *>(widget)) {
-            selector = QStringLiteral("QLineEdit:focus{border:2px solid #65d8ff;}");
+            selector = QStringLiteral("QLineEdit:focus{border:2px solid #65d8ff;border-radius:inherit;}");
         } else if (qobject_cast<QComboBox *>(widget)) {
-            selector = QStringLiteral("QComboBox:focus{border:2px solid #65d8ff;}");
+            selector = QStringLiteral("QComboBox:focus{border:2px solid #65d8ff;border-radius:inherit;}");
         } else if (qobject_cast<QAbstractSpinBox *>(widget)) {
             selector = QStringLiteral("QAbstractSpinBox:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QAbstractItemView *>(widget)) {
