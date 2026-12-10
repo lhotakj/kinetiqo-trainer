@@ -292,3 +292,28 @@ Before marking any UI change complete, review all affected pages and check:
    must be guarded by the Android platform check.
 10. Validate with an actual keyboard and TV remote. A successful compile alone
     does not prove navigation works.
+
+
+## 7. Library tables and single-stop device rows
+
+- A device row is a visual container, not an additional focus target. Keep the
+  row container at `Qt::NoFocus`; expose only its connect/disconnect button
+  as a Tab stop. This prevents a phantom intermediate stop between devices.
+- Library tables must not display a focus border around the entire table.
+  Highlight the active row with the shared cyan accent and focus the actual
+  action button when navigating into an action cell.
+- Tab / Shift+Tab inside Workouts and Activities must traverse actual action
+  buttons in row order (view, available workout/result actions, provider
+  upload, download, delete), skipping empty or disabled cells. Leaving the last
+  action must continue to the next page control.
+- Arrow navigation may move through row data cells, but entering an action cell
+  must transfer focus to its button. Activity provider buttons must be
+  keyboard reachable just like workout actions.
+- All focused controls, including dropdowns, text fields and icon buttons,
+  use the same cyan `#65d8ff` focus border. Page-specific white/yellow focus
+  borders must not override it.
+- Normalize transparent icon margins before scaling so the visible glyph has
+  a consistent size across rounded icon buttons. Keep icon-button focus
+  outlines rounded.
+- On the Activity screen, keep Play / Pause / Stop grouped at the bottom-right;
+  status text must not push the controls away from that edge.
