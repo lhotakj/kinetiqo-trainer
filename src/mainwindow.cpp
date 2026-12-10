@@ -2322,6 +2322,8 @@ public:
 
     bool hasRecordedData() const { return !m_samples.isEmpty(); }
     QWidget *hudContent() const { return m_hudContent; }
+    void setAudioCoachEnabled(bool enabled) { m_audioCoachEnabled = enabled; }
+
     void setPostRideStatus(const QString &text, const QColor &color)
     {
         if (!m_postRideStatusLabel) return;
@@ -6027,8 +6029,11 @@ void MainWindow::openSetup()
     leftLayout->addWidget(audioCoachRow);
     connect(audioCoachToggle, &QPushButton::toggled, &page, [this](bool enabled) {
         QString error;
-        if (!m_repository.setSettingValue(QStringLiteral("workout/audio_coaching"), enabled ? QStringLiteral("1") : QStringLiteral("0"), &error))
+        if (!m_repository.setSettingValue(QStringLiteral("workout/audio_coaching"), enabled ? QStringLiteral("1") : QStringLiteral("0"), &error)) {
             showAppError(this, QStringLiteral("Could not save audio coach setting"), error);
+            return;
+        }
+        if (m_activityPage) m_activityPage->setAudioCoachEnabled(enabled);
     });
 
     // Right column (ratio 3): Active telemetry during workout (Power, HR, HRV tabs)
