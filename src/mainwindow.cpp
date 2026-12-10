@@ -680,7 +680,7 @@ static QPushButton *makeFullscreenIconButton(const QString &iconPath, int iconSi
     btn->setAttribute(Qt::WA_AlwaysShowToolTips);
     btn->setToolTip(tip);
     if (isButtonIconResource(iconPath)) {
-        btn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;} QPushButton:hover{background:transparent;}"));
+        btn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;border-radius:50%;} QPushButton:hover{background:transparent;}"));
         new ButtonGlowController(btn, true);
     } else {
         btn->setStyleSheet(QString("QPushButton{background:transparent;border:0;padding:0;border-radius:%1px;} QPushButton:hover{background:rgba(255,255,255,0.12);}").arg(box / 2));
@@ -1685,7 +1685,7 @@ public:
             btn->setFocusPolicy(Qt::NoFocus);
             btn->setAttribute(Qt::WA_AlwaysShowToolTips);
             btn->setToolTip(tip);
-            btn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;} QPushButton:hover{background:transparent;}"));
+            btn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;border-radius:50%;} QPushButton:hover{background:transparent;}"));
             auto *ctrl = new ButtonGlowController(btn, true);
             ctrl->setStateGlow(glowColor, 20);
             return btn;
@@ -3866,7 +3866,7 @@ public:
         okBtn->setFocusPolicy(Qt::NoFocus);
         okBtn->setAttribute(Qt::WA_AlwaysShowToolTips);
         okBtn->setToolTip(QStringLiteral("OK"));
-        okBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;} QPushButton:hover{background:transparent;}"));
+        okBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;border-radius:50%;} QPushButton:hover{background:transparent;}"));
         auto *ctrl = new ButtonGlowController(okBtn, true);
         ctrl->setStateGlow(btnGlow, 20);
         connect(okBtn, &QPushButton::clicked, this, &QDialog::accept);
@@ -4027,7 +4027,7 @@ public:
         okBtn->setAccessibleName(QStringLiteral("OK"));
         okBtn->setAttribute(Qt::WA_AlwaysShowToolTips);
         okBtn->setToolTip(QStringLiteral("OK — close legal terms"));
-        okBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;} QPushButton:hover{background:transparent;}"));
+        okBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;border-radius:50%;} QPushButton:hover{background:transparent;}"));
         auto *ctrl = new ButtonGlowController(okBtn, true);
         ctrl->setStateGlow(QColor(105, 255, 148, 120), 20);
         connect(okBtn, &QPushButton::clicked, this, &QDialog::accept);
