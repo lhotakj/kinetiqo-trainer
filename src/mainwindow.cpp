@@ -1256,7 +1256,18 @@ public:
     {
         m_hrConnected = hrConnected;
         if (hrConnected) {
-            const int bpm = telemetry.heartRateAvailable ? telemetry.heartRateBpm : 0;
+            int bpm = 0;
+            if (telemetry.heartRateAvailable && telemetry.heartRateBpm > 0) {
+                const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+                m_hrSamples.append(qMakePair(nowMs, telemetry.heartRateBpm));
+                while (!m_hrSamples.isEmpty() && nowMs - m_hrSamples.first().first > 2000)
+                    m_hrSamples.removeFirst();
+                int total = 0;
+                for (const auto &sample : std::as_const(m_hrSamples)) total += sample.second;
+                bpm = m_hrSamples.isEmpty() ? telemetry.heartRateBpm : qRound(double(total) / m_hrSamples.size());
+            } else {
+                m_hrSamples.clear();
+            }
             const QColor activeColor = (telemetry.heartRateAvailable && bpm > 0) ? hrZoneColor : QColor("#ff4f6d");
             m_activeHrColor = activeColor;
             m_hrValue->setText(QString("%1 bpm").arg(bpm));
@@ -1383,6 +1394,7 @@ private:
     bool m_cadenceConnected = false;
     bool m_trainerConnected = false;
     int m_currentHrBpm = 0;
+    QList<QPair<qint64, int>> m_hrSamples;
     QColor m_activeHrColor = QColor("#ff4f6d");
     QLabel *m_hrIcon = nullptr;
     QLabel *m_hrValue = nullptr;
@@ -1621,19 +1633,19 @@ public:
             return btn;
         };
 
-        auto *okBtn = makeConfirmBtn(QStringLiteral(":/icons/ok.png"), QColor("#69ff94"), QColor(105, 255, 148, 120), QStringLiteral("Confirm"));
-        auto *cancelBtn = makeConfirmBtn(QStringLiteral(":/icons/cancel.png"), QColor("#ff647c"), QColor(255, 100, 124, 120), QStringLiteral("Cancel"));
-        connect(okBtn, &QPushButton::clicked, this, [this] {
+        m_confirmButton = makeConfirmBtn(QStringLiteral(":/icons/ok.png"), QColor("#69ff94"), QColor(105, 255, 148, 120), QStringLiteral("Confirm"));
+        m_cancelButton = makeConfirmBtn(QStringLiteral(":/icons/cancel.png"), QColor("#ff647c"), QColor(255, 100, 124, 120), QStringLiteral("Cancel"));
+        connect(m_confirmButton, &QPushButton::clicked, this, [this] {
             auto cb = m_onConfirm;
             if (cb) cb();
         });
-        connect(cancelBtn, &QPushButton::clicked, this, [this] {
+        connect(m_cancelButton, &QPushButton::clicked, this, [this] {
             auto cb = m_onCancel;
             if (cb) cb();
         });
 
-        btnRow->addWidget(okBtn);
-        btnRow->addWidget(cancelBtn);
+        btnRow->addWidget(m_confirmButton);
+        btnRow->addWidget(m_cancelButton);
         cl->addLayout(btnRow);
 
         root->addWidget(card, 0, Qt::AlignCenter);
@@ -1649,6 +1661,7 @@ public:
         m_onCancel = onCancel;
         show();
         raise();
+        if (m_cancelButton) m_cancelButton->setFocus(Qt::OtherFocusReason);
     }
 
     void triggerCancel()
@@ -1666,6 +1679,8 @@ protected:
 
 private:
     QLabel *m_promptLbl = nullptr;
+    QPushButton *m_confirmButton = nullptr;
+    QPushButton *m_cancelButton = nullptr;
     std::function<void()> m_onConfirm;
     std::function<void()> m_onCancel;
 };
@@ -5646,11 +5661,17 @@ public:
         pickerRow->setSpacing(12);
 
         m_svBox = new SvSquare(this, card);
-        m_svBox->setFixedSize(220, 180);
+        m_svBox->setFixedSize(300, 240);
+        m_svBox->setFocusPolicy(Qt::StrongFocus);
+        m_svBox->setProperty("tvDirectionalControl", true);
+        m_svBox->setToolTip(QStringLiteral("Color field: arrows adjust saturation and brightness"));
         pickerRow->addWidget(m_svBox);
 
         m_hueBar = new HueBar(this, card);
-        m_hueBar->setFixedSize(24, 180);
+        m_hueBar->setFixedSize(32, 240);
+        m_hueBar->setFocusPolicy(Qt::StrongFocus);
+        m_hueBar->setProperty("tvDirectionalControl", true);
+        m_hueBar->setToolTip(QStringLiteral("Hue: use up and down arrows"));
         pickerRow->addWidget(m_hueBar);
         lay->addLayout(pickerRow);
 
@@ -5664,7 +5685,7 @@ public:
         };
         for (const QString &hex : presets) {
             auto *sw = new QPushButton(card);
-            sw->setFixedSize(24, 24);
+            sw->setFixedSize(32, 32);
             sw->setCursor(Qt::PointingHandCursor);
             sw->setStyleSheet(QStringLiteral(
                 "QPushButton{background:%1;border:1px solid rgba(255,255,255,90);border-radius:12px;}"
@@ -5684,12 +5705,12 @@ public:
         auto *bottomRow = new QHBoxLayout();
         bottomRow->setSpacing(10);
         m_preview = new QFrame(card);
-        m_preview->setFixedSize(34, 34);
+        m_preview->setFixedSize(46, 46);
         bottomRow->addWidget(m_preview);
 
         m_hexEdit = new QLineEdit(card);
         m_hexEdit->setMaxLength(7);
-        m_hexEdit->setFixedWidth(96);
+        m_hexEdit->setFixedWidth(144);
         m_hexEdit->setStyleSheet(QStringLiteral(
             "QLineEdit{background:rgba(255,255,255,14);color:white;border:1px solid rgba(255,255,255,45);"
             "border-radius:8px;padding:4px 8px;font-size:12.6px;font-weight:700;}"));
@@ -5710,6 +5731,8 @@ public:
         cancelBtn->setFixedSize(38, 38);
         cancelBtn->setCursor(Qt::PointingHandCursor);
         cancelBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:none;}"));
+        cancelBtn->setFixedSize(48, 48);
+        cancelBtn->setToolTip(QStringLiteral("Cancel"));
         connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
         bottomRow->addWidget(cancelBtn);
 
@@ -5719,6 +5742,8 @@ public:
         okBtn->setFixedSize(38, 38);
         okBtn->setCursor(Qt::PointingHandCursor);
         okBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:none;}"));
+        okBtn->setFixedSize(48, 48);
+        okBtn->setToolTip(QStringLiteral("Confirm"));
         connect(okBtn, &QPushButton::clicked, this, &QDialog::accept);
         bottomRow->addWidget(okBtn);
 
@@ -5754,6 +5779,18 @@ private:
         }
         void mousePressEvent(QMouseEvent *e) override { pick(e->pos()); }
         void mouseMoveEvent(QMouseEvent *e) override { if (e->buttons() & Qt::LeftButton) pick(e->pos()); }
+        void keyPressEvent(QKeyEvent *e) override {
+            const float step = (e->modifiers() & Qt::ShiftModifier) ? 0.15f : 0.05f;
+            switch (e->key()) {
+            case Qt::Key_Left:  m_owner->m_sat = qBound(0.0f, m_owner->m_sat - step, 1.0f); break;
+            case Qt::Key_Right: m_owner->m_sat = qBound(0.0f, m_owner->m_sat + step, 1.0f); break;
+            case Qt::Key_Up:    m_owner->m_val = qBound(0.0f, m_owner->m_val + step, 1.0f); break;
+            case Qt::Key_Down:  m_owner->m_val = qBound(0.0f, m_owner->m_val - step, 1.0f); break;
+            default: QWidget::keyPressEvent(e); return;
+            }
+            m_owner->syncFromHsv();
+            e->accept();
+        }
     private:
         void pick(const QPoint &pt) {
             m_owner->m_sat = qBound(0.0f, static_cast<float>(pt.x()) / qMax(1, width() - 1), 1.0f);
@@ -5781,6 +5818,16 @@ private:
         }
         void mousePressEvent(QMouseEvent *e) override { pick(e->pos()); }
         void mouseMoveEvent(QMouseEvent *e) override { if (e->buttons() & Qt::LeftButton) pick(e->pos()); }
+        void keyPressEvent(QKeyEvent *e) override {
+            const float step = (e->modifiers() & Qt::ShiftModifier) ? 0.06f : 0.02f;
+            if (e->key() == Qt::Key_Up || e->key() == Qt::Key_Left)
+                m_owner->m_hue = std::fmod(m_owner->m_hue - step + 1.0f, 1.0f);
+            else if (e->key() == Qt::Key_Down || e->key() == Qt::Key_Right)
+                m_owner->m_hue = std::fmod(m_owner->m_hue + step, 1.0f);
+            else { QWidget::keyPressEvent(e); return; }
+            m_owner->syncFromHsv();
+            e->accept();
+        }
     private:
         void pick(const QPoint &pt) {
             m_owner->m_hue = qBound(0.0f, static_cast<float>(pt.y()) / qMax(1, height() - 1), 0.999f);
@@ -5828,7 +5875,8 @@ void MainWindow::openSetup()
 
     const QString comboStyle = QStringLiteral(
         "QComboBox{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
-        "QComboBox::drop-down{border:none;width:28px;}"
+        "QComboBox::drop-down{border:none;width:32px;}"
+        "QComboBox::down-arrow{image:none;width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid #dce5f2;}"
         "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:rgba(101,216,255,65);selection-color:white;border:1px solid rgba(255,255,255,45);outline:0;}")
         .arg(controlPx);
 
@@ -5912,15 +5960,20 @@ void MainWindow::openSetup()
         tabLayout->setContentsMargins(4, 8, 4, 4);
         tabLayout->setSpacing(qMax(10, qRound(screenH * 0.014)));
 
-        auto *toggle = new QCheckBox(switchText, tab);
+        auto *toggleRow = new QWidget(tab);
+        toggleRow->setStyleSheet(QStringLiteral("background:transparent;"));
+        auto *toggleLayout = new QHBoxLayout(toggleRow);
+        toggleLayout->setContentsMargins(0, 0, 0, 0);
+        toggleLayout->setSpacing(18);
+        auto *toggleLabel = new QLabel(switchText, toggleRow);
+        toggleLabel->setStyleSheet(QStringLiteral("font-size:%1px;color:#e8edf5;background:transparent;").arg(controlPx));
+        auto *toggle = new ToggleSwitch(qMax(30, qRound(screenH * 0.038)), toggleRow);
+        toggle->setToolTip(switchText + QStringLiteral(" — press OK to toggle"));
         toggle->setChecked(initialStyle.enabled);
-        toggle->setStyleSheet(QStringLiteral(
-            "QCheckBox{font-size:%1px;color:#e8edf5;background:transparent;spacing:12px;}"
-            "QCheckBox::indicator{width:46px;height:26px;border-radius:13px;background:#39414b;border:1px solid rgba(255,255,255,55);}"
-            "QCheckBox::indicator:checked{background:#65d8ff;border:1px solid #65d8ff;}"
-            "QCheckBox::indicator:disabled{background:#252a31;border:1px solid #353b44;}")
-            .arg(controlPx));
-        tabLayout->addWidget(toggle);
+        toggleLayout->addWidget(toggleLabel);
+        toggleLayout->addWidget(toggle);
+        toggleLayout->addStretch(1);
+        tabLayout->addWidget(toggleRow);
 
         auto *controls = new QWidget(tab);
         controls->setStyleSheet(QStringLiteral("background:transparent;"));
@@ -5939,19 +5992,46 @@ void MainWindow::openSetup()
         };
 
         auto *style = new TelemetryLineStyle(initialStyle);
-        auto *colorButton = new QPushButton(controls);
-        colorButton->setCursor(Qt::PointingHandCursor);
-        colorButton->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
-        colorButton->setFixedWidth(qMax(qRound(screenH * 0.15), qRound(controlPx * 7.5)));
-        auto updateColor = [colorButton, controlPx](const QString &hex) {
+        auto *colorEditor = new QWidget(controls);
+        colorEditor->setStyleSheet(QStringLiteral("background:transparent;"));
+        auto *colorEditorLayout = new QHBoxLayout(colorEditor);
+        colorEditorLayout->setContentsMargins(0, 0, 0, 0);
+        colorEditorLayout->setSpacing(8);
+        auto *colorHexEdit = new QLineEdit(colorEditor);
+        colorHexEdit->setMaxLength(7);
+        colorHexEdit->setPlaceholderText(QStringLiteral("#RRGGBB"));
+        colorHexEdit->setMinimumHeight(qMax(48, qRound(screenH * 0.064)));
+        colorHexEdit->setFixedWidth(qMax(qRound(screenH * 0.14), qRound(controlPx * 7.5)));
+        colorHexEdit->setStyleSheet(QStringLiteral(
+            "QLineEdit{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;font-weight:700;}")
+            .arg(controlPx));
+        auto *paletteButton = makeFullscreenIconButton(QStringLiteral(":/icons/palette.svg"),
+            qMax(28, qRound(controlPx * 1.25)), QStringLiteral("Open color palette"), colorEditor);
+        paletteButton->setFixedSize(qMax(52, qRound(screenH * 0.066)), qMax(52, qRound(screenH * 0.066)));
+        colorEditorLayout->addWidget(colorHexEdit);
+        colorEditorLayout->addWidget(paletteButton);
+        auto updateColor = [colorHexEdit, paletteButton](const QString &hex) {
             const QColor color(hex);
-            const QColor foreground = color.lightness() > 145 ? QColor("#101318") : QColor("#ffffff");
-            colorButton->setText(color.name(QColor::HexRgb).toUpper());
-            colorButton->setStyleSheet(QStringLiteral("QPushButton{background:%1;color:%2;border:1px solid rgba(255,255,255,70);border-radius:10px;padding:4px 12px;text-align:left;font-size:%3px;font-weight:700;} QPushButton:hover{border:2px solid white;}")
-                                           .arg(color.name(), foreground.name()).arg(controlPx));
+            colorHexEdit->setText(color.name(QColor::HexRgb).toUpper());
+            paletteButton->setStyleSheet(QStringLiteral(
+                "QPushButton{background:%1;border:1px solid rgba(255,255,255,90);border-radius:12px;padding:0;}"
+                "QPushButton:hover{border:2px solid white;}").arg(color.name()));
         };
         updateColor(style->color);
-        connect(colorButton, &QPushButton::clicked, &page, [&, style, updateColor, saveStyle, tabTitle] {
+        auto saveColor = [this, style, colorHexEdit, updateColor, saveStyle] {
+            const QColor chosen(colorHexEdit->text().trimmed());
+            if (!chosen.isValid()) {
+                colorHexEdit->setText(style->color.toUpper());
+                return;
+            }
+            style->color = chosen.name(QColor::HexRgb);
+            updateColor(style->color);
+            QString error;
+            if (!saveStyle(*style, &error))
+                showAppError(this, QStringLiteral("Could not save chart settings"), error);
+        };
+        connect(colorHexEdit, &QLineEdit::editingFinished, &page, saveColor);
+        connect(paletteButton, &QPushButton::clicked, &page, [&, style, updateColor, saveStyle, colorHexEdit, tabTitle] {
             ColorPickerDialog picker(QColor(style->color), tabTitle + QStringLiteral(" color"), &page);
             if (picker.exec() != QDialog::Accepted) return;
             const QColor chosen = picker.selectedColor();
@@ -5959,9 +6039,10 @@ void MainWindow::openSetup()
             style->color = chosen.name(QColor::HexRgb);
             updateColor(style->color);
             QString error;
-            if (!saveStyle(*style, &error)) showAppError(this, QStringLiteral("Could not save chart settings"), error);
+            if (!saveStyle(*style, &error))
+                showAppError(this, QStringLiteral("Could not save chart settings"), error);
         });
-        addRow(QStringLiteral("Color"), colorButton);
+        addRow(QStringLiteral("Color"), colorEditor);
 
         auto *styleCombo = new QComboBox(controls);
         styleCombo->addItem(QStringLiteral("Solid"), QStringLiteral("solid"));
@@ -5994,7 +6075,7 @@ void MainWindow::openSetup()
         }
         tabLayout->addStretch(1);
         controls->setEnabled(style->enabled);
-        connect(toggle, &QCheckBox::toggled, &page, [this, style, controls, saveStyle](bool enabled) {
+        connect(toggle, &QPushButton::toggled, &page, [this, style, controls, saveStyle](bool enabled) {
             style->enabled = enabled;
             controls->setEnabled(enabled);
             QString error;
@@ -6121,7 +6202,7 @@ void MainWindow::openDeviceSetup()
         leftInfo->setContentsMargins(0, 0, 0, 0);
         leftInfo->setSpacing(4);
         leftInfo->addStretch(1);
-        stateLabels[i] = new QLabel("Not connected\nTap to choose a device", card);
+        stateLabels[i] = new QLabel("Not connected\nPress OK to choose a device", card);
         stateLabels[i]->setAlignment(Qt::AlignLeft | Qt::AlignBottom);
         stateLabels[i]->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#9ea9ba;background:transparent;border:0;").arg(stateFontPx));
         leftInfo->addWidget(stateLabels[i]);
@@ -6240,7 +6321,7 @@ void MainWindow::openDeviceSetup()
                 valueLabels[i]->setText(
                     QString("<span style='font-size:%1px;font-weight:700;color:#5f6b7d;'>—</span>").arg(disconnectedValuePx));
                 const QString hint = m_sensors.roleStateHint(keys[i]);
-                stateLabels[i]->setText(hint.isEmpty() ? QStringLiteral("Not connected\nTap to choose a device") : hint);
+                stateLabels[i]->setText(hint.isEmpty() ? QStringLiteral("Not connected\nPress OK to choose a device") : hint);
                 stateLabels[i]->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#9ea9ba;background:transparent;border:0;").arg(stateFontPx));
             }
             cards[i]->setStyleSheet(cardStyle(
@@ -6629,7 +6710,7 @@ void MainWindow::openDeviceSetup()
                     if(sensor.connected) {
                         m_sensors.disconnectSensorById(sensor.protocol,sensor.id);
                         m_sensors.clearRememberedRole(keys[i]);
-                        stateLabels[i]->setText("Not connected\nTap to choose a device");
+                        stateLabels[i]->setText("Not connected\nPress OK to choose a device");
                         return;
                     }
                     const bool started=m_sensors.connectSensor(sensor.protocol,sensor.id,keys[i]);
