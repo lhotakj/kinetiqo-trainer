@@ -510,9 +510,9 @@ private:
             // radius while replacing white/yellow focus borders with cyan.
             selector = QStringLiteral("QPushButton:focus,QToolButton:focus,QCheckBox:focus,QRadioButton:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QLineEdit *>(widget)) {
-            selector = QStringLiteral("QLineEdit:focus{border:2px solid #65d8ff;border-radius:inherit;}");
+            selector = QStringLiteral("QLineEdit:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QComboBox *>(widget)) {
-            selector = QStringLiteral("QComboBox:focus{border:2px solid #65d8ff;border-radius:inherit;}");
+            selector = QStringLiteral("QComboBox:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QAbstractSpinBox *>(widget)) {
             selector = QStringLiteral("QAbstractSpinBox:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QAbstractItemView *>(widget)) {
