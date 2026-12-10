@@ -137,29 +137,35 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
   `:/icons/left-arrow.png` (Back) on the top-right. Never show a `READY`
   lozenge. Sensors must stay connected across all screen transitions and when
   opening Device setup.
-- **6-box live telemetry row:** Six borderless translucent cards across the
-  top (`Speed`, `Cadence`, `Power`, `Heart rate`, `Energy`, `Distance`) with
-  very light semi-transparent accent-tinted fills and subtle darker morphing
-  accent shapes inside each card (`:/icons/speed.png`, `:/icons/cadence.png`,
-  `:/icons/power.png`, `:/icons/heart.png` pulsing when live HR is active,
-  `:/icons/flame.png`, and `:/icons/distance.png`). The first four show large
-  current values + smaller `AVG` values below; `Energy` (`kcal`) and `Distance`
-  (`km`) show totals only.
+- **Live telemetry row:** Six always-visible borderless translucent cards
+  (`Speed`, `Cadence`, `Power`, `Heart rate`, `Energy`, `Distance`) plus a
+  seventh `HRV` card that appears only after valid RR-interval data arrives.
+  Use the matching icons (`speed.png`, `cadence.png`, `power.png`, pulsing
+  `heart.png`, `flame.png`, `distance.png`, and `hrv.png`). The first four
+  cards show current, `AVG`, and `MAX` values; MAX is the highest raw recorded
+  sample, not a smoothed value. If data smoothing is enabled, name the power
+  card `Power (Ns)` (for example `Power (3s)`); do not show a separate
+  smoothing badge. Energy (`kcal`) and Distance (`km`) show totals only. The
+  HRV card uses a light-red accent and displays current RMSSD in ms plus
+  `AVG` and `MAX` when valid RR intervals are received. Cards are slightly
+  taller to accommodate the additional rows.
 - **Two-column body:**
   - **Left (~30%):** Scrollable structured interval list — completed segments
     marked with green checkmarks (`:/icons/ok.png`), ongoing segment with a
     glowing border and live countdown, and upcoming segments with durations.
   - **Right (~70%):** Large expected target intensity (`TARGET W` + `% FTP` /
-    cadence cue) and a second-by-second shortening progress bar for the active
-    interval, above the full-workout `ActivityChartWidget` (planned zone bars,
-    time-based moving gray vertical playhead, thick white live power trace, and
-    red dotted HR trace).
-- **Manual first-start countdown overlay:** Entering the Activity screen from
-  the workout list or Workout Detail opens it ready/idle (never auto-starts).
-  Clicking the Activity Start button the first time triggers the `30%`
-  semi-transparent dark backdrop over a `30%` blurred HUD with large shadowless
-  centered `3`, `2`, `1` numbers at `40%` of screen height and `10%`
-  transparency (`90%` opacity), synchronized with embedded audio tones
+    cadence cue), live `Interval AVG xxxx W` for the active interval, and a
+    second-by-second shortening progress bar. The countdown visibly blinks
+    during the final five seconds of timed intervals. The full-workout
+    `ActivityChartWidget` shows planned zone bars, time-based moving gray
+    vertical playhead, thick white live power trace, red dotted HR trace, and
+    the HRV RMSSD trace when HRV is enabled in Setup and RR data is available.
+- **Initial focus and first-start countdown:** Entering Activity opens
+  ready/idle (never auto-starts) with keyboard/remote focus on the Start button.
+  Space or Enter activates it. Clicking/activating Start the first time triggers
+  the `30%` semi-transparent dark backdrop over a `30%` blurred HUD with large
+  shadowless centered `3`, `2`, `1` numbers at `40%` of screen height and
+  `10%` transparency (`90%` opacity), synchronized with embedded audio tones
   (`:/sounds/countdown_3.wav`, `countdown_2.wav`, `countdown_1.wav`, and
   `countdown_go.wav`) before starting the timer.
 - **Keyboard & exit confirmation:** `Esc` on any secondary or activity screen
@@ -212,9 +218,11 @@ input methods are available.
   bottom-right, then bottom actions from left to right. Avoid focus jumps to
   unrelated pages or hidden stacked-widget children.
 - A focused control MUST have an unmistakable visible focus indicator. Do not
-  rely on a subtle color change alone. The shared cyan focus ring is the
-  standard. Verify it remains visible over custom button styles and on text
-  fields after leaving an editor.
+  rely on a subtle color change alone. The shared rounded cyan focus ring
+  (`#65d8ff`) is the standard for buttons, switches, text fields and dropdowns.
+  Suppress native square white focus rectangles so no element displays a
+  second, conflicting focus frame. Verify the cyan ring remains visible over
+  custom button styles and on text fields after leaving an editor.
 - Scroll the nearest scroll area to keep the focused control fully visible.
 - Provide accessible names/descriptions and tooltips for icon-only controls.
   Labels must describe the action, not only the icon.
@@ -233,7 +241,8 @@ input methods are available.
   rely on mouse clicks.
 - A switch MUST be keyboard focusable, have a visible on/off state, respond to
   Space and Select / OK, and expose its state through its accessible name or
-  description.
+  description. Use the shared blue accent for the switch artwork and active
+  glow; keep its focus frame rounded.
 - Text inputs retain normal editing behavior. Select / OK may request the
   Android soft keyboard, but must not interfere with cursor movement, text
   selection, clipboard shortcuts or normal typing.
@@ -312,6 +321,10 @@ Before marking any UI change complete, review all affected pages and check:
 - All focused controls, including dropdowns, text fields and icon buttons,
   use the same cyan `#65d8ff` focus border. Page-specific white/yellow focus
   borders must not override it.
+- Setup text fields and dropdowns keep their rounded corners while focused and
+  use a cyan `#65d8ff` border. Integration action buttons such as Test
+  Connection and Disconnect must remain reachable by Tab / Shift+Tab on the
+  connected account page.
 - Normalize transparent icon margins before scaling so the visible glyph has
   a consistent size across rounded icon buttons. Keep icon-button focus
   outlines rounded.
