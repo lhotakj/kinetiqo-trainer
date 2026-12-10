@@ -151,7 +151,7 @@ integration documentation before enabling either provider.
 5. Open a workout and start your session.
 6. If desired, configure Garmin Connect or Strava from **Integrations**.
 
-See the [User guide](docs/USAGE.md) for setup, workouts, activity history and
+See the [TV and keyboard accessibility guide](accessibility.md) for remote-control navigation, lists, dialogs and editing. See the [User guide](docs/USAGE.md) for setup, workouts, activity history and
 provider configuration. [Workout control and coaching](docs/WORKOUT_CONTROL.md)
 describes ERG commands, coaching thresholds, telemetry smoothing and RR
 interval recording. [Garmin integration notes](docs/GARMIN_UNOFFICIAL_UPLOAD.md)
