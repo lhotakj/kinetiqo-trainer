@@ -257,8 +257,18 @@ private:
         if (!scope) return;
         const auto controls = scope->findChildren<QWidget *>();
         for (QWidget *control : controls) {
+            // Explicitly make every native interactive control reachable by
+            // Tab/Shift+Tab, including controls whose page-specific styles or
+            // constructors accidentally assigned NoFocus.
             if (qobject_cast<QAbstractButton *>(control) ||
                 qobject_cast<QAbstractItemView *>(control) ||
+                qobject_cast<QComboBox *>(control) ||
+                qobject_cast<QLineEdit *>(control) ||
+                qobject_cast<QAbstractSpinBox *>(control) ||
+                qobject_cast<QTabBar *>(control) ||
+                qobject_cast<QSlider *>(control) ||
+                qobject_cast<QTextEdit *>(control) ||
+                qobject_cast<QPlainTextEdit *>(control) ||
                 control->property("tvDirectionalControl").toBool() ||
                 control->property("tvFocusableControl").toBool()) {
                 if (control->focusPolicy() == Qt::NoFocus)
