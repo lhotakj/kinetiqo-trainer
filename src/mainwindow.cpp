@@ -5069,6 +5069,7 @@ void MainWindow::openIntegrations()
     auto *viewTermsBtn = new QPushButton(QStringLiteral("View full legal terms"), legalCard);
     styleActionBtn(viewTermsBtn, QStringLiteral("rgba(255,255,255,12)"), QStringLiteral("rgba(255,255,255,24)"), QStringLiteral("#65d8ff"), QStringLiteral("rgba(101,216,255,80)"));
     viewTermsBtn->setFixedHeight(qMax(30, btnHeight - 8));
+    viewTermsBtn->setFocusPolicy(Qt::StrongFocus);
 
     legalLayout->addWidget(legalCheck);
     legalLayout->addWidget(legalSummary);
@@ -5241,6 +5242,7 @@ void MainWindow::openIntegrations()
     auto *viewStravaTermsBtn = new QPushButton(QStringLiteral("View full legal terms"), stravaLegalCard);
     styleActionBtn(viewStravaTermsBtn, QStringLiteral("rgba(255,255,255,12)"), QStringLiteral("rgba(255,255,255,24)"), QStringLiteral("#ffa278"), QStringLiteral("rgba(252,76,2,110)"));
     viewStravaTermsBtn->setFixedHeight(qMax(30, btnHeight - 8));
+    viewStravaTermsBtn->setFocusPolicy(Qt::StrongFocus);
 
     stravaLegalLayout->addWidget(stravaLegalCheck);
     stravaLegalLayout->addWidget(stravaLegalSummary);
@@ -6694,6 +6696,8 @@ void MainWindow::openDeviceSetup()
         picker.middleLayout()->addStretch(1);
 
         auto *rescanBtn = makeFullscreenIconButton(QStringLiteral(":/icons/reload.png"), pm.buttonIconSize, QStringLiteral("Rescan"), picker.bottomZone());
+        rescanBtn->setFocusPolicy(Qt::StrongFocus);
+        rescanBtn->setAccessibleName(QStringLiteral("Rescan devices"));
         picker.bottomBar()->addStretch(1);
         picker.bottomBar()->addWidget(rescanBtn);
 
@@ -6818,7 +6822,11 @@ void MainWindow::openDeviceSetup()
                     liveValueLabels.append(valLabel);
                 }
 
+                row->setFocusPolicy(Qt::StrongFocus);
+                row->setProperty("tvFocusableControl", true);
                 auto *pairBtn = makeFullscreenIconButton(QString(), actionIconSize, QString(), row);
+                pairBtn->setFocusPolicy(Qt::StrongFocus);
+                pairBtn->setAccessibleName(QStringLiteral("Connect or disconnect %1").arg(sensor.displayName));
                 if(sensor.connected) {
                     pairBtn->setIcon(QIcon(tintedIconPixmap(":/icons/plug_connected.png",QSize(actionIconSize,actionIconSize),QColor("#69ff94"))));
                     auto *glow=new QGraphicsDropShadowEffect(pairBtn);
