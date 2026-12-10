@@ -320,8 +320,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         )
         set_tests_properties(${_windows_qt_tests} PROPERTIES
             ENVIRONMENT_MODIFICATION
-                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
-                "QT_PLUGIN_PATH=set:$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=set:$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
         )
     endif()
 endif()
