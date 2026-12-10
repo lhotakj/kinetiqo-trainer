@@ -111,9 +111,9 @@ static QPixmap tintedIconPixmap(const QString &resourcePath, const QSize &size, 
     if (source.isNull()) return {};
 
     // Normalize built-in button_* and toggle_* PNGs so differing transparent margins still produce identical sizes.
-    const int slashPos = resourcePath.lastIndexOf(QLatin1Char('/'));
-    const QString resName = slashPos >= 0 ? resourcePath.mid(slashPos + 1) : resourcePath;
-    if (isButtonIconResource(resourcePath) || resName.startsWith(QStringLiteral("toggle_"))) {
+    // Trim transparent margins on every icon, not only button_* assets. This
+    // makes the visible glyph size consistent across all rounded icon buttons.
+    {
         const QImage img = source.toImage().convertToFormat(QImage::Format_ARGB32);
         const int w = img.width();
         const int h = img.height();
@@ -1480,14 +1480,18 @@ public:
         painter->setRenderHint(QPainter::Antialiasing, true);
 
         const bool hovered = (index.row() == m_hoveredRow);
+        QWidget *focusedWidget = QApplication::focusWidget();
+        const bool tableHasFocus = m_table && focusedWidget &&
+            (focusedWidget == m_table || m_table->isAncestorOf(focusedWidget));
+        const bool activeRow = tableHasFocus && m_table->currentRow() == index.row();
 
-        if (hovered) {
+        if (hovered || activeRow) {
             painter->save();
             painter->setClipRect(option.rect);
             const int vpWidth = m_table && m_table->viewport() ? m_table->viewport()->width() : option.rect.width();
             const QRectF pillRect(2.0, option.rect.top() + 6.0, qMax(10, vpWidth - 4), qMax(10, option.rect.height() - 12));
-            painter->setPen(QPen(QColor(255, 255, 255, 78), 1.0));
-            painter->setBrush(QColor(255, 255, 255, 28));
+            painter->setPen(QPen(activeRow ? QColor("#65d8ff") : QColor(255, 255, 255, 78), activeRow ? 2.0 : 1.0));
+            painter->setBrush(activeRow ? QColor(101, 216, 255, 18) : QColor(255, 255, 255, 28));
             painter->drawRoundedRect(pillRect, 18.0, 18.0);
             painter->restore();
         }
@@ -2107,12 +2111,14 @@ public:
 
         m_postRideStatusLabel = new QLabel(m_hudContent);
         m_postRideStatusLabel->setWordWrap(true);
+        m_postRideStatusLabel->setMaximumWidth(qRound(m.contentWidth * 0.45));
         m_postRideStatusLabel->setStyleSheet(
             QString("font-size:%1px;font-weight:600;color:#dce5f2;background:transparent;")
                 .arg(qMax(15, qRound(h * 0.022))));
         m_postRideStatusLabel->hide();
 
-        bottomBar->addWidget(m_postRideStatusLabel, 1, Qt::AlignVCenter);
+        bottomBar->addWidget(m_postRideStatusLabel, 0, Qt::AlignVCenter);
+        bottomBar->addStretch(1);
         bottomBar->addWidget(m_playBtn);
         bottomBar->addWidget(m_pauseBtn);
         bottomBar->addWidget(m_stopBtn);
@@ -3089,6 +3095,7 @@ static void configureLibraryTable(QTableWidget *table, int rowFontPx, int rowHei
     table->setSelectionMode(QAbstractItemView::SingleSelection);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table->setFocusPolicy(Qt::StrongFocus);
+    table->setProperty("tvSuppressFocusStyle", true);
     table->setTabKeyNavigation(false);
     table->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     table->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -6840,8 +6847,9 @@ void MainWindow::openDeviceSetup()
                     liveValueLabels.append(valLabel);
                 }
 
-                row->setFocusPolicy(Qt::StrongFocus);
-                row->setProperty("tvFocusableControl", true);
+                // The row is a visual container, not a separate tab stop.
+                // Only its connect/disconnect button participates in focus order.
+                row->setFocusPolicy(Qt::NoFocus);
                 auto *pairBtn = makeFullscreenIconButton(QString(), actionIconSize, QString(), row);
                 pairBtn->setFocusPolicy(Qt::StrongFocus);
                 pairBtn->setAccessibleName(QStringLiteral("Connect or disconnect %1").arg(sensor.displayName));
