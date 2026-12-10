@@ -5803,7 +5803,6 @@ public:
         auto *cancelBtn = new QPushButton(card);
         cancelBtn->setIcon(QIcon(QStringLiteral(":/icons/cancel.png")));
         cancelBtn->setIconSize(QSize(28, 28));
-        cancelBtn->setFixedSize(38, 38);
         cancelBtn->setCursor(Qt::PointingHandCursor);
         cancelBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:none;}"));
         cancelBtn->setFixedSize(48, 48);
@@ -5814,7 +5813,6 @@ public:
         auto *okBtn = new QPushButton(card);
         okBtn->setIcon(QIcon(QStringLiteral(":/icons/ok.png")));
         okBtn->setIconSize(QSize(28, 28));
-        okBtn->setFixedSize(38, 38);
         okBtn->setCursor(Qt::PointingHandCursor);
         okBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:none;}"));
         okBtn->setFixedSize(48, 48);
@@ -5851,6 +5849,11 @@ private:
             p.drawEllipse(QPoint(cx, cy), 6, 6);
             p.setPen(QPen(Qt::black, 1));
             p.drawEllipse(QPoint(cx, cy), 7, 7);
+            if (hasFocus()) {
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(QColor("#65d8ff"), 3));
+                p.drawRect(rect().adjusted(1, 1, -2, -2));
+            }
         }
         void mousePressEvent(QMouseEvent *e) override { pick(e->pos()); }
         void mouseMoveEvent(QMouseEvent *e) override { if (e->buttons() & Qt::LeftButton) pick(e->pos()); }
@@ -5890,6 +5893,11 @@ private:
             const int y = qRound(m_owner->m_hue * (height() - 1));
             p.setPen(QPen(Qt::white, 2));
             p.drawRect(0, qBound(1, y - 2, height() - 5), width() - 1, 4);
+            if (hasFocus()) {
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(QColor("#65d8ff"), 3));
+                p.drawRect(rect().adjusted(1, 1, -2, -2));
+            }
         }
         void mousePressEvent(QMouseEvent *e) override { pick(e->pos()); }
         void mouseMoveEvent(QMouseEvent *e) override { if (e->buttons() & Qt::LeftButton) pick(e->pos()); }
