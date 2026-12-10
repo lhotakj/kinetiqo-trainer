@@ -676,7 +676,7 @@ static QPushButton *makeFullscreenIconButton(const QString &iconPath, int iconSi
     const int box = iconSize + 12;
     btn->setFixedSize(box, box);
     btn->setCursor(Qt::PointingHandCursor);
-    btn->setFocusPolicy(Qt::NoFocus);
+    btn->setFocusPolicy(Qt::StrongFocus);
     btn->setAttribute(Qt::WA_AlwaysShowToolTips);
     btn->setToolTip(tip);
     if (isButtonIconResource(iconPath)) {
@@ -4134,7 +4134,7 @@ public:
         setAutoDefault(false);
         setDefault(false);
         setCursor(Qt::PointingHandCursor);
-        setFocusPolicy(Qt::NoFocus);
+        setFocusPolicy(Qt::StrongFocus);
         setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
         setStyleSheet(QStringLiteral(
             "QPushButton{background:transparent;border:0;padding:0;}"
