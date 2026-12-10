@@ -10,10 +10,10 @@ widgets. The mouse remains supported.
 | Remote / keyboard | Behavior |
 | --- | --- |
 | Up / Down / Left / Right | Move focus to the nearest visible control in that direction. Lists and editors retain their native arrow-key behavior. |
-| OK / Enter | Activate the focused button, open a selection, or begin editing. |
+| OK / Enter / Android Select | Activate the focused button, open a selection, or begin editing. |
 | Space | Activate buttons and toggle switches. |
 | Tab / Shift+Tab | Move through the normal Qt tab order. |
-| Esc / Back | Return from the current page or dismiss the current dialog. The main library asks for exit confirmation; an active workout shows its leave-workout confirmation. |
+| Esc / Back / Android Back | Return from the current page or dismiss the current dialog. The main library asks for exit confirmation; an active workout shows its leave-workout confirmation. |
 
 When navigation is driven by the keyboard or remote, the focused control gets a
 cyan outline. Mouse interaction switches back to mouse mode and hides that
