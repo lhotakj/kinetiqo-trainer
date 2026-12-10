@@ -829,8 +829,6 @@ public:
             int powerCount = 0;
             double hrSum = 0.0;
             int hrCount = 0;
-            double rrSum = 0.0;
-            int rrCount = 0;
             const int first = qMax(0, i - window + 1);
             for (int j = first; j <= i; ++j) {
                 const auto &sample = rawSamples[j];
@@ -842,22 +840,9 @@ public:
                     hrSum += sample.heartRateBpm;
                     ++hrCount;
                 }
-                if (!sample.rrIntervalsMs.isEmpty()) {
-                    for (double rr : sample.rrIntervalsMs) {
-                        if (rr >= 250.0 && rr <= 2500.0) {
-                            rrSum += rr;
-                            ++rrCount;
-                        }
-                    }
-                }
             }
             if (powerCount > 0) m_samples[i].powerWatts = powerSum / powerCount;
             if (hrCount > 0) m_samples[i].heartRateBpm = qRound(hrSum / hrCount);
-            if (rrCount > 0) {
-                m_samples[i].rrIntervalsMs = {rrSum / rrCount};
-            } else {
-                m_samples[i].rrIntervalsMs.clear();
-            }
         }
         m_elapsedSec = qMax(0, elapsedSec);
         m_showPlayhead = showPlayhead;
@@ -980,17 +965,26 @@ protected:
         if (m_hrvLineStyle.enabled && !m_samples.isEmpty()) {
             QPainterPath hrvPath;
             bool hrvStarted = false;
+            QList<double> rrHistory;
             for (const auto &s : m_samples) {
-                if (s.rrIntervalsMs.isEmpty()) {
+                for (double rr : s.rrIntervalsMs) {
+                    if (rr >= 250.0 && rr <= 2500.0)
+                        rrHistory.append(rr);
+                }
+                while (rrHistory.size() > 60) rrHistory.removeFirst();
+                if (rrHistory.size() < 2) {
                     hrvStarted = false;
                     continue;
                 }
-                double rrMs = 0.0;
-                for (double interval : s.rrIntervalsMs) rrMs += interval;
-                rrMs /= s.rrIntervalsMs.size();
-                if (rrMs < 250.0 || rrMs > 2500.0) { hrvStarted = false; continue; }
+                double squaredDiffSum = 0.0;
+                for (int i = 1; i < rrHistory.size(); ++i) {
+                    const double diff = rrHistory.at(i) - rrHistory.at(i - 1);
+                    squaredDiffSum += diff * diff;
+                }
+                const double rmssd = std::sqrt(squaredDiffSum / (rrHistory.size() - 1));
+                if (!std::isfinite(rmssd)) { hrvStarted = false; continue; }
                 const qreal sx = area.left() + area.width() * qBound(0.0, static_cast<double>(s.elapsedSec) / total, 1.0);
-                const qreal normRr = qBound(0.0, (rrMs - 300.0) / 1700.0, 1.0);
+                const qreal normRr = qBound(0.0, rmssd / 200.0, 1.0);
                 const qreal sy = area.bottom() - area.height() * normRr;
                 if (!hrvStarted) { hrvPath.moveTo(sx, sy); hrvStarted = true; }
                 else hrvPath.lineTo(sx, sy);
@@ -1936,10 +1930,9 @@ public:
         titleCol->addWidget(m_workoutTitle);
         titleCol->addWidget(m_clockLabel);
         const int smoothingSeconds = QSettings().value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt();
-        m_smoothingBadge = new QLabel(m_hudContent);
-        m_smoothingBadge->setText(smoothingSeconds > 0 ? QStringLiteral("%1s ⚡").arg(smoothingSeconds) : QString());
-        m_smoothingBadge->setVisible(smoothingSeconds > 0);
-        m_smoothingBadge->setStyleSheet(QStringLiteral("QLabel{color:#65d8ff;font-size:%1px;font-weight:700;background:rgba(16,16,16,150);border:1px solid rgba(101,216,255,90);border-radius:9px;padding:5px 10px;}").arg(qMax(13, qRound(h * 0.020))));
+        const QString powerCardTitle = smoothingSeconds > 0
+            ? QStringLiteral("Power (%1s)").arg(smoothingSeconds)
+            : QStringLiteral("Power");
 
         auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_device_setup.png"), m.buttonIconSize, QStringLiteral("Device setup"), m_hudContent);
         auto *backBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), m.buttonIconSize, QStringLiteral("Back to workouts"), m_hudContent);
@@ -1948,7 +1941,6 @@ public:
 
         topBar->addWidget(topIcon, 0, Qt::AlignVCenter);
         topBar->addLayout(titleCol, 1);
-        topBar->addWidget(m_smoothingBadge, 0, Qt::AlignVCenter);
         topBar->addWidget(setupBtn, 0, Qt::AlignVCenter);
         topBar->addWidget(backBtn, 0, Qt::AlignVCenter);
         root->addLayout(topBar);
@@ -1963,12 +1955,14 @@ public:
         int cardIndex = 0;
         auto buildMetricCard = [&](const QString &label, const QString &iconPath, const QColor &accent,
                                    bool showSubRow, const QString &initialValue,
-                                   QLabel **iconOut, QLabel **valOut, QLabel **avgOut) {
+                                   QLabel **iconOut, QLabel **valOut, QLabel **avgOut,
+                                   QLabel **maxOut, QLabel **nameOut, QWidget **cardOut) {
             auto *card = new MetricCardWidget(accent, cardRadius, cardIndex * 1.15, m_hudContent);
             ++cardIndex;
+            card->setMinimumHeight(qRound(h * 0.15));
             auto *cl = new QVBoxLayout(card);
-            cl->setContentsMargins(16, 12, 16, 12);
-            cl->setSpacing(4);
+            cl->setContentsMargins(16, 15, 16, 15);
+            cl->setSpacing(5);
 
             auto *hdr = new QHBoxLayout();
             hdr->setSpacing(8);
@@ -1992,25 +1986,43 @@ public:
                 auto *avgLbl = new QLabel(QStringLiteral("AVG —"), card);
                 avgLbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#9ea9ba;background:transparent;border:0;").arg(metricAvgPx));
                 cl->addWidget(avgLbl);
+                auto *maxLbl = new QLabel(QStringLiteral("MAX —"), card);
+                maxLbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#9ea9ba;background:transparent;border:0;").arg(metricAvgPx));
+                cl->addWidget(maxLbl);
                 if (avgOut) *avgOut = avgLbl;
+                if (maxOut) *maxOut = maxLbl;
             } else {
-                auto *spacerLbl = new QLabel(QStringLiteral(" "), card);
-                spacerLbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:transparent;background:transparent;border:0;").arg(metricAvgPx));
-                cl->addWidget(spacerLbl);
+                for (int i = 0; i < 2; ++i) {
+                    auto *spacerLbl = new QLabel(QStringLiteral(" "), card);
+                    spacerLbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:transparent;background:transparent;border:0;").arg(metricAvgPx));
+                    cl->addWidget(spacerLbl);
+                }
                 if (avgOut) *avgOut = nullptr;
+                if (maxOut) *maxOut = nullptr;
             }
 
             metricsRow->addWidget(card, 1);
             if (iconOut) *iconOut = ic;
             *valOut = valLbl;
+            if (nameOut) *nameOut = nameLbl;
+            if (cardOut) *cardOut = card;
         };
 
-        buildMetricCard(QStringLiteral("Speed"),      QStringLiteral(":/icons/speed.png"),    QColor("#65d8ff"), true,  QStringLiteral("—"),      nullptr,   &m_speedVal,   &m_speedAvg);
-        buildMetricCard(QStringLiteral("Cadence"),    QStringLiteral(":/icons/cadence.png"),  QColor("#35d07f"), true,  QStringLiteral("—"),      nullptr,   &m_cadenceVal, &m_cadenceAvg);
-        buildMetricCard(QStringLiteral("Power"),      QStringLiteral(":/icons/power.png"),    QColor("#f5bd4f"), true,  QStringLiteral("—"),      nullptr,   &m_powerVal,   &m_powerAvg);
-        buildMetricCard(QStringLiteral("Heart rate"), QStringLiteral(":/icons/heart.png"),       QColor("#ff647c"), true,  QStringLiteral("—"),      &m_hrIcon, &m_hrVal,      &m_hrAvg);
-        buildMetricCard(QStringLiteral("Energy"),     QStringLiteral(":/icons/flame.png"),    QColor("#ff8a4c"), false, QStringLiteral("0 kcal"), nullptr,   &m_energyVal,  nullptr);
-        buildMetricCard(QStringLiteral("Distance"),   QStringLiteral(":/icons/distance.png"), QColor("#5eead4"), false, QStringLiteral("0.00 km"), nullptr,  &m_distVal,    nullptr);
+        buildMetricCard(QStringLiteral("Speed"), QStringLiteral(":/icons/speed.png"), QColor("#65d8ff"), true, QStringLiteral("—"),
+                        nullptr, &m_speedVal, &m_speedAvg, &m_speedMax, nullptr, nullptr);
+        buildMetricCard(QStringLiteral("Cadence"), QStringLiteral(":/icons/cadence.png"), QColor("#35d07f"), true, QStringLiteral("—"),
+                        nullptr, &m_cadenceVal, &m_cadenceAvg, &m_cadenceMax, nullptr, nullptr);
+        buildMetricCard(powerCardTitle, QStringLiteral(":/icons/power.png"), QColor("#f5bd4f"), true, QStringLiteral("—"),
+                        nullptr, &m_powerVal, &m_powerAvg, &m_powerMax, &m_powerTitleLabel, nullptr);
+        buildMetricCard(QStringLiteral("Heart rate"), QStringLiteral(":/icons/heart.png"), QColor("#ff647c"), true, QStringLiteral("—"),
+                        &m_hrIcon, &m_hrVal, &m_hrAvg, &m_hrMax, nullptr, nullptr);
+        buildMetricCard(QStringLiteral("Energy"), QStringLiteral(":/icons/flame.png"), QColor("#ff8a4c"), false, QStringLiteral("0 kcal"),
+                        nullptr, &m_energyVal, nullptr, nullptr, nullptr, nullptr);
+        buildMetricCard(QStringLiteral("Distance"), QStringLiteral(":/icons/distance.png"), QColor("#5eead4"), false, QStringLiteral("0.00 km"),
+                        nullptr, &m_distVal, nullptr, nullptr, nullptr, nullptr);
+        buildMetricCard(QStringLiteral("HRV"), QStringLiteral(":/icons/hrv.png"), QColor("#ff8b9b"), true, QStringLiteral("—"),
+                        &m_hrvIcon, &m_hrvVal, &m_hrvAvg, &m_hrvMax, nullptr, &m_hrvCard);
+        m_hrvCard->setVisible(false);
         root->addLayout(metricsRow);
 
         // Two-column workout area: Left = interval structure checklist, Right = target + bar + full chart.
@@ -2066,11 +2078,19 @@ public:
         m_expectedSubLabel = new QLabel(QStringLiteral("Press Start to begin interval"), rightCard);
         m_expectedSubLabel->setWordWrap(true);
         m_expectedSubLabel->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#b8c5d6;background:transparent;border:0;").arg(metricAvgPx + 3));
-        targetTextCol->addWidget(m_expectedIntensityLabel);
+        auto *targetMainRow = new QHBoxLayout();
+        targetMainRow->setSpacing(14);
+        targetMainRow->addWidget(m_expectedIntensityLabel, 0, Qt::AlignVCenter);
+        m_intervalAvgLabel = new QLabel(QStringLiteral("| Interval AVG — W"), rightCard);
+        m_intervalAvgLabel->setStyleSheet(QString("font-size:%1px;font-weight:700;color:#f5bd4f;background:transparent;border:0;").arg(metricAvgPx + 2));
+        targetMainRow->addWidget(m_intervalAvgLabel, 0, Qt::AlignVCenter);
+        targetMainRow->addStretch(1);
+        targetTextCol->addLayout(targetMainRow);
         targetTextCol->addWidget(m_expectedSubLabel);
 
         m_intervalLeftLabel = new QLabel(QStringLiteral("00:00"), rightCard);
         m_intervalLeftLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        m_intervalCountdownFontPx = targetPx;
         m_intervalLeftLabel->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(targetPx));
 
         targetTop->addLayout(targetTextCol, 1);
@@ -2155,6 +2175,15 @@ public:
         m_finishOverlayTimer = new QTimer(this);
         m_finishOverlayTimer->setSingleShot(true);
         m_finishOverlayTimer->setInterval(5000);
+        m_intervalBlinkTimer = new QTimer(this);
+        m_intervalBlinkTimer->setInterval(380);
+        connect(m_intervalBlinkTimer, &QTimer::timeout, this, [this] {
+            m_intervalBlinkOn = !m_intervalBlinkOn;
+            const QColor color = m_intervalBlinkOn ? QColor("#65d8ff") : QColor("#ffffff");
+            m_intervalLeftLabel->setStyleSheet(
+                QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;")
+                    .arg(m_intervalCountdownFontPx).arg(color.name()));
+        });
         connect(m_finishOverlayTimer, &QTimer::timeout, this, [this] {
             if (m_countdownOverlay && !m_countdownActive) {
                 m_countdownOverlay->hide();
@@ -2307,9 +2336,21 @@ public:
         if (m_onBack) m_onBack();
     }
 
+    void focusStartButton()
+    {
+        if (m_playBtn && m_playBtn->isVisible() && m_playBtn->isEnabled())
+            m_playBtn->setFocus(Qt::OtherFocusReason);
+    }
+
     void loadSession(const Workout &workout, int ftpWatts, int maxHrBpm, double riderWeightKg, const TelemetryLineStyle &hrLineStyle, const TelemetryLineStyle &powerLineStyle, const TelemetryLineStyle &hrvLineStyle)
     {
         m_workout = workout;
+        const int smoothingSeconds = QSettings().value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt();
+        if (m_powerTitleLabel) {
+            m_powerTitleLabel->setText(smoothingSeconds > 0
+                ? QStringLiteral("Power (%1s)").arg(smoothingSeconds)
+                : QStringLiteral("Power"));
+        }
         m_ftp = qMax(1, ftpWatts);
         m_maxHr = qBound(120, maxHrBpm, 240);
         m_riderWeightKg = riderWeightKg;
@@ -2388,6 +2429,7 @@ public:
                 ? QString("AVG %1 km/h").arg(QString::number(m_speedSum / m_speedCount, 'f', 1))
                 : QStringLiteral("AVG —"));
         }
+        if (m_speedMax) m_speedMax->setText(m_speedCount > 0 ? QString("MAX %1 km/h").arg(QString::number(m_maxSpeed, 'f', 1)) : QStringLiteral("MAX —"));
 
         m_cadenceVal->setText(s.telemetry.cadenceAvailable ? QString("%1 rpm").arg(s.telemetry.cadenceRpm) : QStringLiteral("—"));
         if (m_cadenceAvg) {
@@ -2395,6 +2437,7 @@ public:
                 ? QString("AVG %1 rpm").arg(qRound(static_cast<double>(m_cadenceSum) / m_cadenceCount))
                 : QStringLiteral("AVG —"));
         }
+        if (m_cadenceMax) m_cadenceMax->setText(m_cadenceCount > 0 ? QString("MAX %1 rpm").arg(m_maxCadence) : QStringLiteral("MAX —"));
 
         m_powerVal->setText(s.telemetry.powerAvailable ? QString("%1 W").arg(qRound(s.telemetry.powerWatts)) : QStringLiteral("—"));
         if (m_powerAvg) {
@@ -2402,6 +2445,7 @@ public:
                 ? QString("AVG %1 W").arg(qRound(m_powerSum / m_powerCount))
                 : QStringLiteral("AVG —"));
         }
+        if (m_powerMax) m_powerMax->setText(m_powerCount > 0 ? QString("MAX %1 W").arg(qRound(m_maxPower)) : QStringLiteral("MAX —"));
 
         m_energyVal->setText(QString("%1 kcal").arg(qRound(m_totalWorkKj)));
         m_distVal->setText(QString("%1 km").arg(QString::number(m_distanceMeters / 1000.0, 'f', 2)));
@@ -2442,6 +2486,7 @@ public:
         m_hrAvg->setText(m_hrCount > 0
             ? QString("AVG %1 bpm").arg(qRound(static_cast<double>(m_hrSum) / m_hrCount))
             : QStringLiteral("AVG —"));
+        if (m_hrMax) m_hrMax->setText(m_hrCount > 0 ? QString("MAX %1 bpm").arg(m_maxHrRecorded) : QStringLiteral("MAX —"));
 
         // Update expected intensity + shrinking bar + left segment checklist + live chart.
         if (s.intervalIndex >= 0 && s.intervalIndex < m_workout.intervals.size()) {
@@ -2510,6 +2555,33 @@ public:
             m_intervalLeftLabel->setText(iv.durationMeters > 0.0
                 ? QString("%1 m").arg(qRound(s.intervalRemainingMeters))
                 : clockText(s.intervalRemainingSeconds));
+
+            double intervalPowerSum = 0.0;
+            int intervalPowerCount = 0;
+            for (const ActivitySample &sample : m_samples) {
+                if (sample.intervalIndex == s.intervalIndex && sample.hasPower) {
+                    intervalPowerSum += sample.powerWatts;
+                    ++intervalPowerCount;
+                }
+            }
+            m_intervalAvgLabel->setText(intervalPowerCount > 0
+                ? QString("| Interval AVG %1 W").arg(qRound(intervalPowerSum / intervalPowerCount))
+                : QString("| Interval AVG — W"));
+
+            const bool blinkCountdown = s.state == WorkoutSnapshot::State::Running &&
+                iv.durationMeters <= 0.0 && s.intervalRemainingSeconds > 0 && s.intervalRemainingSeconds <= 5;
+            if (blinkCountdown) {
+                if (!m_intervalBlinkTimer->isActive()) {
+                    m_intervalBlinkOn = false;
+                    m_intervalBlinkTimer->start();
+                }
+            } else {
+                m_intervalBlinkTimer->stop();
+                m_intervalBlinkOn = false;
+                m_intervalLeftLabel->setStyleSheet(
+                    QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;")
+                        .arg(m_intervalCountdownFontPx));
+            }
 
             const double remRatio = iv.durationMeters > 0.0
                 ? 1.0 - s.intervalProgress
@@ -2662,6 +2734,11 @@ private:
         m_lapAccums.clear();
         m_powerSum = 0.0; m_maxPower = 0.0; m_powerCount = 0;
         m_hrSum = 0; m_maxHrRecorded = 0; m_hrCount = 0;
+        m_hrvSum = 0.0; m_maxHrv = 0.0; m_hrvCount = 0; m_rrHistory.clear();
+        if (m_hrvCard) m_hrvCard->hide();
+        if (m_hrvVal) m_hrvVal->setText(QStringLiteral("—"));
+        if (m_hrvAvg) m_hrvAvg->setText(QStringLiteral("AVG —"));
+        if (m_hrvMax) m_hrvMax->setText(QStringLiteral("MAX —"));
         m_cadenceSum = 0; m_maxCadence = 0; m_cadenceCount = 0;
         m_speedSum = 0.0; m_maxSpeed = 0.0; m_speedCount = 0;
         m_distanceMeters = 0.0;
@@ -2671,6 +2748,7 @@ private:
         m_lastCoachSoundMs = 0;
         if (m_energyVal) m_energyVal->setText(QStringLiteral("0 kcal"));
         if (m_distVal) m_distVal->setText(QStringLiteral("0.00 km"));
+        if (m_intervalBlinkTimer) m_intervalBlinkTimer->stop();
     }
 
     void handleStartClicked()
@@ -2726,6 +2804,28 @@ private:
         sample.hasCadence = s.telemetry.cadenceAvailable;
         sample.hasHeartRate = s.telemetry.heartRateAvailable && s.telemetry.heartRateBpm > 0;
         sample.rrIntervalsMs = engine.takeRrIntervals();
+        for (double rr : sample.rrIntervalsMs) {
+            if (rr >= 250.0 && rr <= 2500.0)
+                m_rrHistory.append(rr);
+        }
+        while (m_rrHistory.size() > 60) m_rrHistory.removeFirst();
+        if (m_rrHistory.size() >= 2) {
+            double squaredDiffSum = 0.0;
+            for (int i = 1; i < m_rrHistory.size(); ++i) {
+                const double diff = m_rrHistory.at(i) - m_rrHistory.at(i - 1);
+                squaredDiffSum += diff * diff;
+            }
+            const double rmssd = std::sqrt(squaredDiffSum / (m_rrHistory.size() - 1));
+            if (std::isfinite(rmssd)) {
+                m_hrvSum += rmssd;
+                ++m_hrvCount;
+                m_maxHrv = qMax(m_maxHrv, rmssd);
+                if (m_hrvCard) m_hrvCard->setVisible(true);
+                if (m_hrvVal) m_hrvVal->setText(QString("%1 ms").arg(qRound(rmssd)));
+                if (m_hrvAvg) m_hrvAvg->setText(QString("AVG %1 ms").arg(qRound(m_hrvSum / m_hrvCount)));
+                if (m_hrvMax) m_hrvMax->setText(QString("MAX %1 ms").arg(qRound(m_maxHrv)));
+            }
+        }
         sample.respirationRateBrpm = s.telemetry.respirationRateBrpm;
         sample.hasRespirationRate = s.telemetry.respirationRateAvailable;
         m_samples.append(sample);
@@ -2980,6 +3080,10 @@ private:
 
     bool m_recordingActive = false;
     qint64 m_startedAtSec = 0;
+    QList<double> m_rrHistory;
+    double m_hrvSum = 0.0;
+    double m_maxHrv = 0.0;
+    int m_hrvCount = 0;
     int m_lastRecordedElapsedSec = -1;
     QList<ActivitySample> m_samples;
     QHash<int, LapAccum> m_lapAccums;
@@ -3008,13 +3112,23 @@ private:
     QLabel *m_clockLabel = nullptr;
     QLabel *m_speedVal = nullptr;
     QLabel *m_speedAvg = nullptr;
+    QLabel *m_speedMax = nullptr;
     QLabel *m_cadenceVal = nullptr;
     QLabel *m_cadenceAvg = nullptr;
+    QLabel *m_cadenceMax = nullptr;
     QLabel *m_powerVal = nullptr;
     QLabel *m_powerAvg = nullptr;
+    QLabel *m_powerMax = nullptr;
+    QLabel *m_powerTitleLabel = nullptr;
     QLabel *m_hrIcon = nullptr;
     QLabel *m_hrVal = nullptr;
     QLabel *m_hrAvg = nullptr;
+    QLabel *m_hrMax = nullptr;
+    QWidget *m_hrvCard = nullptr;
+    QLabel *m_hrvIcon = nullptr;
+    QLabel *m_hrvVal = nullptr;
+    QLabel *m_hrvAvg = nullptr;
+    QLabel *m_hrvMax = nullptr;
     QLabel *m_energyVal = nullptr;
     QLabel *m_distVal = nullptr;
     QLabel *m_stepCounterLabel = nullptr;
@@ -3023,6 +3137,7 @@ private:
     QVBoxLayout *m_segmentsLayout = nullptr;
     QList<SegmentWidgets> m_segments;
     QLabel *m_expectedIntensityLabel = nullptr;
+    QLabel *m_intervalAvgLabel = nullptr;
     QLabel *m_expectedSubLabel = nullptr;
     QLabel *m_intervalLeftLabel = nullptr;
     IntervalCountdownBar *m_intervalBar = nullptr;
@@ -3031,7 +3146,9 @@ private:
     QPushButton *m_pauseBtn = nullptr;
     QPushButton *m_stopBtn = nullptr;
     QLabel *m_postRideStatusLabel = nullptr;
-    QLabel *m_smoothingBadge = nullptr;
+    QTimer *m_intervalBlinkTimer = nullptr;
+    int m_intervalCountdownFontPx = 40;
+    bool m_intervalBlinkOn = false;
     bool m_audioCoachEnabled = true;
     qint64 m_coachDeviationSinceMs = 0;
     qint64 m_lastCoachSoundMs = 0;
@@ -4169,11 +4286,11 @@ private:
     {
         const bool on = isChecked();
         const QString res = on ? QStringLiteral(":/icons/toggle_on.png") : QStringLiteral(":/icons/toggle_off.png");
-        const QColor tint = on ? QColor("#69ff94") : QColor("#9ea9ba");
+        const QColor tint = on ? QColor("#65d8ff") : QColor("#4f8198");
         setIcon(QIcon(tintedIconPixmap(res, iconSize(), tint)));
         if (m_glow) {
             if (on) {
-                m_glow->setStateGlow(QColor(105, 255, 148, 120), 18);
+                m_glow->setStateGlow(QColor(101, 216, 255, 125), 18);
             } else {
                 m_glow->clearStateGlow();
             }
@@ -4763,7 +4880,7 @@ void MainWindow::openIntegrations()
         btn->setAutoDefault(false);
         btn->setDefault(false);
         btn->setCursor(Qt::PointingHandCursor);
-        btn->setFocusPolicy(Qt::NoFocus);
+        btn->setFocusPolicy(Qt::StrongFocus);
         btn->setFixedHeight(btnHeight);
         btn->setStyleSheet(QString(
             "QPushButton{background:%1;color:%2;border:1px solid %3;border-radius:%4px;"
@@ -5994,6 +6111,7 @@ void MainWindow::openSetup()
     const int setupControlHeight = qMax(52, qRound(screenH * 0.064));
     const QString comboStyle = QStringLiteral(
         "QComboBox{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
+        "QComboBox:focus{border:2px solid #65d8ff;border-radius:10px;}"
         "QComboBox::drop-down{border:none;width:32px;}"
         "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:rgba(101,216,255,65);selection-color:white;border:1px solid rgba(255,255,255,45);outline:0;}")
         .arg(controlPx);
@@ -6133,7 +6251,8 @@ void MainWindow::openSetup()
         colorHexEdit->setFocusPolicy(Qt::StrongFocus);
         colorHexEdit->setFixedWidth(qMax(qRound(screenH * 0.14), qRound(controlPx * 7.5)));
         colorHexEdit->setStyleSheet(QStringLiteral(
-            "QLineEdit{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;font-weight:700;}")
+            "QLineEdit{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;font-weight:700;}"
+            "QLineEdit:focus{border:2px solid #65d8ff;border-radius:10px;}")
             .arg(controlPx));
         const int paletteIconSize = qMax(28, qRound(controlPx * 1.25));
         auto *paletteButton = makeFullscreenIconButton(QString(), paletteIconSize,
@@ -7429,6 +7548,12 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
     }
     m_pages->setCurrentIndex(1);
     updateExecution(m_engine.snapshot());
+    if (m_activityPage) {
+        QPointer<ActivitySessionWidget> pageGuard(m_activityPage);
+        QTimer::singleShot(0, m_activityPage, [pageGuard] {
+            if (pageGuard) pageGuard->focusStartButton();
+        });
+    }
     if (autoStartWithCountdown && m_activityPage) {
         m_activityPage->triggerStartWithCountdown();
     }
