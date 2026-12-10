@@ -7,6 +7,8 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QKeyEvent>
+#include <QList>
+#include <QPoint>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -96,7 +98,7 @@ private:
         if (!scope) return;
         const auto controls = scope->findChildren<QWidget *>();
         for (QWidget *control : controls) {
-            if (qobject_cast<QPushButton *>(control) ||
+            if (qobject_cast<QAbstractButton *>(control) ||
                 qobject_cast<QAbstractItemView *>(control)) {
                 if (control->focusPolicy() == Qt::NoFocus) {
                     control->setFocusPolicy(Qt::StrongFocus);
