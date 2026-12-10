@@ -15,10 +15,11 @@ widgets. The mouse remains supported.
 | Tab / Shift+Tab | Move through the normal Qt tab order. |
 | Esc / Back / Android Back | Return from the current page or dismiss the current dialog. The main library asks for exit confirmation; an active workout shows its leave-workout confirmation. |
 
-When navigation is driven by the keyboard or remote, the focused control gets a
-cyan outline. Mouse interaction switches back to mouse mode and hides that
-outline. Focus is not the same as selection: a table can keep a selected row
-while focus moves to an action button.
+When navigation is driven by the keyboard or remote, the focused control gets
+one rounded cyan (`#65d8ff`) outline. Native square white focus rectangles are
+suppressed so a control never shows two competing frames. Mouse interaction
+switches back to mouse mode and hides that outline. Focus is not the same as
+selection: a table can keep a selected row while focus moves to an action button.
 
 ## Pages and dialogs
 
@@ -81,8 +82,10 @@ not a heartbeat animation.
   is configured here and stored in the application SQLite settings table.
 - Dropdowns show a down-arrow. Focus a dropdown and use the arrow keys to
   change its value; press OK / Enter to open its choices.
-- The selected data-smoothing interval is shown as a small badge on the active
-  workout screen, not on Setup.
+- The selected data-smoothing interval is shown in the live Activity Power card
+  title (for example `Power (3s)`), not as a separate badge.
+- Setup text fields and dropdowns retain rounded corners and use the cyan focus
+  frame. Switch artwork and active glow use the blue accent.
 - The chart color field is editable as a hexadecimal value (for example
   `#65D8FF`). The palette button on its right opens the visual picker.
 - In the color picker, the saturation/brightness square accepts directional
@@ -179,4 +182,13 @@ mandatory implementation standard for all pages and new controls. In short:
 - The shared focus border is cyan (`#65d8ff`) for buttons, dropdowns and text
   fields. Icon assets are normalized for consistent visible size in rounded
   buttons.
-- On the Activity page, Play / Pause / Stop remain grouped at the bottom-right.
+- On the Activity page, focus initially lands on Start; Space / Enter activates
+  it. Play / Pause / Stop remain grouped at the bottom-right.
+- Speed, Cadence, Power and Heart rate cards show current, AVG and raw MAX
+  readings. The HRV card appears when RR data arrives, uses `hrv.png` and shows
+  current RMSSD, AVG and MAX in ms. The HRV chart trace uses RMSSD when enabled
+  in Setup and RR data is available.
+- The active interval displays its average power beside the target, and its
+  countdown blinks for the final five seconds of timed intervals.
+- Integration Test Connection and Disconnect actions are focusable by
+  Tab / Shift+Tab on the connected account page.
