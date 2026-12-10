@@ -687,7 +687,7 @@ build_linux_target() {
         if [[ "$(uname -m)" == "aarch64" ]]; then
           # The builder image historically ships the x86_64 linuxdeploy binary.
           # AppImage packaging tools must run natively for the target architecture.
-          TOOL_DIR="/tmp/kinetiqo-appimage-tools-$"
+          TOOL_DIR="/tmp/kinetiqo-appimage-tools-${BASHPID}"
           mkdir -p "$TOOL_DIR"
           curl --fail --location --retry 3 --silent --show-error \
             "https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-aarch64.AppImage" \
@@ -699,7 +699,7 @@ build_linux_target() {
           LINUXDEPLOY_CMD="$TOOL_DIR/linuxdeploy-aarch64.AppImage"
           export PATH="$TOOL_DIR:$PATH"
         fi
-        STAGE="/tmp/kinetiqo-appdir-$"
+        STAGE="/tmp/kinetiqo-appdir-${BASHPID}"
         QT_SOURCE="$(qmake6 -query QT_INSTALL_PREFIX)"
         QT_COPY="/tmp/kinetiqo-qt-$$"
         rm -rf "$STAGE" "$QT_COPY"
@@ -715,7 +715,7 @@ build_linux_target() {
         export QT_PLUGIN_PATH="$QT_COPY/plugins"
         export QT_QPA_PLATFORM_PLUGIN_PATH="$QT_COPY/plugins/platforms"
         export LD_LIBRARY_PATH="$QT_COPY/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-        trap "rm -rf \"$STAGE\" \"$QT_COPY\"" EXIT
+        trap "rm -rf \"$STAGE\" \"$QT_COPY\" \"${TOOL_DIR:-}\"" EXIT
         "$LINUXDEPLOY_CMD" --appdir "$STAGE" \
           --executable "${BUILD_DIR}/kinetiqo-trainer" \
           --executable "${BUILD_DIR}/antplus-bridge" \
