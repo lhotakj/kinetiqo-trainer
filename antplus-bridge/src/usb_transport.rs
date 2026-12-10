@@ -1,11 +1,8 @@
 use antplus::{AntError, AntMessage, MessageId, message};
 use serde_json::{Value, json};
-use std::{
-    ffi::CStr,
-    sync::{Mutex, OnceLock},
-    thread,
-    time::Duration,
-};
+#[cfg(target_os = "windows")]
+use std::{ffi::CStr, sync::{Mutex, OnceLock}};
+use std::{thread, time::Duration};
 use tokio::sync::mpsc;
 
 pub const ANT_VID: u16 = 0x0FCF;
@@ -643,7 +640,9 @@ pub fn list_ant_adapters() -> Vec<AdapterEntry> {
         let address = dev.address();
         let mut name = default_stick_name(pid).to_string();
         let mut serial: Option<String> = None;
+        #[allow(unused_mut)]
         let mut backend = "rusb".to_string();
+        #[allow(unused_mut)]
         let mut target = format!("rusb:{bus}:{address}");
 
         let (available, status) = if !is_supported_ant_pid(pid) {
