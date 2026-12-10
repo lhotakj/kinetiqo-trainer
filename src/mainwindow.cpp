@@ -1263,7 +1263,7 @@ public:
                 while (!m_hrSamples.isEmpty() && nowMs - m_hrSamples.first().first > 2000)
                     m_hrSamples.removeFirst();
                 int total = 0;
-                for (const auto &sample : std::as_const(m_hrSamples)) total += sample.second;
+                for (const auto &sample : m_hrSamples) total += sample.second;
                 bpm = m_hrSamples.isEmpty() ? telemetry.heartRateBpm : qRound(double(total) / m_hrSamples.size());
             } else {
                 m_hrSamples.clear();
@@ -6651,6 +6651,9 @@ void MainWindow::openDeviceSetup()
             for(const auto &sensor:sensors) {
                 auto *row=new QFrame(rowsHost);
                 row->setFixedHeight(rowHeight);
+                row->setFocusPolicy(Qt::StrongFocus);
+                row->setProperty("tvFocusableControl", true);
+                row->setToolTip(QStringLiteral("Device row — press OK to connect or disconnect"));
                 row->setStyleSheet(QString("QFrame{background:rgba(16,16,16,195);border:1px solid rgba(255,255,255,38);border-radius:%1px;}").arg(rowRadius));
 
                 auto *rowLayout=new QHBoxLayout(row);
@@ -6722,6 +6725,10 @@ void MainWindow::openDeviceSetup()
                 });
 
                 rowLayout->addWidget(pairBtn);
+                auto *rowReturn = new QShortcut(QKeySequence(Qt::Key_Return), row, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+                auto *rowEnter = new QShortcut(QKeySequence(Qt::Key_Enter), row, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+                connect(rowReturn, &QShortcut::activated, pairBtn, &QPushButton::click);
+                connect(rowEnter, &QShortcut::activated, pairBtn, &QPushButton::click);
                 rowsLayout->addWidget(row);
             }
             if(!connectingButtons.isEmpty()) blinkTimer->start();
