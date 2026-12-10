@@ -70,6 +70,15 @@ protected:
                     break;
                 }
             }
+            // Entering a table with the remote selects its first view action so
+            // OK works immediately, even before the first Up/Down press.
+            if (m_keyboardMode) {
+                if (auto *table = qobject_cast<QTableWidget *>(widget);
+                    table && table->rowCount() > 0 && table->currentRow() < 0) {
+                    table->setCurrentCell(0, 0);
+                    focusTableCell(table, 0, 0);
+                }
+            }
         } else if (event->type() == QEvent::FocusOut) {
             applyFocusStyle(widget, false);
         } else if (event->type() == QEvent::KeyPress) {
