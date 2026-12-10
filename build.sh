@@ -697,8 +697,30 @@ build_linux_target() {
             "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-aarch64.AppImage" \
             -o "$TOOL_DIR/linuxdeploy-plugin-qt-aarch64.AppImage"
           chmod +x "$TOOL_DIR/"*.AppImage
+
+          # Validate downloaded release assets before execution. curl -f also
+          # accepts some proxy/error pages returned with HTTP 200; those would
+          # otherwise surface as the misleading "Exec format error".
+          for tool in "$TOOL_DIR/linuxdeploy-aarch64.AppImage" "$TOOL_DIR/linuxdeploy-plugin-qt-aarch64.AppImage"; do
+            if ! readelf -h "$tool" >/dev/null 2>&1; then
+              echo "[ERROR] Downloaded AppImage is not a valid ELF executable: $tool" >&2
+              file "$tool" >&2 || true
+              exit 1
+            fi
+            if ! readelf -h "$tool" | grep -q "Machine:.*AArch64"; then
+              echo "[ERROR] Downloaded AppImage is not an AArch64 executable: $tool" >&2
+              file "$tool" >&2 || true
+              readelf -h "$tool" >&2 || true
+              exit 1
+            fi
+          done
+
           LINUXDEPLOY_CMD="$TOOL_DIR/linuxdeploy-aarch64.AppImage"
           export PATH="$TOOL_DIR:$PATH"
+
+          # Exercise the runtime now, so architecture/emulation problems are
+          # reported before Qt staging and dependency collection begin.
+          "$LINUXDEPLOY_CMD" --appimage-extract-and-run --version
         fi
         STAGE="/tmp/kinetiqo-appdir-${BASHPID}"
         QT_SOURCE="$(qmake6 -query QT_INSTALL_PREFIX)"
@@ -717,13 +739,13 @@ build_linux_target() {
         export QT_QPA_PLATFORM_PLUGIN_PATH="$QT_COPY/plugins/platforms"
         export LD_LIBRARY_PATH="$QT_COPY/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         trap "rm -rf \"$STAGE\" \"$QT_COPY\" \"${TOOL_DIR:-}\"" EXIT
-        "$LINUXDEPLOY_CMD" --appdir "$STAGE" \
+        "$LINUXDEPLOY_CMD" --appimage-extract-and-run --appdir "$STAGE" \
           --executable "${BUILD_DIR}/kinetiqo-trainer" \
           --executable "${BUILD_DIR}/antplus-bridge" \
           --desktop-file packaging/kinetiqo-trainer.desktop \
           --icon-file packaging/kinetiqo-trainer.png \
           --plugin qt
-        LDAI_OUTPUT="$APPIMAGE_OUT" "$LINUXDEPLOY_CMD" --appdir "$STAGE" --output appimage
+        LDAI_OUTPUT="$APPIMAGE_OUT" "$LINUXDEPLOY_CMD" --appimage-extract-and-run --appdir "$STAGE" --output appimage
         test -s "$APPIMAGE_OUT"
       '
     success "Built Linux package: dist/linux/${appimage_name}"
