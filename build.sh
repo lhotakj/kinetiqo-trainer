@@ -710,7 +710,7 @@ build_linux_target() {
           # Clear the three-byte AppImage marker in the temporary tool copies.
           # This leaves the ELF header and embedded SquashFS payload intact,
           # while allowing binfmt_misc to recognize and dispatch the ELF.
-          for tool in "$TOOL_DIR/"*.AppImage; do
+          for tool in "$TOOL_DIR/linuxdeploy-aarch64.AppImage" "$TOOL_DIR/linuxdeploy-plugin-qt" "$TOOL_DIR/linuxdeploy-plugin-appimage"; do
             # Use /dev/zero rather than printf: this script is passed as a
             # single-quoted bash -c argument, so nested single quotes would be
             # consumed by the outer shell and silently turn the format into
