@@ -18,7 +18,6 @@
 #include <QSlider>
 #include <QTabBar>
 #include <QTableWidget>
-#include <QAbstractItemView>
 #include <QTextEdit>
 #include <QTimer>
 #include <QWidget>
@@ -82,8 +81,15 @@ protected:
                     int row = table->currentRow();
                     int column = table->currentColumn();
                     if (row < 0 && table->rowCount() > 0) {
-                        row = 0;
-                        column = 0;
+                        if (key->key() == Qt::Key_Up) {
+                            if (QWidget *target = directionalTarget(table, key->key(), true))
+                                target->setFocus(Qt::OtherFocusReason);
+                        } else {
+                            table->setCurrentCell(0, 0);
+                            focusTableCell(table, 0, 0);
+                        }
+                        key->accept();
+                        return true;
                     }
                     int nextRow = row;
                     int nextColumn = column;
