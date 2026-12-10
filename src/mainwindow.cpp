@@ -146,6 +146,60 @@ static QPixmap tintedIconPixmap(const QString &resourcePath, const QSize &size, 
     return colored;
 }
 
+static QPixmap eyeIconPixmap(const QSize &size)
+{
+    QPixmap pixmap(size);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.scale(size.width() / 24.0, size.height() / 24.0);
+    QPainterPath eye;
+    eye.moveTo(2.0, 12.0);
+    eye.cubicTo(6.5, 5.2, 17.5, 5.2, 22.0, 12.0);
+    eye.cubicTo(17.5, 18.8, 6.5, 18.8, 2.0, 12.0);
+    eye.closeSubpath();
+    painter.setPen(QPen(Qt::white, 1.8));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(eye);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(Qt::white);
+    painter.drawEllipse(QPointF(12.0, 12.0), 3.2, 3.2);
+    return pixmap;
+}
+
+static QPixmap paletteIconPixmap(const QSize &size)
+{
+    QPixmap pixmap(size);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.scale(size.width() / 24.0, size.height() / 24.0);
+    QPainterPath palette;
+    palette.moveTo(12.0, 2.0);
+    palette.cubicTo(6.0, 2.0, 2.0, 6.5, 2.0, 12.0);
+    palette.cubicTo(2.0, 17.5, 6.5, 22.0, 12.0, 22.0);
+    palette.cubicTo(13.7, 22.0, 14.8, 20.7, 14.8, 19.2);
+    palette.cubicTo(14.8, 18.0, 14.0, 17.2, 14.0, 16.2);
+    palette.cubicTo(14.0, 15.0, 15.0, 14.0, 16.3, 14.0);
+    palette.lineTo(18.0, 14.0);
+    palette.cubicTo(20.3, 14.0, 22.0, 12.2, 22.0, 10.0);
+    palette.cubicTo(22.0, 5.5, 17.7, 2.0, 12.0, 2.0);
+    palette.closeSubpath();
+    painter.setPen(QPen(Qt::white, 1.5));
+    painter.setBrush(QColor(255, 255, 255, 24));
+    painter.drawPath(palette);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor("#ff647c"));
+    painter.drawEllipse(QPointF(7.2, 9.0), 1.5, 1.5);
+    painter.setBrush(QColor("#f5c451"));
+    painter.drawEllipse(QPointF(11.5, 6.5), 1.5, 1.5);
+    painter.setBrush(QColor("#65d8ff"));
+    painter.drawEllipse(QPointF(16.0, 8.5), 1.5, 1.5);
+    painter.setBrush(QColor("#69ff94"));
+    painter.drawEllipse(QPointF(8.5, 14.0), 1.5, 1.5);
+    return pixmap;
+}
+
 static QHash<QString, QByteArray> &embeddedAudioCache()
 {
     static QHash<QString, QByteArray> cache;
@@ -6016,8 +6070,10 @@ void MainWindow::openSetup()
         colorHexEdit->setStyleSheet(QStringLiteral(
             "QLineEdit{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;font-weight:700;}")
             .arg(controlPx));
-        auto *paletteButton = makeFullscreenIconButton(QStringLiteral(":/icons/palette.svg"),
-            qMax(28, qRound(controlPx * 1.25)), QStringLiteral("Open color palette"), colorEditor);
+        const int paletteIconSize = qMax(28, qRound(controlPx * 1.25));
+        auto *paletteButton = makeFullscreenIconButton(QString(), paletteIconSize,
+            QStringLiteral("Open color palette"), colorEditor);
+        paletteButton->setIcon(QIcon(paletteIconPixmap(QSize(paletteIconSize, paletteIconSize))));
         paletteButton->setFixedSize(qMax(52, qRound(screenH * 0.066)), qMax(52, qRound(screenH * 0.066)));
         colorEditorLayout->addWidget(colorHexEdit);
         colorEditorLayout->addWidget(paletteButton);
@@ -6798,7 +6854,9 @@ static void setTableActionCell(QTableWidget *table,
     layout->setContentsMargins(0, 0, rightMargin, 0);
     layout->setAlignment(Qt::AlignCenter);
     auto *btn = makeFullscreenIconButton(iconPath, iconSize, tip, host);
-    if (tint.isValid()) {
+    if (iconPath == QStringLiteral(":/icons/eye.png")) {
+        btn->setIcon(QIcon(eyeIconPixmap(QSize(iconSize, iconSize))));
+    } else if (tint.isValid()) {
         btn->setIcon(QIcon(tintedIconPixmap(iconPath, QSize(iconSize, iconSize), tint)));
     }
     QObject::connect(btn, &QPushButton::clicked, table, onClick);
