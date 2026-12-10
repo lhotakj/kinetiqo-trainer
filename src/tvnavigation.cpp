@@ -34,8 +34,8 @@ namespace {
 
 class FocusRectSuppressingStyle final : public QProxyStyle {
 public:
-    explicit FocusRectSuppressingStyle(QStyle *baseStyle)
-        : QProxyStyle(baseStyle) {}
+    FocusRectSuppressingStyle()
+        : QProxyStyle(nullptr) {}
 
     void drawPrimitive(PrimitiveElement element, const QStyleOption *option,
                        QPainter *painter, const QWidget *widget = nullptr) const override
@@ -565,7 +565,7 @@ void installTvNavigation(QWidget *root)
     if (!root || !qApp) return;
     static bool focusRectStyleInstalled = false;
     if (!focusRectStyleInstalled) {
-        qApp->setStyle(new FocusRectSuppressingStyle(qApp->style()));
+        qApp->setStyle(new FocusRectSuppressingStyle());
         focusRectStyleInstalled = true;
     }
     auto *filter = new TvNavigationFilter(root);
