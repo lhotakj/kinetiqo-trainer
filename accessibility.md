@@ -76,10 +76,13 @@ not a heartbeat animation.
 
 - The Power, HR and HRV tabs can be selected with the tab bar and directional
   keys. The heart icon in the Setup tab is intentionally static.
-- Display switches use the same glowing left/right switch component as the
-  Integrations page. Focus the switch and press OK or Space to toggle it.
+- Display switches and Audio coach use the same glowing left/right switch component as the
+  Integrations page. Focus the switch and press OK or Space to toggle it. Audio coach
+  is configured here and stored in the application SQLite settings table.
 - Dropdowns show a down-arrow. Focus a dropdown and use the arrow keys to
   change its value; press OK / Enter to open its choices.
+- The selected data-smoothing interval is shown as a small badge on the active
+  workout screen, not on Setup.
 - The chart color field is editable as a hexadecimal value (for example
   `#65D8FF`). The palette button on its right opens the visual picker.
 - In the color picker, the saturation/brightness square accepts directional
@@ -139,3 +142,25 @@ pages accessible:
 The navigation layer is shared across Windows, Linux and Android. Platform
 specific input-method and Bluetooth behavior still needs validation on real
 Android TV hardware.
+
+
+## Consistent accessibility requirements for every page
+
+The repository skill at .agents/skills/kinetiqo-ui-sizing/SKILL.md is the
+mandatory implementation standard for all pages and new controls. In short:
+
+- All interactive controls are reachable through Tab / Shift+Tab and have a
+  visible focus ring.
+- Arrow keys move focus spatially or perform the control's native action.
+  Combo boxes keep their visible down-arrow; Up/Down changes values and OK
+  opens the list.
+- Space toggles switches and checkboxes. Select/OK and Enter activate buttons.
+- Every secondary page has a focusable Back action; important actions are
+  available in the bottom bar.
+- Text fields, dropdowns and related buttons share consistent dimensions.
+- Icon-only actions expose descriptive accessible names and tooltips.
+- Scrollable lists follow focus; connect/disconnect and refresh actions are
+  independently reachable.
+- Single-action Terms and Help dialogs focus their default OK / Check action.
+- Shared Qt changes are reviewed for Windows, Linux x64, Linux ARM64 and
+  Android; Android-only input-method behavior stays platform-guarded.
