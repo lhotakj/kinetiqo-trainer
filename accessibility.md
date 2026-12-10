@@ -164,3 +164,19 @@ mandatory implementation standard for all pages and new controls. In short:
 - Single-action Terms and Help dialogs focus their default OK / Check action.
 - Shared Qt changes are reviewed for Windows, Linux x64, Linux ARM64 and
   Android; Android-only input-method behavior stays platform-guarded.
+
+
+## Library tables and shared focus appearance
+
+- Workouts and Activities use a row-level cyan highlight rather than a focus
+  border around the entire table.
+- Tab / Shift+Tab traverses the actual action buttons in each row. Empty and
+  disabled actions are skipped; Activity provider upload buttons are included.
+- Arrow keys move through row cells and focus the real action button when an
+  action cell is entered.
+- Device list rows are visual containers only. The connect/disconnect button
+  is the row's single Tab stop, avoiding an extra invisible-looking focus stop.
+- The shared focus border is cyan (`#65d8ff`) for buttons, dropdowns and text
+  fields. Icon assets are normalized for consistent visible size in rounded
+  buttons.
+- On the Activity page, Play / Pause / Stop remain grouped at the bottom-right.
