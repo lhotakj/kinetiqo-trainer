@@ -1935,7 +1935,7 @@ public:
         m_smoothingBadge = new QLabel(m_hudContent);
         m_smoothingBadge->setText(smoothingSeconds > 0 ? QStringLiteral("%1s ⚡").arg(smoothingSeconds) : QString());
         m_smoothingBadge->setVisible(smoothingSeconds > 0);
-        m_smoothingBadge->setStyleSheet(QStringLiteral("QLabel{color:#65d8ff;font-size:%1px;font-weight:700;background:rgba(16,16,16,150);border:1px solid rgba(101,216,255,90);border-radius:9px;padding:5px 10px;}").arg(qMax(13, qRound(h * 0.020)));
+        m_smoothingBadge->setStyleSheet(QStringLiteral("QLabel{color:#65d8ff;font-size:%1px;font-weight:700;background:rgba(16,16,16,150);border:1px solid rgba(101,216,255,90);border-radius:9px;padding:5px 10px;}").arg(qMax(13, qRound(h * 0.020))));
 
         auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_device_setup.png"), m.buttonIconSize, QStringLiteral("Device setup"), m_hudContent);
         auto *backBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), m.buttonIconSize, QStringLiteral("Back to workouts"), m_hudContent);
