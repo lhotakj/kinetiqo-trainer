@@ -1877,8 +1877,10 @@ public:
                           const std::function<void()> &onPause,
                           const std::function<void()> &onStop,
                           const std::function<void()> &onOpenSetup,
-                          const std::function<void()> &onBack)
-        : AmbientDialog(parent), m_onPlay(onPlay), m_onPause(onPause), m_onBack(onBack)
+                          const std::function<void()> &onBack,
+                          bool audioCoachEnabled)
+        : AmbientDialog(parent), m_onPlay(onPlay), m_onPause(onPause), m_onBack(onBack),
+          m_audioCoachEnabled(audioCoachEnabled)
     {
         setWindowFlags(Qt::Widget);
         setStyleSheet(QStringLiteral(
@@ -1929,6 +1931,11 @@ public:
         m_clockLabel->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#9ea9ba;background:transparent;").arg(subMetaPx));
         titleCol->addWidget(m_workoutTitle);
         titleCol->addWidget(m_clockLabel);
+        const int smoothingSeconds = QSettings().value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt();
+        m_smoothingBadge = new QLabel(m_hudContent);
+        m_smoothingBadge->setText(smoothingSeconds > 0 ? QStringLiteral("%1s ⚡").arg(smoothingSeconds) : QString());
+        m_smoothingBadge->setVisible(smoothingSeconds > 0);
+        m_smoothingBadge->setStyleSheet(QStringLiteral("QLabel{color:#65d8ff;font-size:%1px;font-weight:700;background:rgba(16,16,16,150);border:1px solid rgba(101,216,255,90);border-radius:9px;padding:5px 10px;}").arg(qMax(13, qRound(h * 0.020)));
 
         auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_device_setup.png"), m.buttonIconSize, QStringLiteral("Device setup"), m_hudContent);
         auto *backBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), m.buttonIconSize, QStringLiteral("Back to workouts"), m_hudContent);
@@ -1937,6 +1944,7 @@ public:
 
         topBar->addWidget(topIcon, 0, Qt::AlignVCenter);
         topBar->addLayout(titleCol, 1);
+        topBar->addWidget(m_smoothingBadge, 0, Qt::AlignVCenter);
         topBar->addWidget(setupBtn, 0, Qt::AlignVCenter);
         topBar->addWidget(backBtn, 0, Qt::AlignVCenter);
         root->addLayout(topBar);
@@ -2087,20 +2095,14 @@ public:
                 onPause();
             }
         });
+        m_playBtn->setMinimumSize(qRound(m.buttonIconSize * 1.22), qRound(m.buttonIconSize * 1.22));
+        m_playBtn->setFocusPolicy(Qt::StrongFocus);
+        m_pauseBtn->setFocusPolicy(Qt::StrongFocus);
+        m_stopBtn->setFocusPolicy(Qt::StrongFocus);
         connect(m_stopBtn, &QPushButton::clicked, this, [this, onStop] {
             cancelCountdown();
             cancelExitConfirmOverlay();
             onStop();
-        });
-
-        m_audioCoachCheck = new QCheckBox(QStringLiteral("Audio coach"), m_hudContent);
-        m_audioCoachCheck->setChecked(QSettings().value(QStringLiteral("workout/audioCoaching"), true).toBool());
-        m_audioCoachCheck->setStyleSheet(QStringLiteral(
-            "QCheckBox{color:#b8c5d6;font-size:12.6px;font-weight:600;background:transparent;spacing:8px;}"
-            "QCheckBox::indicator{width:18px;height:18px;border:1px solid #718096;border-radius:4px;background:#171c24;}"
-            "QCheckBox::indicator:checked{background:#35d07f;border:1px solid #35d07f;}"));
-        connect(m_audioCoachCheck, &QCheckBox::toggled, this, [](bool enabled) {
-            QSettings().setValue(QStringLiteral("workout/audioCoaching"), enabled);
         });
 
         m_postRideStatusLabel = new QLabel(m_hudContent);
@@ -2111,7 +2113,6 @@ public:
         m_postRideStatusLabel->hide();
 
         bottomBar->addWidget(m_postRideStatusLabel, 1, Qt::AlignVCenter);
-        bottomBar->addWidget(m_audioCoachCheck, 0, Qt::AlignVCenter);
         bottomBar->addWidget(m_playBtn);
         bottomBar->addWidget(m_pauseBtn);
         bottomBar->addWidget(m_stopBtn);
@@ -2490,7 +2491,7 @@ public:
             const bool deviating = !powerArrow.isEmpty() || !cadenceArrow.isEmpty();
             if (s.state == WorkoutSnapshot::State::Running && deviating) {
                 if (m_coachDeviationSinceMs == 0) m_coachDeviationSinceMs = nowMs;
-                if (m_audioCoachCheck && m_audioCoachCheck->isChecked() &&
+                if (m_audioCoachEnabled &&
                     nowMs - m_coachDeviationSinceMs >= 3000 && nowMs - m_lastCoachSoundMs >= 8000) {
                     playEmbeddedSoundAsync(QStringLiteral(":/sounds/countdown_go.wav"));
                     m_lastCoachSoundMs = nowMs;
@@ -3022,7 +3023,8 @@ private:
     QPushButton *m_pauseBtn = nullptr;
     QPushButton *m_stopBtn = nullptr;
     QLabel *m_postRideStatusLabel = nullptr;
-    QCheckBox *m_audioCoachCheck = nullptr;
+    QLabel *m_smoothingBadge = nullptr;
+    bool m_audioCoachEnabled = true;
     qint64 m_coachDeviationSinceMs = 0;
     qint64 m_lastCoachSoundMs = 0;
     int m_currentHrBpm = 0;
@@ -4214,7 +4216,15 @@ static void showFullscreenGuidePage(QWidget *parent,
     scroll->setWidget(host);
     guideDlg.middleLayout()->addWidget(scroll, 0, Qt::AlignHCenter);
     guideDlg.middleLayout()->addStretch(1);
-
+    auto *checkBtn = new QPushButton(QStringLiteral("OK"), guideDlg.bottomZone());
+    checkBtn->setDefault(true);
+    checkBtn->setAutoDefault(true);
+    checkBtn->setFocusPolicy(Qt::StrongFocus);
+    checkBtn->setMinimumSize(qMax(112, hm.buttonIconSize * 2), qMax(48, qRound(hm.buttonIconSize * 0.82)));
+    checkBtn->setStyleSheet(QStringLiteral("QPushButton{background:#69ff94;color:#0d1520;border:0;border-radius:14px;padding:0 28px;font-weight:800;}QPushButton:focus{border:2px solid #ffffff;}QPushButton:hover{background:#8effb0;}"));
+    guideDlg.bottomBar()->addStretch(1);
+    guideDlg.bottomBar()->addWidget(checkBtn);
+    QObject::connect(checkBtn, &QPushButton::clicked, &guideDlg, &QDialog::accept);
     guideDlg.execFullscreen();
 }
 
@@ -5956,10 +5966,10 @@ void MainWindow::openSetup()
     const int hintPx = qMax(14, qRound(screenH * 0.020));
     const int tabIconPx = qMax(20, qRound(screenH * 0.030));
 
+    const int setupControlHeight = qMax(52, qRound(screenH * 0.064));
     const QString comboStyle = QStringLiteral(
         "QComboBox{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
         "QComboBox::drop-down{border:none;width:32px;}"
-        "QComboBox::down-arrow{image:none;width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:8px solid #dce5f2;}"
         "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:rgba(101,216,255,65);selection-color:white;border:1px solid rgba(255,255,255,45);outline:0;}")
         .arg(controlPx);
 
@@ -5982,30 +5992,36 @@ void MainWindow::openSetup()
     const int savedSmoothing = settings.value(QStringLiteral("presentation/dataSmoothingSeconds"), 3).toInt();
     smoothingCombo->setCurrentIndex(qMax(0, smoothingCombo->findData(savedSmoothing)));
     smoothingCombo->setStyleSheet(comboStyle);
-    smoothingCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.062)));
+    smoothingCombo->setFixedHeight(setupControlHeight);
+    smoothingCombo->setFocusPolicy(Qt::StrongFocus);
     smoothingCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     smoothingCombo->setFixedWidth(smoothingCombo->sizeHint().width() + qMax(8, qRound(screenH * 0.010)));
     leftLayout->addWidget(smoothingCombo, 0, Qt::AlignLeft | Qt::AlignTop);
 
-    auto *smoothingBadge = new QLabel(leftCol);
-    smoothingBadge->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:600;color:#65d8ff;background:transparent;").arg(controlPx));
-    auto updateSmoothingBadge = [smoothingBadge](int sec) {
-        if (sec <= 0) {
-            smoothingBadge->clear();
-            smoothingBadge->hide();
-        } else {
-            smoothingBadge->setText(QStringLiteral("%1s \u26A1").arg(sec));
-            smoothingBadge->show();
-        }
-    };
-    updateSmoothingBadge(smoothingCombo->currentData().toInt());
-    leftLayout->addWidget(smoothingBadge);
     leftLayout->addStretch(1);
 
-    connect(smoothingCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [smoothingCombo, &settings, updateSmoothingBadge](int) {
-        const int val = smoothingCombo->currentData().toInt();
-        settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"), val);
-        updateSmoothingBadge(val);
+    connect(smoothingCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [smoothingCombo, &settings](int) {
+        settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"), smoothingCombo->currentData().toInt());
+    });
+
+    auto *audioCoachRow = new QWidget(leftCol);
+    audioCoachRow->setStyleSheet(QStringLiteral("background:transparent;"));
+    auto *audioCoachLayout = new QHBoxLayout(audioCoachRow);
+    audioCoachLayout->setContentsMargins(0, 0, 0, 0);
+    audioCoachLayout->setSpacing(18);
+    auto *audioCoachLabel = new QLabel(QStringLiteral("Audio coach"), audioCoachRow);
+    audioCoachLabel->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:600;color:#e8edf5;background:transparent;").arg(controlPx));
+    auto *audioCoachToggle = new ToggleSwitch(qMax(30, qRound(screenH * 0.038)), audioCoachRow);
+    audioCoachToggle->setToolTip(QStringLiteral("Audio coach — press Space or OK to toggle"));
+    audioCoachToggle->setChecked(m_repository.settingValue(QStringLiteral("workout/audio_coaching"), QStringLiteral("1")) == QStringLiteral("1"));
+    audioCoachLayout->addWidget(audioCoachLabel);
+    audioCoachLayout->addWidget(audioCoachToggle);
+    audioCoachLayout->addStretch(1);
+    leftLayout->addWidget(audioCoachRow);
+    connect(audioCoachToggle, &QPushButton::toggled, &page, [this](bool enabled) {
+        QString error;
+        if (!m_repository.setSettingValue(QStringLiteral("workout/audio_coaching"), enabled ? QStringLiteral("1") : QStringLiteral("0"), &error))
+            showAppError(this, QStringLiteral("Could not save audio coach setting"), error);
     });
 
     // Right column (ratio 3): Active telemetry during workout (Power, HR, HRV tabs)
@@ -6022,9 +6038,10 @@ void MainWindow::openSetup()
     auto *tabs = new QTabWidget(rightCol);
     tabs->setIconSize(QSize(tabIconPx, tabIconPx));
     tabs->tabBar()->setExpanding(false);
-    tabs->tabBar()->setDrawBase(true);
+    tabs->tabBar()->setDrawBase(false);
+    tabs->tabBar()->setFocusPolicy(Qt::StrongFocus);
     tabs->tabBar()->setStyleSheet(QStringLiteral(
-        "QTabBar{border-bottom:1px solid rgba(255,255,255,48);}"
+        "QTabBar{border:0;background:transparent;}"
         "QTabBar::tab{background:transparent;color:#8996a8;padding:10px 18px 12px 18px;margin-right:14px;border:0;border-bottom:3px solid transparent;font-size:%1px;font-weight:600;}"
         "QTabBar::tab:selected{color:#ffffff;font-weight:750;border-bottom:3px solid #65d8ff;}"
         "QTabBar::tab:hover:!selected{color:#dce5f2;border-bottom:3px solid rgba(101,216,255,90);}")
@@ -6084,7 +6101,8 @@ void MainWindow::openSetup()
         colorHexEdit->setMaxLength(7);
         colorHexEdit->setToolTip(QStringLiteral("Enter a hexadecimal color value such as #65D8FF"));
         colorHexEdit->setPlaceholderText(QStringLiteral("#RRGGBB"));
-        colorHexEdit->setMinimumHeight(qMax(48, qRound(screenH * 0.064)));
+        colorHexEdit->setFixedHeight(setupControlHeight);
+        colorHexEdit->setFocusPolicy(Qt::StrongFocus);
         colorHexEdit->setFixedWidth(qMax(qRound(screenH * 0.14), qRound(controlPx * 7.5)));
         colorHexEdit->setStyleSheet(QStringLiteral(
             "QLineEdit{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;font-weight:700;}")
@@ -6093,7 +6111,10 @@ void MainWindow::openSetup()
         auto *paletteButton = makeFullscreenIconButton(QString(), paletteIconSize,
             QStringLiteral("Open color palette"), colorEditor);
         paletteButton->setIcon(QIcon(paletteIconPixmap(QSize(paletteIconSize, paletteIconSize))));
-        paletteButton->setFixedSize(qMax(52, qRound(screenH * 0.066)), qMax(52, qRound(screenH * 0.066)));
+        paletteButton->setFixedSize(setupControlHeight, setupControlHeight);
+        paletteButton->setFocusPolicy(Qt::StrongFocus);
+        paletteButton->setAccessibleName(QStringLiteral("Open color palette"));
+        paletteButton->setAccessibleDescription(QStringLiteral("Open the color picker for this telemetry chart"));
         colorEditorLayout->addWidget(colorHexEdit);
         colorEditorLayout->addWidget(paletteButton);
         auto updateColor = [colorHexEdit, paletteButton](const QString &hex) {
@@ -6135,7 +6156,8 @@ void MainWindow::openSetup()
         styleCombo->addItem(QStringLiteral("Dotted"), QStringLiteral("dotted"));
         styleCombo->addItem(QStringLiteral("Dashed"), QStringLiteral("dashed"));
         styleCombo->setCurrentIndex(qMax(0, styleCombo->findData(style->style)));
-        styleCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
+        styleCombo->setFixedHeight(setupControlHeight);
+        styleCombo->setFocusPolicy(Qt::StrongFocus);
         styleCombo->setStyleSheet(comboStyle);
         styleCombo->setToolTip(QStringLiteral("Choose the chart line style"));
         styleCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
@@ -6147,7 +6169,8 @@ void MainWindow::openSetup()
         sizeCombo->addItem(QStringLiteral("Medium"), QStringLiteral("medium"));
         sizeCombo->addItem(QStringLiteral("Thick"), QStringLiteral("thick"));
         sizeCombo->setCurrentIndex(qMax(0, sizeCombo->findData(style->size)));
-        sizeCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
+        sizeCombo->setFixedHeight(setupControlHeight);
+        sizeCombo->setFocusPolicy(Qt::StrongFocus);
         sizeCombo->setStyleSheet(comboStyle);
         sizeCombo->setToolTip(QStringLiteral("Choose the chart line thickness"));
         sizeCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
@@ -6263,7 +6286,7 @@ void MainWindow::openDeviceSetup()
         card->setToolTip(QString("%1 — press OK to choose a device").arg(roles[i]));
         card->setAccessibleName(roles[i]);
         card->setAccessibleDescription(QString("Open the device list for %1").arg(roles[i]));
-        card->setFocusPolicy(Qt::NoFocus);
+        card->setFocusPolicy(Qt::StrongFocus);
         card->setStyleSheet(cardStyle(QStringLiteral("1px solid rgba(255,255,255,38)"), accents[i]));
 
         auto *cardLayout = new QVBoxLayout(card);
@@ -7715,6 +7738,12 @@ void MainWindow::openActivityResult(qint64 activityId)
     refreshStravaResultUi();
 
     resultDlg.bottomBar()->setSpacing(14);
+    garminBtn->setFocusPolicy(Qt::StrongFocus);
+    stravaBtn->setFocusPolicy(Qt::StrongFocus);
+    downloadBtn->setFocusPolicy(Qt::StrongFocus);
+    garminBtn->setAccessibleName(QStringLiteral("Upload activity to Garmin Connect"));
+    stravaBtn->setAccessibleName(QStringLiteral("Upload activity to Strava"));
+    downloadBtn->setAccessibleName(QStringLiteral("Download FIT activity file"));
     resultDlg.bottomBar()->addLayout(statusCol, 1);
     resultDlg.bottomBar()->addWidget(garminBtn);
     resultDlg.bottomBar()->addWidget(stravaBtn);
