@@ -4003,9 +4003,12 @@ public:
         const int box = m.buttonIconSize + 12;
         okBtn->setFixedSize(box, box);
         okBtn->setCursor(Qt::PointingHandCursor);
-        okBtn->setFocusPolicy(Qt::NoFocus);
+        okBtn->setFocusPolicy(Qt::StrongFocus);
+        okBtn->setDefault(true);
+        okBtn->setAutoDefault(true);
+        okBtn->setAccessibleName(QStringLiteral("OK"));
         okBtn->setAttribute(Qt::WA_AlwaysShowToolTips);
-        okBtn->setToolTip(QStringLiteral("Close"));
+        okBtn->setToolTip(QStringLiteral("OK — close legal terms"));
         okBtn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;} QPushButton:hover{background:transparent;}"));
         auto *ctrl = new ButtonGlowController(okBtn, true);
         ctrl->setStateGlow(QColor(105, 255, 148, 120), 20);
@@ -4014,6 +4017,7 @@ public:
         cl->addLayout(btnRow);
 
         root->addWidget(card, 0, Qt::AlignCenter);
+        QTimer::singleShot(0, okBtn, [okBtn] { okBtn->setFocus(Qt::OtherFocusReason); });
 
         for (const Qt::Key k : {Qt::Key_Escape, Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
             auto *sc = new QShortcut(QKeySequence(k), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
