@@ -20,7 +20,7 @@ int main(int argc, char **argv)
     if (workout.name != QStringLiteral("Deek's Quarters"))
         qFatal("unexpected workout name: %s", qPrintable(workout.name));
     if (workout.intervals.size() != 18)
-        qFatal("expected warmup + 8 x (400m/200m) + cooldown, got %d intervals", workout.intervals.size());
+        qFatal("expected warmup + 8 x (400m/200m) + cooldown, got %lld intervals", static_cast<qlonglong>(workout.intervals.size()));
     if (workout.intervals.first().durationMeters != 0.0 ||
         workout.intervals.at(1).durationMeters != 400.0 ||
         workout.intervals.at(2).durationMeters != 200.0 ||
