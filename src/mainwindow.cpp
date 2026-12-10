@@ -4223,12 +4223,12 @@ static void showFullscreenGuidePage(QWidget *parent,
     scroll->setWidget(host);
     guideDlg.middleLayout()->addWidget(scroll, 0, Qt::AlignHCenter);
     guideDlg.middleLayout()->addStretch(1);
-    auto *checkBtn = new QPushButton(QStringLiteral("OK"), guideDlg.bottomZone());
+    auto *checkBtn = makeFullscreenIconButton(QStringLiteral(":/icons/ok.png"), hm.buttonIconSize,
+                                                QStringLiteral("OK — close help"), guideDlg.bottomZone());
     checkBtn->setDefault(true);
     checkBtn->setAutoDefault(true);
     checkBtn->setFocusPolicy(Qt::StrongFocus);
-    checkBtn->setMinimumSize(qMax(112, hm.buttonIconSize * 2), qMax(48, qRound(hm.buttonIconSize * 0.82)));
-    checkBtn->setStyleSheet(QStringLiteral("QPushButton{background:#69ff94;color:#0d1520;border:0;border-radius:14px;padding:0 28px;font-weight:800;}QPushButton:focus{border:2px solid #ffffff;}QPushButton:hover{background:#8effb0;}"));
+    checkBtn->setAccessibleName(QStringLiteral("OK — close help"));
     guideDlg.bottomBar()->addStretch(1);
     guideDlg.bottomBar()->addWidget(checkBtn);
     QObject::connect(checkBtn, &QPushButton::clicked, &guideDlg, &QDialog::accept);
