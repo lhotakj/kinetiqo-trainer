@@ -6137,6 +6137,7 @@ void MainWindow::openSetup()
         styleCombo->setCurrentIndex(qMax(0, styleCombo->findData(style->style)));
         styleCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
         styleCombo->setStyleSheet(comboStyle);
+        styleCombo->setToolTip(QStringLiteral("Choose the chart line style"));
         styleCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         styleCombo->setFixedWidth(styleCombo->sizeHint().width() + qMax(8, qRound(screenH * 0.010)));
         addRow(QStringLiteral("Style"), styleCombo);
@@ -6148,6 +6149,7 @@ void MainWindow::openSetup()
         sizeCombo->setCurrentIndex(qMax(0, sizeCombo->findData(style->size)));
         sizeCombo->setMinimumHeight(qMax(44, qRound(screenH * 0.060)));
         sizeCombo->setStyleSheet(comboStyle);
+        sizeCombo->setToolTip(QStringLiteral("Choose the chart line thickness"));
         sizeCombo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         sizeCombo->setFixedWidth(sizeCombo->sizeHint().width() + qMax(8, qRound(screenH * 0.010)));
         addRow(QStringLiteral("Size"), sizeCombo);
@@ -6258,6 +6260,9 @@ void MainWindow::openDeviceSetup()
         auto *card = new QPushButton(gridHost);
         card->setFixedHeight(cardHeight);
         card->setCursor(Qt::PointingHandCursor);
+        card->setToolTip(QString("%1 — press OK to choose a device").arg(roles[i]));
+        card->setAccessibleName(roles[i]);
+        card->setAccessibleDescription(QString("Open the device list for %1").arg(roles[i]));
         card->setFocusPolicy(Qt::NoFocus);
         card->setStyleSheet(cardStyle(QStringLiteral("1px solid rgba(255,255,255,38)"), accents[i]));
 
@@ -6797,7 +6802,7 @@ void MainWindow::openDeviceSetup()
                     glow->setOffset(0,0);
                     glow->setColor(QColor(105,255,148,235));
                     pairBtn->setGraphicsEffect(glow);
-                    pairBtn->setToolTip("Connected — click to unpair");
+                    pairBtn->setToolTip("Connected — press OK to disconnect");
                 } else if(sensor.connecting) {
                     applyConnectingIcon(pairBtn,blinkBright);
                     pairBtn->setEnabled(false);
@@ -6805,7 +6810,7 @@ void MainWindow::openDeviceSetup()
                     connectingButtons.append(pairBtn);
                 } else {
                     pairBtn->setIcon(QIcon(":/icons/add.png"));
-                    pairBtn->setToolTip("Connect device");
+                    pairBtn->setToolTip("Press OK to connect this device");
                 }
 
                 connect(pairBtn,&QPushButton::clicked,&picker,[&,sensor,i]{
