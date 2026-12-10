@@ -89,10 +89,11 @@ not a heartbeat animation.
 
 ## Text editing on TV and Android
 
-Text inputs keep Qt's native editor behavior. Focus a text field and use the
-connected keyboard, remote text-entry facility or Android on-screen keyboard
-where the platform provides one. The navigation layer does not consume normal
-text, cursor movement, selection, clipboard shortcuts or editor-specific keys.
+Text inputs keep Qt's native editor behavior. Focus a text field and press
+OK / Select to request Android's on-screen keyboard, or use the connected
+keyboard / remote text-entry facility where available. The navigation layer
+does not consume normal text, cursor movement, selection, clipboard shortcuts
+or editor-specific keys.
 Use Enter to commit fields that expose an Enter action; moving focus away
 commits inline title edits. Esc cancels an inline title edit before leaving its
 page.
