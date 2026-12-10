@@ -149,7 +149,7 @@ QString GarminConnectUploader::findMatchingActivityId(const QByteArray &searchJs
             // Garmin's startTimeGMT clock strings have no offset: interpret their
             // wall-clock fields as UTC instead of converting local time to UTC.
             if (parsed.isValid() && parsed.timeSpec() == Qt::LocalTime)
-                parsed.setTimeZone(QTimeZone::UTC);
+                parsed = QDateTime(parsed.date(), parsed.time(), QTimeZone::UTC);
             return parsed;
         };
         QDateTime dt = parseStartTime(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
