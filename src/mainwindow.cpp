@@ -6379,19 +6379,19 @@ void MainWindow::openDeviceSetup()
         hrPulseOffTimer->start(qMin(180, qMax(80, hrBeatTimer->interval() / 3)));
     });
 
-    QList<QPair<qint64, int>> hrSamples;
-    auto refreshValues = [&](const WorkoutTelemetry &t) {
+    auto hrSamples = std::make_shared<QList<QPair<qint64, int>>>();
+    auto refreshValues = [&, hrSamples](const WorkoutTelemetry &t) {
         int displayedHrBpm = 0;
         if (t.heartRateAvailable && t.heartRateBpm > 0) {
             const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-            hrSamples.append(qMakePair(nowMs, t.heartRateBpm));
-            while (!hrSamples.isEmpty() && nowMs - hrSamples.first().first > 2000)
-                hrSamples.removeFirst();
+            hrSamples->append(qMakePair(nowMs, t.heartRateBpm));
+            while (!hrSamples->isEmpty() && nowMs - hrSamples->first().first > 2000)
+                hrSamples->removeFirst();
             int total = 0;
-            for (const auto &sample : hrSamples) total += sample.second;
-            displayedHrBpm = hrSamples.isEmpty() ? t.heartRateBpm : qRound(double(total) / hrSamples.size());
+            for (const auto &sample : *hrSamples) total += sample.second;
+            displayedHrBpm = hrSamples->isEmpty() ? t.heartRateBpm : qRound(double(total) / hrSamples->size());
         } else {
-            hrSamples.clear();
+            hrSamples->clear();
         }
         const bool connected[] = {
             m_sensors.hasConnectedRole(keys[0]) || t.heartRateAvailable,
