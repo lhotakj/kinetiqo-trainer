@@ -713,7 +713,8 @@ build_linux_target() {
             # consumed by the outer shell and silently turn the format into
             # ordinary text instead of three NUL bytes.
             dd if=/dev/zero of="$tool" bs=1 count=3 seek=8 conv=notrunc status=none
-            marker="$(od -An -tx1 -N3 -j8 "$tool" | tr -d ' \\n')"
+            marker="$(od -An -tx1 -N3 -j8 "$tool")"
+            marker="${marker// /}"
             if [[ "$marker" != "000000" ]]; then
               echo "[ERROR] Failed to clear AppImage marker in $tool (bytes at offset 8: $marker)." >&2
               exit 1
