@@ -3167,6 +3167,15 @@ MainWindow::MainWindow(QWidget *parent)
 MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     : QMainWindow(parent), m_garminSync(m_repository, this), m_stravaSync(m_repository, this)
 {
+    // One-time migration from the previous QSettings location to the
+    // application SQLite settings table.
+    if (m_repository.settingValue(QStringLiteral("workout/audio_coaching")).isEmpty()) {
+        const QString legacyValue = QSettings().value(QStringLiteral("workout/audioCoaching"), true).toBool()
+            ? QStringLiteral("1") : QStringLiteral("0");
+        QString migrationError;
+        if (!m_repository.setSettingValue(QStringLiteral("workout/audio_coaching"), legacyValue, &migrationError))
+            qWarning() << "[DB] Could not migrate audio coach preference:" << migrationError;
+    }
     if (startupSplash) {
         startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n◌  Building application interface …"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
         qApp->processEvents(QEventLoop::AllEvents, 25);
