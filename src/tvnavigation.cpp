@@ -63,9 +63,33 @@ protected:
             applyFocusStyle(widget, false);
         } else if (event->type() == QEvent::KeyPress) {
             auto *key = static_cast<QKeyEvent *>(event);
+            if (key->key() == Qt::Key_Back) {
+                // Android TV remotes often report their Back key separately
+                // from Escape. QDialog::reject() dispatches through the shared
+                // fullscreen-page Back override when one is present.
+                if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeWindow())) {
+                    dialog->reject();
+                    key->accept();
+                    return true;
+                }
+            }
+            if (key->key() == Qt::Key_Select) {
+                QWidget *focused = QApplication::focusWidget();
+                if (auto *button = qobject_cast<QAbstractButton *>(focused)) {
+                    button->click();
+                    key->accept();
+                    return true;
+                }
+                if (auto *combo = qobject_cast<QComboBox *>(focused)) {
+                    combo->showPopup();
+                    key->accept();
+                    return true;
+                }
+            }
             if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab ||
                 key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter ||
-                key->key() == Qt::Key_Space || isDirectionKey(key->key())) {
+                key->key() == Qt::Key_Space || key->key() == Qt::Key_Select ||
+                isDirectionKey(key->key())) {
                 m_keyboardMode = true;
                 if (QWidget *focused = QApplication::focusWidget())
                     applyFocusStyle(focused, true);
