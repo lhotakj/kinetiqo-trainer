@@ -5156,8 +5156,9 @@ void MainWindow::openIntegrations()
     stravaScroll->setWidget(stravaBodyHost);
     stravaOuter->addWidget(stravaScroll, 1);
 
-    columnsLayout->addWidget(garminCard, 1);
-    columnsLayout->addWidget(stravaCard, 1.08);
+    // QBoxLayout stretch factors are integers; preserve the intended 1:1.08 ratio.
+    columnsLayout->addWidget(garminCard, 100);
+    columnsLayout->addWidget(stravaCard, 108);
     page.middleLayout()->addWidget(columnsHost, 0, Qt::AlignHCenter);
     page.middleLayout()->addStretch(1);
 
