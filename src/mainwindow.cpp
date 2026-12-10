@@ -6379,7 +6379,20 @@ void MainWindow::openDeviceSetup()
         hrPulseOffTimer->start(qMin(180, qMax(80, hrBeatTimer->interval() / 3)));
     });
 
+    QList<QPair<qint64, int>> hrSamples;
     auto refreshValues = [&](const WorkoutTelemetry &t) {
+        int displayedHrBpm = 0;
+        if (t.heartRateAvailable && t.heartRateBpm > 0) {
+            const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+            hrSamples.append(qMakePair(nowMs, t.heartRateBpm));
+            while (!hrSamples.isEmpty() && nowMs - hrSamples.first().first > 2000)
+                hrSamples.removeFirst();
+            int total = 0;
+            for (const auto &sample : hrSamples) total += sample.second;
+            displayedHrBpm = hrSamples.isEmpty() ? t.heartRateBpm : qRound(double(total) / hrSamples.size());
+        } else {
+            hrSamples.clear();
+        }
         const bool connected[] = {
             m_sensors.hasConnectedRole(keys[0]) || t.heartRateAvailable,
             m_sensors.hasConnectedRole(keys[1]) || t.cadenceAvailable,
@@ -6387,7 +6400,7 @@ void MainWindow::openDeviceSetup()
             m_sensors.hasConnectedRole(keys[3])
         };
         const QString numbers[] = {
-            t.heartRateAvailable ? QString::number(t.heartRateBpm) : (connected[0] ? QStringLiteral("0") : QString()),
+            t.heartRateAvailable ? QString::number(displayedHrBpm) : (connected[0] ? QStringLiteral("0") : QString()),
             t.cadenceAvailable ? QString::number(t.cadenceRpm) : (connected[1] ? QStringLiteral("0") : QString()),
             t.powerAvailable ? QString::number(qRound(t.powerWatts)) : (connected[2] ? QStringLiteral("0") : QString()),
             t.powerAvailable ? QString::number(qRound(t.powerWatts)) : (connected[3] ? QStringLiteral("0") : QString())
@@ -6416,8 +6429,8 @@ void MainWindow::openDeviceSetup()
         }
         cancel->setVisible(anyConnecting);
 
-        if (t.heartRateAvailable && t.heartRateBpm > 0) {
-            currentHrBpm = qBound(30, t.heartRateBpm, 220);
+        if (t.heartRateAvailable && displayedHrBpm > 0) {
+            currentHrBpm = qBound(30, displayedHrBpm, 220);
             const int intervalMs = qRound(60000.0 / currentHrBpm);
             const bool wasActive = hrBeatTimer->isActive();
             hrBeatTimer->setInterval(intervalMs);
