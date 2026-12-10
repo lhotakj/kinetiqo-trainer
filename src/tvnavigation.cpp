@@ -65,6 +65,13 @@ protected:
 
         if (event->type() == QEvent::Show) {
             prepareSubtree(widget);
+#ifdef Q_OS_ANDROID
+            // Android TV/phone can launch without a focused child widget.
+            // Wait until the window has been shown and layouts have settled,
+            // then give the first visible interactive control keyboard focus.
+            if (widget == m_root)
+                scheduleInitialFocus();
+#endif
             if (auto *dialog = qobject_cast<QDialog *>(widget)) {
                 QPointer<QDialog> guardedDialog(dialog);
                 QPointer<TvNavigationFilter> guardedFilter(this);
@@ -74,6 +81,13 @@ protected:
                     if (target) target->setFocus(Qt::OtherFocusReason);
                 });
             }
+#ifdef Q_OS_ANDROID
+        } else if (event->type() == QEvent::WindowActivate && widget == m_root) {
+            // Some Android devices activate the Qt window after its Show event.
+            // Retry focus assignment at activation rather than relying on startup
+            // timing or requiring the user to touch the screen first.
+            scheduleInitialFocus();
+#endif
         } else if (event->type() == QEvent::MouseButtonPress) {
             m_keyboardMode = false;
             if (QWidget *focused = QApplication::focusWidget())
@@ -275,6 +289,40 @@ private:
     {
         return widget && m_root && (widget == m_root || m_root->isAncestorOf(widget));
     }
+
+#ifdef Q_OS_ANDROID
+    void scheduleInitialFocus()
+    {
+        QPointer<TvNavigationFilter> guardedFilter(this);
+        QPointer<QWidget> guardedRoot(m_root);
+        QTimer::singleShot(0, m_root, [guardedFilter, guardedRoot] {
+            if (!guardedFilter || !guardedRoot || !guardedRoot->isVisible())
+                return;
+
+            QWidget *focused = QApplication::focusWidget();
+            if (focused && guardedFilter->belongsToRoot(focused))
+                return;
+
+            const auto candidates = guardedFilter->focusCandidates(guardedRoot);
+            if (!candidates.isEmpty()) {
+                auto *target = *std::min_element(candidates.begin(), candidates.end(),
+                    [](QWidget *a, QWidget *b) {
+                        const QPoint pa = a->mapToGlobal(a->rect().center());
+                        const QPoint pb = b->mapToGlobal(b->rect().center());
+                        return pa.y() == pb.y() ? pa.x() < pb.x() : pa.y() < pb.y();
+                    });
+                target->setFocus(Qt::OtherFocusReason);
+                guardedFilter->m_keyboardMode = true;
+            } else {
+                // Keep the top-level window able to receive D-pad events if a
+                // page temporarily has no interactive child controls.
+                guardedRoot->setFocusPolicy(Qt::StrongFocus);
+                guardedRoot->setFocus(Qt::OtherFocusReason);
+                guardedFilter->m_keyboardMode = true;
+            }
+        });
+    }
+#endif
 
     QTableWidget *tableAncestor(QWidget *widget) const
     {
