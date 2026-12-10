@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSlider>
+#include <QScrollArea>
 #include <QTabBar>
 #include <QTableWidget>
 #include <QTextEdit>
@@ -59,6 +60,14 @@ protected:
                 applyFocusStyle(focused, false);
         } else if (event->type() == QEvent::FocusIn) {
             applyFocusStyle(widget, m_keyboardMode);
+            // Keep focused rows visible when a remote navigates a long device
+            // list inside a scroll area.
+            for (QWidget *parent = widget->parentWidget(); parent; parent = parent->parentWidget()) {
+                if (auto *scroll = qobject_cast<QScrollArea *>(parent)) {
+                    scroll->ensureWidgetVisible(widget, 24, 24);
+                    break;
+                }
+            }
         } else if (event->type() == QEvent::FocusOut) {
             applyFocusStyle(widget, false);
         } else if (event->type() == QEvent::KeyPress) {
