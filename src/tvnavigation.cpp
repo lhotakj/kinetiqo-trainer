@@ -120,7 +120,7 @@ private:
         for (QWidget *control : controls) {
             if (qobject_cast<QAbstractButton *>(control) ||
                 qobject_cast<QAbstractItemView *>(control) ||
-                control->property("tvDirectionalControl").toBool()) {
+                (control->property("tvDirectionalControl").toBool() || control->property("tvFocusableControl").toBool())) {
                 if (control->focusPolicy() == Qt::NoFocus)
                     control->setFocusPolicy(Qt::StrongFocus);
             }
@@ -167,7 +167,8 @@ private:
                 qobject_cast<QSlider *>(candidate) ||
                 qobject_cast<QTextEdit *>(candidate) ||
                 qobject_cast<QPlainTextEdit *>(candidate) ||
-                candidate->property("tvDirectionalControl").toBool();
+                candidate->property("tvDirectionalControl").toBool() ||
+                candidate->property("tvFocusableControl").toBool();
             if (supported) candidates.append(candidate);
         }
         return candidates;
@@ -277,7 +278,8 @@ private:
             selector = QStringLiteral("QSlider:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QCheckBox *>(widget) || qobject_cast<QRadioButton *>(widget)) {
             selector = QStringLiteral("QCheckBox:focus,QRadioButton:focus{outline:2px solid #65d8ff;}");
-        } else if (widget->property("tvDirectionalControl").toBool()) {
+        } else if (widget->property("tvDirectionalControl").toBool() ||
+                   widget->property("tvFocusableControl").toBool()) {
             selector = QStringLiteral("QWidget:focus{border:2px solid #65d8ff;}");
         } else {
             return;
