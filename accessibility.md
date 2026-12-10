@@ -1,0 +1,138 @@
+# TV and keyboard accessibility
+
+Kinetiqo Trainer uses the same Qt Widgets interface on desktop, Android phones and
+Android TV. A shared navigation event filter adds remote-control and keyboard
+navigation without replacing the native editing and selection behavior of Qt
+widgets. The mouse remains supported.
+
+## Remote-control basics
+
+| Remote / keyboard | Behavior |
+| --- | --- |
+| Up / Down / Left / Right | Move focus to the nearest visible control in that direction. Lists and editors retain their native arrow-key behavior. |
+| OK / Enter | Activate the focused button, open a selection, or begin editing. |
+| Space | Activate buttons and toggle switches. |
+| Tab / Shift+Tab | Move through the normal Qt tab order. |
+| Esc / Back | Return from the current page or dismiss the current dialog. The main library asks for exit confirmation; an active workout shows its leave-workout confirmation. |
+
+When navigation is driven by the keyboard or remote, the focused control gets a
+cyan outline. Mouse interaction switches back to mouse mode and hides that
+outline. Focus is not the same as selection: a table can keep a selected row
+while focus moves to an action button.
+
+## Pages and dialogs
+
+- Full-screen pages share a Back button in the upper-right corner. It can be
+  reached with the directional keys and is also activated by Esc.
+- Dialogs initially focus a safe dismissal action when one is available:
+  Cancel, Back or No. This prevents a destructive Yes/Confirm action from being
+  the default selection. Other dialogs start at the upper-left interactive
+  control.
+- Confirmation overlays use the Cancel/No icon as their initial focus. Move to
+  the green confirmation icon to proceed.
+- Esc dismisses a modal editor or follows the page's Back action. In the main
+  library it opens the exit confirmation, and in an active workout it opens
+  the workout leave confirmation.
+- The workout screen retains its dedicated pause, resume and stop controls.
+
+## Workouts and activities lists
+
+The first column in both lists is an eye button that opens the selected
+workout or activity. It is also a direct alternative to opening a row by
+pressing OK.
+
+1. Focus the list and use Up / Down to select a row.
+2. Use Left / Right to move through that row's columns. The action columns
+   contain the same controls as the on-screen icons.
+3. Press OK to activate the focused cell action. On a name, duration or date
+   cell, OK opens the detail/result page. On an action cell it activates that
+   action (for example view, start, upload, download or delete).
+4. At the first or last row, Up / Down can move focus out of the list to the
+   surrounding page controls. Use the opposite direction to return to the
+   list.
+
+The list uses single-row selection and a visible selected-row background.
+Actions remain available through their icon buttons; the eye column is the
+consistent, explicit view action.
+
+## Device setup
+
+The Heart rate, Cadence, Power meter and Trainer cards are focusable buttons.
+Use the directional keys to choose a card and press OK to open its device list.
+In a discovered-device list, each row can be focused and activated with OK;
+the connect/disconnect icon at the right is also independently focusable.
+Bluetooth, ANT+, adapter, help, rescan and cancel-connection controls are
+keyboard/remote accessible.
+
+A connected device shows its live measurement and status. The heart icon uses
+the dedicated `design/white/heart.png` artwork and pulses in time with a
+two-second rolling average of the received heart-rate samples. The HRV icon
+(`design/white/hrv.png`) is static because it represents the HRV data stream,
+not a heartbeat animation.
+
+## Setup controls
+
+- The Power, HR and HRV tabs can be selected with the tab bar and directional
+  keys. The heart icon in the Setup tab is intentionally static.
+- Display switches use the same glowing left/right switch component as the
+  Integrations page. Focus the switch and press OK or Space to toggle it.
+- Dropdowns show a down-arrow. Focus a dropdown and use the arrow keys to
+  change its value; press OK / Enter to open its choices.
+- The chart color field is editable as a hexadecimal value (for example
+  `#65D8FF`). The palette button on its right opens the visual picker.
+- In the color picker, the saturation/brightness square accepts directional
+  input: Left / Right changes saturation and Up / Down changes brightness.
+  Normal steps are 5%; hold Shift for 15% steps. The hue strip accepts all
+  four directions; normal steps are 2% and Shift steps are 6%. The preset
+  swatches, hex field, Cancel and Confirm buttons can also be reached with
+  Tab / Shift+Tab. The palette is larger to make remote navigation easier.
+
+## Text editing on TV and Android
+
+Text inputs keep Qt's native editor behavior. Focus a text field and use the
+connected keyboard, remote text-entry facility or Android on-screen keyboard
+where the platform provides one. The navigation layer does not consume normal
+text, cursor movement, selection, clipboard shortcuts or editor-specific keys.
+Use Enter to commit fields that expose an Enter action; moving focus away
+commits inline title edits. Esc cancels an inline title edit before leaving its
+page.
+
+The same applies to line edits, multi-line text editors, numeric spin boxes and
+editable combo boxes. A control that edits text should remain a real Qt editor
+rather than being replaced with a custom label-only interaction.
+
+## Guidance for future UI pages and controls
+
+The navigation filter is installed once on the main window and observes its
+child widgets, including controls created later in modal pages. To keep new
+pages accessible:
+
+1. Prefer native Qt controls: `QPushButton`, `QCheckBox`, `QComboBox`,
+   `QLineEdit`, `QTextEdit`, `QPlainTextEdit`, spin boxes, sliders,
+   `QTabBar` and item views. They receive directional focus automatically.
+2. Do not set interactive controls to `Qt::NoFocus` unless there is a strong
+   reason. The shared filter promotes buttons and item views to
+   `Qt::StrongFocus`, but explicit focus policy is clearer for new controls.
+3. Give icon-only buttons a useful `toolTip`. Dialogs use button text and
+   tooltips to identify safe Cancel / Back / No actions and to make controls
+   understandable without a mouse.
+4. Keep text entry native. Do not intercept arrow keys, Enter, Escape or
+   platform input-method events in a way that prevents text editing.
+5. Native combo boxes, spin boxes, sliders, tabs and item views should retain
+   their own arrow-key behavior. For a table, make rows selectable and keep
+   each row action in a real focusable button/cell widget.
+6. For a custom control that must consume arrow keys internally (such as the
+   color field), set `tvDirectionalControl=true`, use
+   `Qt::StrongFocus`, and implement `keyPressEvent()` for all four arrows.
+   The navigation filter will leave those arrows to the control.
+7. For a custom row or composite control that should receive focus but should
+   use spatial navigation to move onward, set `tvFocusableControl=true` and
+   `Qt::StrongFocus`. Handle OK / Enter explicitly (for example with a
+   widget-scoped `QShortcut`).
+8. Make controls large enough for a TV viewing distance, provide clear
+   selected/focused states, and keep the tab order logical. Test both a mouse
+   and a real TV remote; geometry-based navigation depends on the final layout.
+
+The navigation layer is shared across Windows, Linux and Android. Platform
+specific input-method and Bluetooth behavior still needs validation on real
+Android TV hardware.
