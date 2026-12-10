@@ -185,9 +185,17 @@ private:
         for (QWidget *control : controls) {
             if (qobject_cast<QAbstractButton *>(control) ||
                 qobject_cast<QAbstractItemView *>(control) ||
-                (control->property("tvDirectionalControl").toBool() || control->property("tvFocusableControl").toBool())) {
+                control->property("tvDirectionalControl").toBool() ||
+                control->property("tvFocusableControl").toBool()) {
                 if (control->focusPolicy() == Qt::NoFocus)
                     control->setFocusPolicy(Qt::StrongFocus);
+            }
+            // Preserve Qt's native input-method path for text entry, including
+            // Android's on-screen keyboard when the platform supplies one.
+            if (qobject_cast<QLineEdit *>(control) ||
+                qobject_cast<QTextEdit *>(control) ||
+                qobject_cast<QPlainTextEdit *>(control)) {
+                control->setAttribute(Qt::WA_InputMethodEnabled, true);
             }
         }
     }
