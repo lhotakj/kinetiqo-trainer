@@ -3366,9 +3366,9 @@ void MainWindow::buildUi()
         if (auto *item = m_workoutTable->item(row, 1))
             openWorkoutDetail(item->data(Qt::UserRole).toLongLong());
     });
-    auto *returnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), m_workoutTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+    auto *returnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), m_workoutTable, nullptr, nullptr, Qt::WidgetShortcut);
     connect(returnShortcut, &QShortcut::activated, this, &MainWindow::openSelectedWorkout);
-    auto *enterShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), m_workoutTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+    auto *enterShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), m_workoutTable, nullptr, nullptr, Qt::WidgetShortcut);
     connect(enterShortcut, &QShortcut::activated, this, &MainWindow::openSelectedWorkout);
 
     m_activityTable = new QTableWidget(0, 8, m_libraryContent);
@@ -3388,9 +3388,9 @@ void MainWindow::buildUi()
         if (auto *item = m_activityTable->item(row, 1))
             openActivityResult(item->data(Qt::UserRole).toLongLong());
     });
-    auto *actReturnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), m_activityTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+    auto *actReturnShortcut = new QShortcut(QKeySequence(Qt::Key_Return), m_activityTable, nullptr, nullptr, Qt::WidgetShortcut);
     connect(actReturnShortcut, &QShortcut::activated, this, &MainWindow::openSelectedActivity);
-    auto *actEnterShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), m_activityTable, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+    auto *actEnterShortcut = new QShortcut(QKeySequence(Qt::Key_Enter), m_activityTable, nullptr, nullptr, Qt::WidgetShortcut);
     connect(actEnterShortcut, &QShortcut::activated, this, &MainWindow::openSelectedActivity);
 
     auto makeEmptyStateStack = [this, activeScreenH](QTableWidget *table, const QString &emptyText) {
