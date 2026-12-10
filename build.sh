@@ -652,12 +652,22 @@ build_linux_target() {
         export QMAKE="$(command -v qmake6)"
         export LINUXDEPLOY_OUTPUT_VERSION="$KINETIQO_TRAINER_VERSION"
         STAGE="/tmp/kinetiqo-appdir-$$"
-        rm -rf "$STAGE"
-        trap "rm -rf \"$STAGE\"" EXIT
-        # Keep only SQLite before linuxdeploy scans Qt SQL plugin dependencies.
-        if [[ -d "$STAGE/usr/plugins/sqldrivers" ]]; then
-          find "$STAGE/usr/plugins/sqldrivers" -maxdepth 1 -name "libqsql*.so" ! -name "libqsqlite.so" -delete
+        QT_SOURCE="$(qmake6 -query QT_INSTALL_PREFIX)"
+        QT_COPY="/tmp/kinetiqo-qt-$$"
+        rm -rf "$STAGE" "$QT_COPY"
+        mkdir -p "$QT_COPY"
+        cp -a "$QT_SOURCE/." "$QT_COPY/"
+        # Keep only SQLite in the writable packaging copy: optional SQL
+        # drivers may require external vendor libraries not shipped here.
+        QT_SQL_DRIVERS="$QT_COPY/plugins/sqldrivers"
+        if [[ -d "$QT_SQL_DRIVERS" ]]; then
+          find "$QT_SQL_DRIVERS" -maxdepth 1 -type f -name "libqsql*.so" ! -name "libqsqlite.so" -delete
         fi
+        export QMAKE="$QT_COPY/bin/qmake"
+        export QT_PLUGIN_PATH="$QT_COPY/plugins"
+        export QT_QPA_PLATFORM_PLUGIN_PATH="$QT_COPY/plugins/platforms"
+        export LD_LIBRARY_PATH="$QT_COPY/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        trap "rm -rf \"$STAGE\" \"$QT_COPY\"" EXIT
         linuxdeploy --appdir "$STAGE" \
           --executable "${BUILD_DIR}/kinetiqo-trainer" \
           --executable "${BUILD_DIR}/antplus-bridge" \
