@@ -708,7 +708,7 @@ build_linux_target() {
           # This leaves the ELF header and embedded SquashFS payload intact,
           # while allowing binfmt_misc to recognize and dispatch the ELF.
           for tool in "$TOOL_DIR/"*.AppImage; do
-            printf '\\0\\0\\0' | dd of="$tool" bs=1 seek=8 conv=notrunc status=none
+            printf '\0\0\0' | dd of="$tool" bs=1 seek=8 conv=notrunc status=none
           done
 
           # Validate downloaded release assets before execution. curl -f also
