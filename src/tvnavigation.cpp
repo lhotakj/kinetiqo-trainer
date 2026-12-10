@@ -18,6 +18,7 @@
 #include <QSlider>
 #include <QTabBar>
 #include <QTableWidget>
+#include <QAbstractItemView>
 #include <QTextEdit>
 #include <QTimer>
 #include <QWidget>
@@ -73,16 +74,52 @@ protected:
 
             if (isDirectionKey(key->key())) {
                 QWidget *current = QApplication::focusWidget();
-                // Tables use their native left/right cell navigation and up/down
-                // row selection. At the first/last row, let focus leave the list.
-                if (auto *table = qobject_cast<QAbstractItemView *>(current)) {
-                    const int row = table->currentIndex().row();
-                    const int count = table->model() ? table->model()->rowCount() : 0;
+
+                // A table row is a navigation mode: left/right moves across its
+                // columns, up/down moves between rows, and action cells receive
+                // actual button focus so OK activates the visible action.
+                if (QTableWidget *table = tableAncestor(current)) {
+                    int row = table->currentRow();
+                    int column = table->currentColumn();
+                    if (row < 0 && table->rowCount() > 0) {
+                        row = 0;
+                        column = 0;
+                    }
+                    int nextRow = row;
+                    int nextColumn = column;
+                    switch (key->key()) {
+                    case Qt::Key_Left:  --nextColumn; break;
+                    case Qt::Key_Right: ++nextColumn; break;
+                    case Qt::Key_Up:    --nextRow; break;
+                    case Qt::Key_Down:  ++nextRow; break;
+                    default: break;
+                    }
+                    const bool outsideRows = nextRow < 0 || nextRow >= table->rowCount();
+                    const bool outsideColumns = nextColumn < 0 || nextColumn >= table->columnCount();
+                    if (outsideRows || outsideColumns || table->rowCount() == 0) {
+                        if (QWidget *target = directionalTarget(table, key->key(), true))
+                            target->setFocus(Qt::OtherFocusReason);
+                        else
+                            table->setFocus(Qt::OtherFocusReason);
+                        key->accept();
+                        return true;
+                    }
+                    table->setCurrentCell(nextRow, nextColumn);
+                    focusTableCell(table, nextRow, nextColumn);
+                    key->accept();
+                    return true;
+                }
+
+                // Other item views retain Qt's native arrow behavior, while
+                // Up/Down at their ends can continue to nearby page controls.
+                if (auto *view = qobject_cast<QAbstractItemView *>(current)) {
+                    const int row = view->currentIndex().row();
+                    const int count = view->model() ? view->model()->rowCount() : 0;
                     const bool atVerticalEdge =
                         (key->key() == Qt::Key_Up && row <= 0) ||
                         (key->key() == Qt::Key_Down && count > 0 && row >= count - 1);
                     if (atVerticalEdge) {
-                        if (QWidget *target = directionalTarget(current, key->key(), true)) {
+                        if (QWidget *target = directionalTarget(view, key->key(), true)) {
                             target->setFocus(Qt::OtherFocusReason);
                             key->accept();
                             return true;
@@ -112,6 +149,28 @@ private:
     {
         return widget && m_root && (widget == m_root || m_root->isAncestorOf(widget));
     }
+
+    QTableWidget *tableAncestor(QWidget *widget) const
+    {
+        for (QWidget *parent = widget; parent && belongsToRoot(parent); parent = parent->parentWidget()) {
+            if (auto *table = qobject_cast<QTableWidget *>(parent))
+                return table;
+        }
+        return nullptr;
+    }
+
+    static void focusTableCell(QTableWidget *table, int row, int column)
+    {
+        if (!table) return;
+        if (QWidget *cell = table->cellWidget(row, column)) {
+            if (auto *button = cell->findChild<QPushButton *>(); button && button->isEnabled()) {
+                button->setFocus(Qt::OtherFocusReason);
+                return;
+            }
+        }
+        table->setFocus(Qt::OtherFocusReason);
+    }
+
 
     void prepareSubtree(QWidget *scope)
     {
