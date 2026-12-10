@@ -742,7 +742,22 @@ build_linux_target() {
           done
 
           LINUXDEPLOY_CMD="$TOOL_DIR/linuxdeploy-aarch64.AppImage"
-          export PATH="$TOOL_DIR:$PATH"
+          # The builder image also has linuxdeploy plugins under /opt/kinetiqo-tools/bin.
+          # Remove that directory from PATH so the ARM64 AppImage cannot discover
+          # those stale plugins before the matching plugins downloaded above.
+          CLEAN_PATH=""
+          IFS=: read -r -a PATH_ENTRIES <<< "$PATH"
+          for path_entry in "${PATH_ENTRIES[@]}"; do
+            if [[ "$path_entry" == "/opt/kinetiqo-tools/bin" ]]; then
+              continue
+            fi
+            if [[ -z "$CLEAN_PATH" ]]; then
+              CLEAN_PATH="$path_entry"
+            else
+              CLEAN_PATH="$CLEAN_PATH:$path_entry"
+            fi
+          done
+          export PATH="$TOOL_DIR:$CLEAN_PATH"
 
           # Use plugin binaries from the same continuous release as linuxdeploy.
           # The builder image plugins can expose a different plugin API
