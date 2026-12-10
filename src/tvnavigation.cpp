@@ -84,6 +84,8 @@ protected:
             }
             if (key->key() == Qt::Key_Select) {
                 QWidget *focused = QApplication::focusWidget();
+                m_keyboardMode = true;
+                if (focused) applyFocusStyle(focused, true);
                 if (auto *button = qobject_cast<QAbstractButton *>(focused)) {
                     button->click();
                     key->accept();
