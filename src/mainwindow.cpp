@@ -6725,8 +6725,8 @@ void MainWindow::openDeviceSetup()
                 });
 
                 rowLayout->addWidget(pairBtn);
-                auto *rowReturn = new QShortcut(QKeySequence(Qt::Key_Return), row, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
-                auto *rowEnter = new QShortcut(QKeySequence(Qt::Key_Enter), row, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+                auto *rowReturn = new QShortcut(QKeySequence(Qt::Key_Return), row, nullptr, nullptr, Qt::WidgetShortcut);
+                auto *rowEnter = new QShortcut(QKeySequence(Qt::Key_Enter), row, nullptr, nullptr, Qt::WidgetShortcut);
                 connect(rowReturn, &QShortcut::activated, pairBtn, &QPushButton::click);
                 connect(rowEnter, &QShortcut::activated, pairBtn, &QPushButton::click);
                 rowsLayout->addWidget(row);
