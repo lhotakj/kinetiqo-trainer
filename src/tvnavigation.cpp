@@ -378,6 +378,10 @@ private:
             selector = QStringLiteral("QAbstractSpinBox:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QAbstractItemView *>(widget)) {
             selector = QStringLiteral("QAbstractItemView:focus{border:2px solid #65d8ff;}");
+        } else if (qobject_cast<QTextEdit *>(widget)) {
+            selector = QStringLiteral("QTextEdit:focus{border:2px solid #65d8ff;}");
+        } else if (qobject_cast<QPlainTextEdit *>(widget)) {
+            selector = QStringLiteral("QPlainTextEdit:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QTabBar *>(widget)) {
             selector = QStringLiteral("QTabBar:focus{border:2px solid #65d8ff;}");
         } else if (qobject_cast<QSlider *>(widget)) {
