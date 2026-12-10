@@ -188,14 +188,16 @@ not currently supported.
 
 Android builds currently target phones/tablets and Android TV / Google TV
 devices across `armeabi-v7a`, `arm64-v8a`, `x86_64`, and `x86`, with **Android 9 (API 28) minimum** and
-**API 36 target**. The
-shared desktop Qt Widgets interface has not yet received its dedicated touch
-or TV remote UX pass. Android runtime Bluetooth permission handling,
-foreground-service workout continuity, Android-native ANT+ support and
-Android Keystore-backed credential storage are not yet complete. BLE,
-trainer control, background behavior and TV navigation must therefore be
-validated on real target hardware; successful APK compilation or installation
-does not imply full feature parity with desktop.
+**API 36 target**. The shared Qt Widgets interface now includes D-pad / keyboard focus
+navigation, remote-select activation, accessible workout and activity list
+actions, and Android TV Back-key handling. See
+[TV and keyboard accessibility](accessibility.md) for the control model.
+A dedicated touch-first layout is still pending. Android runtime Bluetooth
+permission handling, foreground-service workout continuity, Android-native
+ANT+ support and Android Keystore-backed credential storage are not yet
+complete. BLE, trainer control, background behavior and the expanded TV
+controls still require validation on each target device; successful APK
+compilation or installation does not imply full feature parity with desktop.
 
 The Android CI packages are for development and compatibility testing only.
 See [docs/ANDROID.md](docs/ANDROID.md) for the current implementation status
