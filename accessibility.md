@@ -41,9 +41,11 @@ The first column in both lists is an eye button that opens the selected
 workout or activity. It is also a direct alternative to opening a row by
 pressing OK.
 
-1. Focus the list and use Up / Down to select a row.
-2. Use Left / Right to move through that row's columns. The action columns
-   contain the same controls as the on-screen icons.
+1. Focus the list. Remote navigation selects the first row's eye action
+   immediately, so OK works without an extra setup step. Use Up / Down to
+   move the selected row.
+2. Use Left / Right to move through that row's columns. Action cells receive
+   actual button focus, with the same controls as the on-screen icons.
 3. Press OK to activate the focused cell action. On a name, duration or date
    cell, OK opens the detail/result page. On an action cell it activates that
    action (for example view, start, upload, download or delete).
