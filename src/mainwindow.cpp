@@ -3542,7 +3542,8 @@ void MainWindow::buildUi()
         [this] { openDeviceSetup(); },
         [this] {
             finishCurrentActivity(true);
-        });
+        },
+        m_repository.settingValue(QStringLiteral("workout/audio_coaching"), QStringLiteral("1")) == QStringLiteral("1"));
     m_pages->addWidget(m_activityPage);
     setCentralWidget(m_pages);
     statusBar()->hide();
