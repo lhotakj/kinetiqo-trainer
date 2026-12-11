@@ -72,6 +72,16 @@ A real smart-trainer acceptance test is still required to confirm that the
 specific trainer grants FTMS control and responds correctly to target-power
 commands. No physical trainer is required for the automated tests.
 
+## Workout end and debug skip
+
+When the engine passes the last interval it emits `finished()`: the activity
+is saved, the FINISH banner is shown for 3 seconds, then the engine is stopped
+and the Activity result page opens. The debug console command `/finish`
+calls `WorkoutEngine::skipToEnd()`, which sets the elapsed time to the planned
+duration, publishes one running snapshot so the recorder fills the skipped
+seconds (with the current telemetry and no interval target), and then finishes
+through the same `finished()` path.
+
 ## Data smoothing and advanced heart-rate telemetry
 
 The Settings page exposes a 2, 3, 4 or 5 second moving-average interval (default 3 seconds). Smoothing is applied to a chart-only copy of power samples and never mutates recorded activity telemetry. BLE Heart Rate Measurement RR intervals and ANT+ Heart Rate Monitor RR intervals (page 4, with page 0 consecutive-event fallback) received while the workout is running are queued in arrival order, persisted once with the next activity sample, and exported as FIT HRV global message 78. Pending intervals are attached to the latest sample on pause or finish, including when a sensor disconnects. If paused before the first sample, they remain queued until a sample is recorded; a session finished without samples is not saved. Intervals received while paused or outside a session are excluded. A sensor that reports BPM only cannot provide HRV. Respiratory rate is not present in the standard BLE Heart Rate Measurement characteristic; it requires a separately supported sensor characteristic or vendor protocol and is not synthesized.

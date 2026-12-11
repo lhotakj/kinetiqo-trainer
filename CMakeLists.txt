@@ -30,6 +30,7 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     resources.qrc
     src/mainwindow.cpp src/mainwindow.h
     src/tvnavigation.cpp src/tvnavigation.h
+    src/debugconsole.cpp src/debugconsole.h
     src/workout.h
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h

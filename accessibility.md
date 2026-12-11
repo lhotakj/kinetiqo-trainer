@@ -78,6 +78,15 @@ Every page and dialog receives a focused control when it is shown:
   control.
 - Confirmation overlays use the Cancel/No icon as their initial focus. Move to
   the green confirmation icon to proceed.
+- In-window overlays are modal for navigation: while a confirmation overlay
+  (delete workout/activity, quit application, leave workout), the workout
+  countdown/FINISH banner or the debug console is visible, arrows, Tab and
+  Shift+Tab move only between that overlay's controls (Tab wraps around), and
+  keys pressed while focus is behind it pull focus back into it. When the
+  overlay closes, focus returns to the control that opened it when that
+  control still exists. Pages implement this by setting the widget property
+  `tvModal=true` on the overlay. Separate dialog windows (messages, legal
+  terms, fullscreen pages) are already confined by window.
 - Esc dismisses a modal editor or follows the page's Back action. In the main
   library it opens the exit confirmation, and in an active workout it opens
   the workout leave confirmation.

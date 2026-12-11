@@ -179,7 +179,9 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
   `:/icons/button_stop.png` aligned bottom-right with normalized uniform circle
   sizes and no distance/kJ footer text. Stopping finishes and saves the 1 Hz
   activity record into SQLite (`activities` table) per Garmin FIT fields and
-  returns to the main screen.
+  returns to the main screen. When the plan ends naturally, the activity is
+  saved, the centered `FINISH` banner shows for 3 seconds (Esc / Back skips
+  it), then the engine stops and the Activity result page opens.
 
 ### 4.4 Device Setup, Sensor Picker, Adapters, User Profile & Help
 - **Device setup:** 2x2 role cards (`Heart rate`, `Cadence`, `Power meter`,
@@ -278,6 +280,9 @@ input methods are available.
   dialog is shown.
 - Confirmation dialogs must initially focus the safe dismissal action (Cancel,
   Back or No), never the destructive confirmation.
+- In-window overlays (confirmation prompts, banners, consoles) MUST set the
+  widget property `tvModal=true` so arrow/Tab navigation stays inside them
+  while they are visible and focus returns to the opener afterwards.
 - Do not let hidden pages, hidden tabs or off-screen stacked-widget children
   enter the tab sequence.
 

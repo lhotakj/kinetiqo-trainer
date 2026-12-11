@@ -82,6 +82,29 @@ void WorkoutEngine::stop()
     publish();
 }
 
+bool WorkoutEngine::skipToEnd()
+{
+    if (m_state != WorkoutSnapshot::State::Running && m_state != WorkoutSnapshot::State::Paused)
+        return false;
+    const int elapsed = snapshot().elapsedSeconds;
+    m_elapsedBeforeStart = std::max(elapsed, m_workout.durationSeconds);
+    m_intervalIndex = static_cast<int>(m_workout.intervals.size());
+    m_intervalElapsedMs = 0;
+    m_intervalDistanceMeters = 0.0;
+    // Publish one Running snapshot at the end time so recorders fill the
+    // skipped seconds, then finish exactly like a natural workout end.
+    m_clock.restart();
+    m_lastTickMs = 0;
+    m_state = WorkoutSnapshot::State::Running;
+    publish();
+    m_timer.stop();
+    m_state = WorkoutSnapshot::State::Finished;
+    qInfo() << "[ENGINE] Skipped to end of workout" << m_workout.name << "elapsedSec=" << m_elapsedBeforeStart;
+    publish();
+    emit finished();
+    return true;
+}
+
 void WorkoutEngine::setTelemetry(const WorkoutTelemetry &telemetry)
 {
     m_telemetry = telemetry;

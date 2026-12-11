@@ -333,6 +333,70 @@ int main(int argc, char **argv)
         settle();
     }
 
+    // In-window confirmation overlay: arrows and Tab stay inside it, and
+    // focus returns to the opener when it closes.
+    {
+        Page page = makePage(&root);
+        auto *row = new QHBoxLayout();
+        auto *edit = new QPushButton(QStringLiteral("Edit"), page.content);
+        auto *remove = new QPushButton(QStringLiteral("Delete"), page.content);
+        row->addWidget(edit);
+        row->addWidget(remove);
+        page.contentLayout->addLayout(row);
+        auto *below = new QPushButton(QStringLiteral("Below"), page.content);
+        page.contentLayout->addWidget(below);
+
+        auto *overlay = new QWidget(page.dialog);
+        overlay->setProperty("tvModal", true);
+        auto *overlayLayout = new QHBoxLayout(overlay);
+        auto *confirm = new QPushButton(overlay);
+        confirm->setToolTip(QStringLiteral("Confirm"));
+        auto *cancel = new QPushButton(overlay);
+        cancel->setToolTip(QStringLiteral("Cancel"));
+        overlayLayout->addWidget(confirm);
+        overlayLayout->addWidget(cancel);
+        overlay->hide();
+        QObject::connect(remove, &QPushButton::clicked, overlay, [overlay, page] {
+            overlay->setGeometry(page.dialog->rect());
+            overlay->show();
+            overlay->raise();
+        });
+        QObject::connect(cancel, &QPushButton::clicked, overlay, &QWidget::hide);
+
+        page.dialog->show();
+        page.dialog->activateWindow();
+        settle();
+        remove->setFocus(Qt::OtherFocusReason);
+        pressKey(Qt::Key_Return);
+        settle();
+        check(QApplication::focusWidget() == cancel, "modal starts on its safe Cancel action");
+        for (int key : {Qt::Key_Up, Qt::Key_Down, Qt::Key_Right}) {
+            pressKey(key);
+            check(overlay->isAncestorOf(QApplication::focusWidget()), "arrows never leave the modal");
+        }
+        pressKey(Qt::Key_Left);
+        check(QApplication::focusWidget() == confirm, "Left moves between modal buttons");
+        pressKey(Qt::Key_Tab);
+        check(QApplication::focusWidget() == cancel, "Tab cycles inside the modal");
+        pressKey(Qt::Key_Tab);
+        check(QApplication::focusWidget() == confirm, "Tab wraps inside the modal");
+        pressKey(Qt::Key_Backtab);
+        check(QApplication::focusWidget() == cancel, "Shift+Tab stays inside the modal");
+        edit->setFocus(Qt::OtherFocusReason);
+        pressKey(Qt::Key_Down);
+        check(overlay->isAncestorOf(QApplication::focusWidget()), "keys from behind the modal are pulled into it");
+        cancel->setFocus(Qt::OtherFocusReason);
+        pressKey(Qt::Key_Return);
+        settle();
+        check(!overlay->isVisible(), "Cancel closes the modal");
+        check(QApplication::focusWidget() == remove, "focus returns to the control that opened the modal");
+        pressKey(Qt::Key_Down);
+        check(QApplication::focusWidget() == below, "normal navigation resumes after the modal");
+        page.dialog->close();
+        delete page.dialog;
+        settle();
+    }
+
     qInfo() << "TV navigation tests passed";
     return 0;
 }

@@ -9,6 +9,7 @@
 #include <QDialog>
 #include <QFocusEvent>
 #include <QGuiApplication>
+#include <QHash>
 #include <QInputMethod>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -335,6 +336,8 @@ protected:
             prepareWidget(widget);
             if (widget->isWindow() && isNavigableWindow(widget))
                 scheduleInitialFocus(widget, true);
+            else if (isModalOverlay(widget))
+                handleModalShown(widget);
             trackRingGeometry(widget);
             break;
         case QEvent::WindowActivate:
@@ -342,6 +345,10 @@ protected:
                 scheduleInitialFocus(widget, false);
             break;
         case QEvent::Hide:
+            if (isModalOverlay(widget))
+                handleModalHidden(widget);
+            trackRingGeometry(widget);
+            break;
         case QEvent::Move:
         case QEvent::Resize:
             trackRingGeometry(widget);
@@ -423,9 +430,57 @@ private:
         return candidates;
     }
 
+    static bool isModalOverlay(const QWidget *widget)
+    {
+        return widget && !widget->isWindow() && widget->property("tvModal").toBool();
+    }
+
+    // In-window overlays (confirmation prompts, countdown/FINISH banners)
+    // mark themselves with tvModal=true. While one is visible, keyboard and
+    // remote navigation is confined to its controls.
+    static QWidget *activeModal(QWidget *window)
+    {
+        if (!window) return nullptr;
+        QWidget *found = nullptr;
+        const auto widgets = window->findChildren<QWidget *>();
+        for (QWidget *widget : widgets) {
+            if (widget->window() != window || !isModalOverlay(widget) || !widget->isVisible())
+                continue;
+            // Prefer nested modals, then the later (stacked on top) sibling.
+            if (!found || !widget->isAncestorOf(found)) found = widget;
+        }
+        return found;
+    }
+
+    static QWidget *safeDismissButton(const QList<QWidget *> &candidates)
+    {
+        for (QWidget *candidate : candidates) {
+            auto *button = qobject_cast<QAbstractButton *>(candidate);
+            if (!button) continue;
+            const QString label = (button->text() + QLatin1Char(' ') +
+                                   button->toolTip()).toLower().trimmed();
+            if (label.contains(QStringLiteral("cancel")) ||
+                label.contains(QStringLiteral("back")) ||
+                label == QStringLiteral("no") ||
+                label.startsWith(QStringLiteral("no ")))
+                return candidate;
+        }
+        return nullptr;
+    }
+
     QWidget *initialTarget(QWidget *window) const
     {
         if (!window) return nullptr;
+        if (QWidget *modal = activeModal(window)) {
+            const auto candidates = focusCandidates(modal);
+            if (candidates.isEmpty()) return nullptr;
+            if (auto *explicitTarget = qobject_cast<QWidget *>(
+                    modal->property("tvInitialFocus").value<QObject *>());
+                explicitTarget && candidates.contains(explicitTarget))
+                return explicitTarget;
+            if (QWidget *dismiss = safeDismissButton(candidates)) return dismiss;
+            return readingOrderFirst(candidates, window);
+        }
         if (auto *explicitTarget = qobject_cast<QWidget *>(
                 window->property("tvInitialFocus").value<QObject *>());
             explicitTarget && isCandidate(explicitTarget) && explicitTarget->window() == window) {
@@ -452,17 +507,7 @@ private:
 
         if (qobject_cast<QDialog *>(window)) {
             // Confirmation dialogs start on a safe dismissal action.
-            for (QWidget *candidate : candidates) {
-                auto *button = qobject_cast<QAbstractButton *>(candidate);
-                if (!button) continue;
-                const QString label = (button->text() + QLatin1Char(' ') +
-                                       button->toolTip()).toLower().trimmed();
-                if (label.contains(QStringLiteral("cancel")) ||
-                    label.contains(QStringLiteral("back")) ||
-                    label == QStringLiteral("no") ||
-                    label.startsWith(QStringLiteral("no ")))
-                    return candidate;
-            }
+            if (QWidget *dismiss = safeDismissButton(candidates)) return dismiss;
         }
         return readingOrderFirst(candidates, window);
     }
@@ -470,20 +515,77 @@ private:
     bool hasValidFocus(QWidget *window) const
     {
         QWidget *focus = window ? window->focusWidget() : nullptr;
-        return focus && focus->window() == window && isCandidate(controlOwner(focus));
+        if (!focus || focus->window() != window || !isCandidate(controlOwner(focus)))
+            return false;
+        QWidget *modal = activeModal(window);
+        return !modal || modal->isAncestorOf(focus);
     }
 
     void focusInitialTarget(QWidget *window)
     {
         if (QWidget *target = initialTarget(window)) {
             target->setFocus(Qt::OtherFocusReason);
-        } else if (window) {
+        } else if (window && !activeModal(window)) {
             // Keep the window able to receive keys while it has no controls.
+            // A control-less modal (countdown banner) keeps the current focus
+            // so page shortcuts such as Back still work.
             if (window->focusPolicy() == Qt::NoFocus)
                 window->setFocusPolicy(Qt::StrongFocus);
             window->setFocus(Qt::OtherFocusReason);
         }
         updateRingLater();
+    }
+
+    void handleModalShown(QWidget *modal)
+    {
+        QWidget *focus = QApplication::focusWidget();
+        if (focus && !modal->isAncestorOf(focus))
+            m_modalReturnFocus.insert(modal, focus);
+        scheduleInitialFocus(modal->window(), false);
+    }
+
+    void handleModalHidden(QWidget *modal)
+    {
+        // Restore focus to the control that opened the prompt (for example
+        // the delete button) once the confirm/cancel callback has run.
+        QPointer<QWidget> previous = m_modalReturnFocus.take(modal);
+        QPointer<QWidget> window = modal->window();
+        QPointer<TvNavigationFilter> guardedFilter(this);
+        QTimer::singleShot(0, this, [guardedFilter, previous, window] {
+            if (!guardedFilter || !window || !window->isVisible()) return;
+            if (activeModal(window)) {
+                if (!guardedFilter->hasValidFocus(window))
+                    guardedFilter->focusInitialTarget(window);
+                return;
+            }
+            if (previous && previous->window() == window && isCandidate(controlOwner(previous))) {
+                previous->setFocus(Qt::OtherFocusReason);
+                guardedFilter->updateRingLater();
+            } else if (!guardedFilter->hasValidFocus(window)) {
+                guardedFilter->focusInitialTarget(window);
+            }
+        });
+    }
+
+    bool handleModalTab(QWidget *modal, QWidget *focus, bool backwards)
+    {
+        QList<QWidget *> candidates = focusCandidates(modal);
+        if (candidates.isEmpty()) return true;
+        const int bucket = qMax(24, modal->window()->height() / 30);
+        std::sort(candidates.begin(), candidates.end(), [bucket](QWidget *a, QWidget *b) {
+            const QPoint pa = a->mapToGlobal(QPoint(0, 0));
+            const QPoint pb = b->mapToGlobal(QPoint(0, 0));
+            const int rowA = pa.y() / bucket;
+            const int rowB = pb.y() / bucket;
+            return rowA == rowB ? pa.x() < pb.x() : rowA < rowB;
+        });
+        const int index = candidates.indexOf(controlOwner(focus));
+        const int count = static_cast<int>(candidates.size());
+        const int next = index < 0 ? (backwards ? count - 1 : 0)
+                                   : (index + (backwards ? count - 1 : 1)) % count;
+        candidates.at(next)->setFocus(backwards ? Qt::BacktabFocusReason : Qt::TabFocusReason);
+        updateRingLater();
+        return true;
     }
 
     void scheduleInitialFocus(QWidget *window, bool force)
@@ -597,6 +699,13 @@ private:
             return false;
 
         QWidget *window = focus ? focus->window() : QApplication::activeWindow();
+        QWidget *modal = activeModal(window);
+        if (modal && !(focus && modal->isAncestorOf(focus))) {
+            // Keys never reach controls behind a visible in-window modal.
+            m_keyboardMode = true;
+            focusInitialTarget(window);
+            return true;
+        }
         const bool focusUsable = focus && !focus->isWindow() && isCandidate(controlOwner(focus));
 
         if (!m_keyboardMode) {
@@ -619,6 +728,8 @@ private:
 
         if (activateKey)
             return handleActivate(focus, k);
+        if (tabKey && modal)
+            return handleModalTab(modal, focus, k == Qt::Key_Backtab);
         if (tabKey)
             return handleTab(focus, k == Qt::Key_Backtab);
         return handleDirection(focus, k);
@@ -697,6 +808,9 @@ private:
                     target = bar;
             }
         }
+        if (QWidget *modal = target ? activeModal(target->window()) : nullptr;
+            modal && !modal->isAncestorOf(target))
+            target = nullptr;
         if (target) {
             target->setFocus(Qt::OtherFocusReason);
             return true;
@@ -907,7 +1021,8 @@ private:
     {
         QWidget *window = current ? current->window() : QApplication::activeWindow();
         if (!window) return nullptr;
-        const auto candidates = focusCandidates(window);
+        QWidget *modal = activeModal(window);
+        const auto candidates = focusCandidates(modal ? modal : window);
         if (candidates.isEmpty()) return nullptr;
 
         if (!current || current->isWindow() || !current->isVisible())
@@ -1096,6 +1211,7 @@ private:
     QPointer<QWidget> m_ringTarget;
     bool m_keyboardMode = false;
     bool m_ringUpdatePending = false;
+    QHash<QWidget *, QPointer<QWidget>> m_modalReturnFocus;
 };
 
 } // namespace

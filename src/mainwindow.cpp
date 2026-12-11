@@ -4,6 +4,8 @@
 #include "zwoimporter.h"
 #include "workoutcoaching.h"
 #include "tvnavigation.h"
+#include "debugconsole.h"
+#include <QLocale>
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
@@ -1575,6 +1577,9 @@ public:
     {
         setAttribute(Qt::WA_StyledBackground, false);
         setAttribute(Qt::WA_NoSystemBackground, true);
+        // While visible, remote/keyboard navigation must not reach the HUD
+        // controls underneath the countdown or FINISH banner.
+        setProperty("tvModal", true);
         hide();
     }
 
@@ -1642,6 +1647,7 @@ public:
     {
         setAttribute(Qt::WA_StyledBackground, false);
         setAttribute(Qt::WA_NoSystemBackground, true);
+        setProperty("tvModal", true);
 
         auto *root = new QVBoxLayout(this);
         root->setContentsMargins(42, 42, 42, 42);
@@ -2174,7 +2180,7 @@ public:
 
         m_finishOverlayTimer = new QTimer(this);
         m_finishOverlayTimer->setSingleShot(true);
-        m_finishOverlayTimer->setInterval(5000);
+        m_finishOverlayTimer->setInterval(3000);
         m_intervalBlinkTimer = new QTimer(this);
         m_intervalBlinkTimer->setInterval(380);
         connect(m_intervalBlinkTimer, &QTimer::timeout, this, [this] {
@@ -2184,14 +2190,7 @@ public:
                 QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;")
                     .arg(m_intervalCountdownFontPx).arg(color.name()));
         });
-        connect(m_finishOverlayTimer, &QTimer::timeout, this, [this] {
-            if (m_countdownOverlay && !m_countdownActive) {
-                m_countdownOverlay->hide();
-            }
-            if (m_hudContent && !m_countdownActive && (!m_exitOverlay || !m_exitOverlay->isVisible())) {
-                m_hudContent->setGraphicsEffect(nullptr);
-            }
-        });
+        connect(m_finishOverlayTimer, &QTimer::timeout, this, [this] { completeFinishOverlay(); });
 
         m_hrBeatTimer = new QTimer(this);
         m_hrPulseOffTimer = new QTimer(this);
@@ -2253,6 +2252,24 @@ public:
         }
     }
 
+    bool finishOverlayActive() const { return m_finishOverlayTimer && m_finishOverlayTimer->isActive(); }
+
+    // Called after the FINISH overlay has been visible for its full duration
+    // (or when Back skips it): hide it and hand over to the result page.
+    void completeFinishOverlay()
+    {
+        if (m_finishOverlayTimer) m_finishOverlayTimer->stop();
+        if (m_countdownOverlay && !m_countdownActive) {
+            m_countdownOverlay->hide();
+        }
+        if (m_hudContent && !m_countdownActive && (!m_exitOverlay || !m_exitOverlay->isVisible())) {
+            m_hudContent->setGraphicsEffect(nullptr);
+        }
+        if (m_onFinishShown) m_onFinishShown();
+    }
+
+    void setFinishShownHandler(const std::function<void()> &handler) { m_onFinishShown = handler; }
+
     void cancelCountdown()
     {
         if (m_countdownTimer && m_countdownTimer->isActive()) {
@@ -2308,6 +2325,10 @@ public:
 
     void handleBackRequested()
     {
+        if (finishOverlayActive()) {
+            completeFinishOverlay();
+            return;
+        }
         if (m_exitOverlay && m_exitOverlay->isVisible()) {
             const bool shouldResume = m_pausedByExitPrompt;
             m_pausedByExitPrompt = false;
@@ -3115,6 +3136,7 @@ private:
     bool m_countdownActive = false;
     bool m_hasStartedOnce = false;
     bool m_pausedByExitPrompt = false;
+    std::function<void()> m_onFinishShown;
     WorkoutSnapshot::State m_currentState = WorkoutSnapshot::State::Idle;
 
     QLabel *m_workoutTitle = nullptr;
@@ -3361,6 +3383,9 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     });
     buildUi();
     installTvNavigation(this);
+    m_debugConsole = new DebugConsole(this);
+    m_debugConsole->setCommandHandler([this](const QString &command) { handleDebugCommand(command); });
+    installDebugConsoleToggle(m_debugConsole, this);
     if (startupSplash) {
         startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n✓  Application interface prepared\n◌  Checking recorded activities…"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
         qApp->processEvents(QEventLoop::AllEvents, 25);
@@ -3688,6 +3713,15 @@ void MainWindow::buildUi()
             finishCurrentActivity(true);
         },
         m_repository.settingValue(QStringLiteral("workout/audio_coaching"), QStringLiteral("1")) == QStringLiteral("1"));
+    m_activityPage->setFinishShownHandler([this] {
+        const qint64 activityId = m_lastFinishedActivityId;
+        m_lastFinishedActivityId = 0;
+        showLibrary();
+        if (activityId > 0) {
+            setLibrarySection(1);
+            QTimer::singleShot(0, this, [this, activityId] { openActivityResult(activityId); });
+        }
+    });
     m_pages->addWidget(m_activityPage);
     setCentralWidget(m_pages);
     statusBar()->hide();
@@ -7571,8 +7605,52 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
     }
 }
 
+void MainWindow::handleDebugCommand(const QString &command)
+{
+    if (!m_debugConsole) return;
+    const QString cmd = command.section(QLatin1Char(' '), 0, 0).toLower();
+    if (cmd == QStringLiteral("/devices")) {
+        const QStringList lines = m_sensors.connectedDeviceDetails();
+        if (lines.isEmpty()) {
+            m_debugConsole->appendLine(QStringLiteral("No devices connected."));
+        } else {
+            for (const QString &line : lines) m_debugConsole->appendLine(line);
+        }
+        const WorkoutTelemetry t = m_engine.snapshot().telemetry;
+        m_debugConsole->appendLine(QStringLiteral("Telemetry: power %1 · cadence %2 · HR %3 · speed %4")
+            .arg(t.powerAvailable ? QStringLiteral("%1 W").arg(qRound(t.powerWatts)) : QStringLiteral("-"),
+                 t.cadenceAvailable ? QStringLiteral("%1 rpm").arg(t.cadenceRpm) : QStringLiteral("-"),
+                 t.heartRateAvailable ? QStringLiteral("%1 bpm").arg(t.heartRateBpm) : QStringLiteral("-"),
+                 t.speedAvailable ? QStringLiteral("%1 km/h").arg(t.speedKmh, 0, 'f', 1) : QStringLiteral("-")));
+    } else if (cmd == QStringLiteral("/finish")) {
+        const auto state = m_engine.snapshot().state;
+        const bool recording = m_activityPage && m_pages && m_pages->currentWidget() == m_activityPage &&
+            (state == WorkoutSnapshot::State::Running || state == WorkoutSnapshot::State::Paused);
+        if (!recording) {
+            m_debugConsole->appendError(QStringLiteral("No activity recording"));
+            return;
+        }
+        m_debugConsole->hideConsole();
+        m_engine.skipToEnd();
+    } else if (cmd == QStringLiteral("/version")) {
+        const QDate buildDate = QLocale::c().toDate(QString::fromLatin1(__DATE__).simplified(), QStringLiteral("MMM d yyyy"));
+        m_debugConsole->appendLine(QStringLiteral("Kinetiqo Trainer %1 · built %2 %3 · Qt %4")
+            .arg(QString::fromLatin1(KINETIQO_TRAINER_VERSION),
+                 buildDate.isValid() ? buildDate.toString(Qt::ISODate) : QString::fromLatin1(__DATE__),
+                 QString::fromLatin1(__TIME__),
+                 QString::fromLatin1(qVersion())));
+    } else if (cmd == QStringLiteral("/help")) {
+        m_debugConsole->appendLine(QStringLiteral("/devices  list connected sensors with details\n"
+                                                  "/finish   jump the active ride to its end\n"
+                                                  "/version  show version and build date"));
+    } else {
+        m_debugConsole->appendError(QStringLiteral("Unknown command: %1 (try /help)").arg(command));
+    }
+}
+
 void MainWindow::finishCurrentActivity(bool returnToLibrary)
 {
+    m_lastFinishedActivityId = 0;
     if (m_activityPage && m_activityPage->hasRecordedData()) {
         m_activityPage->flushPendingRrIntervals(m_engine);
         const RecordedActivity recorded = m_activityPage->buildRecordedActivity();
@@ -7581,6 +7659,7 @@ void MainWindow::finishCurrentActivity(bool returnToLibrary)
         if (!m_repository.addActivity(recorded, &insertedId, &err)) {
             showAppError(this, QStringLiteral("Database error"), err);
         } else if (insertedId > 0) {
+            m_lastFinishedActivityId = insertedId;
             const bool autoGarmin = m_garminSync.autoUpload() && m_garminSync.hasCredentials();
             const bool autoStrava = m_stravaSync.autoUpload() && m_stravaSync.hasCredentials();
             if (!returnToLibrary && m_activityPage && (autoGarmin || autoStrava)) {
