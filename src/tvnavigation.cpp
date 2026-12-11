@@ -6,6 +6,7 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDialog>
 #include <QFocusEvent>
 #include <QGuiApplication>
@@ -35,7 +36,6 @@
 #include <QWidget>
 
 #ifdef Q_OS_ANDROID
-#include <QCoreApplication>
 #include <QJniObject>
 #endif
 
@@ -682,14 +682,18 @@ private:
         }
 
         if (k == Qt::Key_Back) {
-            // Android TV remotes often report Back separately from Escape.
-            // QDialog::reject() dispatches through the shared fullscreen-page
-            // Back override when one is present.
-            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeWindow())) {
-                dialog->reject();
-                return true;
+            // Route through the same shortcuts and focused editor handling as
+            // Escape, rather than rejecting dialogs (which bypasses overlays).
+            QPointer<QWidget> target = focus ? focus : QApplication::activeWindow();
+            if (!target) return false;
+            QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, key->modifiers(),
+                            QString(), key->isAutoRepeat(), key->count());
+            QCoreApplication::sendEvent(target, &press);
+            if (target) {
+                QKeyEvent release(QEvent::KeyRelease, Qt::Key_Escape, key->modifiers());
+                QCoreApplication::sendEvent(target, &release);
             }
-            return false;
+            return true;
         }
 
         const bool tabKey = k == Qt::Key_Tab || k == Qt::Key_Backtab;

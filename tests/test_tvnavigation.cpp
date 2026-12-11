@@ -13,6 +13,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QSpinBox>
 #include <QTabBar>
 #include <QTabWidget>
@@ -392,6 +393,42 @@ int main(int argc, char **argv)
         check(QApplication::focusWidget() == remove, "focus returns to the control that opened the modal");
         pressKey(Qt::Key_Down);
         check(QApplication::focusWidget() == below, "normal navigation resumes after the modal");
+        page.dialog->close();
+        delete page.dialog;
+        settle();
+    }
+
+    // Remote Back follows the page's Escape action rather than rejecting the
+    // dialog directly, including when a workout-style overlay is visible.
+    {
+        Page page = makePage(&root);
+        auto *action = new QPushButton(QStringLiteral("Action"), page.content);
+        page.contentLayout->addWidget(action);
+        auto *overlay = new QWidget(page.dialog);
+        overlay->setProperty("tvModal", true);
+        auto *overlayLayout = new QHBoxLayout(overlay);
+        auto *cancel = new QPushButton(QStringLiteral("Cancel"), overlay);
+        overlayLayout->addWidget(cancel);
+        overlay->hide();
+        int backCount = 0;
+        auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), page.dialog);
+        escape->setContext(Qt::WidgetWithChildrenShortcut);
+        QObject::connect(escape, &QShortcut::activated, page.dialog, [&] {
+            ++backCount;
+            if (overlay->isVisible()) overlay->hide();
+            else {
+                overlay->setGeometry(page.dialog->rect());
+                overlay->show();
+            }
+        });
+        page.dialog->show();
+        page.dialog->activateWindow();
+        settle();
+        pressKey(Qt::Key_Back);
+        check(backCount == 1 && overlay->isVisible(), "Back invokes the page Escape action");
+        pressKey(Qt::Key_Back);
+        check(backCount == 2 && !overlay->isVisible(), "Back dismisses the active overlay through its Escape action");
+        check(page.dialog->isVisible(), "Back does not directly reject the page");
         page.dialog->close();
         delete page.dialog;
         settle();

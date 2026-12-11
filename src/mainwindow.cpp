@@ -13,6 +13,7 @@
 #include <QColorDialog>
 #include <QCursor>
 #include <QDateTime>
+#include <QDir>
 #include <QEvent>
 #include <QFile>
 #include <QFileDialog>
@@ -78,6 +79,12 @@
 #include <cmath>
 #include <functional>
 #include <QSet>
+
+#ifdef Q_OS_ANDROID
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <QSaveFile>
+#endif
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -224,6 +231,61 @@ static const QByteArray &loadEmbeddedAudio(const QString &resourcePath)
     return cache.insert(resourcePath, data).value();
 }
 
+#ifdef Q_OS_ANDROID
+class AndroidEmbeddedSound final : public QObject {
+public:
+    explicit AndroidEmbeddedSound(QObject *parent) : QObject(parent)
+    {
+        setObjectName(QStringLiteral("androidEmbeddedSound"));
+    }
+
+    ~AndroidEmbeddedSound() override
+    {
+        if (m_player.isValid()) {
+            m_player.callMethod<void>("release");
+            QJniEnvironment().checkAndClearExceptions();
+        }
+    }
+
+    bool play(const QString &path)
+    {
+        QJniEnvironment env;
+        m_player = QJniObject("android/media/MediaPlayer");
+        const bool creationFailed = env.checkAndClearExceptions();
+        if (!m_player.isValid() || creationFailed) {
+            qWarning() << "[AUDIO] Unable to create Android MediaPlayer";
+            return false;
+        }
+        const QJniObject file = QJniObject::fromString(path);
+        m_player.callMethod<void>("setDataSource", "(Ljava/lang/String;)V", file.object<jstring>());
+        if (env.checkAndClearExceptions()) {
+            qWarning() << "[AUDIO] Android MediaPlayer could not open" << path;
+            return false;
+        }
+        m_player.callMethod<void>("prepare");
+        if (env.checkAndClearExceptions()) {
+            qWarning() << "[AUDIO] Android MediaPlayer could not prepare" << path;
+            return false;
+        }
+        const int duration = m_player.callMethod<jint>("getDuration");
+        if (env.checkAndClearExceptions() || duration <= 0) {
+            qWarning() << "[AUDIO] Android MediaPlayer returned an invalid duration for" << path;
+            return false;
+        }
+        m_player.callMethod<void>("start");
+        if (env.checkAndClearExceptions()) {
+            qWarning() << "[AUDIO] Android MediaPlayer could not start" << path;
+            return false;
+        }
+        QTimer::singleShot(duration + 1000, this, &QObject::deleteLater);
+        return true;
+    }
+
+private:
+    QJniObject m_player;
+};
+#endif
+
 static void playEmbeddedSoundAsync(const QString &resourcePath)
 {
     if (resourcePath.isEmpty()) return;
@@ -234,6 +296,26 @@ static void playEmbeddedSoundAsync(const QString &resourcePath)
 #ifdef Q_OS_WIN
     PlaySoundW(reinterpret_cast<LPCWSTR>(data.constData()), nullptr,
                SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+#elif defined(Q_OS_ANDROID)
+    const QString tmpPath = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)
+                            + QStringLiteral("/kinetiqo_") + QFileInfo(resourcePath).fileName();
+    if (!QDir().mkpath(QFileInfo(tmpPath).absolutePath())) {
+        qWarning() << "[AUDIO] Could not create audio cache directory for" << tmpPath;
+        return;
+    }
+    QFile cached(tmpPath);
+    const bool cacheMatches = cached.open(QIODevice::ReadOnly) && cached.readAll() == data;
+    cached.close();
+    if (!cacheMatches) {
+        QSaveFile out(tmpPath);
+        if (!out.open(QIODevice::WriteOnly) || out.write(data) != data.size() || !out.commit()) {
+            qWarning() << "[AUDIO] Could not cache" << resourcePath << ":" << out.errorString();
+            return;
+        }
+    }
+    auto *sound = new AndroidEmbeddedSound(qApp);
+    if (!sound->play(tmpPath))
+        delete sound;
 #else
     const QString baseName = QFileInfo(resourcePath).fileName();
     const QString tmpPath = QStandardPaths::writableLocation(QStandardPaths::TempLocation) +
@@ -261,6 +343,11 @@ static void stopEmbeddedSounds()
 {
 #ifdef Q_OS_WIN
     PlaySoundW(nullptr, nullptr, 0);
+#elif defined(Q_OS_ANDROID)
+    const auto sounds = qApp->findChildren<QObject *>(QStringLiteral("androidEmbeddedSound"),
+                                                       Qt::FindDirectChildrenOnly);
+    for (QObject *sound : sounds)
+        delete sound;
 #endif
 }
 
@@ -3203,6 +3290,17 @@ public:
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        if (event->type() == QEvent::KeyPress) {
+            auto *key = static_cast<QKeyEvent *>(event);
+            auto *button = qobject_cast<QAbstractButton *>(watched);
+            if (button && button == QApplication::focusWidget() && button->isVisible() &&
+                button->isEnabled() && button->property("clickSoundEnabled") != QVariant(false) &&
+                !key->isAutoRepeat() &&
+                (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter ||
+                 key->key() == Qt::Key_Select || key->key() == Qt::Key_Space)) {
+                playEmbeddedSoundAsync(QStringLiteral(":/sounds/click.wav"));
+            }
+        }
         if (event->type() == QEvent::MouseButtonPress) {
             auto *me = static_cast<QMouseEvent *>(event);
             if (me->button() == Qt::LeftButton) {
@@ -4321,7 +4419,6 @@ public:
         setStyleSheet(QStringLiteral(
             "QPushButton{background:transparent;border:0;padding:0;border-radius:50%;}"
             "QPushButton:hover,QPushButton:pressed,QPushButton:checked{background:transparent;border:0;padding:0;border-radius:50%;}"));
-        m_glow = new ButtonGlowController(this, true);
         const QPixmap probe = tintedIconPixmap(QStringLiteral(":/icons/toggle_on.png"), QSize(m_height * 3, m_height));
         const int iconW = probe.isNull() ? qRound(m_height * 1.65) : probe.width();
         setIconSize(QSize(iconW, m_height));
@@ -4335,14 +4432,10 @@ private:
     {
         const bool on = isChecked();
         const QString res = on ? QStringLiteral(":/icons/toggle_on.png") : QStringLiteral(":/icons/toggle_off.png");
-        const QColor tint = on ? QColor("#65d8ff") : QColor("#4f8198");
-        setIcon(QIcon(tintedIconPixmap(res, iconSize(), tint)));
-        // No "on" glow: the cyan focus ring would blend into a cyan glow.
-        if (m_glow) m_glow->clearStateGlow();
+        setIcon(QIcon(tintedIconPixmap(res, iconSize(), QColor(Qt::white))));
     }
 
     int m_height = 36;
-    ButtonGlowController *m_glow = nullptr;
 };
 
 static void showFullscreenGuidePage(QWidget *parent,

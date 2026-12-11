@@ -145,8 +145,8 @@ not a heartbeat animation.
 - The selected data-smoothing interval is shown in the live Activity Power card
   title (for example `Power (3s)`), not as a separate badge.
 - Setup text fields and dropdowns retain rounded corners and use the cyan focus
-  frame. Switch artwork uses the blue accent; switches have no "on" glow so
-  the cyan focus ring stays distinguishable.
+  frame. Switch artwork is white in both positions, without a state or hover
+  glow, so the cyan focus ring stays distinguishable.
 - The chart color field is editable as a hexadecimal value (for example
   `#65D8FF`). The palette button on its right opens the visual picker.
 - In the color picker, the saturation/brightness square accepts directional

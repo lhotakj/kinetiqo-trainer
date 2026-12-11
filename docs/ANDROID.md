@@ -70,6 +70,9 @@ Current functional gaps:
 - The manifests use `extract_android_style="minimal"` to avoid the full
   native-style extraction on first launch, a suspected cause of a crash on
   the first run after installation (not yet confirmed with logcat).
+- Android plays the bundled startup, click and countdown sounds through the
+  platform MediaPlayer using the device's media volume. Playback and remote
+  Back behavior still require validation on physical TVs.
 - The desktop Rust ANT+ USB sidecar is deliberately excluded from Android APKs.
   Native Android ANT+ SDK / Plugins integration is a separate implementation
   task. BLE compatibility must be validated on real devices.
@@ -398,6 +401,8 @@ listed, validate the TV APK on physical Google TV / Android TV hardware.
 - [ ] Install/update/uninstall works over ADB.
 - [ ] All visible controls can be reached with D-pad/remote only.
 - [ ] Text and live workout metrics are readable from the intended distance.
+- [ ] With media volume audible, verify startup, button clicks and all workout
+      countdown tones; check remote Back on pages and active workout prompts.
 - [ ] Back, Home, app switching and screen-off do not corrupt an active workout.
 - [ ] Bluetooth and USB host support are checked on the actual TV model.
 - [ ] If ANT+ USB is tested later, verify dongle compatibility, USB permissions,
