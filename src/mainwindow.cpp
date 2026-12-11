@@ -3811,6 +3811,12 @@ public:
         m_bottomBar = new QHBoxLayout();
         bottomZoneLayout->addLayout(m_bottomBar);
         pbox->addWidget(m_bottomZone);
+
+        // Keyboard/remote navigation starts on the first content control, not
+        // on the shared Back button in the header.
+        setProperty("tvPage", true);
+        setProperty("tvContentZone", QVariant::fromValue<QObject *>(m_middleZone));
+        setProperty("tvBottomZone", QVariant::fromValue<QObject *>(m_bottomZone));
     }
 
     void applyCompactDetailSpacing(int horizMargin, int topBottomPad, int safeHeight)
@@ -4460,8 +4466,7 @@ void MainWindow::openProfile()
             "QLineEdit{background:rgba(255,255,255,14);color:#ffffff;"
             "border:1px solid rgba(255,255,255,45);border-radius:%1px;"
             "padding:0 14px;font-size:%2px;font-weight:700;}"
-            "QLineEdit:hover{background:rgba(255,255,255,22);border:2px solid %3;}"
-            "QLineEdit:focus{background:rgba(255,255,255,26);border:2px solid %3;}")
+            "QLineEdit:hover{background:rgba(255,255,255,22);border:2px solid %3;}")
             .arg(inputRadius).arg(inputFontPx).arg(accentColor);
     };
     auto makeSpinBoxStyle = [inputFontPx](const QString &accentColor, int heightPx, int radiusPx,
@@ -4471,7 +4476,7 @@ void MainWindow::openProfile()
         return QString(
             "QSpinBox{background:%1;color:#ffffff;border:1px solid %2;border-radius:%3px;"
             "padding:0 %4px 0 %5px;font-size:%6px;font-weight:700;}"
-            "QSpinBox:hover,QSpinBox:focus{background:%7;border:2px solid %8;}"
+            "QSpinBox:hover{background:%7;border:2px solid %8;}"
             "QSpinBox::up-button{subcontrol-origin:border;subcontrol-position:top right;"
             "top:1px;right:1px;width:%9px;height:%10px;background:rgba(255,255,255,12);"
             "border-left:1px solid rgba(255,255,255,26);border-top-right-radius:%3px;}"
@@ -4865,12 +4870,12 @@ void MainWindow::openIntegrations()
     const QString garminLineEditCss = QString(
         "QLineEdit{background:rgba(255,255,255,14);color:#ffffff;border:1px solid rgba(255,255,255,45);"
         "border-radius:%1px;padding:0 12px;font-size:%2px;font-weight:600;}"
-        "QLineEdit:hover,QLineEdit:focus{background:rgba(255,255,255,22);border:2px solid #007CC3;}")
+        "QLineEdit:hover{background:rgba(255,255,255,22);border:2px solid #007CC3;}")
         .arg(inputRadius).arg(labelPx);
     const QString stravaLineEditCss = QString(
         "QLineEdit{background:rgba(255,255,255,14);color:#ffffff;border:1px solid rgba(255,255,255,45);"
         "border-radius:%1px;padding:0 12px;font-size:%2px;font-weight:600;}"
-        "QLineEdit:hover,QLineEdit:focus{background:rgba(255,255,255,22);border:2px solid #FC4C02;}")
+        "QLineEdit:hover{background:rgba(255,255,255,22);border:2px solid #FC4C02;}")
         .arg(inputRadius).arg(labelPx);
     const QString comboCss = QString(
         "QComboBox{background:rgba(255,255,255,14);color:#ffffff;border:1px solid rgba(255,255,255,45);"
@@ -5205,7 +5210,7 @@ void MainWindow::openIntegrations()
     legalCheck->setChecked(m_garminSync.legalAcceptedAt() > 0);
     legalCheck->setCursor(Qt::PointingHandCursor);
     legalCheck->setFocusPolicy(Qt::StrongFocus);
-    legalCheck->setStyleSheet(checkCss + QStringLiteral(" QCheckBox:focus { border: 1px solid #65d8ff; border-radius: 4px; }"));
+    legalCheck->setStyleSheet(checkCss);
 
     auto *legalSummary = new QLabel(legalCard);
     setSpacedLabelText(
@@ -5378,7 +5383,7 @@ void MainWindow::openIntegrations()
     stravaLegalCheck->setChecked(m_stravaSync.legalAcceptedAt() > 0);
     stravaLegalCheck->setCursor(Qt::PointingHandCursor);
     stravaLegalCheck->setFocusPolicy(Qt::StrongFocus);
-    stravaLegalCheck->setStyleSheet(checkCss + QStringLiteral(" QCheckBox:focus { border: 1px solid #65d8ff; border-radius: 4px; }"));
+    stravaLegalCheck->setStyleSheet(checkCss);
 
     auto *stravaLegalSummary = new QLabel(stravaLegalCard);
     setSpacedLabelText(
@@ -5898,6 +5903,7 @@ public:
         m_svBox->setFixedSize(300, 240);
         m_svBox->setFocusPolicy(Qt::StrongFocus);
         m_svBox->setProperty("tvDirectionalControl", true);
+        m_svBox->setProperty("tvSuppressFocusStyle", true);
         m_svBox->setToolTip(QStringLiteral("Color field: arrows adjust saturation and brightness"));
         pickerRow->addWidget(m_svBox);
 
@@ -5905,6 +5911,7 @@ public:
         m_hueBar->setFixedSize(32, 240);
         m_hueBar->setFocusPolicy(Qt::StrongFocus);
         m_hueBar->setProperty("tvDirectionalControl", true);
+        m_hueBar->setProperty("tvSuppressFocusStyle", true);
         m_hueBar->setToolTip(QStringLiteral("Hue: use up and down arrows"));
         pickerRow->addWidget(m_hueBar);
         lay->addLayout(pickerRow);
@@ -6120,7 +6127,6 @@ void MainWindow::openSetup()
     const int setupControlHeight = qMax(52, qRound(screenH * 0.064));
     const QString comboStyle = QStringLiteral(
         "QComboBox{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
-        "QComboBox:focus{border:2px solid #65d8ff;border-radius:10px;}"
         "QComboBox::drop-down{border:none;width:32px;}"
         "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:rgba(101,216,255,65);selection-color:white;border:1px solid rgba(255,255,255,45);outline:0;}")
         .arg(controlPx);
@@ -6260,8 +6266,7 @@ void MainWindow::openSetup()
         colorHexEdit->setFocusPolicy(Qt::StrongFocus);
         colorHexEdit->setFixedWidth(qMax(qRound(screenH * 0.14), qRound(controlPx * 7.5)));
         colorHexEdit->setStyleSheet(QStringLiteral(
-            "QLineEdit{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;font-weight:700;}"
-            "QLineEdit:focus{border:2px solid #65d8ff;border-radius:10px;}")
+            "QLineEdit{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;font-weight:700;}")
             .arg(controlPx));
         const int paletteIconSize = qMax(28, qRound(controlPx * 1.25));
         auto *paletteButton = makeFullscreenIconButton(QString(), paletteIconSize,
@@ -6444,6 +6449,9 @@ void MainWindow::openDeviceSetup()
         card->setAccessibleDescription(QString("Open the device list for %1").arg(roles[i]));
         card->setFocusPolicy(Qt::StrongFocus);
         card->setStyleSheet(cardStyle(QStringLiteral("1px solid rgba(255,255,255,38)"), accents[i]));
+        card->setProperty("tvFocusRadius", cardRadius);
+        if (i == 0)
+            dialog.setProperty("tvInitialFocus", QVariant::fromValue<QObject *>(card));
 
         auto *cardLayout = new QVBoxLayout(card);
         cardLayout->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
@@ -8101,7 +8109,7 @@ void MainWindow::openWorkoutDetail(qint64 workoutId)
     ftpSpin->setStyleSheet(QString(
         "QSpinBox{background:rgba(255,255,255,14);color:#f5bd4f;border:1px solid rgba(255,255,255,45);"
         "border-radius:%1px;font-size:%2px;font-weight:800;padding:0 10px;}"
-        "QSpinBox:hover,QSpinBox:focus{background:rgba(255,255,255,24);border:2px solid #f5bd4f;}")
+        "QSpinBox:hover{background:rgba(255,255,255,24);border:2px solid #f5bd4f;}")
         .arg(qRound(ftpCtrlH * 0.24)).arg(metaFontPx));
     auto *ftpPlus = makeStepBtn(QStringLiteral("+"), QStringLiteral("Increase FTP"));
 

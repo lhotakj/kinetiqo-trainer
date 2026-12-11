@@ -219,10 +219,19 @@ input methods are available.
   unrelated pages or hidden stacked-widget children.
 - A focused control MUST have an unmistakable visible focus indicator. Do not
   rely on a subtle color change alone. The shared rounded cyan focus ring
-  (`#65d8ff`) is the standard for buttons, switches, text fields and dropdowns.
-  Suppress native square white focus rectangles so no element displays a
-  second, conflicting focus frame. Verify the cyan ring remains visible over
-  custom button styles and on text fields after leaving an editor.
+  (`#65d8ff`) drawn by the `src/tvnavigation.cpp` overlay is the standard for
+  buttons, cards, switches, text fields and dropdowns. Do not add `:focus`
+  stylesheet borders; set `tvFocusRadius` if the ring radius must differ from
+  the stylesheet radius. Native square focus rectangles are suppressed.
+- The ring is shown only in keyboard/remote mode: after Tab / arrows on a
+  desktop, and from startup on Android TV or Android devices without a
+  touchscreen. Mouse or touch input hides it.
+- Every page and dialog MUST have a default focused control when shown.
+  Full-screen pages start on the first content control (not Back); use the
+  window property `tvInitialFocus` for an explicit start control (for example
+  the Heart rate card in Device setup).
+- Scroll containers that hold controls MUST NOT be focus stops; focus goes to
+  the controls inside.
 - Scroll the nearest scroll area to keep the focused control fully visible.
 - Provide accessible names/descriptions and tooltips for icon-only controls.
   Labels must describe the action, not only the icon.
@@ -230,12 +239,13 @@ input methods are available.
 ### 6.2 Directional keys and activation
 
 - Left / Right / Up / Down MUST either move focus spatially or perform the
-  control's native expected action. Do not swallow arrows from editors,
-  combo boxes, spin boxes, sliders, tab bars, item views or custom directional
-  controls.
-- A closed combo box uses Up / Down to change its current value; Select / OK
-  opens the option list. The open list itself must be navigable and selectable
-  with the same keys.
+  control's in-control action. Editors, sliders, tab bars, item views and
+  custom directional controls keep their arrows while they can act, and hand
+  off to spatial navigation at their edges so a remote can never be trapped.
+- A closed combo box uses arrows only to move focus (never to change the value
+  by accident); Select / OK opens the option list. The open list itself must
+  be navigable and selectable with the same keys. Spin boxes use Left / Right
+  to change the value and Up / Down to move focus.
 - Select / OK and Enter activate focused buttons and rows. Space toggles
   switches and checkboxes and activates ordinary buttons. Do not make users
   rely on mouse clicks.
@@ -243,9 +253,9 @@ input methods are available.
   Space and Select / OK, and expose its state through its accessible name or
   description. Use the shared blue accent for the switch artwork and active
   glow; keep its focus frame rounded.
-- Text inputs retain normal editing behavior. Select / OK may request the
-  Android soft keyboard, but must not interfere with cursor movement, text
-  selection, clipboard shortcuts or normal typing.
+- Text inputs retain normal editing behavior. Select / OK requests the
+  Android soft keyboard; moving onto a field with the remote must not open it.
+  Arrows move the cursor and leave the field at the text edges.
 - List rows and device rows must support directional movement between items.
   Connect/disconnect actions must be separately focusable and clearly labelled.
   Refresh/rescan must be reachable by Tab as well as by mouse.

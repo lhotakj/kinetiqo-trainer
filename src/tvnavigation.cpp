@@ -2,328 +2,884 @@
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
+#include <QAbstractScrollArea>
 #include <QAbstractSpinBox>
 #include <QApplication>
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
+#include <QFocusEvent>
 #include <QGuiApplication>
 #include <QInputMethod>
 #include <QKeyEvent>
-#include <QList>
-#include <QPoint>
 #include <QLineEdit>
+#include <QList>
+#include <QPainter>
 #include <QPlainTextEdit>
+#include <QPoint>
 #include <QPointer>
-#include <QPushButton>
 #include <QProxyStyle>
-#include <QStyleOption>
-#include <QRadioButton>
-#include <QSlider>
+#include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QSlider>
+#include <QStyleFactory>
+#include <QStyleOption>
 #include <QTabBar>
 #include <QTableWidget>
+#include <QTextCursor>
 #include <QTextEdit>
 #include <QTimer>
 #include <QWidget>
+
+#ifdef Q_OS_ANDROID
+#include <QCoreApplication>
+#include <QJniObject>
+#endif
 
 #include <algorithm>
 #include <limits>
 
 namespace {
 
+const QColor kFocusRingColor(0x65, 0xd8, 0xff);
+
+#ifdef Q_OS_ANDROID
+QJniObject androidContext()
+{
+    return QNativeInterface::QAndroidApplication::context();
+}
+
+bool androidHasSystemFeature(const char *feature)
+{
+    QJniObject context = androidContext();
+    if (!context.isValid()) return false;
+    QJniObject packageManager = context.callObjectMethod(
+        "getPackageManager", "()Landroid/content/pm/PackageManager;");
+    if (!packageManager.isValid()) return false;
+    return packageManager.callMethod<jboolean>(
+        "hasSystemFeature", "(Ljava/lang/String;)Z",
+        QJniObject::fromString(QString::fromLatin1(feature)).object<jstring>());
+}
+#endif
+
+bool startsInKeyboardMode()
+{
+#ifdef Q_OS_ANDROID
+    // TV remotes and devices without a touchscreen navigate exclusively with
+    // keys, so the focus ring is visible from the first frame. Touch devices
+    // show it only after a key press.
+    return isAndroidTelevision() || !androidHasSystemFeature("android.hardware.touchscreen");
+#else
+    return false;
+#endif
+}
+
 class FocusRectSuppressingStyle final : public QProxyStyle {
 public:
     FocusRectSuppressingStyle()
+#ifdef Q_OS_ANDROID
+        // The native Android widget style depends on extracted platform theme
+        // assets; Fusion renders identically on phone, tablet and TV.
+        : QProxyStyle(QStyleFactory::create(QStringLiteral("Fusion"))) {}
+#else
         : QProxyStyle(nullptr) {}
+#endif
 
     void drawPrimitive(PrimitiveElement element, const QStyleOption *option,
                        QPainter *painter, const QWidget *widget = nullptr) const override
     {
-        // Native PE_FrameFocusRect is usually a square white rectangle. All
-        // interactive controls use the shared rounded cyan QSS focus border.
+        // Native PE_FrameFocusRect is usually a square white rectangle. Focus
+        // is indicated by the shared rounded cyan focus ring overlay instead.
         if (element == PE_FrameFocusRect)
             return;
         QProxyStyle::drawPrimitive(element, option, painter, widget);
     }
 };
 
+// Transparent overlay that draws the shared rounded cyan focus ring above the
+// focused control. Drawing the ring as an overlay keeps it independent of
+// page-specific style sheets and works for custom-painted controls.
+class FocusRing final : public QWidget {
+public:
+    explicit FocusRing(QWidget *parent)
+        : QWidget(parent)
+    {
+        setObjectName(QStringLiteral("tvFocusRing"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_NoSystemBackground);
+        setFocusPolicy(Qt::NoFocus);
+        setStyleSheet(QStringLiteral("background:transparent;border:0;"));
+        hide();
+    }
+
+    // full: whole target rectangle in parent coordinates; clip: visible part.
+    void setRing(const QRect &full, const QRect &clip, qreal radius)
+    {
+        m_full = full;
+        m_radius = radius;
+        setGeometry(clip);
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.translate(-pos());
+        QPen pen(kFocusRingColor);
+        // 3 px at 1080p, proportionally thicker on native 4K surfaces.
+        const qreal penWidth = qMax<qreal>(3.0, window()->height() / 360.0);
+        pen.setWidthF(penWidth);
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        const qreal inset = penWidth / 2.0;
+        const QRectF rect = QRectF(m_full).adjusted(inset, inset, -inset, -inset);
+        const qreal radius = qBound<qreal>(0.0, m_radius - inset + 0.5,
+                                           qMin(rect.width(), rect.height()) / 2.0);
+        painter.drawRoundedRect(rect, radius, radius);
+    }
+
+private:
+    QRect m_full;
+    qreal m_radius = 8.0;
+};
+
+bool isDirectionKey(int key)
+{
+    return key == Qt::Key_Left || key == Qt::Key_Right ||
+           key == Qt::Key_Up || key == Qt::Key_Down;
+}
+
+bool isTextInput(const QWidget *widget)
+{
+    return qobject_cast<const QLineEdit *>(widget) ||
+           qobject_cast<const QTextEdit *>(widget) ||
+           qobject_cast<const QPlainTextEdit *>(widget) ||
+           qobject_cast<const QAbstractSpinBox *>(widget);
+}
+
+// Plain scroll containers (QScrollArea and friends), excluding item views and
+// text editors which are interactive controls in their own right.
+bool isPlainScrollArea(const QWidget *widget)
+{
+    return qobject_cast<const QAbstractScrollArea *>(widget) &&
+           !qobject_cast<const QAbstractItemView *>(widget) &&
+           !qobject_cast<const QTextEdit *>(widget) &&
+           !qobject_cast<const QPlainTextEdit *>(widget);
+}
+
+bool isInteractiveType(const QWidget *widget)
+{
+    return qobject_cast<const QAbstractButton *>(widget) ||
+           qobject_cast<const QAbstractItemView *>(widget) ||
+           qobject_cast<const QComboBox *>(widget) ||
+           qobject_cast<const QLineEdit *>(widget) ||
+           qobject_cast<const QAbstractSpinBox *>(widget) ||
+           qobject_cast<const QTabBar *>(widget) ||
+           qobject_cast<const QSlider *>(widget) ||
+           qobject_cast<const QTextEdit *>(widget) ||
+           qobject_cast<const QPlainTextEdit *>(widget) ||
+           widget->property("tvDirectionalControl").toBool() ||
+           widget->property("tvFocusableControl").toBool();
+}
+
+// Inner line edits of combo/spin boxes are part of their owning control.
+QWidget *controlOwner(QWidget *widget)
+{
+    if (!widget) return nullptr;
+    if (qobject_cast<QLineEdit *>(widget)) {
+        QWidget *parent = widget->parentWidget();
+        if (qobject_cast<QComboBox *>(parent) || qobject_cast<QAbstractSpinBox *>(parent))
+            return parent;
+    }
+    return widget;
+}
+
+bool isVisibleOnScreen(const QWidget *widget)
+{
+    return widget->isVisible() && widget->width() > 0 && widget->height() > 0;
+}
+
+bool isBasicCandidate(const QWidget *widget)
+{
+    if (!widget || widget->isWindow() || !isVisibleOnScreen(widget) || !widget->isEnabled() ||
+        widget->focusPolicy() == Qt::NoFocus)
+        return false;
+    if (controlOwner(const_cast<QWidget *>(widget)) != widget)
+        return false;
+    return isInteractiveType(widget);
+}
+
+bool hasCandidateDescendant(const QWidget *scope)
+{
+    const auto widgets = scope->findChildren<QWidget *>();
+    for (QWidget *widget : widgets) {
+        if (isBasicCandidate(widget)) return true;
+    }
+    return false;
+}
+
+bool scrollAreaHasRange(const QAbstractScrollArea *area)
+{
+    return (area->verticalScrollBar() && area->verticalScrollBar()->maximum() > 0) ||
+           (area->horizontalScrollBar() && area->horizontalScrollBar()->maximum() > 0);
+}
+
+bool isCandidate(const QWidget *widget)
+{
+    if (isBasicCandidate(widget)) return true;
+    // A scroll container with only static content (for example a help text
+    // page) is itself focusable so the remote can scroll it. Containers that
+    // hold interactive controls hand focus to those controls instead.
+    if (widget && !widget->isWindow() && isPlainScrollArea(widget) &&
+        isVisibleOnScreen(widget) && widget->isEnabled() &&
+        widget->focusPolicy() != Qt::NoFocus) {
+        auto *area = static_cast<const QAbstractScrollArea *>(widget);
+        return scrollAreaHasRange(area) && !hasCandidateDescendant(area);
+    }
+    return false;
+}
+
+qreal ringRadius(const QWidget *widget)
+{
+    const QVariant explicitRadius = widget->property("tvFocusRadius");
+    if (explicitRadius.isValid())
+        return explicitRadius.toReal();
+    static const QRegularExpression radiusRe(
+        QStringLiteral("border-radius\\s*:\\s*(\\d+(?:\\.\\d+)?)\\s*(px|%)?"));
+    const QRegularExpressionMatch match = radiusRe.match(widget->styleSheet());
+    const qreal shortSide = qMin(widget->width(), widget->height());
+    if (match.hasMatch()) {
+        const qreal value = match.captured(1).toDouble();
+        if (match.captured(2) == QLatin1String("%"))
+            return shortSide * value / 100.0;
+        return value;
+    }
+    if (qAbs(widget->width() - widget->height()) <= 4)
+        return shortSide / 2.0;
+    return 8.0;
+}
+
+QWidget *readingOrderFirst(const QList<QWidget *> &candidates, QWidget *window)
+{
+    if (candidates.isEmpty()) return nullptr;
+    const int bucket = qMax(24, (window ? window->height() : 720) / 30);
+    return *std::min_element(candidates.begin(), candidates.end(),
+        [bucket](QWidget *a, QWidget *b) {
+            const QPoint pa = a->mapToGlobal(QPoint(0, 0));
+            const QPoint pb = b->mapToGlobal(QPoint(0, 0));
+            const int rowA = pa.y() / bucket;
+            const int rowB = pb.y() / bucket;
+            return rowA == rowB ? pa.x() < pb.x() : rowA < rowB;
+        });
+}
+
 class TvNavigationFilter final : public QObject {
 public:
     explicit TvNavigationFilter(QWidget *root)
-        : QObject(root), m_root(root)
+        : QObject(root), m_root(root), m_keyboardMode(startsInKeyboardMode())
     {
-        prepareSubtree(root);
+        const auto widgets = root->findChildren<QWidget *>();
+        for (QWidget *widget : widgets)
+            prepareWidget(widget);
     }
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
-        auto *widget = qobject_cast<QWidget *>(watched);
-        if (!widget || !belongsToRoot(widget))
-            return QObject::eventFilter(watched, event);
+        const QEvent::Type type = event->type();
 
-#ifdef Q_OS_ANDROID
-        if (event->type() == QEvent::WindowActivate && widget == m_root)
-            scheduleInitialFocus();
-#endif
-        if (event->type() == QEvent::Show) {
-            prepareSubtree(widget);
-#ifdef Q_OS_ANDROID
-            // Android TV/phone can launch without a focused child widget.
-            // Wait until the window has been shown and layouts have settled,
-            // then give the first visible interactive control keyboard focus.
-            if (widget == m_root)
-                scheduleInitialFocus();
-#endif
-            if (auto *dialog = qobject_cast<QDialog *>(widget)) {
-                QPointer<QDialog> guardedDialog(dialog);
-                QPointer<TvNavigationFilter> guardedFilter(this);
-                QTimer::singleShot(0, dialog, [guardedFilter, guardedDialog] {
-                    if (!guardedFilter || !guardedDialog || !guardedDialog->isVisible()) return;
-                    QWidget *target = guardedFilter->firstDialogTarget(guardedDialog);
-                    if (target) target->setFocus(Qt::OtherFocusReason);
-                });
-            }
-        } else if (event->type() == QEvent::MouseButtonPress) {
-            m_keyboardMode = false;
-            if (QWidget *focused = QApplication::focusWidget())
-                applyFocusStyle(focused, false);
-        } else if (event->type() == QEvent::FocusIn) {
-            applyFocusStyle(widget, m_keyboardMode);
-            // Keep focused rows visible when a remote navigates a long device
-            // list inside a scroll area.
-            for (QWidget *parent = widget->parentWidget(); parent; parent = parent->parentWidget()) {
-                if (auto *scroll = qobject_cast<QScrollArea *>(parent)) {
-                    scroll->ensureWidgetVisible(widget, 24, 24);
-                    break;
-                }
-            }
-            // Entering a table with the remote selects its first view action so
-            // OK works immediately, even before the first Up/Down press.
+        if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
+            type == QEvent::TouchBegin) {
+            // Pointer interaction hides the keyboard focus ring until the
+            // next Tab, arrow or remote key press.
             if (m_keyboardMode) {
-                if (auto *table = qobject_cast<QTableWidget *>(widget);
-                    table && table->rowCount() > 0 && table->currentRow() < 0) {
-                    table->setCurrentCell(0, 0);
-                    focusTableCell(table, 0, 0);
-                }
+                m_keyboardMode = false;
+                updateRing();
             }
-        } else if (event->type() == QEvent::FocusOut) {
-            applyFocusStyle(widget, false);
-        } else if (event->type() == QEvent::KeyPress) {
-            auto *key = static_cast<QKeyEvent *>(event);
-            if (key->key() == Qt::Key_Back) {
-                // Android TV remotes often report their Back key separately
-                // from Escape. QDialog::reject() dispatches through the shared
-                // fullscreen-page Back override when one is present.
-                if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeWindow())) {
-                    dialog->reject();
-                    key->accept();
-                    return true;
-                }
-            }
-            if (key->key() == Qt::Key_Select) {
-                QWidget *focused = QApplication::focusWidget();
-                m_keyboardMode = true;
-                if (focused) applyFocusStyle(focused, true);
-                if (auto *button = qobject_cast<QAbstractButton *>(focused)) {
-                    button->click();
-                    key->accept();
-                    return true;
-                }
-                if (auto *combo = qobject_cast<QComboBox *>(focused)) {
-                    if (combo->isEditable() && combo->lineEdit()) {
-                        combo->lineEdit()->setFocus(Qt::OtherFocusReason);
-                        if (QGuiApplication::platformName() == QStringLiteral("android")) {
-                            if (QInputMethod *inputMethod = QGuiApplication::inputMethod())
-                                inputMethod->show();
-                        }
-                    } else {
-                        combo->showPopup();
-                    }
-                    key->accept();
-                    return true;
-                }
-                if (auto *view = qobject_cast<QAbstractItemView *>(focused);
-                    view && !qobject_cast<QTableWidget *>(view)) {
-                    const QModelIndex index = view->currentIndex();
-                    if (index.isValid()) {
-                        view->activated(index);
-                        key->accept();
-                        return true;
-                    }
-                }
-                if (qobject_cast<QLineEdit *>(focused) ||
-                    qobject_cast<QTextEdit *>(focused) ||
-                    qobject_cast<QPlainTextEdit *>(focused) ||
-                    qobject_cast<QAbstractSpinBox *>(focused)) {
-                    if (QGuiApplication::platformName() == QStringLiteral("android")) {
-                        if (QInputMethod *inputMethod = QGuiApplication::inputMethod())
-                            inputMethod->show();
-                    }
-                    key->accept();
-                    return true;
-                }
-            }
-            if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab ||
-                key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter ||
-                key->key() == Qt::Key_Space || key->key() == Qt::Key_Select ||
-                isDirectionKey(key->key())) {
-                m_keyboardMode = true;
-                if (QWidget *focused = QApplication::focusWidget())
-                    applyFocusStyle(focused, true);
-            }
-
-            // Library tables expose their action buttons as an explicit Tab
-            // sequence. The table itself is not a giant focusable rectangle:
-            // Tab enters the first row's eye action, then walks only real
-            // action buttons (including provider upload buttons) row by row.
-            if (key->key() == Qt::Key_Tab || key->key() == Qt::Key_Backtab) {
-                QWidget *focused = QApplication::focusWidget();
-                if (QTableWidget *table = tableAncestor(focused)) {
-                    int row = table->currentRow();
-                    int column = table->currentColumn();
-                    if (focused != table)
-                        tableCellForWidget(table, focused, row, column);
-                    const int totalCells = table->rowCount() * table->columnCount();
-                    const int currentPosition = (row >= 0 && column >= 0)
-                        ? row * table->columnCount() + column
-                        : (key->key() == Qt::Key_Tab ? -1 : totalCells);
-                    const int firstPosition = currentPosition + (key->key() == Qt::Key_Tab ? 1 : -1);
-                    const int step = key->key() == Qt::Key_Tab ? 1 : -1;
-                    if (focusNextTableAction(table, firstPosition, step)) {
-                        key->accept();
-                        return true;
-                    }
-                    if (focusOutsideTable(table, key->key() == Qt::Key_Backtab)) {
-                        key->accept();
-                        return true;
-                    }
-                }
-            }
-
-            if (isDirectionKey(key->key())) {
-                QWidget *current = QApplication::focusWidget();
-
-                // A table row is a navigation mode: left/right moves across its
-                // columns, up/down moves between rows, and action cells receive
-                // actual button focus so OK activates the visible action.
-                if (QTableWidget *table = tableAncestor(current)) {
-                    int row = table->currentRow();
-                    int column = table->currentColumn();
-                    if (row < 0 && table->rowCount() > 0) {
-                        if (key->key() == Qt::Key_Up) {
-                            if (QWidget *target = directionalTarget(table, key->key(), true))
-                                target->setFocus(Qt::OtherFocusReason);
-                        } else {
-                            table->setCurrentCell(0, 0);
-                            focusTableCell(table, 0, 0);
-                        }
-                        key->accept();
-                        return true;
-                    }
-                    int nextRow = row;
-                    int nextColumn = column;
-                    switch (key->key()) {
-                    case Qt::Key_Left:  --nextColumn; break;
-                    case Qt::Key_Right: ++nextColumn; break;
-                    case Qt::Key_Up:    --nextRow; break;
-                    case Qt::Key_Down:  ++nextRow; break;
-                    default: break;
-                    }
-                    const bool outsideRows = nextRow < 0 || nextRow >= table->rowCount();
-                    const bool outsideColumns = nextColumn < 0 || nextColumn >= table->columnCount();
-                    if (outsideRows || outsideColumns || table->rowCount() == 0) {
-                        if (QWidget *target = directionalTarget(table, key->key(), true))
-                            target->setFocus(Qt::OtherFocusReason);
-                        else
-                            table->setFocus(Qt::OtherFocusReason);
-                        key->accept();
-                        return true;
-                    }
-                    table->setCurrentCell(nextRow, nextColumn);
-                    focusTableCell(table, nextRow, nextColumn);
-                    key->accept();
-                    return true;
-                }
-
-                // Other item views retain Qt's native arrow behavior, while
-                // Up/Down at their ends can continue to nearby page controls.
-                if (auto *view = qobject_cast<QAbstractItemView *>(current)) {
-                    const int row = view->currentIndex().row();
-                    const int count = view->model() ? view->model()->rowCount() : 0;
-                    const bool atVerticalEdge =
-                        (key->key() == Qt::Key_Up && row <= 0) ||
-                        (key->key() == Qt::Key_Down && count > 0 && row >= count - 1);
-                    if (atVerticalEdge) {
-                        if (QWidget *target = directionalTarget(view, key->key(), true)) {
-                            target->setFocus(Qt::OtherFocusReason);
-                            key->accept();
-                            return true;
-                        }
-                    }
-                    return QObject::eventFilter(watched, event);
-                }
-
-                // Editable controls and the color-picker's custom palette widgets
-                // own their arrow keys; other controls use spatial D-pad movement.
-                if (current && keepsNativeArrowHandling(current))
-                    return QObject::eventFilter(watched, event);
-
-                if (QWidget *target = directionalTarget(current, key->key())) {
-                    target->setFocus(Qt::OtherFocusReason);
-                    key->accept();
-                    return true;
-                }
-            }
+            return QObject::eventFilter(watched, event);
         }
 
+        if (type != QEvent::KeyPress && type != QEvent::FocusIn && type != QEvent::FocusOut &&
+            type != QEvent::Show && type != QEvent::Hide && type != QEvent::Move &&
+            type != QEvent::Resize && type != QEvent::WindowActivate)
+            return QObject::eventFilter(watched, event);
+
+        auto *widget = qobject_cast<QWidget *>(watched);
+        if (!widget || widget == m_ring || !belongsToRoot(widget))
+            return QObject::eventFilter(watched, event);
+
+        switch (type) {
+        case QEvent::Show:
+            prepareWidget(widget);
+            if (widget->isWindow() && isNavigableWindow(widget))
+                scheduleInitialFocus(widget, true);
+            trackRingGeometry(widget);
+            break;
+        case QEvent::WindowActivate:
+            if (widget->isWindow() && isNavigableWindow(widget))
+                scheduleInitialFocus(widget, false);
+            break;
+        case QEvent::Hide:
+        case QEvent::Move:
+        case QEvent::Resize:
+            trackRingGeometry(widget);
+            break;
+        case QEvent::FocusIn:
+            handleFocusIn(widget, static_cast<QFocusEvent *>(event));
+            break;
+        case QEvent::FocusOut:
+            updateRingLater();
+            break;
+        case QEvent::KeyPress: {
+            // Key events propagate to parents when ignored; act only once, on
+            // the widget that owns focus.
+            QWidget *focus = QApplication::focusWidget();
+            if (focus ? widget != focus : !widget->isWindow())
+                break;
+            if (handleKey(focus ? focus : widget, static_cast<QKeyEvent *>(event))) {
+                event->accept();
+                return true;
+            }
+            break;
+        }
+        default:
+            break;
+        }
         return QObject::eventFilter(watched, event);
     }
 
 private:
-    bool belongsToRoot(QWidget *widget) const
+    // Fullscreen pages and dialogs are separate top-level windows whose
+    // parent chain leads back to the root window.
+    bool belongsToRoot(const QWidget *widget) const
     {
-        return widget && m_root && (widget == m_root || m_root->isAncestorOf(widget));
+        for (const QWidget *w = widget; w; w = w->parentWidget()) {
+            if (w == m_root) return true;
+        }
+        return false;
     }
+
+    static bool isNavigableWindow(const QWidget *window)
+    {
+        const Qt::WindowType windowType = window->windowType();
+        return windowType != Qt::Popup && windowType != Qt::ToolTip &&
+               windowType != Qt::SplashScreen && windowType != Qt::Desktop;
+    }
+
+    void prepareWidget(QWidget *widget)
+    {
+        if (!widget || widget->isWindow()) return;
+        if (isInteractiveType(widget) && controlOwner(widget) == widget &&
+            widget->focusPolicy() == Qt::NoFocus) {
+            // Make every interactive control reachable by Tab/Shift+Tab, even
+            // when page code accidentally assigned NoFocus.
+            widget->setFocusPolicy(Qt::StrongFocus);
+        }
+        if (qobject_cast<QLineEdit *>(widget) || qobject_cast<QTextEdit *>(widget) ||
+            qobject_cast<QPlainTextEdit *>(widget)) {
+            widget->setAttribute(Qt::WA_InputMethodEnabled, true);
+        }
+        // Children are shown before their parent, so the controls inside a
+        // scroll container are visible when it is shown. A container with
+        // interactive content must not steal focus (and arrow keys) from it.
+        if (isPlainScrollArea(widget) && widget->focusPolicy() != Qt::NoFocus &&
+            hasCandidateDescendant(widget)) {
+            widget->setFocusPolicy(Qt::NoFocus);
+        }
+    }
+
+    QList<QWidget *> focusCandidates(QWidget *scope) const
+    {
+        QList<QWidget *> candidates;
+        if (!scope) return candidates;
+        QWidget *window = scope->window();
+        const auto widgets = scope->findChildren<QWidget *>();
+        for (QWidget *candidate : widgets) {
+            if (candidate->window() != window) continue;
+            if (isCandidate(candidate)) candidates.append(candidate);
+        }
+        return candidates;
+    }
+
+    QWidget *initialTarget(QWidget *window) const
+    {
+        if (!window) return nullptr;
+        if (auto *explicitTarget = qobject_cast<QWidget *>(
+                window->property("tvInitialFocus").value<QObject *>());
+            explicitTarget && isCandidate(explicitTarget) && explicitTarget->window() == window) {
+            return explicitTarget;
+        }
+
+        const auto candidates = focusCandidates(window);
+        if (candidates.isEmpty()) return nullptr;
+
+        if (window->property("tvPage").toBool()) {
+            // Fullscreen pages start on the first control of their content
+            // instead of the shared Back button in the header.
+            for (const char *zoneName : {"tvContentZone", "tvBottomZone"}) {
+                auto *zone = qobject_cast<QWidget *>(window->property(zoneName).value<QObject *>());
+                if (!zone) continue;
+                QList<QWidget *> inZone;
+                for (QWidget *candidate : candidates) {
+                    if (zone->isAncestorOf(candidate)) inZone.append(candidate);
+                }
+                if (!inZone.isEmpty()) return readingOrderFirst(inZone, window);
+            }
+            return readingOrderFirst(candidates, window);
+        }
+
+        if (qobject_cast<QDialog *>(window)) {
+            // Confirmation dialogs start on a safe dismissal action.
+            for (QWidget *candidate : candidates) {
+                auto *button = qobject_cast<QAbstractButton *>(candidate);
+                if (!button) continue;
+                const QString label = (button->text() + QLatin1Char(' ') +
+                                       button->toolTip()).toLower().trimmed();
+                if (label.contains(QStringLiteral("cancel")) ||
+                    label.contains(QStringLiteral("back")) ||
+                    label == QStringLiteral("no") ||
+                    label.startsWith(QStringLiteral("no ")))
+                    return candidate;
+            }
+        }
+        return readingOrderFirst(candidates, window);
+    }
+
+    bool hasValidFocus(QWidget *window) const
+    {
+        QWidget *focus = window ? window->focusWidget() : nullptr;
+        return focus && focus->window() == window && isCandidate(controlOwner(focus));
+    }
+
+    void focusInitialTarget(QWidget *window)
+    {
+        if (QWidget *target = initialTarget(window)) {
+            target->setFocus(Qt::OtherFocusReason);
+        } else if (window) {
+            // Keep the window able to receive keys while it has no controls.
+            if (window->focusPolicy() == Qt::NoFocus)
+                window->setFocusPolicy(Qt::StrongFocus);
+            window->setFocus(Qt::OtherFocusReason);
+        }
+        updateRingLater();
+    }
+
+    void scheduleInitialFocus(QWidget *window, bool force)
+    {
+        if (!window || !window->isWindow()) return;
+        QPointer<TvNavigationFilter> guardedFilter(this);
+        QPointer<QWidget> guardedWindow(window);
+        auto apply = [guardedFilter, guardedWindow](bool forceFocus) {
+            if (!guardedFilter || !guardedWindow || !guardedWindow->isVisible()) return;
+            if (forceFocus || !guardedFilter->hasValidFocus(guardedWindow))
+                guardedFilter->focusInitialTarget(guardedWindow);
+        };
+        // The first pass runs once layouts settle after show; the second pass
+        // covers pages whose content is populated right after they appear.
+        QTimer::singleShot(0, window, [apply, force] { apply(force); });
+        QTimer::singleShot(250, window, [apply] { apply(false); });
+    }
+
+    void handleFocusIn(QWidget *widget, QFocusEvent *event)
+    {
+        if (isPlainScrollArea(widget) && hasCandidateDescendant(widget)) {
+            // A scroll container that received focus through the native Tab
+            // chain forwards it to its first interactive control.
+            widget->setFocusPolicy(Qt::NoFocus);
+            QPointer<QWidget> guarded(widget);
+            QPointer<TvNavigationFilter> guardedFilter(this);
+            QTimer::singleShot(0, widget, [guarded, guardedFilter] {
+                if (!guarded || !guardedFilter || !guarded->hasFocus()) return;
+                const auto inside = guardedFilter->focusCandidates(guarded);
+                if (QWidget *target = readingOrderFirst(inside, guarded->window()))
+                    target->setFocus(Qt::TabFocusReason);
+            });
+            return;
+        }
+
+        // Keep the focused control visible inside scrolling pages.
+        for (QWidget *parent = widget->parentWidget(); parent; parent = parent->parentWidget()) {
+            if (auto *scroll = qobject_cast<QScrollArea *>(parent)) {
+                scroll->ensureWidgetVisible(widget, 24, 24);
+                break;
+            }
+        }
+
+        // Entering a table with the remote selects its first view action so
+        // OK works immediately, even before the first Up/Down press.
+        if (m_keyboardMode) {
+            if (auto *table = qobject_cast<QTableWidget *>(widget);
+                table && table->rowCount() > 0 && table->currentRow() < 0) {
+                table->setCurrentCell(0, 0);
+                focusTableCell(table, 0, 0);
+            }
+        }
 
 #ifdef Q_OS_ANDROID
-    void scheduleInitialFocus()
-    {
-        QPointer<TvNavigationFilter> guardedFilter(this);
-        QPointer<QWidget> guardedRoot(m_root);
-        QTimer::singleShot(0, m_root, [guardedFilter, guardedRoot] {
-            if (!guardedFilter || !guardedRoot || !guardedRoot->isVisible())
-                return;
-
-            QWidget *focused = QApplication::focusWidget();
-            if (focused && guardedFilter->belongsToRoot(focused))
-                return;
-
-            const auto candidates = guardedFilter->focusCandidates(guardedRoot);
-            if (!candidates.isEmpty()) {
-                auto *target = *std::min_element(candidates.begin(), candidates.end(),
-                    [](QWidget *a, QWidget *b) {
-                        const QPoint pa = a->mapToGlobal(a->rect().center());
-                        const QPoint pb = b->mapToGlobal(b->rect().center());
-                        return pa.y() == pb.y() ? pa.x() < pb.x() : pa.y() < pb.y();
-                    });
-                target->setFocus(Qt::OtherFocusReason);
-                guardedFilter->m_keyboardMode = true;
-            } else {
-                // Keep the top-level window able to receive D-pad events if a
-                // page temporarily has no interactive child controls.
-                guardedRoot->setFocusPolicy(Qt::StrongFocus);
-                guardedRoot->setFocus(Qt::OtherFocusReason);
-                guardedFilter->m_keyboardMode = true;
-            }
-        });
-    }
+        // Moving onto a text field with the remote must not open the on-screen
+        // keyboard; Select/OK opens it explicitly. Touch keeps native behavior.
+        if (isTextInput(widget) && event->reason() != Qt::MouseFocusReason &&
+            event->reason() != Qt::ActiveWindowFocusReason) {
+            QTimer::singleShot(0, this, [] {
+                if (QInputMethod *inputMethod = QGuiApplication::inputMethod())
+                    inputMethod->hide();
+            });
+        }
+#else
+        Q_UNUSED(event);
 #endif
+        updateRingLater();
+    }
+
+    static void showSoftwareKeyboard()
+    {
+#ifdef Q_OS_ANDROID
+        // Queue after any pending focus-in handling, which hides the keyboard.
+        QTimer::singleShot(0, qApp, [] {
+            if (QInputMethod *inputMethod = QGuiApplication::inputMethod())
+                inputMethod->show();
+        });
+#endif
+    }
+
+    bool handleKey(QWidget *focus, QKeyEvent *key)
+    {
+        const int k = key->key();
+
+        if (QWidget *popup = QApplication::activePopupWidget()) {
+            // Combo drop-downs and menus keep native arrows; the remote's
+            // Select/OK key confirms the highlighted entry.
+            if (k == Qt::Key_Select) {
+                QKeyEvent returnKey(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                QCoreApplication::sendEvent(focus ? focus : popup, &returnKey);
+                return true;
+            }
+            return false;
+        }
+
+        if (k == Qt::Key_Back) {
+            // Android TV remotes often report Back separately from Escape.
+            // QDialog::reject() dispatches through the shared fullscreen-page
+            // Back override when one is present.
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeWindow())) {
+                dialog->reject();
+                return true;
+            }
+            return false;
+        }
+
+        const bool tabKey = k == Qt::Key_Tab || k == Qt::Key_Backtab;
+        const bool activateKey = k == Qt::Key_Return || k == Qt::Key_Enter ||
+                                 k == Qt::Key_Space || k == Qt::Key_Select;
+        if (!tabKey && !activateKey && !isDirectionKey(k))
+            return false;
+
+        QWidget *window = focus ? focus->window() : QApplication::activeWindow();
+        const bool focusUsable = focus && !focus->isWindow() && isCandidate(controlOwner(focus));
+
+        if (!m_keyboardMode) {
+            m_keyboardMode = true;
+            if ((tabKey || isDirectionKey(k)) && !focusUsable) {
+                focusInitialTarget(window);
+                return true;
+            }
+            updateRingLater();
+            // The first navigation key after pointer use only reveals where
+            // focus is. Arrow keys inside text keep moving the caret.
+            if (tabKey || (isDirectionKey(k) && !isTextInput(controlOwner(focus))))
+                return true;
+        }
+
+        if ((tabKey || isDirectionKey(k)) && !focusUsable && !tableAncestor(focus)) {
+            focusInitialTarget(window);
+            return true;
+        }
+
+        if (activateKey)
+            return handleActivate(focus, k);
+        if (tabKey)
+            return handleTab(focus, k == Qt::Key_Backtab);
+        return handleDirection(focus, k);
+    }
+
+    bool handleActivate(QWidget *focus, int k)
+    {
+        QWidget *owner = controlOwner(focus);
+        if (auto *button = qobject_cast<QAbstractButton *>(owner)) {
+            if (k == Qt::Key_Space) return false; // native press/release animation
+            button->click();
+            return true;
+        }
+        if (auto *combo = qobject_cast<QComboBox *>(owner)) {
+            if (combo->isEditable() && combo->lineEdit()) {
+                if (k != Qt::Key_Select) return false;
+                combo->lineEdit()->setFocus(Qt::OtherFocusReason);
+                showSoftwareKeyboard();
+            } else {
+                if (k == Qt::Key_Space) return false;
+                combo->showPopup();
+            }
+            return true;
+        }
+        if (k != Qt::Key_Select) return false;
+        if (auto *view = qobject_cast<QAbstractItemView *>(owner);
+            view && !qobject_cast<QTableWidget *>(view)) {
+            const QModelIndex index = view->currentIndex();
+            if (index.isValid()) {
+                emit view->activated(index);
+                return true;
+            }
+        }
+        if (isTextInput(owner)) {
+            if (auto *spin = qobject_cast<QAbstractSpinBox *>(owner); spin && spin->isReadOnly())
+                return true;
+            showSoftwareKeyboard();
+            return true;
+        }
+        return false;
+    }
+
+    bool handleTab(QWidget *focus, bool backwards)
+    {
+        // Library tables expose their action buttons as an explicit Tab
+        // sequence. The table itself is not a giant focusable rectangle:
+        // Tab enters the first row's eye action, then walks only real
+        // action buttons (including provider upload buttons) row by row.
+        QTableWidget *table = tableAncestor(focus);
+        if (!table) return false;
+        int row = table->currentRow();
+        int column = table->currentColumn();
+        if (focus != table)
+            tableCellForWidget(table, focus, row, column);
+        const int totalCells = table->rowCount() * table->columnCount();
+        const int currentPosition = (row >= 0 && column >= 0)
+            ? row * table->columnCount() + column
+            : (backwards ? totalCells : -1);
+        const int step = backwards ? -1 : 1;
+        if (focusNextTableAction(table, currentPosition + step, step))
+            return true;
+        return focusOutsideTable(table, backwards);
+    }
+
+    bool moveSpatially(QWidget *from, int key, bool leaveItemView = false)
+    {
+        if (QWidget *target = directionalTarget(from, key, leaveItemView)) {
+            target->setFocus(Qt::OtherFocusReason);
+            return true;
+        }
+        return false;
+    }
+
+    static bool lineEditAtEdge(const QLineEdit *edit, int key)
+    {
+        if (edit->hasSelectedText()) return false;
+        if (key == Qt::Key_Left) return edit->cursorPosition() == 0;
+        if (key == Qt::Key_Right) return edit->cursorPosition() == edit->text().length();
+        return true;
+    }
+
+    // Plain scroll containers and read-only text: Up/Down scroll natively
+    // until the content edge, then move focus; Left/Right move focus.
+    bool handleScrollAreaKey(QAbstractScrollArea *area, int key)
+    {
+        if (key == Qt::Key_Up || key == Qt::Key_Down) {
+            QScrollBar *bar = area->verticalScrollBar();
+            const bool atEdge = !bar || (key == Qt::Key_Up ? bar->value() <= bar->minimum()
+                                                           : bar->value() >= bar->maximum());
+            if (!atEdge) {
+                bar->triggerAction(key == Qt::Key_Up ? QAbstractSlider::SliderSingleStepSub
+                                                     : QAbstractSlider::SliderSingleStepAdd);
+                return true;
+            }
+        }
+        moveSpatially(area, key);
+        return true;
+    }
+
+    bool handleEditableText(QWidget *editor, QTextCursor cursor, int key)
+    {
+        bool atEdge = false;
+        switch (key) {
+        case Qt::Key_Left:  atEdge = !cursor.hasSelection() && cursor.atStart(); break;
+        case Qt::Key_Right: atEdge = !cursor.hasSelection() && cursor.atEnd(); break;
+        case Qt::Key_Up:    atEdge = !cursor.movePosition(QTextCursor::Up); break;
+        case Qt::Key_Down:  atEdge = !cursor.movePosition(QTextCursor::Down); break;
+        default: break;
+        }
+        if (!atEdge) return false;
+        moveSpatially(editor, key);
+        return true;
+    }
+
+    bool handleDirection(QWidget *current, int k)
+    {
+        // A table row is a navigation mode: left/right moves across its
+        // columns, up/down moves between rows, and action cells receive
+        // actual button focus so OK activates the visible action.
+        if (QTableWidget *table = tableAncestor(current)) {
+            int row = table->currentRow();
+            int column = table->currentColumn();
+            if (row < 0 && table->rowCount() > 0) {
+                if (k == Qt::Key_Up) {
+                    moveSpatially(table, k, true);
+                } else {
+                    table->setCurrentCell(0, 0);
+                    focusTableCell(table, 0, 0);
+                }
+                return true;
+            }
+            int nextRow = row;
+            int nextColumn = column;
+            switch (k) {
+            case Qt::Key_Left:  --nextColumn; break;
+            case Qt::Key_Right: ++nextColumn; break;
+            case Qt::Key_Up:    --nextRow; break;
+            case Qt::Key_Down:  ++nextRow; break;
+            default: break;
+            }
+            const bool outsideRows = nextRow < 0 || nextRow >= table->rowCount();
+            const bool outsideColumns = nextColumn < 0 || nextColumn >= table->columnCount();
+            if (outsideRows || outsideColumns || table->rowCount() == 0) {
+                if (!moveSpatially(table, k, true))
+                    table->setFocus(Qt::OtherFocusReason);
+                return true;
+            }
+            table->setCurrentCell(nextRow, nextColumn);
+            focusTableCell(table, nextRow, nextColumn);
+            return true;
+        }
+
+        QWidget *owner = controlOwner(current);
+        const bool vertical = k == Qt::Key_Up || k == Qt::Key_Down;
+
+        // Other item views retain Qt's native arrow behavior, while
+        // Up/Down at their ends can continue to nearby page controls.
+        if (auto *view = qobject_cast<QAbstractItemView *>(owner)) {
+            const int row = view->currentIndex().row();
+            const int count = view->model() ? view->model()->rowCount() : 0;
+            const bool atVerticalEdge =
+                (k == Qt::Key_Up && row <= 0) ||
+                (k == Qt::Key_Down && count > 0 && row >= count - 1);
+            if (atVerticalEdge || !vertical)
+                return moveSpatially(view, k, true);
+            return false;
+        }
+
+        // Custom palette widgets (color picker) own every arrow key.
+        if (owner->property("tvDirectionalControl").toBool())
+            return false;
+
+        if (auto *combo = qobject_cast<QComboBox *>(owner)) {
+            // Closed combo boxes never change value while navigating; Select,
+            // Enter or Space opens the list where arrows choose an entry.
+            if (!vertical && combo->isEditable() && combo->lineEdit() &&
+                !lineEditAtEdge(combo->lineEdit(), k))
+                return false;
+            moveSpatially(combo, k);
+            return true;
+        }
+
+        if (auto *spin = qobject_cast<QAbstractSpinBox *>(owner)) {
+            // Up/Down leave the field; Left/Right decrease/increase the value.
+            if (vertical)
+                return moveSpatially(spin, k);
+            if (!spin->isReadOnly())
+                spin->stepBy(k == Qt::Key_Left ? -1 : 1);
+            return true;
+        }
+
+        if (auto *edit = qobject_cast<QLineEdit *>(owner)) {
+            // Up/Down always leave a single-line field; Left/Right move the
+            // caret and leave the field only from its first/last position.
+            if (vertical) {
+                moveSpatially(edit, k);
+                return true;
+            }
+            if (lineEditAtEdge(edit, k))
+                return moveSpatially(edit, k);
+            return false;
+        }
+
+        if (auto *text = qobject_cast<QTextEdit *>(owner)) {
+            if (text->isReadOnly()) return handleScrollAreaKey(text, k);
+            return handleEditableText(text, text->textCursor(), k);
+        }
+        if (auto *text = qobject_cast<QPlainTextEdit *>(owner)) {
+            if (text->isReadOnly()) return handleScrollAreaKey(text, k);
+            return handleEditableText(text, text->textCursor(), k);
+        }
+
+        if (auto *slider = qobject_cast<QSlider *>(owner)) {
+            const bool along = (slider->orientation() == Qt::Horizontal) != vertical;
+            if (along) return false;
+            moveSpatially(slider, k);
+            return true;
+        }
+
+        if (qobject_cast<QTabBar *>(owner)) {
+            if (!vertical) return false;
+            moveSpatially(owner, k);
+            return true;
+        }
+
+        if (isPlainScrollArea(owner))
+            return handleScrollAreaKey(static_cast<QAbstractScrollArea *>(owner), k);
+
+        // Buttons, switches and other controls: spatial D-pad movement. The
+        // key is consumed even at the page edge so it never scrolls a parent.
+        moveSpatially(owner, k);
+        return true;
+    }
+
+    QWidget *directionalTarget(QWidget *current, int key, bool leaveItemView = false) const
+    {
+        QWidget *window = current ? current->window() : QApplication::activeWindow();
+        if (!window) return nullptr;
+        const auto candidates = focusCandidates(window);
+        if (candidates.isEmpty()) return nullptr;
+
+        if (!current || current->isWindow() || !current->isVisible())
+            return readingOrderFirst(candidates, window);
+
+        const QPoint origin = current->mapToGlobal(current->rect().center());
+        QWidget *best = nullptr;
+        qreal bestScore = std::numeric_limits<qreal>::max();
+        for (QWidget *candidate : candidates) {
+            if (candidate == current) continue;
+            if (current->isAncestorOf(candidate) &&
+                (leaveItemView || !isPlainScrollArea(current)))
+                continue;
+            if (candidate->isAncestorOf(current)) continue;
+            const QPoint point = candidate->mapToGlobal(candidate->rect().center());
+            const int dx = point.x() - origin.x();
+            const int dy = point.y() - origin.y();
+            int primary = 0;
+            int cross = 0;
+            switch (key) {
+            case Qt::Key_Left:  primary = -dx; cross = qAbs(dy); break;
+            case Qt::Key_Right: primary = dx;  cross = qAbs(dy); break;
+            case Qt::Key_Up:    primary = -dy; cross = qAbs(dx); break;
+            case Qt::Key_Down:  primary = dy;  cross = qAbs(dx); break;
+            default: continue;
+            }
+            if (primary <= 0) continue;
+            const qreal score = primary + cross * 2.4 +
+                                (cross * cross) / qreal(primary + 1) * 0.15;
+            if (score < bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        return best;
+    }
 
     QTableWidget *tableAncestor(QWidget *widget) const
     {
-        for (QWidget *parent = widget; parent && belongsToRoot(parent); parent = parent->parentWidget()) {
+        for (QWidget *parent = widget; parent && !parent->isWindow(); parent = parent->parentWidget()) {
             if (auto *table = qobject_cast<QTableWidget *>(parent))
                 return table;
         }
@@ -382,7 +938,7 @@ private:
         return false;
     }
 
-    bool focusOutsideTable(QTableWidget *table, bool backwards) const
+    static bool focusOutsideTable(QTableWidget *table, bool backwards)
     {
         if (!table) return false;
         QWidget *candidate = backwards ? table->previousInFocusChain() : table->nextInFocusChain();
@@ -400,210 +956,93 @@ private:
         return false;
     }
 
-    void prepareSubtree(QWidget *scope)
+    void trackRingGeometry(QWidget *widget)
     {
-        if (!scope) return;
-        const auto controls = scope->findChildren<QWidget *>();
-        for (QWidget *control : controls) {
-            // Explicitly make every native interactive control reachable by
-            // Tab/Shift+Tab, including controls whose page-specific styles or
-            // constructors accidentally assigned NoFocus.
-            if (qobject_cast<QAbstractButton *>(control) ||
-                qobject_cast<QAbstractItemView *>(control) ||
-                qobject_cast<QComboBox *>(control) ||
-                qobject_cast<QLineEdit *>(control) ||
-                qobject_cast<QAbstractSpinBox *>(control) ||
-                qobject_cast<QTabBar *>(control) ||
-                qobject_cast<QSlider *>(control) ||
-                qobject_cast<QTextEdit *>(control) ||
-                qobject_cast<QPlainTextEdit *>(control) ||
-                control->property("tvDirectionalControl").toBool() ||
-                control->property("tvFocusableControl").toBool()) {
-                if (control->focusPolicy() == Qt::NoFocus)
-                    control->setFocusPolicy(Qt::StrongFocus);
-            }
-            // Preserve Qt's native input-method path for text entry, including
-            // Android's on-screen keyboard when the platform supplies one.
-            if (qobject_cast<QLineEdit *>(control) ||
-                qobject_cast<QTextEdit *>(control) ||
-                qobject_cast<QPlainTextEdit *>(control)) {
-                control->setAttribute(Qt::WA_InputMethodEnabled, true);
-            }
-        }
+        if (!m_ring || !m_ring->isVisible() || !m_ringTarget) return;
+        if (widget == m_ringTarget || widget->isAncestorOf(m_ringTarget))
+            updateRingLater();
     }
 
-    static bool isDirectionKey(int key)
+    void updateRingLater()
     {
-        return key == Qt::Key_Left || key == Qt::Key_Right ||
-               key == Qt::Key_Up || key == Qt::Key_Down;
+        if (m_ringUpdatePending) return;
+        m_ringUpdatePending = true;
+        QTimer::singleShot(0, this, [this] {
+            m_ringUpdatePending = false;
+            updateRing();
+        });
     }
 
-    static bool keepsNativeArrowHandling(QWidget *widget)
+    void updateRing()
     {
-        return widget->property("tvDirectionalControl").toBool() ||
-               qobject_cast<QLineEdit *>(widget) ||
-               qobject_cast<QComboBox *>(widget) ||
-               qobject_cast<QAbstractSpinBox *>(widget) ||
-               qobject_cast<QAbstractItemView *>(widget) ||
-               qobject_cast<QTabBar *>(widget) ||
-               qobject_cast<QSlider *>(widget) ||
-               qobject_cast<QTextEdit *>(widget) ||
-               qobject_cast<QPlainTextEdit *>(widget);
-    }
-
-    QList<QWidget *> focusCandidates(QWidget *scope) const
-    {
-        QList<QWidget *> candidates;
-        if (!scope) return candidates;
-        const auto widgets = scope->findChildren<QWidget *>();
-        QWidget *active = QApplication::activeWindow();
-        for (QWidget *candidate : widgets) {
-            if (!candidate->isVisible() || !candidate->isEnabled() ||
-                candidate->focusPolicy() == Qt::NoFocus)
-                continue;
-            if (active && candidate->window() != active) continue;
-            const bool supported =
-                qobject_cast<QAbstractButton *>(candidate) ||
-                qobject_cast<QLineEdit *>(candidate) ||
-                qobject_cast<QComboBox *>(candidate) ||
-                qobject_cast<QAbstractSpinBox *>(candidate) ||
-                qobject_cast<QAbstractItemView *>(candidate) ||
-                qobject_cast<QTabBar *>(candidate) ||
-                qobject_cast<QSlider *>(candidate) ||
-                qobject_cast<QTextEdit *>(candidate) ||
-                qobject_cast<QPlainTextEdit *>(candidate) ||
-                candidate->property("tvDirectionalControl").toBool() ||
-                candidate->property("tvFocusableControl").toBool();
-            if (supported) candidates.append(candidate);
-        }
-        return candidates;
-    }
-
-    QWidget *firstDialogTarget(QDialog *dialog) const
-    {
-        auto candidates = focusCandidates(dialog);
-        if (candidates.isEmpty()) return nullptr;
-
-        // Start on a safe dismissal action where available; otherwise use the
-        // upper-left interactive control in visual reading order.
-        for (QWidget *candidate : candidates) {
-            auto *button = qobject_cast<QAbstractButton *>(candidate);
-            if (!button) continue;
-            const QString label = (button->text() + QLatin1Char(' ') +
-                                   button->toolTip()).toLower();
-            if (label.contains(QStringLiteral("cancel")) ||
-                label.contains(QStringLiteral("back")) ||
-                label == QStringLiteral("no") ||
-                label.startsWith(QStringLiteral("no ")))
-                return candidate;
-        }
-
-        return *std::min_element(candidates.begin(), candidates.end(),
-            [](QWidget *a, QWidget *b) {
-                const QPoint pa = a->mapToGlobal(a->rect().center());
-                const QPoint pb = b->mapToGlobal(b->rect().center());
-                return pa.y() == pb.y() ? pa.x() < pb.x() : pa.y() < pb.y();
-            });
-    }
-
-    QWidget *directionalTarget(QWidget *current, int key, bool leaveItemView = false) const
-    {
-        QWidget *scope = m_root;
-        if (QWidget *active = QApplication::activeWindow();
-            active && belongsToRoot(active))
-            scope = active;
-        auto candidates = focusCandidates(scope);
-        if (candidates.isEmpty()) return nullptr;
-
-        if (!current || !belongsToRoot(current) || !current->isVisible()) {
-            return *std::min_element(candidates.begin(), candidates.end(),
-                [](QWidget *a, QWidget *b) {
-                    const QPoint pa = a->mapToGlobal(a->rect().center());
-                    const QPoint pb = b->mapToGlobal(b->rect().center());
-                    return pa.y() == pb.y() ? pa.x() < pb.x() : pa.y() < pb.y();
-                });
-        }
-
-        const QPoint origin = current->mapToGlobal(current->rect().center());
-        QWidget *best = nullptr;
-        qreal bestScore = std::numeric_limits<qreal>::max();
-        for (QWidget *candidate : candidates) {
-            if (candidate == current) continue;
-            if (leaveItemView && current->isAncestorOf(candidate)) continue;
-            const QPoint point = candidate->mapToGlobal(candidate->rect().center());
-            const int dx = point.x() - origin.x();
-            const int dy = point.y() - origin.y();
-            int primary = 0;
-            int cross = 0;
-            switch (key) {
-            case Qt::Key_Left:  primary = -dx; cross = qAbs(dy); break;
-            case Qt::Key_Right: primary = dx;  cross = qAbs(dy); break;
-            case Qt::Key_Up:    primary = -dy; cross = qAbs(dx); break;
-            case Qt::Key_Down:  primary = dy;  cross = qAbs(dx); break;
-            default: continue;
-            }
-            if (primary <= 0) continue;
-            const qreal score = primary + cross * 2.4 +
-                                (cross * cross) / qreal(primary + 1) * 0.15;
-            if (score < bestScore) {
-                bestScore = score;
-                best = candidate;
-            }
-        }
-        return best;
-    }
-
-    static void applyFocusStyle(QWidget *widget, bool focused)
-    {
-        if (!widget || widget->property("tvSuppressFocusStyle").toBool()) return;
-        if (!widget->property("tvBaseStyleSaved").toBool()) {
-            widget->setProperty("tvBaseStyle", widget->styleSheet());
-            widget->setProperty("tvBaseStyleSaved", true);
-        }
-        const QString base = widget->property("tvBaseStyle").toString();
-        if (!focused) {
-            widget->setStyleSheet(base);
+        QWidget *target = controlOwner(QApplication::focusWidget());
+        const bool show = m_keyboardMode && target && !target->isWindow() &&
+                          target->isVisible() && belongsToRoot(target) &&
+                          !target->property("tvSuppressFocusStyle").toBool();
+        if (!show) {
+            m_ringTarget = nullptr;
+            if (m_ring) m_ring->hide();
             return;
         }
 
-        QString selector;
-        if (qobject_cast<QAbstractButton *>(widget)) {
-            // Use concrete selectors so page-specific QPushButton rules cannot
-            // override the shared TV focus color. Keep the existing corner
-            // radius while replacing white/yellow focus borders with cyan.
-            selector = QStringLiteral("QPushButton:focus,QToolButton:focus,QCheckBox:focus,QRadioButton:focus{border:2px solid #65d8ff;}");
-        } else if (qobject_cast<QLineEdit *>(widget)) {
-            selector = QStringLiteral("QLineEdit:focus{border:2px solid #65d8ff;}");
-        } else if (qobject_cast<QComboBox *>(widget)) {
-            selector = QStringLiteral("QComboBox:focus{border:2px solid #65d8ff;}");
-        } else if (qobject_cast<QAbstractSpinBox *>(widget)) {
-            selector = QStringLiteral("QAbstractSpinBox:focus{border:2px solid #65d8ff;}");
-        } else if (qobject_cast<QAbstractItemView *>(widget)) {
-            selector = QStringLiteral("QAbstractItemView:focus{border:2px solid #65d8ff;}");
-        } else if (qobject_cast<QTextEdit *>(widget)) {
-            selector = QStringLiteral("QTextEdit:focus{border:2px solid #65d8ff;}");
-        } else if (qobject_cast<QPlainTextEdit *>(widget)) {
-            selector = QStringLiteral("QPlainTextEdit:focus{border:2px solid #65d8ff;}");
-        } else if (qobject_cast<QTabBar *>(widget)) {
-            selector = QStringLiteral("QTabBar:focus{border:2px solid #65d8ff;}");
-        } else if (qobject_cast<QSlider *>(widget)) {
-            selector = QStringLiteral("QSlider:focus{border:2px solid #65d8ff;}");
-        } else if (qobject_cast<QCheckBox *>(widget) || qobject_cast<QRadioButton *>(widget)) {
-            selector = QStringLiteral("QCheckBox:focus,QRadioButton:focus{outline:2px solid #65d8ff;}");
-        } else if (widget->property("tvDirectionalControl").toBool() ||
-                   widget->property("tvFocusableControl").toBool()) {
-            selector = QStringLiteral("QWidget:focus{border:2px solid #65d8ff;}");
-        } else {
+        QWidget *window = target->window();
+        if (!m_ring) {
+            m_ring = new FocusRing(window);
+        } else if (m_ring->parentWidget() != window) {
+            m_ring->setParent(window);
+        }
+
+        const QRect full(target->mapTo(window, QPoint(0, 0)), target->size());
+        QRect clip = full;
+        for (QWidget *ancestor = target->parentWidget(); ancestor && ancestor != window;
+             ancestor = ancestor->parentWidget()) {
+            clip &= QRect(ancestor->mapTo(window, QPoint(0, 0)), ancestor->size());
+        }
+        clip &= window->rect();
+        if (clip.isEmpty()) {
+            m_ringTarget = nullptr;
+            m_ring->hide();
             return;
         }
-        widget->setStyleSheet(base + QLatin1Char('\n') + selector);
+
+        m_ringTarget = target;
+        m_ring->setRing(full, clip, ringRadius(target));
+        m_ring->show();
+        m_ring->raise();
     }
 
     QWidget *m_root = nullptr;
+    QPointer<FocusRing> m_ring;
+    QPointer<QWidget> m_ringTarget;
     bool m_keyboardMode = false;
+    bool m_ringUpdatePending = false;
 };
 
 } // namespace
+
+bool isAndroidTelevision()
+{
+#ifdef Q_OS_ANDROID
+    static const bool television = [] {
+        QJniObject context = androidContext();
+        if (!context.isValid()) return false;
+        QJniObject resources = context.callObjectMethod(
+            "getResources", "()Landroid/content/res/Resources;");
+        if (resources.isValid()) {
+            QJniObject configuration = resources.callObjectMethod(
+                "getConfiguration", "()Landroid/content/res/Configuration;");
+            // Configuration.UI_MODE_TYPE_MASK = 0x0f, UI_MODE_TYPE_TELEVISION = 4
+            if (configuration.isValid() &&
+                (configuration.getField<jint>("uiMode") & 0x0f) == 4)
+                return true;
+        }
+        return androidHasSystemFeature("android.software.leanback");
+    }();
+    return television;
+#else
+    return false;
+#endif
+}
 
 void installTvNavigation(QWidget *root)
 {

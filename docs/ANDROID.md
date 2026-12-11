@@ -55,11 +55,21 @@ Current functional gaps:
   mobile layout and platform-specific screen/orientation polish are still
   outstanding.
 - Android TV remote navigation is implemented in the shared UI: directional
-  focus, native text editing, Select/OK activation, row/action navigation,
-  dialog-safe initial focus and Back-key routing. See
+  focus, a keyboard-mode-only cyan focus ring, default focus on every page,
+  arrows that leave text fields at their edges, native text editing,
+  Select/OK activation, row/action navigation, dialog-safe initial focus and
+  Back-key routing. See
   [TV and keyboard accessibility](../accessibility.md) for behavior and
   guidance for future controls. The 10-foot workout HUD, vendor key mappings
   and all visible controls still require validation on each physical TV model.
+- On Android, Qt high-DPI scaling is disabled and the Fusion style is used, so
+  the UI renders at the native surface resolution and scales from the screen
+  height like the desktop build. On Android TV the app requests the display
+  mode with the most pixels (for example 3840x2160) at the current refresh
+  rate; TVs that only expose a 1080p app surface stay at 1080p.
+- The manifests use `extract_android_style="minimal"` to avoid the full
+  native-style extraction on first launch, a suspected cause of a crash on
+  the first run after installation (not yet confirmed with logcat).
 - The desktop Rust ANT+ USB sidecar is deliberately excluded from Android APKs.
   Native Android ANT+ SDK / Plugins integration is a separate implementation
   task. BLE compatibility must be validated on real devices.

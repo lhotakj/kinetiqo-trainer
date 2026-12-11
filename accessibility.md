@@ -9,17 +9,62 @@ widgets. The mouse remains supported.
 
 | Remote / keyboard | Behavior |
 | --- | --- |
-| Up / Down / Left / Right | Move focus to the nearest visible control in that direction. Lists and editors retain their native arrow-key behavior. |
-| OK / Enter / Android Select | Activate the focused button, open a selection, or begin editing. |
+| Up / Down / Left / Right | Move focus to the nearest visible control in that direction. Text fields, spin boxes, sliders, tab bars, lists and custom directional controls keep their in-control arrow behavior and hand off to spatial navigation at their edges (see below). |
+| OK / Enter / Android Select | Activate the focused button, open a dropdown list, or show the on-screen keyboard for a text field. |
 | Space | Activate buttons and toggle switches. |
 | Tab / Shift+Tab | Move through the normal Qt tab order. |
 | Esc / Back / Android Back | Return from the current page or dismiss the current dialog. The main library asks for exit confirmation; an active workout shows its leave-workout confirmation. |
 
-When navigation is driven by the keyboard or remote, the focused control gets
-one rounded cyan (`#65d8ff`) outline. Native square white focus rectangles are
-suppressed so a control never shows two competing frames. Mouse interaction
-switches back to mouse mode and hides that outline. Focus is not the same as
-selection: a table can keep a selected row while focus moves to an action button.
+### Focus ring and input mode
+
+The focused control gets one rounded cyan (`#65d8ff`) ring drawn by a shared
+overlay (`src/tvnavigation.cpp`), so buttons, switches, cards, dropdowns and
+text fields all look the same regardless of their own stylesheet. Pages do not
+add `:focus` stylesheet borders. Native square focus rectangles are
+suppressed so a control never shows two competing frames.
+
+The ring is shown only in keyboard/remote mode:
+
+- Desktop starts in mouse mode. The first Tab / Shift+Tab or arrow key only
+  reveals the ring on the current control (arrows inside a text field act
+  immediately); later keys move focus.
+- Android TV, and Android devices without a touchscreen, start in keyboard
+  mode, so the ring is visible from the first screen.
+- A mouse click or touch hides the ring until the next navigation key.
+
+Focus is not the same as selection: a table can keep a selected row while
+focus moves to an action button.
+
+### Initial focus
+
+Every page and dialog receives a focused control when it is shown:
+
+- Full-screen pages start on the first control of their content area in
+  reading order (top-left first), not on the shared Back button. A page with
+  no content controls starts on its bottom action bar, then on Back.
+- A page can name its start control explicitly; Device setup starts on the
+  Heart rate card.
+- Dialogs start on a safe dismissal action (see below).
+
+### Arrow keys inside controls
+
+- **Text fields:** Left / Right move the cursor; at the start or end of the text
+  (without a selection) they move focus to the neighbouring control.
+  Up / Down always leave a single-line field. Multi-line editors move focus
+  when the cursor is already on the first / last line. Moving onto a text field
+  with the remote does not open the Android keyboard; press OK / Select to type.
+- **Dropdowns (closed):** all arrows move focus; they never change the value by
+  accident. Press OK to open the list, choose with Up / Down and confirm with
+  OK.
+- **Spin boxes:** Left / Right decrease / increase the value; Up / Down move
+  focus.
+- **Sliders and tab bars:** arrows along the control change it; arrows across it
+  move focus.
+- **Scroll containers** (for example the Integrations columns) are never a
+  focus stop when they contain controls: focus goes directly to the buttons,
+  switches and fields inside and the container scrolls to keep them visible.
+  A container with only text is focusable and scrolls with Up / Down until its
+  edge.
 
 ## Pages and dialogs
 
@@ -60,8 +105,9 @@ consistent, explicit view action.
 
 ## Device setup
 
-The Heart rate, Cadence, Power meter and Trainer cards are focusable buttons.
-Use the directional keys to choose a card and press OK to open its device list.
+The Heart rate, Cadence, Power meter and Trainer cards are focusable buttons
+with the shared cyan focus ring. The Heart rate card is focused when the page
+opens. Use the directional keys to choose a card and press OK to open its device list.
 In a discovered-device list, each row can be focused and activated with OK;
 the connect/disconnect icon at the right is also independently focusable.
 Bluetooth, ANT+, adapter, help, rescan and cancel-connection controls are
@@ -80,8 +126,8 @@ not a heartbeat animation.
 - Display switches and Audio coach use the same glowing left/right switch component as the
   Integrations page. Focus the switch and press OK or Space to toggle it. Audio coach
   is configured here and stored in the application SQLite settings table.
-- Dropdowns show a down-arrow. Focus a dropdown and use the arrow keys to
-  change its value; press OK / Enter to open its choices.
+- Dropdowns show a down-arrow. Focus a dropdown and press OK / Enter to open
+  its choices; arrows on a closed dropdown move focus.
 - The selected data-smoothing interval is shown in the live Activity Power card
   title (for example `Power (3s)`), not as a separate badge.
 - Setup text fields and dropdowns retain rounded corners and use the cyan focus
@@ -100,8 +146,10 @@ not a heartbeat animation.
 Text inputs keep Qt's native editor behavior. Focus a text field and press
 OK / Select to request Android's on-screen keyboard, or use the connected
 keyboard / remote text-entry facility where available. The navigation layer
-does not consume normal text, cursor movement, selection, clipboard shortcuts
-or editor-specific keys.
+does not consume normal text, selection, clipboard shortcuts or
+editor-specific keys; arrow keys move the cursor until they reach the edge of
+the text and then move to the next control, so a remote can always leave a
+field.
 Use Enter to commit fields that expose an Enter action; moving focus away
 commits inline title edits. Esc cancels an inline title edit before leaving its
 page.
@@ -127,20 +175,28 @@ pages accessible:
    understandable without a mouse.
 4. Keep text entry native. Do not intercept arrow keys, Enter, Escape or
    platform input-method events in a way that prevents text editing.
-5. Native combo boxes, spin boxes, sliders, tabs and item views should retain
-   their own arrow-key behavior. For a table, make rows selectable and keep
-   each row action in a real focusable button/cell widget.
+5. Item views and tables retain their own arrow-key behavior. For a table,
+   make rows selectable and keep each row action in a real focusable
+   button/cell widget. Do not add `:focus` borders in stylesheets; the shared
+   ring is the only focus indicator.
 6. For a custom control that must consume arrow keys internally (such as the
    color field), set `tvDirectionalControl=true`, use
    `Qt::StrongFocus`, and implement `keyPressEvent()` for all four arrows.
-   The navigation filter will leave those arrows to the control.
+   The navigation filter will leave those arrows to the control. Set
+   `tvSuppressFocusStyle=true` if the control draws its own focus state.
 7. For a custom row or composite control that should receive focus but should
    use spatial navigation to move onward, set `tvFocusableControl=true` and
    `Qt::StrongFocus`. Handle OK / Enter explicitly (for example with a
    widget-scoped `QShortcut`).
-8. Make controls large enough for a TV viewing distance, provide clear
+8. Full-screen pages set `tvPage`, `tvContentZone` and `tvBottomZone`
+   (handled by `FullscreenAmbientPage`). Use the window property
+   `tvInitialFocus` to choose a specific start control, and `tvFocusRadius`
+   when the ring radius should differ from the control's stylesheet radius.
+9. Make controls large enough for a TV viewing distance, provide clear
    selected/focused states, and keep the tab order logical. Test both a mouse
    and a real TV remote; geometry-based navigation depends on the final layout.
+   `tests/test_tvnavigation.cpp` covers initial focus, leaving text fields,
+   card grids, scroll containers and ring visibility offscreen.
 
 The navigation layer is shared across Windows, Linux and Android. Platform
 specific input-method and Bluetooth behavior still needs validation on real
@@ -153,10 +209,10 @@ The repository skill at .agents/skills/kinetiqo-ui-sizing/SKILL.md is the
 mandatory implementation standard for all pages and new controls. In short:
 
 - All interactive controls are reachable through Tab / Shift+Tab and have a
-  visible focus ring.
-- Arrow keys move focus spatially or perform the control's native action.
-  Combo boxes keep their visible down-arrow; Up/Down changes values and OK
-  opens the list.
+  visible focus ring in keyboard/remote mode.
+- Arrow keys move focus spatially or perform the control's in-control action,
+  and always leave text fields at their edges. Combo boxes keep their visible
+  down-arrow; OK opens the list and arrows on a closed combo move focus.
 - Space toggles switches and checkboxes. Select/OK and Enter activate buttons.
 - Every secondary page has a focusable Back action; important actions are
   available in the bottom bar.
@@ -179,8 +235,8 @@ mandatory implementation standard for all pages and new controls. In short:
   action cell is entered.
 - Device list rows are visual containers only. The connect/disconnect button
   is the row's single Tab stop, avoiding an extra invisible-looking focus stop.
-- The shared focus border is cyan (`#65d8ff`) for buttons, dropdowns and text
-  fields. Icon assets are normalized for consistent visible size in rounded
+- The shared focus ring is cyan (`#65d8ff`) for buttons, cards, switches,
+  dropdowns and text fields. Icon assets are normalized for consistent visible size in rounded
   buttons.
 - On the Activity page, focus initially lands on Start; Space / Enter activates
   it. Play / Pause / Stop remain grouped at the bottom-right.

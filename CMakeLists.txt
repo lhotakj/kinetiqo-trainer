@@ -302,6 +302,15 @@ if(BUILD_TESTING AND NOT ANDROID)
         target_link_libraries(test-strava-integration PRIVATE OpenSSL::Crypto)
     endif()
     add_test(NAME strava-integration COMMAND test-strava-integration)
+
+    add_executable(test-tv-navigation
+        tests/test_tvnavigation.cpp
+        src/tvnavigation.cpp
+        src/tvnavigation.h
+    )
+    target_link_libraries(test-tv-navigation PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
+    add_test(NAME tv-navigation COMMAND test-tv-navigation)
+    set_tests_properties(tv-navigation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     
     # CTest launches test executables directly, before windeployqt stages the
     # application runtime. On Windows, make the selected Qt kit DLLs and
@@ -317,6 +326,7 @@ if(BUILD_TESTING AND NOT ANDROID)
             garmin-secret-store
             garmin-integration
             strava-integration
+            tv-navigation
         )
         set_tests_properties(${_windows_qt_tests} PROPERTIES
             ENVIRONMENT_MODIFICATION
