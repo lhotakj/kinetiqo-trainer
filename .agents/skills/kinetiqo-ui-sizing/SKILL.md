@@ -251,8 +251,11 @@ input methods are available.
   rely on mouse clicks.
 - A switch MUST be keyboard focusable, have a visible on/off state, respond to
   Space and Select / OK, and expose its state through its accessible name or
-  description. Use the shared blue accent for the switch artwork and active
-  glow; keep its focus frame rounded.
+  description. Use the shared blue accent for the switch artwork. Do not add a
+  state glow to an "on" switch: it would blend into the cyan focus ring.
+- Tab bars are navigated per tab: the focus ring surrounds only the selected
+  tab, Left / Right change the tab, Down enters the page and Up from the page
+  returns to the tab bar.
 - Text inputs retain normal editing behavior. Select / OK requests the
   Android soft keyboard; moving onto a field with the remote must not open it.
   Arrows move the cursor and leave the field at the text edges.

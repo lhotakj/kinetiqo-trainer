@@ -14,6 +14,8 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSpinBox>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QVBoxLayout>
 
 namespace {
@@ -235,6 +237,97 @@ int main(int argc, char **argv)
         check(ringOf(page.dialog)->isVisible() &&
               expected.contains(ringOf(page.dialog)->geometry()),
               "focus ring tracks a scrolled control");
+        page.dialog->close();
+        delete page.dialog;
+        settle();
+    }
+
+    // Setup-style telemetry tabs: each tab is reachable on its own and the
+    // small switch below the tabs is reachable from the tab bar and back.
+    {
+        Page page = makePage(&root);
+        auto *columns = new QHBoxLayout();
+        auto *left = new QVBoxLayout();
+        auto *leftCombo = new QComboBox(page.content);
+        leftCombo->addItem(QStringLiteral("Units"));
+        left->addWidget(leftCombo);
+        auto *leftSwitch = new QPushButton(QStringLiteral("Audio"), page.content);
+        leftSwitch->setCheckable(true);
+        left->addWidget(leftSwitch);
+        left->addStretch(1);
+        columns->addLayout(left);
+        auto *tabs = new QTabWidget(page.content);
+        tabs->tabBar()->setExpanding(false);
+        tabs->tabBar()->setFocusPolicy(Qt::StrongFocus);
+        QPushButton *switches[3]{};
+        QComboBox *styles[3]{};
+        const char *names[3] = {"Power", "HR", "HRV"};
+        for (int i = 0; i < 3; ++i) {
+            auto *tab = new QWidget(tabs);
+            auto *tabLayout = new QVBoxLayout(tab);
+            auto *toggleRow = new QHBoxLayout();
+            toggleRow->addWidget(new QLabel(QStringLiteral("Display a long label"), tab));
+            switches[i] = new QPushButton(tab);
+            switches[i]->setCheckable(true);
+            switches[i]->setFixedSize(60, 30);
+            toggleRow->addWidget(switches[i]);
+            toggleRow->addStretch(1);
+            tabLayout->addLayout(toggleRow);
+            for (int r = 0; r < 2; ++r) {
+                auto *row = new QHBoxLayout();
+                auto *label = new QLabel(QStringLiteral("Style"), tab);
+                label->setMinimumWidth(60);
+                row->addWidget(label);
+                auto *combo = new QComboBox(tab);
+                combo->addItems({QStringLiteral("Solid line"), QStringLiteral("Dashed line")});
+                combo->setMinimumWidth(320);
+                row->addWidget(combo);
+                row->addStretch(1);
+                tabLayout->addLayout(row);
+                if (r == 0) styles[i] = combo;
+            }
+            tabLayout->addStretch(1);
+            tabs->addTab(tab, QString::fromLatin1(names[i]));
+        }
+        columns->addWidget(tabs, 1);
+        page.contentLayout->addLayout(columns);
+        page.dialog->setProperty("tvInitialFocus", QVariant::fromValue<QObject *>(tabs->tabBar()));
+        page.dialog->show();
+        page.dialog->activateWindow();
+        settle();
+        QTabBar *bar = tabs->tabBar();
+        check(QApplication::focusWidget() == bar, "tab bar starts focused");
+        QMouseEvent resetClick(QEvent::MouseButtonPress, QPointF(1, 1), QPointF(1, 1), Qt::LeftButton,
+                               Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(page.content, &resetClick);
+        settle(60);
+        pressKey(Qt::Key_Tab);
+        check(QApplication::focusWidget() == bar, "first key reveals ring on the tab bar");
+        auto ringOnTab = [&](int index) {
+            const QRect tab = bar->tabRect(index);
+            return ringOf(page.dialog)->isVisible() &&
+                   ringOf(page.dialog)->geometry() == QRect(bar->mapTo(page.dialog, tab.topLeft()), tab.size());
+        };
+        check(ringOnTab(0), "ring surrounds only the current tab");
+        for (int i = 0; i < 3; ++i) {
+            if (i > 0) {
+                bar->setFocus(Qt::OtherFocusReason);
+                pressKey(Qt::Key_Right);
+                check(tabs->currentIndex() == i, "Right selects the next tab");
+                check(QApplication::focusWidget() == bar, "tab focus stays on the tab bar");
+                check(ringOnTab(i), "ring follows the selected tab");
+            }
+            pressKey(Qt::Key_Down);
+            check(QApplication::focusWidget() == switches[i], "Down from the tabs reaches the page switch");
+            pressKey(Qt::Key_Down);
+            check(QApplication::focusWidget() == styles[i], "Down from the switch reaches the first combo");
+            pressKey(Qt::Key_Up);
+            check(QApplication::focusWidget() == switches[i], "Up from the combo returns to the switch");
+            pressKey(Qt::Key_Up);
+            check(QApplication::focusWidget() == bar, "Up from the switch returns to the tabs");
+        }
+        pressKey(Qt::Key_Left);
+        check(tabs->currentIndex() == 1, "Left selects the previous tab");
         page.dialog->close();
         delete page.dialog;
         settle();

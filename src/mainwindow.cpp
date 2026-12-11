@@ -4303,13 +4303,8 @@ private:
         const QString res = on ? QStringLiteral(":/icons/toggle_on.png") : QStringLiteral(":/icons/toggle_off.png");
         const QColor tint = on ? QColor("#65d8ff") : QColor("#4f8198");
         setIcon(QIcon(tintedIconPixmap(res, iconSize(), tint)));
-        if (m_glow) {
-            if (on) {
-                m_glow->setStateGlow(QColor(101, 216, 255, 125), 18);
-            } else {
-                m_glow->clearStateGlow();
-            }
-        }
+        // No "on" glow: the cyan focus ring would blend into a cyan glow.
+        if (m_glow) m_glow->clearStateGlow();
     }
 
     int m_height = 36;

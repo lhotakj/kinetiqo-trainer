@@ -27,6 +27,7 @@
 #include <QStyleOption>
 #include <QTabBar>
 #include <QTableWidget>
+#include <QTabWidget>
 #include <QTextCursor>
 #include <QTextEdit>
 #include <QTimer>
@@ -241,6 +242,23 @@ bool isCandidate(const QWidget *widget)
         return scrollAreaHasRange(area) && !hasCandidateDescendant(area);
     }
     return false;
+}
+
+// The part of a control that owns keyboard focus, in its own coordinates. A
+// tab bar is focused on its current tab rather than as one large block.
+QRect focusRect(const QWidget *widget)
+{
+    if (auto *tabBar = qobject_cast<const QTabBar *>(widget)) {
+        const QRect tab = tabBar->tabRect(tabBar->currentIndex());
+        if (tab.isValid()) return tab & tabBar->rect();
+    }
+    return widget->rect();
+}
+
+QRect globalFocusRect(const QWidget *widget)
+{
+    const QRect local = focusRect(widget);
+    return QRect(widget->mapToGlobal(local.topLeft()), local.size());
 }
 
 qreal ringRadius(const QWidget *widget)
@@ -667,11 +685,64 @@ private:
 
     bool moveSpatially(QWidget *from, int key, bool leaveItemView = false)
     {
-        if (QWidget *target = directionalTarget(from, key, leaveItemView)) {
+        QWidget *target = directionalTarget(from, key, leaveItemView);
+        // Leaving a tab page upwards returns to its tab bar instead of jumping
+        // to an unrelated control beside the tab widget.
+        if (key == Qt::Key_Up) {
+            if (QTabWidget *tabs = tabPageAncestor(from)) {
+                QWidget *page = tabs->currentWidget();
+                QTabBar *bar = tabs->tabBar();
+                if ((!target || !page->isAncestorOf(target)) && isCandidate(bar) &&
+                    tabs->tabPosition() == QTabWidget::North)
+                    target = bar;
+            }
+        }
+        if (target) {
             target->setFocus(Qt::OtherFocusReason);
             return true;
         }
         return false;
+    }
+
+    static QTabWidget *tabPageAncestor(QWidget *widget)
+    {
+        for (QWidget *child = widget; child && !child->isWindow(); child = child->parentWidget()) {
+            QWidget *parent = child->parentWidget();
+            // QTabWidget pages live in an internal QStackedWidget.
+            QWidget *grand = parent ? parent->parentWidget() : nullptr;
+            if (auto *tabs = qobject_cast<QTabWidget *>(grand); tabs && tabs->currentWidget() == child)
+                return tabs;
+        }
+        return nullptr;
+    }
+
+    bool handleTabBarKey(QTabBar *bar, int key)
+    {
+        if (key == Qt::Key_Left || key == Qt::Key_Right) {
+            const int step = key == Qt::Key_Left ? -1 : 1;
+            for (int i = bar->currentIndex() + step; i >= 0 && i < bar->count(); i += step) {
+                if (bar->isTabEnabled(i) && bar->isTabVisible(i)) {
+                    bar->setCurrentIndex(i);
+                    updateRingLater();
+                    return true;
+                }
+            }
+            moveSpatially(bar, key);
+            return true;
+        }
+        if (key == Qt::Key_Down) {
+            // Enter the selected tab's page at its first control.
+            if (auto *tabs = qobject_cast<QTabWidget *>(bar->parentWidget());
+                tabs && tabs->tabPosition() == QTabWidget::North && tabs->currentWidget()) {
+                if (QWidget *target = readingOrderFirst(focusCandidates(tabs->currentWidget()),
+                                                        bar->window())) {
+                    target->setFocus(Qt::OtherFocusReason);
+                    return true;
+                }
+            }
+        }
+        moveSpatially(bar, key);
+        return true;
     }
 
     static bool lineEditAtEdge(const QLineEdit *edit, int key)
@@ -820,11 +891,8 @@ private:
             return true;
         }
 
-        if (qobject_cast<QTabBar *>(owner)) {
-            if (!vertical) return false;
-            moveSpatially(owner, k);
-            return true;
-        }
+        if (auto *bar = qobject_cast<QTabBar *>(owner))
+            return handleTabBarKey(bar, k);
 
         if (isPlainScrollArea(owner))
             return handleScrollAreaKey(static_cast<QAbstractScrollArea *>(owner), k);
@@ -845,7 +913,8 @@ private:
         if (!current || current->isWindow() || !current->isVisible())
             return readingOrderFirst(candidates, window);
 
-        const QPoint origin = current->mapToGlobal(current->rect().center());
+        const QRect from = globalFocusRect(current);
+        const QPoint origin = from.center();
         QWidget *best = nullptr;
         qreal bestScore = std::numeric_limits<qreal>::max();
         for (QWidget *candidate : candidates) {
@@ -854,16 +923,26 @@ private:
                 (leaveItemView || !isPlainScrollArea(current)))
                 continue;
             if (candidate->isAncestorOf(current)) continue;
-            const QPoint point = candidate->mapToGlobal(candidate->rect().center());
+            const QRect to = globalFocusRect(candidate);
+            const QPoint point = to.center();
             const int dx = point.x() - origin.x();
             const int dy = point.y() - origin.y();
+            // Cross distance is the gap between the two rectangles' extents
+            // (zero when they overlap), plus a small centre offset as a
+            // tie-breaker. Small controls such as switches beside a label stay
+            // reachable even when a wider control lines up better by centre.
+            auto gap = [](int a1, int a2, int b1, int b2) {
+                return qMax(0, qMax(b1 - a2, a1 - b2));
+            };
+            const int gapX = gap(from.left(), from.right(), to.left(), to.right());
+            const int gapY = gap(from.top(), from.bottom(), to.top(), to.bottom());
             int primary = 0;
             int cross = 0;
             switch (key) {
-            case Qt::Key_Left:  primary = -dx; cross = qAbs(dy); break;
-            case Qt::Key_Right: primary = dx;  cross = qAbs(dy); break;
-            case Qt::Key_Up:    primary = -dy; cross = qAbs(dx); break;
-            case Qt::Key_Down:  primary = dy;  cross = qAbs(dx); break;
+            case Qt::Key_Left:  primary = -dx; cross = gapY + qAbs(dy) / 4; break;
+            case Qt::Key_Right: primary = dx;  cross = gapY + qAbs(dy) / 4; break;
+            case Qt::Key_Up:    primary = -dy; cross = gapX + qAbs(dx) / 4; break;
+            case Qt::Key_Down:  primary = dy;  cross = gapX + qAbs(dx) / 4; break;
             default: continue;
             }
             if (primary <= 0) continue;
@@ -992,7 +1071,8 @@ private:
             m_ring->setParent(window);
         }
 
-        const QRect full(target->mapTo(window, QPoint(0, 0)), target->size());
+        const QRect local = focusRect(target);
+        const QRect full(target->mapTo(window, local.topLeft()), local.size());
         QRect clip = full;
         for (QWidget *ancestor = target->parentWidget(); ancestor && ancestor != window;
              ancestor = ancestor->parentWidget()) {

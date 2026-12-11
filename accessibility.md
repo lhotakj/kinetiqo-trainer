@@ -58,8 +58,10 @@ Every page and dialog receives a focused control when it is shown:
   OK.
 - **Spin boxes:** Left / Right decrease / increase the value; Up / Down move
   focus.
-- **Sliders and tab bars:** arrows along the control change it; arrows across it
-  move focus.
+- **Sliders:** arrows along the control change it; arrows across it move focus.
+- **Tab bars:** focus and the ring sit on the selected tab. Left / Right select
+  the neighbouring tab and leave the bar at either end; Down enters the
+  selected page and Up from the top of a page returns to the tabs.
 - **Scroll containers** (for example the Integrations columns) are never a
   focus stop when they contain controls: focus goes directly to the buttons,
   switches and fields inside and the container scrolls to keep them visible.
@@ -121,9 +123,12 @@ not a heartbeat animation.
 
 ## Setup controls
 
-- The Power, HR and HRV tabs can be selected with the tab bar and directional
-  keys. The heart icon in the Setup tab is intentionally static.
-- Display switches and Audio coach use the same glowing left/right switch component as the
+- The Power, HR and HRV tabs are individual focus stops: the focus ring
+  surrounds only the selected tab, Left / Right select the previous / next tab
+  (and leave the tab bar at either end), Down enters the selected tab's first
+  control (its Display / Show switch) and Up from the top of a tab page returns
+  to the tabs. The heart icon in the Setup tab is intentionally static.
+- Display switches and Audio coach use the same left/right switch component as the
   Integrations page. Focus the switch and press OK or Space to toggle it. Audio coach
   is configured here and stored in the application SQLite settings table.
 - Dropdowns show a down-arrow. Focus a dropdown and press OK / Enter to open
@@ -131,7 +136,8 @@ not a heartbeat animation.
 - The selected data-smoothing interval is shown in the live Activity Power card
   title (for example `Power (3s)`), not as a separate badge.
 - Setup text fields and dropdowns retain rounded corners and use the cyan focus
-  frame. Switch artwork and active glow use the blue accent.
+  frame. Switch artwork uses the blue accent; switches have no "on" glow so
+  the cyan focus ring stays distinguishable.
 - The chart color field is editable as a hexadecimal value (for example
   `#65D8FF`). The palette button on its right opens the visual picker.
 - In the color picker, the saturation/brightness square accepts directional
