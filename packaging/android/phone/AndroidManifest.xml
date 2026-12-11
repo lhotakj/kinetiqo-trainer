@@ -23,6 +23,7 @@
     <application
         android:name="org.qtproject.qt.android.bindings.QtApplication"
         android:label="Kinetiqo Trainer"
+        android:icon="@drawable/kinetiqo_icon"
         android:hardwareAccelerated="true"
         android:allowBackup="false"
         android:supportsRtl="true">

@@ -24,6 +24,8 @@
     <application
         android:name="org.qtproject.qt.android.bindings.QtApplication"
         android:label="Kinetiqo Trainer TV"
+        android:icon="@drawable/kinetiqo_icon"
+        android:banner="@drawable/leanback_banner"
         android:hardwareAccelerated="true"
         android:allowBackup="false"
         android:supportsRtl="true">

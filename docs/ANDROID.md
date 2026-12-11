@@ -25,6 +25,10 @@ application identity. A published Android package ID cannot be casually
 renamed. Phone and TV have separate IDs so both variants can be installed on
 one device at the same time and are intended for separate Play listings.
 
+Both variants use the Kinetiqo logo as their launcher icon. The TV package
+also declares a branded 320 × 180 launcher banner for Android TV launchers;
+its appearance should be checked on the target device.
+
 The default CI artifacts are **development-signed APKs** (ARMv7 `armeabi-v7a`,
 ARM64 `arm64-v8a`, `x86_64`, and `x86` for both phone/tablet and Android TV).
 Each APK manifest embeds the resolved application version as `versionName` and
