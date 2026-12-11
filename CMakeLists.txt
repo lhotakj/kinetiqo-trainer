@@ -24,6 +24,9 @@ if(NOT WIN32 AND NOT ANDROID)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
 qt_standard_project_setup()
+if(ANDROID)
+    qt_policy(SET QTP0002 NEW)
+endif()
 set(CMAKE_AUTORCC ON)
 qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/main.cpp
@@ -96,6 +99,12 @@ if(ANDROID)
     else()
         message(FATAL_ERROR "KINETIQO_ANDROID_FLAVOR must be 'phone' or 'tv'.")
     endif()
+    # QTP0002 NEW requires Android deployment paths to be JSON-escaped.
+    string(REPLACE "\\" "\\\\" _android_package_source "${_android_package_source}")
+    string(REPLACE "\"" "\\\"" _android_package_source "${_android_package_source}")
+    string(REPLACE "\n" "\\n" _android_package_source "${_android_package_source}")
+    string(REPLACE "\r" "\\r" _android_package_source "${_android_package_source}")
+    string(REPLACE "\t" "\\t" _android_package_source "${_android_package_source}")
     set_target_properties(kinetiqo-trainer PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${_android_package_source}"
         QT_ANDROID_PACKAGE_NAME "${_android_package_name}"

@@ -392,7 +392,7 @@ private:
     {
         const Qt::WindowType windowType = window->windowType();
         return windowType != Qt::Popup && windowType != Qt::ToolTip &&
-               windowType != Qt::SplashScreen && windowType != Qt::Desktop;
+               windowType != Qt::SplashScreen;
     }
 
     void prepareWidget(QWidget *widget)
