@@ -40,6 +40,8 @@ public:
     bool setHrvLineStyle(const TelemetryLineStyle &style, QString *error = nullptr);
     int ftp() const;
     bool setFtp(int watts, QString *error = nullptr);
+    QString settingValue(const QString &key, const QString &fallback = QString()) const;
+    bool setSettingValue(const QString &key, const QString &value, QString *error = nullptr);
     bool setGarminPreferences(bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error = nullptr);
     bool garminAutoUpload() const;
     bool garminUploadPrivate() const;

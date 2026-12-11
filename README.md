@@ -65,9 +65,11 @@ The Android workflow creates independent **development APKs** for phones/tablets
 | Android TV / Google TV | `org.kinetiqo.trainer.tv` | `armeabi-v7a` (Chromecast with Google TV, Google TV Streamer, Xiaomi Mi Box / TV Box S, Onn 4K / Pro, most Sony/TCL/Philips TVs); `arm64-v8a` (NVIDIA Shield TV / Pro, 64-bit boxes); `x86_64` & `x86` (emulators, AndroidTV-x86) | Android 9 (API 28) | Android 16 (API 36) |
 
 These are experimental compatibility builds, not production mobile releases.
-They share the current Qt Widgets interface; touch optimization, Android
-lifecycle behavior, TV remote navigation and hardware validation are still
-in progress. The desktop ANT+ USB sidecar is not included in Android packages.
+They share the current Qt Widgets interface; D-pad focus navigation,
+Select/OK activation, Back-key handling and accessible list actions are
+implemented for Android TV. Touch optimization, Android lifecycle behavior
+and hardware validation remain in progress. The desktop ANT+ USB sidecar is
+not included in Android packages.
 
 Android APKs are built as part of the main
 [Build Kinetiqo Trainer](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-app.yml)
@@ -151,7 +153,7 @@ integration documentation before enabling either provider.
 5. Open a workout and start your session.
 6. If desired, configure Garmin Connect or Strava from **Integrations**.
 
-See the [User guide](docs/USAGE.md) for setup, workouts, activity history and
+See the [TV and keyboard accessibility guide](accessibility.md) for remote-control navigation, lists, dialogs and editing. See the [User guide](docs/USAGE.md) for setup, workouts, activity history and
 provider configuration. [Workout control and coaching](docs/WORKOUT_CONTROL.md)
 describes ERG commands, coaching thresholds, telemetry smoothing and RR
 interval recording. [Garmin integration notes](docs/GARMIN_UNOFFICIAL_UPLOAD.md)
@@ -188,14 +190,16 @@ not currently supported.
 
 Android builds currently target phones/tablets and Android TV / Google TV
 devices across `armeabi-v7a`, `arm64-v8a`, `x86_64`, and `x86`, with **Android 9 (API 28) minimum** and
-**API 36 target**. The
-shared desktop Qt Widgets interface has not yet received its dedicated touch
-or TV remote UX pass. Android runtime Bluetooth permission handling,
-foreground-service workout continuity, Android-native ANT+ support and
-Android Keystore-backed credential storage are not yet complete. BLE,
-trainer control, background behavior and TV navigation must therefore be
-validated on real target hardware; successful APK compilation or installation
-does not imply full feature parity with desktop.
+**API 36 target**. The shared Qt Widgets interface now includes D-pad / keyboard focus
+navigation, remote-select activation, accessible workout and activity list
+actions, and Android TV Back-key handling. See
+[TV and keyboard accessibility](accessibility.md) for the control model.
+A dedicated touch-first layout is still pending. Android runtime Bluetooth
+permission handling, foreground-service workout continuity, Android-native
+ANT+ support and Android Keystore-backed credential storage are not yet
+complete. BLE, trainer control, background behavior and the expanded TV
+controls still require validation on each target device; successful APK
+compilation or installation does not imply full feature parity with desktop.
 
 The Android CI packages are for development and compatibility testing only.
 See [docs/ANDROID.md](docs/ANDROID.md) for the current implementation status

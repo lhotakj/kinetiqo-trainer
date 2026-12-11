@@ -24,11 +24,16 @@ if(NOT WIN32 AND NOT ANDROID)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
 qt_standard_project_setup()
+if(ANDROID)
+    qt_policy(SET QTP0002 NEW)
+endif()
 set(CMAKE_AUTORCC ON)
 qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/main.cpp
     resources.qrc
     src/mainwindow.cpp src/mainwindow.h
+    src/tvnavigation.cpp src/tvnavigation.h
+    src/debugconsole.cpp src/debugconsole.h
     src/workout.h
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h
@@ -94,6 +99,12 @@ if(ANDROID)
     else()
         message(FATAL_ERROR "KINETIQO_ANDROID_FLAVOR must be 'phone' or 'tv'.")
     endif()
+    # QTP0002 NEW requires Android deployment paths to be JSON-escaped.
+    string(REPLACE "\\" "\\\\" _android_package_source "${_android_package_source}")
+    string(REPLACE "\"" "\\\"" _android_package_source "${_android_package_source}")
+    string(REPLACE "\n" "\\n" _android_package_source "${_android_package_source}")
+    string(REPLACE "\r" "\\r" _android_package_source "${_android_package_source}")
+    string(REPLACE "\t" "\\t" _android_package_source "${_android_package_source}")
     set_target_properties(kinetiqo-trainer PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${_android_package_source}"
         QT_ANDROID_PACKAGE_NAME "${_android_package_name}"
@@ -301,4 +312,35 @@ if(BUILD_TESTING AND NOT ANDROID)
         target_link_libraries(test-strava-integration PRIVATE OpenSSL::Crypto)
     endif()
     add_test(NAME strava-integration COMMAND test-strava-integration)
+
+    add_executable(test-tv-navigation
+        tests/test_tvnavigation.cpp
+        src/tvnavigation.cpp
+        src/tvnavigation.h
+    )
+    target_link_libraries(test-tv-navigation PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
+    add_test(NAME tv-navigation COMMAND test-tv-navigation)
+    set_tests_properties(tv-navigation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    
+    # CTest launches test executables directly, before windeployqt stages the
+    # application runtime. On Windows, make the selected Qt kit DLLs and
+    # plugins discoverable to every test process.
+    if(WIN32)
+        set(_windows_qt_tests
+            fit-importer
+            workoutengine-distance
+            workout-cadence-import
+            workout-coaching
+            rr-recording
+            ftms-control
+            garmin-secret-store
+            garmin-integration
+            strava-integration
+            tv-navigation
+        )
+        set_tests_properties(${_windows_qt_tests} PROPERTIES
+            ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=set:$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
+        )
+    endif()
 endif()

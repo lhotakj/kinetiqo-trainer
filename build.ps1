@@ -866,6 +866,15 @@ try {
     }
 
     if (-not $SkipTests) {
+        # The C++ test executables run before windeployqt. Add this Qt kit's
+        # DLL directory so Windows can load Qt6Core/Gui/Sql/etc. when CTest
+        # starts each test process (otherwise Windows reports 0xc0000135).
+        $qtBin = Join-Path $resolvedQtRoot "bin"
+        if ($env:PATH -notlike "*$qtBin*") {
+            $env:PATH = "$qtBin;$env:PATH"
+        }
+        $env:QT_PLUGIN_PATH = Join-Path $resolvedQtRoot "plugins"
+
         Write-Info "Running C++ test suite (CTest)"
         Invoke-Checked "CTest" {
             ctest --test-dir $buildPath -C $Config --output-on-failure

@@ -5,6 +5,8 @@
 #include "workoutengine.h"
 #include "workoutrepository.h"
 #include <QMainWindow>
+#include <QPointer>
+class DebugConsole;
 class QTableWidget;
 class QLabel;
 class QPushButton;
@@ -48,6 +50,9 @@ private:
     void openSetup();
     void openHelp();
     void updateIntegrationsButtonTooltip();
+    void handleDebugCommand(const QString &command);
+    qint64 m_lastFinishedActivityId = 0;
+    QPointer<DebugConsole> m_debugConsole;
     Workout m_displayWorkout;
     WorkoutRepository m_repository;
     GarminSyncService m_garminSync;

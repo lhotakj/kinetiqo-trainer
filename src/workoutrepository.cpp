@@ -633,6 +633,30 @@ int WorkoutRepository::ftp() const
     QSqlQuery q(m_db); q.prepare("SELECT value FROM settings WHERE key='ftp'");
     return q.exec() && q.next() ? q.value(0).toInt() : 200;
 }
+QString WorkoutRepository::settingValue(const QString &key, const QString &fallback) const
+{
+    if (!m_db.isOpen()) return fallback;
+    QSqlQuery q(m_db);
+    q.prepare("SELECT value FROM settings WHERE key=?");
+    q.addBindValue(key);
+    return q.exec() && q.next() ? q.value(0).toString() : fallback;
+}
+
+bool WorkoutRepository::setSettingValue(const QString &key, const QString &value, QString *error)
+{
+    if (!m_db.isOpen()) {
+        if (error) *error = m_db.lastError().text();
+        return false;
+    }
+    QSqlQuery q(m_db);
+    q.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
+    q.addBindValue(key);
+    q.addBindValue(value);
+    if (q.exec()) return true;
+    if (error) *error = q.lastError().text();
+    return false;
+}
+
 bool WorkoutRepository::setFtp(int watts, QString *error)
 {
     QSqlQuery q(m_db);

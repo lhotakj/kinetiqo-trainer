@@ -877,7 +877,7 @@ prepare_android_keystore() {
       -e QT_ANDROID_KEYSTORE_STORE_PASS -e QT_ANDROID_KEYSTORE_KEY_PASS \
       -v "$ks_dir_docker:/ks" \
       "$IMAGE_FOR_TARGET" \
-      keytool -genkeypair -v -storetype JKS \
+      keytool -genkeypair -v -storetype PKCS12 \
         -keystore /ks/kinetiqo-android-dev.jks \
         -alias kinetiqo-dev \
         -keyalg RSA -keysize 3072 -validity 3650 \
@@ -946,6 +946,8 @@ build_android_flavor() {
   run_docker run --rm --platform linux/amd64 \
     --user "$uid_gid" \
     -e HOME=/tmp \
+    -e LANG=C.UTF-8 \
+    -e LC_ALL=C.UTF-8 \
     -e GRADLE_USER_HOME=/workspace/.cache/gradle \
     -e "APP_VERSION=$VERSION" \
     -e "ANDROID_FLAVOR=$flavor" \

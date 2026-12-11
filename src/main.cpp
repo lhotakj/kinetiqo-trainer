@@ -30,6 +30,15 @@
 #include <windows.h>
 #endif
 
+#ifdef Q_OS_ANDROID
+#include "tvnavigation.h"
+#include <QFutureWatcher>
+#include <QJniEnvironment>
+#include <QJniObject>
+#include <QPointer>
+#include <QVariant>
+#endif
+
 namespace {
 enum class LogLevel {
     Debug = 0,
@@ -291,16 +300,16 @@ protected:
 
         QFont font = painter.font();
         font.setFamily(QStringLiteral("Inter"));
-        font.setPixelSize(qMax(16, qRound(height() * 0.04)));
+        font.setPixelSize(qMax(14, qRound(height() * 0.036)));
         font.setWeight(QFont::DemiBold);
         painter.setFont(font);
         painter.setPen(QColor(255, 255, 255, alpha));
-        const int baselineCenterY = qRound(height() * (2.0 / 3.0));
+        const int baselineCenterY = qRound(height() * 0.85); // progress text sits about 15% above the bottom edge
         painter.drawText(QRect(0, baselineCenterY - font.pixelSize(), width(), font.pixelSize() * 2),
                          Qt::AlignHCenter | Qt::AlignVCenter, messages.at(messageIndex));
 
         QFont versionFont(QStringLiteral("Inter"));
-        versionFont.setPixelSize(qMax(11, qRound(height() * 0.014)));
+        versionFont.setPixelSize(qMax(10, qRound(height() * 0.0126)));
         versionFont.setWeight(QFont::Normal);
         painter.setFont(versionFont);
         painter.setPen(QColor(210, 218, 230, 150));
@@ -316,6 +325,66 @@ private:
     QElapsedTimer m_clock;
     QTimer m_refreshTimer;
 };
+
+#ifdef Q_OS_ANDROID
+// Asks Android TV to switch the panel to its highest supported resolution
+// (for example 3840x2160 on a 4K TV) at a refresh rate no lower than the
+// current one. Runs on the Android UI thread; returns true when a switch was
+// requested.
+QFuture<QVariant> requestHighestTvDisplayMode()
+{
+    return QNativeInterface::QAndroidApplication::runOnAndroidMainThread([]() -> QVariant {
+        QJniObject activity = QNativeInterface::QAndroidApplication::context();
+        if (!activity.isValid()) return false;
+        QJniObject windowManager = activity.callObjectMethod(
+            "getWindowManager", "()Landroid/view/WindowManager;");
+        if (!windowManager.isValid()) return false;
+        QJniObject display = windowManager.callObjectMethod(
+            "getDefaultDisplay", "()Landroid/view/Display;");
+        if (!display.isValid()) return false;
+        QJniObject currentMode = display.callObjectMethod("getMode", "()Landroid/view/Display$Mode;");
+        QJniObject modes = display.callObjectMethod("getSupportedModes", "()[Landroid/view/Display$Mode;");
+        if (!currentMode.isValid() || !modes.isValid()) return false;
+
+        const jint currentId = currentMode.callMethod<jint>("getModeId");
+        const qint64 currentPixels = qint64(currentMode.callMethod<jint>("getPhysicalWidth")) *
+                                     currentMode.callMethod<jint>("getPhysicalHeight");
+        const float currentRate = currentMode.callMethod<jfloat>("getRefreshRate");
+
+        QJniEnvironment env;
+        auto modeArray = modes.object<jobjectArray>();
+        const jsize count = env->GetArrayLength(modeArray);
+        jint bestId = currentId;
+        qint64 bestPixels = currentPixels;
+        float bestRateDelta = 0.0f;
+        for (jsize i = 0; i < count; ++i) {
+            QJniObject mode = QJniObject::fromLocalRef(env->GetObjectArrayElement(modeArray, i));
+            if (!mode.isValid()) continue;
+            const float rate = mode.callMethod<jfloat>("getRefreshRate");
+            if (rate < currentRate - 0.5f) continue;
+            const qint64 pixels = qint64(mode.callMethod<jint>("getPhysicalWidth")) *
+                                  mode.callMethod<jint>("getPhysicalHeight");
+            const float rateDelta = qAbs(rate - currentRate);
+            if (pixels > bestPixels || (pixels == bestPixels && bestId != currentId && rateDelta < bestRateDelta)) {
+                bestId = mode.callMethod<jint>("getModeId");
+                bestPixels = pixels;
+                bestRateDelta = rateDelta;
+            }
+        }
+        if (bestId == currentId) return false;
+
+        QJniObject window = activity.callObjectMethod("getWindow", "()Landroid/view/Window;");
+        if (!window.isValid()) return false;
+        QJniObject attributes = window.callObjectMethod(
+            "getAttributes", "()Landroid/view/WindowManager$LayoutParams;");
+        if (!attributes.isValid()) return false;
+        attributes.setField<jint>("preferredDisplayModeId", bestId);
+        window.callMethod<void>("setAttributes", "(Landroid/view/WindowManager$LayoutParams;)V",
+                                attributes.object());
+        return true;
+    });
+}
+#endif
 }
 
 int main(int argc, char *argv[])
@@ -366,6 +435,18 @@ int main(int argc, char *argv[])
         }
     }
 
+#ifdef Q_OS_ANDROID
+    // Render at the device's native pixel resolution. With Qt's automatic
+    // density scaling a 4K/1080p TV (density 2-4) gets a tiny logical
+    // screen (for example 960x540) and every image is upscaled and blurry.
+    // All layouts are proportional to the screen height, like on desktop.
+    qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
+    // Fusion does not depend on extracted Android theme assets, so the very
+    // first launch after installation behaves exactly like later launches.
+    if (qEnvironmentVariableIsEmpty("QT_STYLE_OVERRIDE"))
+        qputenv("QT_STYLE_OVERRIDE", "Fusion");
+#endif
+
     QApplication app(argc, argv);
     QCommandLineParser parser;
     CliOptions opts;
@@ -402,6 +483,34 @@ int main(int argc, char *argv[])
     splash.showFullScreen();
     splash.raise();
     app.processEvents(QEventLoop::AllEvents);
+
+#ifdef Q_OS_ANDROID
+    if (isAndroidTelevision() && screen) {
+        // Switch a 4K TV to its native mode before the main window computes
+        // its layout from the screen size. Wait (while the splash animates)
+        // for the new geometry, bounded so startup never stalls.
+        QEventLoop displayModeLoop;
+        QPointer<QEventLoop> guardedLoop(&displayModeLoop);
+        QFutureWatcher<QVariant> displayModeWatcher;
+        QObject::connect(&displayModeWatcher, &QFutureWatcher<QVariant>::finished, &displayModeLoop,
+                         [&displayModeWatcher, guardedLoop] {
+            const bool requested = displayModeWatcher.future().resultCount() > 0 &&
+                                   displayModeWatcher.result().toBool();
+            qInfo() << "Android TV display mode switch requested:" << requested;
+            if (!requested && guardedLoop) guardedLoop->quit();
+        });
+        QObject::connect(screen, &QScreen::geometryChanged, &displayModeLoop,
+                         [&splash, guardedLoop](const QRect &geometry) {
+            qInfo() << "Screen geometry changed after display mode switch:" << geometry;
+            splash.setFixedSize(geometry.size());
+            splash.showFullScreen();
+            if (guardedLoop) guardedLoop->quit();
+        });
+        QTimer::singleShot(2500, &displayModeLoop, &QEventLoop::quit);
+        displayModeWatcher.setFuture(requestHighestTvDisplayMode());
+        displayModeLoop.exec();
+    }
+#endif
 
     // Constructing MainWindow performs the real startup work: WorkoutRepository
     // opens/initializes/recovers SQLite and verifies its schema/integrity; the

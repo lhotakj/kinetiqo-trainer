@@ -151,6 +151,10 @@ The network key is stored locally in the application's user settings and is pass
 4. Use **Pause** and **Resume** as needed.
 5. Select **Stop** to end the session and return to the ready state.
 
+When the workout plan reaches its end, the activity is saved and a **FINISH**
+banner is shown over the blurred workout screen for 3 seconds (Esc / Back
+skips it). The workout then stops and the app opens the **Activity result**
+page for the saved ride; closing it returns to the **Activities** list.
 The execution screen shows the interval countdown, target power, current power,
 cadence and heart rate when those measurements are available. During a workout,
 the application records timestamped telemetry and produces a local activity
@@ -285,6 +289,25 @@ kinetiqo-trainer --loglevel=WARN
 Use `--help` (`-h`), `--version` (`-v`), or `--info` to print command-line
 usage, version information, or database and log file locations to the terminal
 without starting the GUI.
+
+### Debug console
+
+Press <kbd>`</kbd> (backtick) in the running app to slide down a
+semi-transparent debug console over the top 25% of the current screen; press
+<kbd>`</kbd> again to hide it. On Windows the physical key left of <kbd>1</kbd>
+also toggles it on non-US keyboard layouts, unless a text field outside the
+console has focus. While the console is open, keyboard and remote navigation
+stays inside it. Type a command and press Enter:
+
+| Command | Result |
+|---|---|
+| `/devices` | Lists BLE peers and ANT+ sessions (connection phase, detected roles, assigned role, RSSI, FTMS control state, live values) and the current telemetry. |
+| `/finish` | During an active (running or paused) recording, hides the console and jumps the ride to the end of the plan, which then follows the normal FINISH → result flow. Skipped seconds are recorded with the current telemetry values. Outside a recording it prints `No activity recording`. |
+| `/version` | Prints the application version, build date/time and Qt version; the console stays open. |
+| `/help` | Lists the commands. |
+
+The console is a diagnostics aid; `/finish` changes the saved activity and is
+intended only for testing.
 
 ## Current limitations
 
