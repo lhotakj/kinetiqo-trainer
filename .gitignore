@@ -3,7 +3,7 @@ build/
 *.log
 *.tmp
 .DS_Store
-
+dist/
 build-arm64/
 package/
 *.tar.gz
