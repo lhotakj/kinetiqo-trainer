@@ -99,7 +99,10 @@ void SpeechService::retry()
 
 void SpeechService::stop()
 {
-    if (m_speech && m_speech->state() != QTextToSpeech::Error)
+    // Stopping the WinRT engine mid-utterance is suspected to crash in queued QAudioSink
+    // callbacks on Windows; utterances are short, so let them finish there.
+    const bool skipStop = m_speech && m_speech->engine() == QStringLiteral("winrt");
+    if (m_speech && !skipStop && m_speech->state() != QTextToSpeech::Error)
         m_speech->stop(QTextToSpeech::BoundaryHint::Immediate);
     m_inFlight = false;
 }
