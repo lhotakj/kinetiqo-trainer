@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BUILDER_IMAGE: kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4
+  BUILDER_IMAGE: kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5
 
 jobs:
   platforms:
@@ -75,7 +75,7 @@ jobs:
           path: |
             .cache/ccache
             .cache/gradle
-          key: ${{ runner.os }}-android-builder-v4-manual-${{ hashFiles('src/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
+          key: ${{ runner.os }}-android-builder-v4-manual-${{ hashFiles('src/**', 'voice/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
           restore-keys: |
             ${{ runner.os }}-android-builder-v4-
 
@@ -131,7 +131,7 @@ jobs:
           path: |
             .cache/ccache
             .cache/gradle
-          key: ${{ runner.os }}-android-builder-v4-play-${{ hashFiles('src/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
+          key: ${{ runner.os }}-android-builder-v4-play-${{ hashFiles('src/**', 'voice/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
           restore-keys: |
             ${{ runner.os }}-android-builder-v4-
 

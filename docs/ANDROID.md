@@ -29,6 +29,12 @@ Both variants use the Kinetiqo logo as their launcher icon. The TV package
 also declares a branded 320 × 180 launcher banner for Android TV launchers;
 its appearance should be checked on the target device.
 
+Voice coaching uses the installed Android TTS service. Both packages declare
+visibility of TTS services; a working English voice is not guaranteed,
+especially on TVs. Install or enable a compatible voice in Android settings,
+then use Setup's Retry voices and Preview controls. Real-device speech,
+audio routing and remote navigation still require acceptance testing.
+
 The default CI artifacts are **development-signed APKs** (ARMv7 `armeabi-v7a`,
 ARM64 `arm64-v8a`, `x86_64`, and `x86` for both phone/tablet and Android TV).
 Each APK manifest embeds the resolved application version as `versionName` and
@@ -47,6 +53,8 @@ through its Actions secrets. The files are named
 `kinetiqo-trainer-android-phone-multi-abi-<version>.aab` and
 `kinetiqo-trainer-android-tv-multi-abi-<version>.aab`; see
 [Google Play deployment](#8-google-play-deployment--production-path).
+The build selects Qt's final APK and the Gradle bundle for the requested
+configuration rather than intermediate artifacts, and verifies their signatures.
 
 Because the CI development key changes on every run, Android treats a later
 artifact as signed by a different publisher. To install a newer CI artifact,
@@ -108,7 +116,7 @@ keys default to enabled. The workflow currently uses:
 
 Both workflows call the same [`../build.sh`](../build.sh) commands and use the
 unified Docker Hub builder image
-(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4` on `linux/amd64`):
+(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5` on `linux/amd64`):
 
 - Ubuntu 24.04 container with OpenJDK 21 pre-installed.
 - Qt 6.12.1 for Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86` ABIs) with Qt Connectivity, executable wrappers verified at image-build time, and `QT_ROOT_DIR` / `Qt6_DIR` / `CMAKE_PREFIX_PATH` isolated per ABI.

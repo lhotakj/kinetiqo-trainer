@@ -7,7 +7,7 @@ on:
   pull_request:
     # Documentation-only changes are covered by documentation-validation.yml;
     # avoid spending the full platform build matrix on them.
-    paths: ["platforms.yaml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "tests/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "build.sh", "build.ps1", ".github/workflows/**", "docker/**", "rust-toolchain.toml", "antplus-bridge/Cargo.lock"]
+    paths: ["platforms.yaml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "tests/**", "voice/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "build.sh", "build.ps1", "scripts/android-artifact-path.sh", ".github/workflows/**", "docker/**", "rust-toolchain.toml", "antplus-bridge/Cargo.lock"]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BUILDER_IMAGE: kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4
+  BUILDER_IMAGE: kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5
 
 jobs:
   platforms:
@@ -200,7 +200,7 @@ jobs:
           host: windows
           target: desktop
           arch: win64_msvc2022_64
-          modules: qtconnectivity
+          modules: qtconnectivity qtspeech qtmultimedia
           cache: true
       - uses: actions/setup-python@v5
         with:
@@ -231,7 +231,7 @@ jobs:
           path: |
             .cache/ccache
             .cache/gradle
-          key: ${{ runner.os }}-android-builder-v4-phone-${{ hashFiles('src/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
+          key: ${{ runner.os }}-android-builder-v4-phone-${{ hashFiles('src/**', 'voice/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
           restore-keys: |
             ${{ runner.os }}-android-builder-v4-
       - name: Pull unified Docker Hub builder image
@@ -269,7 +269,7 @@ jobs:
           path: |
             .cache/ccache
             .cache/gradle
-          key: ${{ runner.os }}-android-builder-v4-tv-${{ hashFiles('src/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
+          key: ${{ runner.os }}-android-builder-v4-tv-${{ hashFiles('src/**', 'voice/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
           restore-keys: |
             ${{ runner.os }}-android-builder-v4-
       - name: Pull unified Docker Hub builder image

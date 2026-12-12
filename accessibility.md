@@ -140,6 +140,10 @@ not a heartbeat animation.
 - Display switches and Audio coach use the same left/right switch component as the
   Integrations page. Focus the switch and press OK or Space to toggle it. Audio coach
   is configured here and stored in the application SQLite settings table.
+- Voice coaching has its own switch, language and voice dropdowns, status,
+  Preview and Retry controls in Setup. Voice choices depend on installed
+  voices; gender is shown only when supplied by the speech engine. Preview is
+  disabled during a running workout.
 - Dropdowns show a down-arrow. Focus a dropdown and press OK / Enter to open
   its choices; arrows on a closed dropdown move focus.
 - The selected data-smoothing interval is shown in the live Activity Power card

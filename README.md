@@ -15,11 +15,11 @@
   ·
   <a href="docs/USAGE.md">User guide</a>
   ·
+  <a href="docs/VOICE_COACH.md">Voice coach</a>
+  ·
   <a href="docs/BUILDING.md">Build guide</a>
   ·
   <a href="docs/ANDROID.md">Android guide</a>
-  ·
-  <a href="concepts/android-port.md">Android architecture concept</a>
 </p>
 
 Kinetiqo Trainer is a native **C++20 / Qt 6** application for importing,
@@ -34,7 +34,8 @@ optional integrations.
 
 ### Desktop releases
 
-Every published GitHub Release contains the supported desktop packages:
+The release pipeline can produce these desktop packages; available assets
+depend on the targets enabled for that release:
 
 | Platform | Download format | Architecture |
 |---|---|---|
@@ -43,17 +44,39 @@ Every published GitHub Release contains the supported desktop packages:
 | Linux | Self-contained AppImage | ARM64 |
 
 Go to [Latest release](https://github.com/lhotakj/kinetiqo-trainer/releases/latest),
-download the asset for your platform, and verify it against the included
-`SHA256SUMS` file. Keep the complete extracted Windows folder together; its
+download the available asset for your platform, and verify it against the
+included `SHA256SUMS` file. Keep the complete extracted Windows folder together; its
 DLLs and plugin folders are part of the portable runtime. Linux users should
 mark the AppImage executable before launching it:
 
 ```bash
-chmod +x kinetiqo-trainer-linux-x64-*.AppImage
-./kinetiqo-trainer-linux-x64-*.AppImage
+chmod +x kinetiqo-trainer-linux-*.AppImage
+./kinetiqo-trainer-linux-*.AppImage
 ```
 
-For systems without FUSE support, try `APPIMAGE_EXTRACT_AND_RUN=1`.
+Use the downloaded x64 or ARM64 filename if both are in the same folder.
+For systems without FUSE support, try
+`APPIMAGE_EXTRACT_AND_RUN=1 ./kinetiqo-trainer-linux-<architecture>-<version>.AppImage`.
+
+### Voice coaching requirements
+
+Voice coaching is optional and is off by default. Enable both **Audio coach**
+and **Voice coaching** in Setup and select an installed English voice.
+The application packages the Qt speech backend, not the operating system's
+voices or speech service.
+
+| Platform | Requirements for speech |
+|---|---|
+| Windows x64 | An installed English Windows voice and an available SAPI or WinRT speech engine. Keep the complete deployed application folder, including its `texttospeech` plugin directory. |
+| Linux x64 and ARM64 | A running Speech Dispatcher service, a working synthesizer and an installed English voice. Audio output must be configured for the current desktop session. |
+| Android phone and TV | Android 9 (API 28) or later, an enabled system TTS service and an installed English voice. Some TVs do not include a usable TTS service or voice. |
+
+Use **Preview voice** in Setup to check availability. Voice choice and reported
+gender depend on the installed engine; speech providers may use the network.
+Successful packaging does not guarantee audible playback on a particular
+device. Android hardware playback remains to be validated. See the
+[voice coach guide](docs/VOICE_COACH.md) for behavior, requirements and
+troubleshooting.
 
 ### Android development builds
 
@@ -83,7 +106,7 @@ Enabled APKs are also attached individually to GitHub Releases. A `/release`
 commit on `main` uses the build run number as the version's patch component.
 
 The Android build uses the unified Docker Hub builder image
-(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4` with OpenJDK 21,
+(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5` with OpenJDK 21,
 Android SDK platform/build tools 36, NDK 27.2.12479018, Qt 6.12.1 for
 `armeabi-v7a`, `arm64-v8a`, `x86_64`, and `x86`, and a pre-seeded Gradle
 cache). CI and `./build.sh` package ARMv7 (`armeabi-v7a`), ARM64 (`arm64-v8a`),
@@ -104,15 +127,23 @@ production-ready.
 
 ## What it does
 
-- **Workout library** — local SQLite database, workout library, profile and
-  FTP setting.
+- **Workout library and rider profile** — store workouts locally, rename or
+  delete workouts, set FTP, and configure rider details and heart-rate zones.
 - **Workout import** — structured workouts from ZWO and supported FIT workout
-  files, including cadence targets, distance-based steps and expanded FIT
-  repeat blocks.
+  files, including ramps, cadence targets, distance-based steps and supported
+  repeat blocks. FIT activity files are not imported as workouts.
+- **Workout planning** — review the interval plan, power profile, duration,
+  intensity factor (IF) and training stress score (TSS), and recalculate
+  targets for a changed FTP.
 - **Workout execution and recording** — timed and distance-based intervals,
-  pause/resume, telemetry samples, activity summaries and laps.
+  start countdown, pause/resume, telemetry samples, activity summaries and
+  laps. Distance steps depend on available speed telemetry.
 - **Power and cadence coaching** — FTP-derived power targets, live deviation
   cues, cadence-range guidance and optional rate-limited audio feedback.
+- **Voice coaching** — opt-in system speech for workout countdowns, segment
+  targets, upcoming efforts, hourly milestones and power corrections, with
+  installed English voice selection in Setup. Availability depends on the
+  platform's speech service and installed voices.
 - **Smart-trainer ERG control** — Bluetooth FTMS Fitness Machine Control Point
   and ANT+ FE-C target-power control when the trainer supports and accepts
   commands.
@@ -122,13 +153,14 @@ production-ready.
   and FE-C fitness-equipment profiles.
 - **Activity telemetry** — record live power, speed, cadence and heart rate.
   BLE and ANT+ heart-rate RR intervals are retained during workouts and
-  exported as FIT HRV data when available from the sensor.
+  exported as FIT HRV data when available from the sensor. Speed and distance
+  can be estimated when trainer speed is unavailable.
 - **Telemetry charts** — configurable power, heart-rate and HRV presentation,
   including line visibility, color, style and thickness. Configurable
   moving-average smoothing affects chart display only; recorded samples and
   workout coaching continue to use raw telemetry.
 - **FIT export** — encode and save recorded activities as FIT files, including
-  supported heart-rate variability data.
+  supported heart-rate variability data; review or delete local activities.
 - **Garmin Connect integration** — Garmin SSO/MFA-based authentication,
   encrypted local credential storage on supported desktop platforms, FIT
   upload, manual re-upload and optional automatic upload.
@@ -136,30 +168,55 @@ production-ready.
   upload, with manual/re-upload and optional automatic upload.
 - **Provider status** — separate Garmin and Strava indicators in the Activities
   list, including pending, syncing, uploaded, failed and disabled states.
+- **TV, keyboard and diagnostics** — D-pad and keyboard focus navigation,
+  remote Select/Back support, logs, command-line diagnostics and an in-app
+  debug console. Android TV behavior still requires device acceptance.
 
 Garmin's upload transport uses undocumented Garmin Connect endpoints and is
 not Garmin-approved. Strava uploads require the user's own Strava API
 application credentials and `activity:write` authorization. Review the
 integration documentation before enabling either provider.
 
+Workouts, activities and settings are stored locally. Desktop provider
+credentials use application-level AES-256-GCM encryption with a key embedded
+in the application; this is **not OS-backed secret storage**. Keep the
+application data and backups private. On Android, credential encryption fails
+closed pending Android Keystore support. See [local data and privacy](docs/USAGE.md#9-local-data-and-privacy)
+and [Android limitations](docs/ANDROID.md#1-deliverables-and-current-limitations).
+
 ## Getting started
 
 1. Download the package for your operating system from
    [Latest release](https://github.com/lhotakj/kinetiqo-trainer/releases/latest).
-2. Launch Kinetiqo Trainer and set your FTP.
+2. Launch Kinetiqo Trainer, set your FTP and review your rider profile.
 3. Import a `.zwo` or supported FIT workout.
 4. Scan for Bluetooth sensors or a USB ANT+ receiver and connect the devices
    you use.
 5. Open a workout and start your session.
-6. If desired, configure Garmin Connect or Strava from **Integrations**.
+6. Optionally enable voice coaching in **Setup** or configure Garmin Connect
+   and Strava from **Integrations**.
 
-See the [TV and keyboard accessibility guide](accessibility.md) for remote-control navigation, lists, dialogs and editing. See the [User guide](docs/USAGE.md) for setup, workouts, activity history and
-provider configuration. [Workout control and coaching](docs/WORKOUT_CONTROL.md)
-describes ERG commands, coaching thresholds, telemetry smoothing and RR
-interval recording. [Garmin integration notes](docs/GARMIN_UNOFFICIAL_UPLOAD.md)
-explain the unofficial endpoint and its limitations. The
-[Strava API guide](docs/STRAVA_API.md) documents OAuth, upload processing and
-rate-limit behavior.
+Follow the [user guide](docs/USAGE.md) for installation, sensor setup,
+workouts, activity history and diagnostics.
+
+## Documentation
+
+| Guide | Contents |
+|---|---|
+| [User guide](docs/USAGE.md) | Installation, profiles, sensors, activities, privacy and logging |
+| [Workout control and coaching](docs/WORKOUT_CONTROL.md) | ERG control, power and cadence cues, telemetry, RR intervals and FIT workout durations |
+| [Voice coach](docs/VOICE_COACH.md) | Setup, spoken events, voice requirements, privacy, phrase templates and validation |
+| [TV and keyboard accessibility](accessibility.md) | Remote and keyboard navigation, focus, dialogs and text editing |
+| [Garmin Connect integration](docs/GARMIN_UNOFFICIAL_UPLOAD.md) | Unofficial authentication, upload, privacy and security limitations |
+| [Strava integration](docs/STRAVA_API.md) | OAuth configuration, uploads, processing and rate limits |
+| [Android guide](docs/ANDROID.md) | APK installation, ADB, emulators, device limitations and Play bundles |
+| [Build guide](docs/BUILDING.md) | Platform toolchains, tests, CI and releases |
+| [Docker builder guide](docker/README.md) | Builder image contents, multi-architecture builds, publishing and signing |
+| [Packaging design](docs/IMAGE_DESIGN.md) | Builder and application runtime packaging |
+| [Third-party notices](THIRD_PARTY_NOTICES.md) | Third-party library and font notices |
+
+The [concepts](concepts/) directory contains design proposals and historical
+plans; consult the guides above for current behavior and limitations.
 
 ## Connectivity and compatibility
 
@@ -207,10 +264,11 @@ and validation checklist.
 
 ## Build from source
 
-The application uses **C++20 and Qt 6.12 or newer**.
+The application uses **C++20 and Qt 6.12 or newer**. The supported Qt 6.12.1
+kits include Qt Connectivity, TextToSpeech and Multimedia.
 
 Build all Linux and Android artifacts locally using the unified Docker Hub
-builder image (`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4`):
+builder image (`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5`):
 
 ```bash
 chmod +x build.sh
@@ -222,16 +280,28 @@ chmod +x build.sh
 ./build.sh builder --push   # Build multi-arch builder and push to Docker Hub
 ```
 
-Windows x64 is built natively with MSVC 2022 and Qt 6 using `.\build.ps1`. See
+Windows x64 is built natively with MSVC 2022, Rust and Qt 6 using
+`.\build.ps1`. See
 the [Docker builder guide](docker/README.md), [Build guide](docs/BUILDING.md),
 and [Android guide](docs/ANDROID.md) for prerequisites, options, and publishing
 details.
+
+This branch requires a **v5 builder image** containing Qt TextToSpeech and
+Multimedia; the older v4 image is insufficient. Run `./build.sh builder` to
+build the local image for one architecture, or `./build.sh builder --push` to
+publish both architectures for CI and other machines. The v5 image must be
+published before workflows can pull it. Windows does not use this Docker image:
+`.\build.ps1 -Bootstrap` can install a Qt 6.12.1 MSVC x64 kit with the required
+modules, or supply an existing kit with `-QtRoot`. The default command creates
+a deployed application folder, not an installer; `-Zip` also creates a
+portable ZIP. Do not use `-SkipDeploy` when preparing a distributable package.
 
 ## Project structure
 
 - `src/` — Qt UI, workout domain, sensors, recording and integrations
 - `antplus-bridge/` — Rust USB ANT+ sidecar (desktop)
 - `packaging/` and `resources.qrc` — platform packaging and application assets
+- `voice/` — developer-maintained, embedded voice-coaching phrase catalog
 - `docker/` and `build.sh` / `build.ps1` — build tooling
 - `.github/workflows/` — desktop builds, Android APKs, releases and
   documentation validation
@@ -245,4 +315,5 @@ details.
 This project is licensed under the MIT License. See the [LICENSE](LICENSE)
 file for details.
 
-List of used libraries
+See [third-party notices](THIRD_PARTY_NOTICES.md) for bundled dependency and
+font licensing information.

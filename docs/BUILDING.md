@@ -8,11 +8,15 @@ The current application version baseline is maintained separately in `version.tx
 
 Kinetiqo Trainer uses **one unified, multi-architecture Docker Hub builder image**:
 
-`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4` (also tagged `:latest`)
+`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5` (also tagged `:latest`)
 
 The image is built from [`docker/Dockerfile`](../docker/Dockerfile) for both
 `linux/amd64` and `linux/arm64` and published to Docker Hub. Docker selects the
 matching image architecture when pulled/run on x64 or ARM64.
+
+The v5 image adds `qtspeech` and `qtmultimedia` to every Qt kit and must be
+built and published before CI can pull this tag. An older v4 image cannot
+build this revision. Windows kits require the same modules.
 
 Both CI workflows and local `./build.sh` consume this same image:
 - **`linux/amd64` (unified fat image):** Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, official desktop Qt `6.12.1` (`linux_gcc_64` + `qtconnectivity`), Rust `1.100.1`/Cargo, checksum-pinned `linuxdeploy` AppImage tooling, **plus** OpenJDK 21, Android SDK (`platform-tools`, `platforms;android-36`, `build-tools;36.0.0`), Android NDK `27.2.12479018`, all four Qt `6.12.1` Android ABI kits (`android_arm64_v8a`, `android_armv7`, `android_x86_64`, `android_x86` + `qtconnectivity`), and a pre-seeded Gradle cache (`/opt/gradle-cache`).
@@ -34,6 +38,12 @@ The Linux image installs Qt 6.12.1 from the official Qt binary archives using aq
 the Windows MSVC toolchain or a Windows Qt kit. Windows is deliberately built
 on a native Windows runner to produce a supported MSVC Qt application.
 
+Linux packages include Qt's speech-dispatcher plugin and its library
+dependencies, but users must provide a working Speech Dispatcher service and
+synthesizer. Windows deployment includes the available SAPI/WinRT plugins;
+voices are supplied by Windows. Android packages use Qt's Android TTS plugin
+and an installed system TTS service. Packaging does not itself supply voices.
+
 ## Quick start: local unified Docker builds (`build.sh`)
 
 Prerequisites:
@@ -42,7 +52,7 @@ Prerequisites:
 - Git and Bash (Linux, macOS, WSL2, or Git Bash)
 - Network access to Docker Hub (`docker.io`) when pulling/pushing `kinetiqo/trainer-builder-qt6` (not needed when all required architecture images are already local and `--no-pull` is used)
 
-A Rust toolchain, Qt SDK, or Android SDK on the host is **not required** by `build.sh`—everything is embedded in `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4`. Cargo caches persist under `.cache/cargo/`, Gradle caches under `.cache/gradle/`, Ccache under `.cache/ccache/`, and reusable local Android dev keystores under `.cache/android/`.
+A Rust toolchain, Qt SDK, or Android SDK on the host is **not required** by `build.sh`—everything is embedded in `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5`. Cargo caches persist under `.cache/cargo/`, Gradle caches under `.cache/gradle/`, Ccache under `.cache/ccache/`, and reusable local Android dev keystores under `.cache/android/`.
 
 Make the script executable on Unix-like systems:
 
@@ -122,7 +132,7 @@ Options:
   -u, --username <user>  Docker Hub username (default: $DOCKER_USERNAME or 'kinetiqo')
   -t, --token <token>    Docker Hub token/password (default: $DOCKER_TOKEN)
   --org <org>            Docker Hub org/namespace (default: 'kinetiqo')
-  --tag <tag>            Builder image tag (default: 'ubuntu24.04-qt6-v4')
+  --tag <tag>            Builder image tag (default: 'ubuntu24.04-qt6-v5')
   --image <ref>          Override full builder image reference
   --abi <list>           Android ABIs: 'all' (default), 'none' (with --aab), or comma list
   --aab                  Also build signed multi-ABI Play App Bundle (.aab)
@@ -161,7 +171,7 @@ Examples:
 To use a different published image tag:
 
 ```bash
-KINETIQO_BUILDER_IMAGE=kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4 ./build.sh app
+KINETIQO_BUILDER_IMAGE=kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5 ./build.sh app
 ```
 
 See [`docker/README.md`](../docker/README.md) for Docker Hub credentials and local keystore details.
@@ -172,18 +182,22 @@ Windows x64 is built natively using:
 - Rust 1.100.1 (MSVC target) for the ANT+ USB bridge
 - Windows Server 2022
 - Visual Studio 2022 / MSVC x64
-- Qt 6.12.1 desktop kit (`win64_msvc2022_64`) with Qt Connectivity
+- Qt 6.12.1 desktop kit (`win64_msvc2022_64`) with Qt Connectivity,
+  TextToSpeech and Multimedia
 - CMake 3.25+ and Ninja/Visual Studio generator
 
 GitHub Actions and local Windows builds both use [`build.ps1`](../build.ps1).
 The script tests and builds `antplus-bridge`, configures and compiles the GUI,
-runs CTest, deploys and verifies the curated Qt runtime, and creates the
-versioned ZIP.
+runs CTest, and deploys and verifies the curated Qt runtime. Pass `-Zip` to
+create a versioned portable ZIP; the script does not create an installer.
+Deployment verifies that the package contains a production SAPI or WinRT
+speech plugin matching the build configuration and no mock plugin. `-SkipDeploy`
+does not prepare a distributable runtime.
 
 The Linux builder image is not used for this target: it is not a Windows
 cross-compilation image. A local native Windows build requires the Rust MSVC toolchain, Python with
 Pillow, Visual Studio 2022 C++ tools, CMake, and the same Qt 6.12.1
-`win64_msvc2022_64` kit with Qt Connectivity. In a Developer PowerShell where
+`win64_msvc2022_64` kit with Qt Connectivity, TextToSpeech and Multimedia. In a Developer PowerShell where
 `QT_ROOT_DIR` points to that Qt kit, run:
 
 ```powershell
@@ -226,7 +240,7 @@ The CI workflow `.github/workflows/build-and-publish.yml` verifies
 using `docker/verify-builder.sh` (checking desktop compilers, Qt, locked ANT+
 Rust dependencies, plus Android SDK/NDK, JDK 21, Gradle cache, and all 4 Qt
 Android ABI kits on `x86_64`). When `DOCKERHUB_TOKEN` is configured on `main`,
-CI publishes `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4` and `:latest`
+CI publishes `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5` and `:latest`
 to Docker Hub.
 
 ## Per-branch platform selection
@@ -293,7 +307,7 @@ same pinned Docker Hub builder image:
   GUI, deploy a curated Qt runtime with `windeployqt`, stage the ANT+ sidecar,
   and verify the version metadata and ZIP contents.
 
-Each Linux job uses the Rust/Cargo, Qt 6.12.1 and AppImage tools already embedded in the v4 builder image.
+Each Linux job uses the Rust/Cargo, Qt 6.12.1 and AppImage tools already embedded in the v5 builder image.
 Cargo runs with `--locked`; its registry and build outputs are cached by
 architecture. The job configures and compiles the Qt application, runs the C++
 integration/unit suite with CTest, and performs an offscreen startup smoke test

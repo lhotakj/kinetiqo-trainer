@@ -1,0 +1,268 @@
+#include "../src/voicecoach.h"
+#include <QCoreApplication>
+#include <QFile>
+#include <QStringList>
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include <cassert>
+
+struct Fake {
+    bool ready = true;
+    bool available = true;
+    QStringList spoken;
+    int stops = 0;
+    VoiceCoach coach{[this] { return ready && available; },
+                     [this](const QString &text) { spoken.append(text); ready = false; return true; },
+                     [this] { ++stops; ready = true; }};
+
+    Fake()
+    {
+        QByteArray yaml;
+        const QStringList keys{"countdown", "start", "first_timed", "first_distance", "recovery",
+                               "harder", "tough", "steady", "final", "segment", "low", "high",
+                               "hour_one", "hour_two", "hour_many"};
+        for (const auto &key : keys)
+            yaml += key.toUtf8() + ":\n  - \"" + key.toUtf8() +
+                    " {seconds} {watts} {duration} {hours}\"\n";
+        QString error;
+        assert(coach.loadPhrases(yaml, &error));
+    }
+
+    void complete(qint64 now)
+    {
+        ready = true;
+        coach.poll(now);
+    }
+};
+
+static Workout workout(double nextFraction = 0.6)
+{
+    Workout w;
+    WorkoutInterval a;
+    a.durationSeconds = 120;
+    a.startPowerFraction = a.endPowerFraction = 0.5;
+    WorkoutInterval b = a;
+    b.startPowerFraction = b.endPowerFraction = nextFraction;
+    w.intervals = {a, b};
+    return w;
+}
+
+static WorkoutSnapshot snapshot(const Workout &w)
+{
+    WorkoutSnapshot s;
+    s.state = WorkoutSnapshot::State::Running;
+    s.interval = w.intervals.first();
+    s.intervalIndex = 0;
+    s.intervalRemainingSeconds = 120;
+    s.targetPowerWatts = 100;
+    return s;
+}
+
+int main(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    QFile file(QStringLiteral(":/voice/coaching.yaml"));
+    assert(file.open(QIODevice::ReadOnly));
+    Fake validation;
+    QString error;
+    assert(validation.coach.loadPhrases(file.readAll(), &error));
+    assert(!validation.coach.loadPhrases("bad: value\n", &error));
+    assert(!error.isEmpty());
+
+    Fake f;
+    Workout w = workout();
+    WorkoutSnapshot s = snapshot(w);
+    f.coach.countdown(3, 0);
+    assert(f.spoken.last().startsWith("countdown 3"));
+    f.coach.countdown(2, 1000);
+    assert(f.stops == 1 && f.spoken.last().startsWith("countdown 2"));
+    f.coach.cancel();
+    f.coach.observe(s, w, 200, true, 2000);
+    assert(f.spoken.last().startsWith("start "));
+    f.complete(2500);
+    assert(f.spoken.last().startsWith("first_timed "));
+    assert(f.spoken.last().contains("2 minutes"));
+    f.complete(3000);
+    s.intervalRemainingSeconds = 16;
+    f.coach.observe(s, w, 200, true, 4000);
+    s.intervalRemainingSeconds = 15;
+    f.coach.observe(s, w, 200, true, 5000);
+    assert(f.spoken.last().startsWith("harder 15 120"));
+    f.coach.observe(s, w, 200, true, 5100);
+    f.coach.poll(5200);
+    assert(f.spoken.count() == 5);
+    s.intervalRemainingSeconds = 3;
+    f.coach.observe(s, w, 200, true, 17000);
+    assert(f.spoken.last().startsWith("countdown 3"));
+    s.intervalRemainingSeconds = 2;
+    f.coach.observe(s, w, 200, true, 18000);
+    assert(f.spoken.last().startsWith("countdown 2"));
+    s.intervalRemainingSeconds = 1;
+    f.coach.observe(s, w, 200, true, 19000);
+    assert(f.spoken.last().startsWith("countdown 1"));
+    f.complete(19500);
+    s.intervalIndex = 1;
+    s.interval = w.intervals.last();
+    s.intervalRemainingSeconds = 120;
+    s.targetPowerWatts = 120;
+    f.coach.observe(s, w, 200, true, 20000);
+    assert(f.spoken.last().startsWith("segment 0 120"));
+    f.complete(20100);
+    s.intervalRemainingSeconds = 16;
+    f.coach.observe(s, w, 200, true, 21000);
+    s.intervalRemainingSeconds = 15;
+    f.coach.observe(s, w, 200, true, 22000);
+    assert(f.spoken.last().startsWith("final 15"));
+
+    for (const auto &[fraction, expected] : QList<std::pair<double, QString>>{
+             {0.4, "recovery"}, {0.55, "harder"}, {0.9, "tough"}, {0.52, "steady"}}) {
+        Fake x;
+        Workout plan = workout(fraction);
+        WorkoutSnapshot sample = snapshot(plan);
+        x.coach.observe(sample, plan, 200, true, 0);
+        x.complete(100);
+        x.complete(200);
+        sample.intervalRemainingSeconds = 16;
+        x.coach.observe(sample, plan, 200, true, 1000);
+        sample.intervalRemainingSeconds = 15;
+        x.coach.observe(sample, plan, 200, true, 2000);
+        assert(x.spoken.last().startsWith(expected));
+    }
+
+    Fake milestone;
+    Workout plan = workout();
+    WorkoutSnapshot sample = snapshot(plan);
+    milestone.coach.observe(sample, plan, 200, true, 0);
+    milestone.complete(100);
+    milestone.complete(200);
+    sample.elapsedSeconds = 3600;
+    sample.intervalRemainingSeconds = 16;
+    milestone.coach.observe(sample, plan, 200, true, 1000);
+    assert(!milestone.spoken.last().startsWith("hour_one"));
+    sample.intervalRemainingSeconds = 15;
+    milestone.coach.observe(sample, plan, 200, true, 2000);
+    assert(milestone.spoken.last().startsWith("harder"));
+    milestone.complete(2500);
+    assert(!milestone.spoken.last().startsWith("hour_one"));
+    sample.intervalIndex = 1;
+    sample.interval = plan.intervals.last();
+    sample.intervalRemainingSeconds = 120;
+    milestone.coach.observe(sample, plan, 200, true, 3000);
+    assert(milestone.spoken.last().startsWith("segment"));
+    milestone.complete(3500);
+    assert(milestone.spoken.last().startsWith("hour_one"));
+
+    Fake interrupted;
+    sample = snapshot(plan);
+    interrupted.coach.observe(sample, plan, 200, true, 0);
+    interrupted.complete(100);
+    interrupted.complete(200);
+    sample.elapsedSeconds = 3600;
+    sample.intervalRemainingSeconds = 23;
+    interrupted.coach.observe(sample, plan, 200, true, 1000);
+    assert(interrupted.spoken.last().startsWith("hour_one"));
+    sample.intervalRemainingSeconds = 16;
+    interrupted.coach.observe(sample, plan, 200, true, 2000);
+    sample.intervalRemainingSeconds = 15;
+    interrupted.coach.observe(sample, plan, 200, true, 3000);
+    assert(interrupted.spoken.last().startsWith("harder"));
+    interrupted.complete(3500);
+    sample.intervalIndex = 1;
+    sample.interval = plan.intervals.last();
+    sample.intervalRemainingSeconds = 120;
+    interrupted.coach.observe(sample, plan, 200, true, 4000);
+    assert(interrupted.spoken.last().startsWith("segment"));
+    interrupted.complete(4500);
+    assert(interrupted.spoken.last().startsWith("hour_one"));
+
+    Fake hours;
+    sample = snapshot(plan);
+    hours.coach.observe(sample, plan, 200, true, 0);
+    hours.complete(100);
+    hours.complete(200);
+    sample.elapsedSeconds = 7200;
+    hours.coach.observe(sample, plan, 200, true, 300);
+    assert(hours.spoken.last().startsWith("hour_two"));
+    hours.complete(400);
+    sample.elapsedSeconds = 10800;
+    hours.coach.observe(sample, plan, 200, true, 500);
+    assert(hours.spoken.last().startsWith("hour_many 0 0  3"));
+    hours.complete(600);
+    sample.elapsedSeconds = 14400;
+    hours.coach.observe(sample, plan, 200, true, 700);
+    assert(hours.spoken.last().startsWith("hour_many 0 0  4"));
+
+    Fake power;
+    sample = snapshot(plan);
+    power.coach.observe(sample, plan, 200, true, 0);
+    power.complete(100);
+    power.complete(200);
+    sample.telemetry.powerAvailable = true;
+    sample.telemetry.powerWatts = 90;
+    sample.elapsedSeconds = 1;
+    power.coach.observe(sample, plan, 200, true, 1000);
+    assert(power.spoken.last().startsWith("low"));
+    power.complete(1100);
+    sample.telemetry.powerWatts = 110;
+    sample.elapsedSeconds = 30;
+    power.coach.observe(sample, plan, 200, true, 30000);
+    assert(power.spoken.last().startsWith("low"));
+    sample.elapsedSeconds = 31;
+    power.coach.observe(sample, plan, 200, true, 31000);
+    assert(power.spoken.last().startsWith("high"));
+    sample.state = WorkoutSnapshot::State::Paused;
+    power.coach.observe(sample, plan, 200, true, 32000);
+    assert(power.ready);
+
+    Fake distance;
+    sample = snapshot(plan);
+    sample.interval.durationMeters = 1000;
+    sample.interval.durationSeconds = 0;
+    sample.intervalRemainingSeconds = 16;
+    distance.coach.observe(sample, plan, 200, true, 0);
+    distance.complete(100);
+    assert(distance.spoken.last().startsWith("first_distance"));
+    distance.complete(200);
+    sample.intervalRemainingSeconds = 15;
+    distance.coach.observe(sample, plan, 200, true, 1000);
+    sample.intervalRemainingSeconds = 3;
+    distance.coach.observe(sample, plan, 200, true, 2000);
+    assert(distance.spoken.size() == 2);
+
+    Fake paused;
+    sample = snapshot(plan);
+    sample.intervalRemainingSeconds = 16;
+    paused.coach.observe(sample, plan, 200, true, 0);
+    paused.complete(100);
+    paused.complete(200);
+    sample.state = WorkoutSnapshot::State::Paused;
+    paused.coach.observe(sample, plan, 200, true, 300);
+    sample.state = WorkoutSnapshot::State::Running;
+    sample.intervalRemainingSeconds = 14;
+    paused.coach.observe(sample, plan, 200, true, 400);
+    assert(paused.spoken.size() == 2);
+
+    Fake shortInterval;
+    sample = snapshot(plan);
+    sample.intervalRemainingSeconds = 3;
+    shortInterval.coach.observe(sample, plan, 200, true, 0);
+    assert(shortInterval.spoken.last().startsWith("countdown 3"));
+
+    Fake expired;
+    expired.available = false;
+    expired.coach.countdown(3, 0);
+    expired.available = true;
+    expired.coach.poll(901);
+    assert(expired.spoken.isEmpty());
+
+    Fake disabled;
+    sample = snapshot(plan);
+    disabled.coach.observe(sample, plan, 200, false, 0);
+    disabled.coach.poll(100);
+    assert(disabled.spoken.isEmpty());
+    sample.elapsedSeconds = 1;
+    disabled.coach.observe(sample, plan, 200, true, 1000);
+    assert(disabled.spoken.isEmpty());
+    return 0;
+}

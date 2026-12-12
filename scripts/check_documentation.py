@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 CODE_PREFIXES = (
-    "src/", "antplus-bridge/", "tests/", "packaging/", "docker/",
+    "src/", "antplus-bridge/", "tests/", "voice/", "packaging/", "docker/",
     ".github/workflows/",
 )
 CODE_FILES = {

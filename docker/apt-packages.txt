@@ -41,6 +41,7 @@ libxcb-keysyms1
 libxcb-image0
 libxcb-util1
 libxrender1
+libxrandr2
 libxext6
 libx11-6
 libx11-xcb1
@@ -51,6 +52,10 @@ libfreetype6
 libglib2.0-0
 libbluetooth3
 libdbus-1-3
+libspeechd2
+libpulse0
+libva2
+libva-drm2
 libudev1
 libsqlite3-dev
 libxml2-dev

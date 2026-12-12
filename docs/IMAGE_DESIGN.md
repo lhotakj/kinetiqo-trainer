@@ -18,6 +18,7 @@ The CMake project links these Qt modules:
 - Qt SQL — local SQLite workout library and FTP setting.
 - Qt XML — ZWO workout import.
 - Qt Bluetooth — BLE discovery and sensor telemetry.
+- Qt TextToSpeech and Multimedia — optional system voice coaching.
 
 Qt's MOC/UIC/RCC tools are provided by the Qt development packages. The
 SQLite Qt SQL driver and Bluetooth runtime plugins must be present in the
@@ -27,7 +28,7 @@ packaged application.
 
 The same multi-architecture image is used for both Linux targets:
 
-`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4`
+`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5`
 
 It is built from `docker/Dockerfile`, verified for amd64 and arm64, then
 published as one OCI image index to Docker Hub. Linux application builds pull

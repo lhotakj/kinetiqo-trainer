@@ -1,4 +1,4 @@
-name: Build and publish unified Qt 6.12.1 builder v4
+name: Build and publish unified Qt 6.12.1 builder v5
 
 on:
   push:
@@ -27,7 +27,7 @@ permissions:
 
 env:
   DOCKER_REPO: kinetiqo/trainer-builder-qt6
-  BUILDER_TAG: ubuntu24.04-qt6-v4
+  BUILDER_TAG: ubuntu24.04-qt6-v5
 
 jobs:
   verify:

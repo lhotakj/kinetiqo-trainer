@@ -1,0 +1,49 @@
+#pragma once
+
+#include <QObject>
+#include <QLocale>
+#include <QTextToSpeech>
+#include <QVoice>
+
+class SpeechService : public QObject {
+    Q_OBJECT
+public:
+    struct VoiceOption {
+        QString descriptor;
+        QString label;
+    };
+
+    explicit SpeechService(QObject *parent = nullptr, const QString &engineOverride = {},
+                           const QVariantMap &engineParameters = {});
+    ~SpeechService() override;
+
+    void setPreferences(const QString &locale, const QString &voice);
+    void start();
+    void retry();
+    void stop();
+    bool speak();
+    bool speak(const QString &text);
+    bool isReady() const;
+    QString status() const { return m_status; }
+    QList<QLocale> locales() const;
+    QList<VoiceOption> voices() const;
+
+signals:
+    void changed();
+
+private:
+    void createEngine();
+    void configure();
+    void setStatus(const QString &status);
+    QString describeVoice(const QVoice &voice) const;
+
+    QTextToSpeech *m_speech = nullptr;
+    QString m_localePreference;
+    QString m_voicePreference;
+    QString m_status;
+    QString m_engineOverride;
+    QVariantMap m_engineParameters;
+    bool m_configuring = false;
+    bool m_usable = false;
+    bool m_inFlight = false;
+};

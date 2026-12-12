@@ -4,6 +4,8 @@
 #include "sensormanager.h"
 #include "workoutengine.h"
 #include "workoutrepository.h"
+#include "speechservice.h"
+#include "voicecoach.h"
 #include <QMainWindow>
 #include <QPointer>
 class DebugConsole;
@@ -55,6 +57,12 @@ private:
     QPointer<DebugConsole> m_debugConsole;
     Workout m_displayWorkout;
     WorkoutRepository m_repository;
+    SpeechService m_speech;
+    VoiceCoach m_voiceCoach;
+    QElapsedTimer m_voiceClock;
+    bool m_audioCoachEnabled = true;
+    bool m_voiceCoachEnabled = false;
+    int m_voiceFtp = 200;
     GarminSyncService m_garminSync;
     StravaSyncService m_stravaSync;
     WorkoutEngine m_engine;
