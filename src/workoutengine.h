@@ -46,6 +46,9 @@ public:
     // Debug helper: jump the running/paused workout to its planned end and
     // finish it through the normal finished() path.
     bool skipToEnd();
+    // Debug helper: advance the running/paused workout by the given seconds,
+    // finishing it if that reaches the planned end.
+    bool skipForward(int seconds);
     void setTelemetry(const WorkoutTelemetry &telemetry);
     void addRrIntervals(const QList<double> &intervals);
     QList<double> takeRrIntervals();

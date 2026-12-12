@@ -105,6 +105,41 @@ bool WorkoutEngine::skipToEnd()
     return true;
 }
 
+bool WorkoutEngine::skipForward(int seconds)
+{
+    if (seconds <= 0 ||
+        (m_state != WorkoutSnapshot::State::Running && m_state != WorkoutSnapshot::State::Paused))
+        return false;
+    m_elapsedBeforeStart = snapshot().elapsedSeconds;
+    if (m_state == WorkoutSnapshot::State::Running) {
+        m_clock.restart();
+        m_lastTickMs = 0;
+    }
+    const int target = m_elapsedBeforeStart + seconds;
+    qint64 remainingMs = static_cast<qint64>(seconds) * 1000;
+    while (remainingMs > 0 && m_intervalIndex < m_workout.intervals.size()) {
+        const auto &interval = m_workout.intervals.at(m_intervalIndex);
+        const qint64 totalMs = static_cast<qint64>(interval.durationSeconds) * 1000;
+        const qint64 availableMs = std::max<qint64>(0, totalMs - m_intervalElapsedMs);
+        const qint64 consumedMs = std::min(availableMs, remainingMs);
+        if (interval.durationMeters > 0.0 && totalMs > 0)
+            m_intervalDistanceMeters += interval.durationMeters * static_cast<double>(consumedMs) / static_cast<double>(totalMs);
+        m_intervalElapsedMs += static_cast<int>(consumedMs);
+        remainingMs -= consumedMs;
+        if (consumedMs >= availableMs) {
+            ++m_intervalIndex;
+            m_intervalElapsedMs = 0;
+            m_intervalDistanceMeters = 0.0;
+        }
+    }
+    if (m_intervalIndex >= m_workout.intervals.size())
+        return skipToEnd();
+    m_elapsedBeforeStart = target;
+    qInfo() << "[ENGINE] Skipped forward" << seconds << "s elapsedSec=" << m_elapsedBeforeStart;
+    publish();
+    return true;
+}
+
 void WorkoutEngine::setTelemetry(const WorkoutTelemetry &telemetry)
 {
     m_telemetry = telemetry;

@@ -49,7 +49,7 @@ bool VoiceCoach::loadPhrases(const QByteArray &yaml, QString *error)
         QStringLiteral("harder"), QStringLiteral("tough"), QStringLiteral("steady"),
         QStringLiteral("final"), QStringLiteral("segment"), QStringLiteral("low"),
         QStringLiteral("high"), QStringLiteral("hour_one"), QStringLiteral("hour_two"),
-        QStringLiteral("hour_many")};
+        QStringLiteral("hour_many"), QStringLiteral("finished")};
     for (const auto &name : required) {
         if (parsed.value(name).isEmpty()) {
             if (error) *error = QStringLiteral("Missing or empty phrase list: %1").arg(name);
@@ -131,6 +131,7 @@ void VoiceCoach::reset()
     m_enabled = false;
     m_warning = false;
     m_nearEnd = false;
+    m_finishAnnounced = false;
 }
 
 void VoiceCoach::cancel()
@@ -182,13 +183,26 @@ void VoiceCoach::countdown(int number, qint64 nowMs)
 {
     if (number < 1 || number > 3) return;
     m_pending.removeIf([](const Message &m) { return m.kind == Kind::Countdown; });
-    enqueue({Kind::Countdown, phrase(QStringLiteral("countdown"), number), nowMs + 900, -1}, nowMs, true);
+    enqueue({Kind::Countdown, phrase(QStringLiteral("countdown"), number), nowMs + 3000, -1}, nowMs, true);
+}
+
+bool VoiceCoach::busy() const
+{
+    return !m_pending.isEmpty() || (m_current.kind != Kind::None && !m_ready());
 }
 
 void VoiceCoach::observe(const WorkoutSnapshot &s, const Workout &workout,
                          int ftp, bool enabled, qint64 nowMs)
 {
     const bool running = s.state == WorkoutSnapshot::State::Running;
+    if (enabled && s.state == WorkoutSnapshot::State::Finished && m_started && !m_finishAnnounced) {
+        m_finishAnnounced = true;
+        cancel();
+        m_enabled = false;
+        m_running = false;
+        enqueue({Kind::Warning, phrase(QStringLiteral("finished")), nowMs + 15000, -1}, nowMs);
+        return;
+    }
     if (!enabled || !running || s.intervalIndex < 0 || s.intervalIndex >= workout.intervals.size()) {
         if (m_enabled || m_running) cancel();
         if (running && s.intervalIndex >= 0 && s.intervalIndex < workout.intervals.size()) {

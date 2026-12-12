@@ -70,6 +70,7 @@
 #include <QProcess>
 #include <QScreen>
 #include <QScrollArea>
+#include <QRegularExpression>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QStandardPaths>
@@ -2366,6 +2367,7 @@ public:
             m_countdownTimer->stop();
         }
         m_countdownActive = false;
+        ++m_countdownGeneration;
         if (wasActive && m_onCountdown) m_onCountdown(0);
         stopEmbeddedSounds();
         if (m_countdownOverlay) {
@@ -2483,6 +2485,7 @@ public:
     QWidget *hudContent() const { return m_hudContent; }
     void setAudioCoachEnabled(bool enabled) { m_audioCoachEnabled = enabled; }
     void setCountdownHandler(const std::function<void(int)> &handler) { m_onCountdown = handler; }
+    void setVoiceBusyHandler(const std::function<bool()> &handler) { m_voiceBusy = handler; }
 
     void setPostRideStatus(const QString &text, const QColor &color)
     {
@@ -2920,6 +2923,20 @@ private:
             }
             return;
         }
+        m_countdownTimer->stop();
+        completeCountdownWhenVoiceIdle(++m_countdownGeneration, 0);
+    }
+
+    // Let the spoken countdown finish before the workout starts (bounded wait).
+    void completeCountdownWhenVoiceIdle(int generation, int waitedMs)
+    {
+        if (!m_countdownActive || generation != m_countdownGeneration) return;
+        if (m_voiceBusy && waitedMs < 4000 && m_voiceBusy()) {
+            QTimer::singleShot(100, this, [this, generation, waitedMs] {
+                completeCountdownWhenVoiceIdle(generation, waitedMs + 100);
+            });
+            return;
+        }
         cancelCountdown();
         m_hasStartedOnce = true;
         playEmbeddedSoundAsync(QStringLiteral(":/sounds/countdown_go.wav"));
@@ -3221,6 +3238,8 @@ private:
     std::function<void()> m_onPause;
     std::function<void()> m_onBack;
     std::function<void(int)> m_onCountdown;
+    std::function<bool()> m_voiceBusy;
+    int m_countdownGeneration = 0;
     QWidget *m_hudContent = nullptr;
     CountdownOverlay *m_countdownOverlay = nullptr;
     ConfirmOverlay *m_exitOverlay = nullptr;
@@ -3858,6 +3877,9 @@ void MainWindow::buildUi()
                    QGuiApplication::applicationState() == Qt::ApplicationActive) {
             m_voiceCoach.countdown(number, m_voiceClock.elapsed());
         }
+    });
+    m_activityPage->setVoiceBusyHandler([this] {
+        return m_audioCoachEnabled && m_voiceCoachEnabled && m_speech.isUsable() && m_voiceCoach.busy();
     });
     m_pages->addWidget(m_activityPage);
     setCentralWidget(m_pages);
@@ -7917,6 +7939,24 @@ void MainWindow::handleDebugCommand(const QString &command)
         }
         m_debugConsole->hideConsole();
         m_engine.skipToEnd();
+    } else if (cmd == QStringLiteral("/forward")) {
+        const auto state = m_engine.snapshot().state;
+        const bool recording = m_activityPage && m_pages && m_pages->currentWidget() == m_activityPage &&
+            (state == WorkoutSnapshot::State::Running || state == WorkoutSnapshot::State::Paused);
+        if (!recording) {
+            m_debugConsole->appendError(QStringLiteral("No activity recording"));
+            return;
+        }
+        const QRegularExpressionMatch match = QRegularExpression(
+            QStringLiteral("^/forward\\s+(\\d+)\\s*([smSM])$")).match(command.trimmed());
+        const qint64 amount = match.hasMatch() ? match.captured(1).toLongLong() : 0;
+        if (!match.hasMatch() || amount <= 0 || amount > 100000) {
+            m_debugConsole->appendError(QStringLiteral("Usage: /forward <x>s or /forward <x>m"));
+            return;
+        }
+        const int seconds = static_cast<int>(match.captured(2).toLower() == QStringLiteral("m") ? amount * 60 : amount);
+        m_debugConsole->hideConsole();
+        m_engine.skipForward(seconds);
     } else if (cmd == QStringLiteral("/version")) {
         const QDate buildDate = QLocale::c().toDate(QString::fromLatin1(__DATE__).simplified(), QStringLiteral("MMM d yyyy"));
         m_debugConsole->appendLine(QStringLiteral("Kinetiqo Trainer %1 · built %2 %3 · Qt %4")
@@ -7927,6 +7967,7 @@ void MainWindow::handleDebugCommand(const QString &command)
     } else if (cmd == QStringLiteral("/help")) {
         m_debugConsole->appendLine(QStringLiteral("/devices  list connected sensors with details\n"
                                                   "/finish   jump the active ride to its end\n"
+                                                  "/forward <x>s|<x>m  move the active ride forward by x seconds or minutes\n"
                                                   "/version  show version and build date"));
     } else {
         m_debugConsole->appendError(QStringLiteral("Unknown command: %1 (try /help)").arg(command));

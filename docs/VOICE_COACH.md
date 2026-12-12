@@ -210,7 +210,7 @@ JSON-compatible escaping. This is not a general-purpose YAML parser.
 
 The required lists are `countdown`, `start`, `first_timed`, `first_distance`,
 `recovery`, `harder`, `tough`, `steady`, `final`, `segment`, `low`, `high`,
-`hour_one`, `hour_two` and `hour_many`. The supported placeholders are
+`hour_one`, `hour_two`, `hour_many` and `finished` (spoken once when the workout finishes). The supported placeholders are
 `{seconds}`, `{watts}`, `{duration}` and `{hours}`. Each phrase must retain
 the placeholders required for its category; see
 [`voicecoach.cpp`](../src/voicecoach.cpp) for the exact validation rules.
@@ -219,7 +219,9 @@ load to fail and produce a critical TTS diagnostic rather than generating
 coaching phrases.
 
 The activity UI forwards countdown and workout snapshots to `VoiceCoach`,
-which selects phrase templates and handles priorities and deadlines.
+which selects phrase templates and handles priorities and deadlines. With
+voice coaching active, the start countdown waits (up to 4 seconds) for the
+spoken "1" to finish before the workout starts.
 `SpeechService` owns `QTextToSpeech`, selects the platform engine and reports
 readiness and errors. Backend initialization and speech completion are
 asynchronous; neither blocks workout progression.

@@ -19,6 +19,7 @@ public:
     void observe(const WorkoutSnapshot &snapshot, const Workout &workout,
                  int ftp, bool enabled, qint64 nowMs);
     void poll(qint64 nowMs);
+    bool busy() const;
 
 private:
     enum class Kind { None, Correction, Milestone, Segment, Warning, Countdown };
@@ -49,4 +50,5 @@ private:
     bool m_enabled = false;
     bool m_warning = false;
     bool m_nearEnd = false;
+    bool m_finishAnnounced = false;
 };

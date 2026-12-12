@@ -24,6 +24,7 @@ public:
     bool speak();
     bool speak(const QString &text);
     bool isReady() const;
+    bool isUsable() const { return m_usable; }
     QString status() const { return m_status; }
     QList<QLocale> locales() const;
     QList<VoiceOption> voices() const;

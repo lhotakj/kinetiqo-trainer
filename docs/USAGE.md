@@ -319,10 +319,11 @@ stays inside it. Type a command and press Enter:
 |---|---|
 | `/devices` | Lists BLE peers and ANT+ sessions (connection phase, detected roles, assigned role, RSSI, FTMS control state, live values) and the current telemetry. |
 | `/finish` | During an active (running or paused) recording, hides the console and jumps the ride to the end of the plan, which then follows the normal FINISH → result flow. Skipped seconds are recorded with the current telemetry values. Outside a recording it prints `No activity recording`. |
+| `/forward <x>s` / `/forward <x>m` | During an active (running or paused) recording, hides the console and moves the ride forward by `x` seconds or minutes (for example `/forward 90s`, `/forward 5m`), updating the current segment; reaching the planned end behaves like `/finish`. Skipped seconds are recorded with the current telemetry values. Outside a recording it prints `No activity recording`. |
 | `/version` | Prints the application version, build date/time and Qt version; the console stays open. |
 | `/help` | Lists the commands. |
 
-The console is a diagnostics aid; `/finish` changes the saved activity and is
+The console is a diagnostics aid; `/finish` and `/forward` change the saved activity and are
 intended only for testing.
 
 ## Current limitations

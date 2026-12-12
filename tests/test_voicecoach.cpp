@@ -21,7 +21,7 @@ struct Fake {
         QByteArray yaml;
         const QStringList keys{"countdown", "start", "first_timed", "first_distance", "recovery",
                                "harder", "tough", "steady", "final", "segment", "low", "high",
-                               "hour_one", "hour_two", "hour_many"};
+                               "hour_one", "hour_two", "hour_many", "finished"};
         for (const auto &key : keys)
             yaml += key.toUtf8() + ":\n  - \"" + key.toUtf8() +
                     " {seconds} {watts} {duration} {hours}\"\n";
@@ -253,7 +253,7 @@ int main(int argc, char **argv)
     expired.available = false;
     expired.coach.countdown(3, 0);
     expired.available = true;
-    expired.coach.poll(901);
+    expired.coach.poll(3001);
     assert(expired.spoken.isEmpty());
 
     Fake disabled;
