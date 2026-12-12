@@ -651,7 +651,8 @@ bool WorkoutRepository::setSettingValue(const QString &key, const QString &value
     QSqlQuery q(m_db);
     q.prepare("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value");
     q.addBindValue(key);
-    q.addBindValue(value);
+    // Null QString binds as SQL NULL, which violates settings.value NOT NULL.
+    q.addBindValue(value.isNull() ? QStringLiteral("") : value);
     if (q.exec()) return true;
     if (error) *error = q.lastError().text();
     return false;

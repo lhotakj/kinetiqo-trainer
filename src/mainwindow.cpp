@@ -4100,8 +4100,8 @@ public:
 
         auto *card = new QFrame(this);
         card->setObjectName(QStringLiteral("appMessageCard"));
-        card->setMinimumWidth(minCardW);
-        card->setMaximumWidth(maxCardW);
+        card->setFixedWidth(minCardW);
+        Q_UNUSED(maxCardW);
         if (isError) {
             card->setStyleSheet(QString(
                 "QFrame#appMessageCard{background:rgba(24,10,14,222);"
@@ -4143,7 +4143,15 @@ public:
             titleLbl->setStyleSheet(QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;")
                                         .arg(titlePx)
                                         .arg(isError ? QStringLiteral("#ff5c70") : QStringLiteral("#ffffff")));
-            headerRow->addWidget(titleLbl);
+            // Reserve wrapped-title height explicitly so long titles are not clipped.
+            QFont titleFont = titleLbl->font();
+            titleFont.setPixelSize(titlePx);
+            titleFont.setWeight(QFont::ExtraBold);
+            const int titleTextW = qMax(120, minCardW - 84 - (isError ? iconPx + 14 : 0));
+            const QRect titleRect = QFontMetrics(titleFont).boundingRect(
+                QRect(0, 0, titleTextW, 10000), Qt::AlignCenter | Qt::TextWordWrap, title);
+            titleLbl->setMinimumHeight(titleRect.height() + 8);
+            headerRow->addWidget(titleLbl, 1);
             cl->addLayout(headerRow);
         }
 
@@ -6274,7 +6282,7 @@ void MainWindow::openSetup()
     card->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *columns = new QHBoxLayout(card);
     const int screenH = page.metrics().screenH;
-    const int pad = qMax(12, qRound(screenH * 0.018));
+    const int pad = qMax(8, qRound(screenH * 0.008));
     columns->setContentsMargins(pad, pad, pad, pad);
     columns->setSpacing(qMax(24, qRound(screenH * 0.04)));
     columns->setAlignment(Qt::AlignTop);
@@ -6286,7 +6294,7 @@ void MainWindow::openSetup()
     const int hintPx = qMax(14, qRound(screenH * 0.020));
     const int tabIconPx = qMax(20, qRound(screenH * 0.030));
 
-    const int setupControlHeight = qMax(52, qRound(screenH * 0.064));
+    const int setupControlHeight = qMax(44, qRound(screenH * 0.050));
     const QString comboStyle = QStringLiteral(
         "QComboBox{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
         "QComboBox::drop-down{border:none;width:32px;}"
@@ -6298,7 +6306,7 @@ void MainWindow::openSetup()
     leftCol->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *leftLayout = new QVBoxLayout(leftCol);
     leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->setSpacing(qMax(10, qRound(screenH * 0.016)));
+    leftLayout->setSpacing(qMax(8, qRound(screenH * 0.010)));
 
     auto *smoothingLabel = new QLabel(QStringLiteral("Data Smoothing Interval"), leftCol);
     smoothingLabel->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(headingPx));
