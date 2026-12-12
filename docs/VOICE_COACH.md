@@ -54,7 +54,7 @@ messages can be missed if the engine is unavailable or too slow.
 | Opening countdown | When the activity start overlay shows 3, 2 and 1, each number is requested for speech as it appears. |
 | Start | Once recording starts, a random “Go!” or “Start!” is requested, followed by the first segment's initial target and duration, for example “Let's start with 2 minutes at 100 watts.” A distance-based first segment announces the target without a duration. |
 | New segment | Requests a phrase such as “Stay at 120 watts,” using the target at the start of the segment. Ramping targets can change afterward. |
-| Upcoming segment | For a timed segment, the first observed crossing from above 15 seconds to 15 or fewer requests one advance warning. The next segment's starting target determines the message category below. |
+| Upcoming segment | For a timed segment, the first observed crossing from above 10 seconds to 10 or fewer (spoken late enough to finish a few seconds before the 3-2-1 countdown) requests one advance warning. The next segment's starting target determines the message category below. |
 | Final timed segment | The same crossing requests a finishing encouragement instead of a next-segment warning. |
 | Timed segment ending | Requests the numbers 3, 2 and 1 at the respective remaining seconds. This includes the final segment. |
 | Riding-time milestone | Requests encouragement at each whole hour of elapsed riding time: dedicated alternatives for one and two hours, and alternatives containing the hour count for three hours and beyond. Paused time is excluded. |
@@ -69,15 +69,15 @@ The first matching category applies:
    target.
 4. **Steady:** otherwise, the targets are similar.
 
-For example, “Hold on, you can relax in 15 seconds,” “Get ready in 15
+For example, “Hold on, you can relax in 10 seconds,” “Get ready in 10
 seconds for 180 watts,” or “Get ready for a tough segment at 220 watts” may
-be spoken. The final segment uses a phrase such as “Just 15 seconds left,
+be spoken. The final segment uses a phrase such as “Just 10 seconds left,
 keep it up!” The warning's seconds and watts are captured when it is
 requested; if it waits for another message, the spoken seconds can be less
 current.
 
-Warnings are skipped if the first crossing is observed below 10 seconds, if
-the segment starts at or below 15 seconds, or if the crossing is missed
+Warnings are skipped if the first crossing is observed below 6 seconds, if
+the segment starts at or below 10 seconds, or if the crossing is missed
 while paused or otherwise inactive. Distance-based segments do not get end
 warnings or end countdowns: their remaining time is an estimate based on
 speed, not their completion condition. A short timed segment may still
@@ -88,6 +88,15 @@ when a timed segment has 22 seconds or less remaining. They are only requested
 when speech is ready and no message is pending. No power correction is made
 when power telemetry is unavailable or the target is zero. Spoken cadence
 corrections are not implemented.
+
+## Subtitles
+
+Every spoken coaching phrase except the 3-2-1 countdown is shown as a subtitle in the
+free space at the bottom left of the activity screen, next to the transport buttons.
+The text is centered, uses at most two lines (shrinking slightly if needed) and is
+highlighted as it is pronounced, in the style of the device-scan shimmer. Progress follows
+the speech engine's word callbacks when available, otherwise it is estimated from a typical
+speaking rate. The subtitle fades out shortly after the phrase ends.
 
 ## Priority, timing and cancellation
 
@@ -210,8 +219,10 @@ JSON-compatible escaping. This is not a general-purpose YAML parser.
 
 The required lists are `countdown`, `start`, `first_timed`, `first_distance`,
 `recovery`, `harder`, `tough`, `steady`, `final`, `segment`, `low`, `high`,
-`hour_one`, `hour_two`, `hour_many` and `finished` (spoken once when the workout finishes). The supported placeholders are
-`{seconds}`, `{watts}`, `{duration}` and `{hours}`. Each phrase must retain
+`hour_one`, `hour_two`, `hour_many`, `finished` (spoken once when the workout finishes), `summary`, `summary_time` and `summary_cadence`.
+The finish phrase and summary are held until the 3 s FINISH overlay has gone, so the subtitle is visible; the result screen opens after the summary has been spoken. `summary_time` (needs `{duration}`) replaces `summary` when no power data was recorded, for example after `/finish` without sensors.
+After the `finished` phrase the coach appends a ride summary: `summary` (needs `{duration}`, `{avg_watts}`, `{max_watts}`; the duration reads like "35 minutes", "1 hour and 5 minutes" or "2 hours") when power data was recorded, and `summary_cadence` (needs `{cadence}`) when cadence data was recorded. The supported placeholders are
+`{seconds}`, `{watts}`, `{duration}`, `{hours}`, `{avg_watts}`, `{max_watts}` and `{cadence}`. Each phrase must retain
 the placeholders required for its category; see
 [`voicecoach.cpp`](../src/voicecoach.cpp) for the exact validation rules.
 Invalid or missing lists and unknown placeholders cause the bundled catalog

@@ -49,7 +49,8 @@ bool VoiceCoach::loadPhrases(const QByteArray &yaml, QString *error)
         QStringLiteral("harder"), QStringLiteral("tough"), QStringLiteral("steady"),
         QStringLiteral("final"), QStringLiteral("segment"), QStringLiteral("low"),
         QStringLiteral("high"), QStringLiteral("hour_one"), QStringLiteral("hour_two"),
-        QStringLiteral("hour_many"), QStringLiteral("finished")};
+        QStringLiteral("hour_many"), QStringLiteral("finished"),
+        QStringLiteral("summary"), QStringLiteral("summary_time"), QStringLiteral("summary_cadence")};
     for (const auto &name : required) {
         if (parsed.value(name).isEmpty()) {
             if (error) *error = QStringLiteral("Missing or empty phrase list: %1").arg(name);
@@ -68,11 +69,17 @@ bool VoiceCoach::loadPhrases(const QByteArray &yaml, QString *error)
         {QStringLiteral("segment"), {QStringLiteral("{watts}")}},
         {QStringLiteral("low"), {QStringLiteral("{watts}")}},
         {QStringLiteral("high"), {QStringLiteral("{watts}")}},
-        {QStringLiteral("hour_many"), {QStringLiteral("{hours}")}}
+        {QStringLiteral("hour_many"), {QStringLiteral("{hours}")}},
+        {QStringLiteral("summary"), {QStringLiteral("{duration}"), QStringLiteral("{avg_watts}"),
+                                     QStringLiteral("{max_watts}")}},
+        {QStringLiteral("summary_time"), {QStringLiteral("{duration}")}},
+        {QStringLiteral("summary_cadence"), {QStringLiteral("{cadence}")}}
     };
     const QRegularExpression placeholderPattern(QStringLiteral("\\{[^{}]*\\}"));
     const QStringList allowed{QStringLiteral("{seconds}"), QStringLiteral("{watts}"),
-                              QStringLiteral("{duration}"), QStringLiteral("{hours}")};
+                              QStringLiteral("{duration}"), QStringLiteral("{hours}"),
+                              QStringLiteral("{avg_watts}"), QStringLiteral("{max_watts}"),
+                              QStringLiteral("{cadence}")};
     for (auto it = parsed.cbegin(); it != parsed.cend(); ++it) {
         for (const auto &text : it.value()) {
             for (const auto &needed : placeholders.value(it.key())) {
@@ -119,9 +126,56 @@ QString VoiceCoach::durationText(int seconds)
     return parts.join(QStringLiteral(" and "));
 }
 
+QString VoiceCoach::rideDurationText(int seconds)
+{
+    const int hours = seconds / 3600;
+    const int minutes = (seconds % 3600) / 60;
+    if (hours == 0 && minutes == 0) return durationText(seconds);
+    QStringList parts;
+    if (hours > 0) parts << QStringLiteral("%1 %2").arg(hours).arg(
+        hours == 1 ? QStringLiteral("hour") : QStringLiteral("hours"));
+    if (minutes > 0) parts << QStringLiteral("%1 %2").arg(minutes).arg(
+        minutes == 1 ? QStringLiteral("minute") : QStringLiteral("minutes"));
+    return parts.join(QStringLiteral(" and "));
+}
+
+QString VoiceCoach::fill(const QString &key, const QHash<QString, QString> &values) const
+{
+    const auto choices = m_phrases.value(key);
+    if (choices.isEmpty()) return {};
+    QString text = choices.at(QRandomGenerator::global()->bounded(static_cast<int>(choices.size())));
+    for (auto it = values.cbegin(); it != values.cend(); ++it)
+        text.replace(QLatin1Char('{') + it.key() + QLatin1Char('}'), it.value());
+    return text;
+}
+
+QString VoiceCoach::finishText(int elapsedSeconds) const
+{
+    QString text = phrase(QStringLiteral("finished"));
+    if (m_powerCount > 0) {
+        text += QLatin1Char(' ') + fill(QStringLiteral("summary"), {
+            {QStringLiteral("duration"), rideDurationText(elapsedSeconds)},
+            {QStringLiteral("avg_watts"), QString::number(qRound(m_powerSum / m_powerCount))},
+            {QStringLiteral("max_watts"), QString::number(qRound(m_maxPower))}});
+    } else if (elapsedSeconds > 0) {
+        text += QLatin1Char(' ') + fill(QStringLiteral("summary_time"),
+            {{QStringLiteral("duration"), rideDurationText(elapsedSeconds)}});
+    }
+    if (m_cadenceCount > 0) {
+        const int cadence = qRound(static_cast<double>(m_cadenceSum) / m_cadenceCount);
+        if (cadence > 0)
+            text += QLatin1Char(' ') + fill(QStringLiteral("summary_cadence"),
+                {{QStringLiteral("cadence"), QString::number(cadence)}});
+    }
+    return text;
+}
+
 void VoiceCoach::reset()
 {
     cancel();
+    m_powerSum = m_maxPower = 0.0;
+    m_powerCount = m_cadenceCount = 0;
+    m_cadenceSum = 0;
     m_interval = -1;
     m_previousRemaining = -1;
     m_lastHour = 0;
@@ -169,6 +223,7 @@ void VoiceCoach::poll(qint64 nowMs)
     if (m_pending.isEmpty()) return;
     auto best = m_pending.end();
     for (auto it = m_pending.begin(); it != m_pending.end(); ++it) {
+        if (it->startAt > nowMs) continue;
         if (m_nearEnd && it->kind == Kind::Milestone) continue;
         if (best == m_pending.end() || static_cast<int>(it->kind) > static_cast<int>(best->kind))
             best = it;
@@ -176,6 +231,7 @@ void VoiceCoach::poll(qint64 nowMs)
     if (best == m_pending.end()) return;
     const Message message = *best;
     m_pending.erase(best);
+    m_speakingCountdown = message.kind == Kind::Countdown;
     if (m_speak(message.text)) m_current = message;
 }
 
@@ -195,12 +251,25 @@ void VoiceCoach::observe(const WorkoutSnapshot &s, const Workout &workout,
                          int ftp, bool enabled, qint64 nowMs)
 {
     const bool running = s.state == WorkoutSnapshot::State::Running;
+    if (running && s.intervalIndex >= 0 && s.intervalIndex < workout.intervals.size()) {
+        if (s.telemetry.powerAvailable) {
+            m_powerSum += s.telemetry.powerWatts;
+            m_maxPower = qMax(m_maxPower, s.telemetry.powerWatts);
+            ++m_powerCount;
+        }
+        if (s.telemetry.cadenceAvailable && s.telemetry.cadenceRpm > 0) {
+            m_cadenceSum += s.telemetry.cadenceRpm;
+            ++m_cadenceCount;
+        }
+    }
     if (enabled && s.state == WorkoutSnapshot::State::Finished && m_started && !m_finishAnnounced) {
         m_finishAnnounced = true;
         cancel();
         m_enabled = false;
         m_running = false;
-        enqueue({Kind::Warning, phrase(QStringLiteral("finished")), nowMs + 15000, -1}, nowMs);
+        // Held back until the FINISH overlay (3 s) is gone so the subtitle is visible.
+        const qint64 startAt = nowMs + 3100;
+        enqueue({Kind::Warning, finishText(s.elapsedSeconds), startAt + 30000, -1, startAt}, nowMs);
         return;
     }
     if (!enabled || !running || s.intervalIndex < 0 || s.intervalIndex >= workout.intervals.size()) {
@@ -238,7 +307,7 @@ void VoiceCoach::observe(const WorkoutSnapshot &s, const Workout &workout,
 
     const bool timed = s.interval.durationMeters <= 0;
     const int remaining = s.intervalRemainingSeconds;
-    if (timed && !resumed && m_previousRemaining > 15 && remaining <= 15 && remaining >= 10 && !m_warning) {
+    if (timed && !resumed && m_previousRemaining > 10 && remaining <= 10 && remaining >= 6 && !m_warning) {
         m_warning = true;
         const bool hasNext = s.intervalIndex + 1 < workout.intervals.size();
         QString key = QStringLiteral("final");

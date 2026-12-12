@@ -21,10 +21,11 @@ struct Fake {
         QByteArray yaml;
         const QStringList keys{"countdown", "start", "first_timed", "first_distance", "recovery",
                                "harder", "tough", "steady", "final", "segment", "low", "high",
-                               "hour_one", "hour_two", "hour_many", "finished"};
+                               "hour_one", "hour_two", "hour_many", "finished", "summary",
+                                                              "summary_time", "summary_cadence"};
         for (const auto &key : keys)
             yaml += key.toUtf8() + ":\n  - \"" + key.toUtf8() +
-                    " {seconds} {watts} {duration} {hours}\"\n";
+                    " {seconds} {watts} {duration} {hours} {avg_watts} {max_watts} {cadence}\"\n";
         QString error;
         assert(coach.loadPhrases(yaml, &error));
     }
@@ -84,11 +85,11 @@ int main(int argc, char **argv)
     assert(f.spoken.last().startsWith("first_timed "));
     assert(f.spoken.last().contains("2 minutes"));
     f.complete(3000);
-    s.intervalRemainingSeconds = 16;
+    s.intervalRemainingSeconds = 11;
     f.coach.observe(s, w, 200, true, 4000);
-    s.intervalRemainingSeconds = 15;
+    s.intervalRemainingSeconds = 10;
     f.coach.observe(s, w, 200, true, 5000);
-    assert(f.spoken.last().startsWith("harder 15 120"));
+    assert(f.spoken.last().startsWith("harder 10 120"));
     f.coach.observe(s, w, 200, true, 5100);
     f.coach.poll(5200);
     assert(f.spoken.count() == 5);
@@ -109,11 +110,11 @@ int main(int argc, char **argv)
     f.coach.observe(s, w, 200, true, 20000);
     assert(f.spoken.last().startsWith("segment 0 120"));
     f.complete(20100);
-    s.intervalRemainingSeconds = 16;
+    s.intervalRemainingSeconds = 11;
     f.coach.observe(s, w, 200, true, 21000);
-    s.intervalRemainingSeconds = 15;
+    s.intervalRemainingSeconds = 10;
     f.coach.observe(s, w, 200, true, 22000);
-    assert(f.spoken.last().startsWith("final 15"));
+    assert(f.spoken.last().startsWith("final 10"));
 
     for (const auto &[fraction, expected] : QList<std::pair<double, QString>>{
              {0.4, "recovery"}, {0.55, "harder"}, {0.9, "tough"}, {0.52, "steady"}}) {
@@ -123,9 +124,9 @@ int main(int argc, char **argv)
         x.coach.observe(sample, plan, 200, true, 0);
         x.complete(100);
         x.complete(200);
-        sample.intervalRemainingSeconds = 16;
+        sample.intervalRemainingSeconds = 11;
         x.coach.observe(sample, plan, 200, true, 1000);
-        sample.intervalRemainingSeconds = 15;
+        sample.intervalRemainingSeconds = 10;
         x.coach.observe(sample, plan, 200, true, 2000);
         assert(x.spoken.last().startsWith(expected));
     }
@@ -137,10 +138,10 @@ int main(int argc, char **argv)
     milestone.complete(100);
     milestone.complete(200);
     sample.elapsedSeconds = 3600;
-    sample.intervalRemainingSeconds = 16;
+    sample.intervalRemainingSeconds = 11;
     milestone.coach.observe(sample, plan, 200, true, 1000);
     assert(!milestone.spoken.last().startsWith("hour_one"));
-    sample.intervalRemainingSeconds = 15;
+    sample.intervalRemainingSeconds = 10;
     milestone.coach.observe(sample, plan, 200, true, 2000);
     assert(milestone.spoken.last().startsWith("harder"));
     milestone.complete(2500);
@@ -162,9 +163,9 @@ int main(int argc, char **argv)
     sample.intervalRemainingSeconds = 23;
     interrupted.coach.observe(sample, plan, 200, true, 1000);
     assert(interrupted.spoken.last().startsWith("hour_one"));
-    sample.intervalRemainingSeconds = 16;
+    sample.intervalRemainingSeconds = 11;
     interrupted.coach.observe(sample, plan, 200, true, 2000);
-    sample.intervalRemainingSeconds = 15;
+    sample.intervalRemainingSeconds = 10;
     interrupted.coach.observe(sample, plan, 200, true, 3000);
     assert(interrupted.spoken.last().startsWith("harder"));
     interrupted.complete(3500);

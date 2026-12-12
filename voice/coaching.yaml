@@ -65,3 +65,13 @@ finished:
   - "That's the finish, well done!"
   - "Finished! Fantastic work today."
   - "All done, excellent ride!"
+summary:
+  - "You rode for {duration}, averaging {avg_watts} watts with a peak of {max_watts} watts."
+  - "Total ride time was {duration}. Your average power was {avg_watts} watts, peaking at {max_watts} watts."
+  - "That was {duration} in the saddle, at an average of {avg_watts} watts and a top of {max_watts} watts."
+summary_time:
+  - "You rode for {duration}."
+  - "Total ride time was {duration}."
+summary_cadence:
+  - "You kept your cadence at {cadence} rpm."
+  - "Your average cadence was {cadence} rpm."

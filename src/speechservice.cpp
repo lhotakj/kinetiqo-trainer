@@ -41,10 +41,16 @@ void SpeechService::createEngine()
                 ? tr("Install or enable a system speech service.") : m_speech->errorString();
             setStatus(tr("Speech unavailable: %1").arg(error));
         } else if (state == QTextToSpeech::Ready && !m_configuring) {
+            const bool wasSpeaking = m_inFlight;
             m_inFlight = false;
             if (!m_usable) configure();
             else emit changed();
+            if (wasSpeaking) emit utteranceFinished();
         }
+    });
+    connect(m_speech, &QTextToSpeech::sayingWord, this,
+            [this](const QString &, qsizetype, qsizetype start, qsizetype length) {
+        emit wordSpoken(static_cast<int>(start), static_cast<int>(length));
     });
     connect(m_speech, &QTextToSpeech::errorOccurred, this,
             [this](QTextToSpeech::ErrorReason, const QString &error) {

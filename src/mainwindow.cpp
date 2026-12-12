@@ -30,6 +30,8 @@
 #include <QImage>
 #include <QPainter>
 #include <QPainterPath>
+#include <QTextLayout>
+#include <QElapsedTimer>#include <QPainterPath>
 #include <QPaintEvent>
 #include <QRadialGradient>
 #include <QShowEvent>
@@ -628,6 +630,137 @@ private:
     QFont m_font;
     QTimer m_timer;
     int m_activeIndex = 0;
+};
+
+// Karaoke-style subtitle for spoken coaching phrases. Uses the engine's word callbacks when
+// available and otherwise estimates progress from a typical speaking rate.
+class SubtitleLabel final : public QWidget {
+public:
+    explicit SubtitleLabel(int pixelSize, QWidget *parent = nullptr)
+        : QWidget(parent), m_pixelSize(pixelSize)
+    {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        m_tick.setParent(this);
+        m_tick.setInterval(50);
+        connect(&m_tick, &QTimer::timeout, this, [this] {
+            if (m_wordDriven || m_text.isEmpty()) return;
+            m_spokenEnd = qMin(static_cast<int>(m_text.size()), static_cast<int>(m_clock.elapsed() * 0.014));
+            update();
+        });
+        m_hide.setParent(this);
+        m_hide.setSingleShot(true);
+        m_hide.setInterval(1500);
+        connect(&m_hide, &QTimer::timeout, this, [this] { m_text.clear(); update(); });
+    }
+
+    QSize minimumSizeHint() const override { return QSize(0, 0); }
+    QSize sizeHint() const override { return QSize(0, qCeil(QFontMetricsF(fontAt(m_pixelSize)).height() * 2)); }
+
+    void showText(const QString &text)
+    {
+        m_hide.stop();
+        m_text = text.simplified();
+        m_spokenEnd = 0;
+        m_wordDriven = false;
+        m_clock.restart();
+        m_tick.start();
+        update();
+    }
+
+    void setWord(int start, int length)
+    {
+        if (m_text.isEmpty()) return;
+        m_wordDriven = true;
+        m_spokenStart = qBound(0, start, static_cast<int>(m_text.size()));
+        m_spokenEnd = qBound(m_spokenStart, start + length, static_cast<int>(m_text.size()));
+        update();
+    }
+
+    void finishText()
+    {
+        m_tick.stop();
+        m_spokenEnd = m_text.size();
+        m_spokenStart = m_spokenEnd;
+        m_wordDriven = true;
+        m_hide.start();
+        update();
+    }
+
+    void clearText()
+    {
+        m_tick.stop();
+        m_hide.stop();
+        m_text.clear();
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (m_text.isEmpty()) return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::TextAntialiasing, true);
+        const int margin = 8;
+        const int available = qMax(10, width() - 2 * margin);
+        int px = m_pixelSize;
+        QFont font = fontAt(px);
+        QTextLayout layout(m_text, font);
+        auto build = [&] {
+            layout.setFont(font);
+            layout.beginLayout();
+            int lines = 0;
+            qreal y = 0;
+            for (;;) {
+                QTextLine line = layout.createLine();
+                if (!line.isValid()) break;
+                line.setLineWidth(available);
+                line.setPosition(QPointF(0, y));
+                y += line.height();
+                ++lines;
+            }
+            layout.endLayout();
+            return lines;
+        };
+        while (build() > 2 && px > 11) font = fontAt(--px);
+
+        const qreal totalHeight = layout.boundingRect().height();
+        const qreal top = qMax<qreal>(0, (height() - totalHeight) * 0.5);
+        painter.setFont(font);
+        for (int li = 0; li < layout.lineCount(); ++li) {
+            const QTextLine line = layout.lineAt(li);
+            const qreal offsetX = (width() - line.naturalTextWidth()) * 0.5;
+            const qreal baseline = top + line.position().y() + line.ascent();
+            for (int i = line.textStart(); i < line.textStart() + line.textLength(); ++i) {
+                const QChar ch = m_text.at(i);
+                if (ch.isSpace()) continue;
+                const bool current = m_wordDriven ? (i >= m_spokenStart && i < m_spokenEnd && m_spokenEnd > m_spokenStart)
+                                                  : (i == m_spokenEnd - 1);
+                const bool spoken = i < m_spokenEnd;
+                painter.setPen(QColor(current ? "#ffffff" : spoken ? "#d0dae8" : "#8f9bb0"));
+                painter.drawText(QPointF(offsetX + line.cursorToX(i), baseline), QString(ch));
+            }
+        }
+    }
+
+private:
+    static QFont fontAt(int pixelSize)
+    {
+        QFont f;
+        f.setFamily(QStringLiteral("Inter"));
+        f.setPixelSize(pixelSize);
+        f.setWeight(QFont::Bold);
+        return f;
+    }
+
+    QString m_text;
+    QTimer m_tick;
+    QTimer m_hide;
+    QElapsedTimer m_clock;
+    int m_pixelSize;
+    int m_spokenStart = 0;
+    int m_spokenEnd = 0;
+    bool m_wordDriven = false;
 };
 
 struct FullscreenMetrics {
@@ -2232,8 +2365,9 @@ public:
                 .arg(qMax(15, qRound(h * 0.022))));
         m_postRideStatusLabel->hide();
 
+        m_subtitle = new SubtitleLabel(qMax(14, qRound(h * 0.026)), m_hudContent);
         bottomBar->addWidget(m_postRideStatusLabel, 0, Qt::AlignVCenter);
-        bottomBar->addStretch(1);
+        bottomBar->addWidget(m_subtitle, 1, Qt::AlignVCenter);
         bottomBar->addWidget(m_playBtn);
         bottomBar->addWidget(m_pauseBtn);
         bottomBar->addWidget(m_stopBtn);
@@ -2279,7 +2413,7 @@ public:
                 QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;")
                     .arg(m_intervalCountdownFontPx).arg(color.name()));
         });
-        connect(m_finishOverlayTimer, &QTimer::timeout, this, [this] { completeFinishOverlay(); });
+        connect(m_finishOverlayTimer, &QTimer::timeout, this, [this] { endFinishOverlayAfterVoice(); });
 
         m_hrBeatTimer = new QTimer(this);
         m_hrPulseOffTimer = new QTimer(this);
@@ -2349,13 +2483,44 @@ public:
     void completeFinishOverlay()
     {
         if (m_finishOverlayTimer) m_finishOverlayTimer->stop();
+        ++m_finishGeneration;
+        hideFinishOverlay();
+        if (m_onFinishShown) m_onFinishShown();
+    }
+
+    // Normal end of the FINISH overlay: reveal the HUD (with subtitles), let the spoken
+    // summary finish, then switch to the result page.
+    void endFinishOverlayAfterVoice()
+    {
+        hideFinishOverlay();
+        waitForFinishVoice(++m_finishGeneration, 0);
+    }
+
+    void hideFinishOverlay()
+    {
         if (m_countdownOverlay && !m_countdownActive) {
             m_countdownOverlay->hide();
         }
         if (m_hudContent && !m_countdownActive && (!m_exitOverlay || !m_exitOverlay->isVisible())) {
             m_hudContent->setGraphicsEffect(nullptr);
         }
-        if (m_onFinishShown) m_onFinishShown();
+    }
+
+    void waitForFinishVoice(int generation, int waitedMs)
+    {
+        if (generation != m_finishGeneration) return;
+        if (waitedMs < 45000 && m_voiceBusy && m_voiceBusy()) {
+            QTimer::singleShot(100, this, [this, generation, waitedMs] {
+                waitForFinishVoice(generation, waitedMs + 100);
+            });
+            return;
+        }
+        // Brief pause so the last subtitle words stay readable.
+        QTimer::singleShot(1500, this, [this, generation] {
+            if (generation != m_finishGeneration) return;
+            ++m_finishGeneration;
+            if (m_onFinishShown) m_onFinishShown();
+        });
     }
 
     void setFinishShownHandler(const std::function<void()> &handler) { m_onFinishShown = handler; }
@@ -2486,6 +2651,9 @@ public:
     void setAudioCoachEnabled(bool enabled) { m_audioCoachEnabled = enabled; }
     void setCountdownHandler(const std::function<void(int)> &handler) { m_onCountdown = handler; }
     void setVoiceBusyHandler(const std::function<bool()> &handler) { m_voiceBusy = handler; }
+    void showSubtitle(const QString &text) { if (m_subtitle) m_subtitle->showText(text); }
+    void setSubtitleWord(int start, int length) { if (m_subtitle) m_subtitle->setWord(start, length); }
+    void finishSubtitle() { if (m_subtitle) m_subtitle->finishText(); }
 
     void setPostRideStatus(const QString &text, const QColor &color)
     {
@@ -3239,12 +3407,14 @@ private:
     std::function<void()> m_onBack;
     std::function<void(int)> m_onCountdown;
     std::function<bool()> m_voiceBusy;
+    SubtitleLabel *m_subtitle = nullptr;
     int m_countdownGeneration = 0;
     QWidget *m_hudContent = nullptr;
     CountdownOverlay *m_countdownOverlay = nullptr;
     ConfirmOverlay *m_exitOverlay = nullptr;
     QTimer *m_countdownTimer = nullptr;
     QTimer *m_finishOverlayTimer = nullptr;
+    int m_finishGeneration = 0;
     int m_countdownValue = 3;
     bool m_countdownActive = false;
     bool m_hasStartedOnce = false;
@@ -3446,7 +3616,12 @@ MainWindow::MainWindow(QWidget *parent)
 MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     : QMainWindow(parent), m_speech(this),
       m_voiceCoach([this] { return m_speech.isReady(); },
-                   [this](const QString &text) { return m_speech.speak(text); },
+                   [this](const QString &text) {
+                       const bool spoken = m_speech.speak(text);
+                       if (spoken && m_activityPage && !m_voiceCoach.speakingCountdown())
+                           m_activityPage->showSubtitle(text);
+                       return spoken;
+                   },
                    [this] { m_speech.stop(); }),
       m_garminSync(m_repository, this), m_stravaSync(m_repository, this)
 {
@@ -3880,6 +4055,12 @@ void MainWindow::buildUi()
     });
     m_activityPage->setVoiceBusyHandler([this] {
         return m_audioCoachEnabled && m_voiceCoachEnabled && m_speech.isUsable() && m_voiceCoach.busy();
+    });
+    connect(&m_speech, &SpeechService::wordSpoken, m_activityPage, [this](int start, int length) {
+        m_activityPage->setSubtitleWord(start, length);
+    });
+    connect(&m_speech, &SpeechService::utteranceFinished, m_activityPage, [this] {
+        m_activityPage->finishSubtitle();
     });
     m_pages->addWidget(m_activityPage);
     setCentralWidget(m_pages);

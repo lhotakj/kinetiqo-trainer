@@ -20,6 +20,7 @@ public:
                  int ftp, bool enabled, qint64 nowMs);
     void poll(qint64 nowMs);
     bool busy() const;
+    bool speakingCountdown() const { return m_speakingCountdown; }
 
 private:
     enum class Kind { None, Correction, Milestone, Segment, Warning, Countdown };
@@ -28,12 +29,16 @@ private:
         QString text;
         qint64 expires = 0;
         int interval = -1;
+        qint64 startAt = 0;
     };
     QString phrase(const QString &key, int seconds = 0, int watts = 0,
                    const QString &duration = {}, int hours = 0) const;
     void enqueue(const Message &message, qint64 nowMs, bool interrupt = false);
     void discardIntervalMessages();
     static QString durationText(int seconds);
+    static QString rideDurationText(int seconds);
+    QString fill(const QString &key, const QHash<QString, QString> &values) const;
+    QString finishText(int elapsedSeconds) const;
 
     Ready m_ready;
     Speak m_speak;
@@ -51,4 +56,10 @@ private:
     bool m_warning = false;
     bool m_nearEnd = false;
     bool m_finishAnnounced = false;
+    bool m_speakingCountdown = false;
+    double m_powerSum = 0.0;
+    double m_maxPower = 0.0;
+    int m_powerCount = 0;
+    qint64 m_cadenceSum = 0;
+    int m_cadenceCount = 0;
 };

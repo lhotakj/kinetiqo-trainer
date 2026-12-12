@@ -31,6 +31,8 @@ public:
 
 signals:
     void changed();
+    void wordSpoken(int start, int length);
+    void utteranceFinished();
 
 private:
     void createEngine();

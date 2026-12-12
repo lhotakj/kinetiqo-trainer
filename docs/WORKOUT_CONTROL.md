@@ -66,13 +66,13 @@ speaks the opening countdown, a randomly chosen start word and the first
 segment's duration and initial target (or just the target for a distance
 segment). Later segment starts announce the new initial target.
 
-Timed segments receive a warning at the 15-second crossing, including a
+Timed segments receive a warning at the 10-second crossing, including a
 finish message on the last segment, and a 3-2-1 countdown at their end.
 Warnings classify the next target as recovery when below the current target,
 tough when at least 90% of FTP, harder when at least 10 W higher, and otherwise
 steady. Distance-based segment end times are estimates, so they have no
-spoken end warning or countdown. Late crossings below ten seconds, segments
-starting at 15 seconds or less, and missed crossings during pause are skipped.
+spoken end warning or countdown. Late crossings below six seconds, segments
+starting at 10 seconds or less, and missed crossings during pause are skipped.
 Short, late or unavailable-engine messages can expire before they are spoken.
 
 At each whole hour of riding, the coach announces a milestone; it defers the
