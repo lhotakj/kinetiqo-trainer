@@ -6282,6 +6282,11 @@ void MainWindow::openSetup()
     card->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *columns = new QHBoxLayout(card);
     const int screenH = page.metrics().screenH;
+    {
+        const FullscreenMetrics &pm = page.metrics();
+        const int baseMargin = qMax(18, (pm.screenW - pm.contentWidth) / 2);
+        page.applyCompactDetailSpacing(baseMargin, 8, qMax(96, qRound(screenH * 0.12)));
+    }
     const int pad = qMax(8, qRound(screenH * 0.008));
     columns->setContentsMargins(pad, pad, pad, pad);
     columns->setSpacing(qMax(24, qRound(screenH * 0.04)));
@@ -6294,7 +6299,7 @@ void MainWindow::openSetup()
     const int hintPx = qMax(14, qRound(screenH * 0.020));
     const int tabIconPx = qMax(20, qRound(screenH * 0.030));
 
-    const int setupControlHeight = qMax(44, qRound(screenH * 0.050));
+    const int setupControlHeight = qMax(52, qRound(screenH * 0.064));
     const QString comboStyle = QStringLiteral(
         "QComboBox{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
         "QComboBox::drop-down{border:none;width:32px;}"
@@ -6306,7 +6311,7 @@ void MainWindow::openSetup()
     leftCol->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *leftLayout = new QVBoxLayout(leftCol);
     leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->setSpacing(qMax(8, qRound(screenH * 0.010)));
+    leftLayout->setSpacing(qMax(10, qRound(screenH * 0.016)));
 
     auto *smoothingLabel = new QLabel(QStringLiteral("Data Smoothing Interval"), leftCol);
     smoothingLabel->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(headingPx));
@@ -6699,6 +6704,7 @@ void MainWindow::openSetup()
     setupScroll->setFrameShape(QFrame::NoFrame);
     setupScroll->setWidget(card);
     page.middleLayout()->insertWidget(0, setupScroll, 1);
+    page.middleLayout()->setStretch(1, 0);
     page.execFullscreen();
     if (m_engine.snapshot().state != WorkoutSnapshot::State::Running) m_speech.stop();
 }

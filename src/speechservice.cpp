@@ -201,8 +201,9 @@ void SpeechService::configure()
             emit changed();
             return;
         }
-        if (m_speech->voice() != matches.first()) m_speech->setVoice(matches.first());
-        if (m_speech->voice() != matches.first()) {
+        m_speech->setVoice(matches.first());
+        if (m_speech->voice().name() != matches.first().name() ||
+            m_speech->voice().locale() != matches.first().locale()) {
             m_configuring = false;
             setStatus(tr("The selected voice could not be activated."));
             emit changed();
