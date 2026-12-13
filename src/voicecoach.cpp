@@ -162,7 +162,7 @@ QString VoiceCoach::rideDurationText(int seconds) const
     if (hours == 0) return durationText(seconds);
     QStringList parts{durationUnit(QStringLiteral("hour"), hours)};
     if (minutes > 0) parts << durationUnit(QStringLiteral("minute"), minutes);
-    return parts.join(m_phrases.value(QStringLiteral("duration_join")).value(0, QStringLiteral(" and ")));
+    return parts.join(QStringLiteral(" %1 ").arg(m_phrases.value(QStringLiteral("duration_join")).value(0, QStringLiteral("and"))));
 }
 
 QString VoiceCoach::fill(const QString &key, const QHash<QString, QString> &values) const
