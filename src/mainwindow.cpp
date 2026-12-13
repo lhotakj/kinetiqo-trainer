@@ -6,6 +6,7 @@
 #include "tvnavigation.h"
 #include "debugconsole.h"
 #include <QLocale>
+#include <QJsonDocument>
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
@@ -3628,8 +3629,23 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     m_voiceClock.start();
     reloadVoicePhrases(QStringLiteral("en"));
     connect(&m_speech, &SpeechService::changed, this, [this] {
-        if (m_speech.isUsable())
-            reloadVoicePhrases(m_speech.activeLocale());
+        if (!m_speech.isUsable())
+            return;
+        const QString savedVoice = m_repository.settingValue(QStringLiteral("speech/voice"));
+        if (!savedVoice.isEmpty()) {
+            const QString savedLocale = QJsonDocument::fromJson(savedVoice.toUtf8())
+                .object().value(QStringLiteral("locale")).toString();
+            if (!savedLocale.isEmpty() &&
+                QLocale(savedLocale).language() != QLocale(m_speech.activeLocale()).language()) {
+                QString error;
+                if (m_repository.setSettingValue(QStringLiteral("speech/voice"), QString(), &error)) {
+                    m_speech.setPreferences(m_repository.settingValue(QStringLiteral("speech/locale")), QString());
+                    return;
+                }
+                qWarning() << "[TTS] Could not reset voice preference after system language change:" << error;
+            }
+        }
+        reloadVoicePhrases(m_speech.activeLocale());
     });
     auto *voiceTimer = new QTimer(this);
     voiceTimer->setInterval(100);
