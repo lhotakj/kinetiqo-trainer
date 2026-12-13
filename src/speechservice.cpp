@@ -173,6 +173,7 @@ void SpeechService::configure()
     if (!m_speech || m_configuring || m_speech->state() != QTextToSpeech::Ready) return;
     m_configuring = true;
     m_usable = false;
+    m_usingFallbackLanguage = false;
     const auto available = locales();
     QLocale selected;
     bool found = false;
@@ -282,7 +283,14 @@ void SpeechService::configure()
     }
     m_usable = true;
     m_configuring = false;
-    setStatus(tr("Voice coaching ready."));
+    m_usingFallbackLanguage = m_localePreference.isEmpty() &&
+        selected.language() != QLocale::system().language();
+    if (m_usingFallbackLanguage) {
+        setStatus(tr("Voice coaching ready in %1. The system language is not supported by the coaching catalog or its voice is unavailable; using this language as a fallback.")
+                      .arg(selected.nativeLanguageName()));
+    } else {
+        setStatus(tr("Voice coaching ready."));
+    }
     emit changed();
 }
 
