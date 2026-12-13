@@ -782,7 +782,7 @@ build_linux_target() {
         mkdir -p "$QT_COPY"
         cp -a "$QT_SOURCE/." "$QT_COPY/"
         # The ARM64 builder image does not include GStreamer base utilities,
-        # but Qt's multimedia plugin links libgstpbutils. Download and stage
+        # but the Qt multimedia plugin links libgstpbutils. Download and stage
         # the matching distro runtime package so linuxdeploy can resolve and
         # bundle the dependency instead of aborting AppImage creation.
         if [[ "$(uname -m)" == "aarch64" ]] && ! ldconfig -p 2>/dev/null | grep -q "libgstpbutils-1.0.so.0"; then
