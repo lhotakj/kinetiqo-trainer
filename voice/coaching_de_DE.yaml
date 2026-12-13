@@ -84,3 +84,5 @@ duration_hour_many:
   - "{value} Stunden"
 duration_join:
   - "und"
+duration_plural_rule:
+  - "standard"

@@ -5,7 +5,7 @@ start:
   - "Jedziemy!"
   - "Zaczynamy!"
 first_timed:
-  - "Zaczynamy od {duration} z mocą {watts} watów."
+  - "Pierwszy odcinek: {duration}, cel mocy {watts} W."
 first_distance:
   - "Zaczynamy z mocą {watts} watów."
 recovery:
@@ -57,7 +57,7 @@ finished:
   - "Wszystko zrobione, doskonały trening!"
 summary:
   - "Jazda trwała {duration}, średnia moc {avg_watts} watów, maksymalna {max_watts} watów."
-  - "Jazda trwała {duration}. Średnia moc wyniosła {avg_watts} watów, a maksymalna {max_watts} watów."
+  - "Czas jazdy: {duration}. Średnia moc {avg_watts} W, maksymalna {max_watts} W."
 summary_time:
   - "Czas jazdy wyniósł {duration}."
   - "Łączny czas jazdy: {duration}."
@@ -84,3 +84,5 @@ duration_hour_many:
   - "{value} godzin"
 duration_join:
   - "i"
+duration_plural_rule:
+  - "slavic"
