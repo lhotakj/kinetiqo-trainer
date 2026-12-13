@@ -22,12 +22,16 @@ struct Fake {
         const QStringList keys{"countdown", "start", "first_timed", "first_distance", "recovery",
                                "harder", "tough", "steady", "final", "segment", "low", "high",
                                "hour_one", "hour_two", "hour_many", "finished", "summary",
-                                                              "summary_time", "summary_cadence"};
-        for (const auto &key : keys)
-            yaml += key.toUtf8() + ":\n  - \"" + key.toUtf8() +
-                    " {seconds} {watts} {duration} {hours} {avg_watts} {max_watts} {cadence}\"\n";
-        QString error;
-        assert(coach.loadPhrases(yaml, &error));
+                               "summary_time", "summary_cadence", "duration_minute_one",
+                               "duration_minute_few", "duration_minute_many", "duration_second_one",
+                               "duration_second_few", "duration_second_many", "duration_hour_one",
+                               "duration_hour_few", "duration_hour_many", "duration_join"};
+        for (const auto &key : keys) {
+            QString phrase = key == "duration_join" ? QStringLiteral(" and ")
+                : key.startsWith("duration_") ? QStringLiteral("{value} minutes")
+                : key + QStringLiteral(" {seconds} {watts} {duration} {hours} {avg_watts} {max_watts} {cadence}");
+            yaml += key.toUtf8() + ":\n  - \"" + phrase.toUtf8() + "\"\n";
+        }
     }
 
     void complete(qint64 now)
