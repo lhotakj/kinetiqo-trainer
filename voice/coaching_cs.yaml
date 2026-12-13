@@ -39,8 +39,8 @@ hour_two:
   - "Už dvě hodiny v sedle, výborně!"
   - "Dvě hodiny hotové, obdivuhodný výkon!"
 hour_many:
-  - "Už jedeš {hours} hodin, jen tak dál!"
-  - "{hours} hodin na kole, skvělá práce!"
+  - "Už jedeš {hours}, jen tak dál!"
+  - "{hours} na kole, skvělá práce!"
 finished:
   - "Trénink je hotový, skvělá práce!"
   - "Cíl splněn, výborná jízda!"
