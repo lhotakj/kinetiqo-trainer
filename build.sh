@@ -785,7 +785,7 @@ build_linux_target() {
         # but Qt's multimedia plugin links libgstpbutils. Download and stage
         # the matching distro runtime package so linuxdeploy can resolve and
         # bundle the dependency instead of aborting AppImage creation.
-        if [[ "$(uname -m)" == "aarch64" ]] && ! ldconfig -p 2>/dev/null | grep -q 'libgstpbutils-1.0.so.0'; then
+        if [[ "$(uname -m)" == "aarch64" ]] && ! ldconfig -p 2>/dev/null | grep -q "libgstpbutils-1.0.so.0"; then
           GST_DEB_DIR="/tmp/kinetiqo-gstreamer-deb-${BASHPID}"
           mkdir -p "$GST_DEB_DIR"
           (cd "$GST_DEB_DIR" && apt-get download libgstreamer-plugins-base1.0-0)
