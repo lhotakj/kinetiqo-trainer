@@ -25,6 +25,7 @@ jobs:
     outputs:
       android_phone: ${{ steps.config.outputs.android_phone }}
       android_tv: ${{ steps.config.outputs.android_tv }}
+      builder_tag: ${{ steps.builder.outputs.builder_tag }}
       builder_image: ${{ steps.builder.outputs.builder_image }}
     steps:
       - uses: actions/checkout@v5
@@ -67,6 +68,7 @@ jobs:
             echo "::error::version_builder.txt must not be empty."
             exit 1
           fi
+          echo "builder_tag=ubuntu24.04-qt6-v${BUILDER_VER}" >> "$GITHUB_OUTPUT"
           echo "builder_image=kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v${BUILDER_VER}" >> "$GITHUB_OUTPUT"
 
   android:
@@ -87,14 +89,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-android-builder-v4-
 
-      - name: Pull unified Docker Hub builder image
+      - name: Pull unified builder image
+        id: pull
         shell: bash
-        run: docker pull --platform linux/amd64 "${{ needs.platforms.outputs.builder_image }}"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.platforms.outputs.builder_tag }}" "${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
 
       - name: Ensure builder image has pinned Android NDK
         id: ndk
         shell: bash
-        run: bash scripts/ensure-android-ndk.sh "${{ needs.platforms.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
+        run: bash scripts/ensure-android-ndk.sh "${{ steps.pull.outputs.BUILDER_IMAGE }}" >> "$GITHUB_OUTPUT"
 
       - name: Resolve application version
         id: version
@@ -148,14 +153,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-android-builder-v4-
 
-      - name: Pull unified Docker Hub builder image
+      - name: Pull unified builder image
+        id: pull
         shell: bash
-        run: docker pull --platform linux/amd64 "${{ needs.platforms.outputs.builder_image }}"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.platforms.outputs.builder_tag }}" "${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
 
       - name: Ensure builder image has pinned Android NDK
         id: ndk
         shell: bash
-        run: bash scripts/ensure-android-ndk.sh "${{ needs.platforms.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
+        run: bash scripts/ensure-android-ndk.sh "${{ steps.pull.outputs.BUILDER_IMAGE }}" >> "$GITHUB_OUTPUT"
 
       - name: Build, sign, and verify Play App Bundles
         shell: bash
