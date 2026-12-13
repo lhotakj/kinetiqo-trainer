@@ -26,6 +26,8 @@ public:
     bool isReady() const;
     bool isUsable() const { return m_usable; }
     QString status() const { return m_status; }
+    QString activeLocale() const;
+    QString setupGuidance() const;
     QList<QLocale> locales() const;
     QList<VoiceOption> voices() const;
 
