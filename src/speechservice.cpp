@@ -113,13 +113,33 @@ void SpeechService::stop()
     m_inFlight = false;
 }
 
+QString SpeechService::activeLocale() const
+{
+    return m_speech && m_speech->state() == QTextToSpeech::Ready
+        ? m_speech->locale().bcp47Name() : QString();
+}
+
+QString SpeechService::setupGuidance() const
+{
+#ifdef Q_OS_ANDROID
+    return tr("Android: open Settings → System → Languages & input → Text-to-speech output. Select an installed engine (for example Speech Services by Google), download the required language voice, then return here and press Retry voices. Menu names vary by phone and TV manufacturer.");
+#elif defined(Q_OS_WIN)
+    return tr("Windows: open Settings → Time & language → Speech. Install the required language or speech pack, then return here and press Retry voices. Also check that Windows has a default speech voice selected.");
+#else
+    return tr("Linux: install and start Speech Dispatcher and an English, Czech or Slovak speech synthesizer/voice (for example espeak-ng with speech-dispatcher). Ensure the speech-dispatcher service is running in your desktop session, then return here and press Retry voices. Package names vary by distribution.");
+#endif
+}
+
 QList<QLocale> SpeechService::locales() const
 {
     QList<QLocale> result;
     if (!m_speech || m_speech->state() == QTextToSpeech::Error) return result;
-    for (const auto &locale : m_speech->availableLocales())
-        if (locale.language() == QLocale::English && !result.contains(locale))
+    for (const auto &locale : m_speech->availableLocales()) {
+        const auto language = locale.language();
+        if ((language == QLocale::English || language == QLocale::Czech || language == QLocale::Slovak) &&
+            !result.contains(locale))
             result.append(locale);
+    }
     return result;
 }
 
@@ -138,8 +158,7 @@ QString SpeechService::describeVoice(const QVoice &voice) const
 QList<SpeechService::VoiceOption> SpeechService::voices() const
 {
     QList<VoiceOption> result;
-    if (!m_speech || m_speech->state() != QTextToSpeech::Ready ||
-        m_speech->locale().language() != QLocale::English) return result;
+    if (!m_speech || m_speech->state() != QTextToSpeech::Ready) return result;
     for (const auto &voice : m_speech->availableVoices()) {
         result.append({describeVoice(voice),
                        QStringLiteral("%1 (%2, %3)").arg(
@@ -158,17 +177,34 @@ void SpeechService::configure()
     QLocale selected;
     bool found = false;
     if (m_localePreference.isEmpty()) {
-        const QLocale current = m_speech->locale();
-        if (current.language() == QLocale::English && available.contains(current)) {
-            selected = current;
-            found = true;
-        } else if (!available.isEmpty()) {
+        // Respect the operating-system language when we have a matching coaching
+        // catalog and installed TTS locale. English is the preferred fallback.
+        const QLocale systemLocale = QLocale::system();
+        for (const auto &locale : available) {
+            if (locale.language() == systemLocale.language()) {
+                selected = locale;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            for (const auto &locale : available) {
+                if (locale.language() == QLocale::English) {
+                    selected = locale;
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found && !available.isEmpty()) {
             selected = available.first();
             found = true;
         }
     } else {
+        const QLocale requested(m_localePreference);
         for (const auto &locale : available) {
-            if (locale.bcp47Name() == m_localePreference) {
+            if (locale.bcp47Name().compare(m_localePreference, Qt::CaseInsensitive) == 0 ||
+                (requested.language() != QLocale::C && locale.language() == requested.language())) {
                 selected = locale;
                 found = true;
                 break;
@@ -177,7 +213,9 @@ void SpeechService::configure()
     }
     if (!found) {
         m_configuring = false;
-        setStatus(tr("No selected English speech language is available. Install a voice in system settings."));
+        setStatus(m_localePreference.isEmpty()
+            ? tr("No supported speech voice is installed. Install an English, Czech or Slovak voice, or select another available language.")
+            : tr("The selected speech language is not installed. Install its voice in system settings or choose another language."));
         emit changed();
         return;
     }
