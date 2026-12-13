@@ -32,7 +32,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QTextLayout>
-#include <QElapsedTimer>#include <QPainterPath>
+#include <QElapsedTimer>
 #include <QPaintEvent>
 #include <QRadialGradient>
 #include <QShowEvent>
