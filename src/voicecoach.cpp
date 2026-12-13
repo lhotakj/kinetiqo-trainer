@@ -50,7 +50,12 @@ bool VoiceCoach::loadPhrases(const QByteArray &yaml, QString *error)
         QStringLiteral("final"), QStringLiteral("segment"), QStringLiteral("low"),
         QStringLiteral("high"), QStringLiteral("hour_one"), QStringLiteral("hour_two"),
         QStringLiteral("hour_many"), QStringLiteral("finished"),
-        QStringLiteral("summary"), QStringLiteral("summary_time"), QStringLiteral("summary_cadence")};
+        QStringLiteral("summary"), QStringLiteral("summary_time"), QStringLiteral("summary_cadence"),
+        QStringLiteral("duration_minute_one"), QStringLiteral("duration_minute_few"),
+        QStringLiteral("duration_minute_many"), QStringLiteral("duration_second_one"),
+        QStringLiteral("duration_second_few"), QStringLiteral("duration_second_many"),
+        QStringLiteral("duration_hour_one"), QStringLiteral("duration_hour_few"),
+        QStringLiteral("duration_hour_many"), QStringLiteral("duration_join")};
     for (const auto &name : required) {
         if (parsed.value(name).isEmpty()) {
             if (error) *error = QStringLiteral("Missing or empty phrase list: %1").arg(name);
@@ -73,13 +78,22 @@ bool VoiceCoach::loadPhrases(const QByteArray &yaml, QString *error)
         {QStringLiteral("summary"), {QStringLiteral("{duration}"), QStringLiteral("{avg_watts}"),
                                      QStringLiteral("{max_watts}")}},
         {QStringLiteral("summary_time"), {QStringLiteral("{duration}")}},
-        {QStringLiteral("summary_cadence"), {QStringLiteral("{cadence}")}}
+        {QStringLiteral("summary_cadence"), {QStringLiteral("{cadence}")}},
+        {QStringLiteral("duration_minute_one"), {QStringLiteral("{value}")}},
+        {QStringLiteral("duration_minute_few"), {QStringLiteral("{value}")}},
+        {QStringLiteral("duration_minute_many"), {QStringLiteral("{value}")}},
+        {QStringLiteral("duration_second_one"), {QStringLiteral("{value}")}},
+        {QStringLiteral("duration_second_few"), {QStringLiteral("{value}")}},
+        {QStringLiteral("duration_second_many"), {QStringLiteral("{value}")}},
+        {QStringLiteral("duration_hour_one"), {QStringLiteral("{value}")}},
+        {QStringLiteral("duration_hour_few"), {QStringLiteral("{value}")}},
+        {QStringLiteral("duration_hour_many"), {QStringLiteral("{value}")}}
     };
     const QRegularExpression placeholderPattern(QStringLiteral("\\{[^{}]*\\}"));
     const QStringList allowed{QStringLiteral("{seconds}"), QStringLiteral("{watts}"),
                               QStringLiteral("{duration}"), QStringLiteral("{hours}"),
                               QStringLiteral("{avg_watts}"), QStringLiteral("{max_watts}"),
-                              QStringLiteral("{cadence}")};
+                              QStringLiteral("{cadence}"), QStringLiteral("{value}")};
     for (auto it = parsed.cbegin(); it != parsed.cend(); ++it) {
         for (const auto &text : it.value()) {
             for (const auto &needed : placeholders.value(it.key())) {
@@ -114,29 +128,39 @@ QString VoiceCoach::phrase(const QString &key, int seconds, int watts,
         .replace(QStringLiteral("{hours}"), QString::number(hours));
 }
 
-QString VoiceCoach::durationText(int seconds)
+QString VoiceCoach::durationUnit(const QString &unit, int value) const
+{
+    const int mod100 = value % 100;
+    const int mod10 = value % 10;
+    const QString form = value == 1 ? QStringLiteral("one")
+        : (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14))
+            ? QStringLiteral("few") : QStringLiteral("many");
+    const auto choices = m_phrases.value(QStringLiteral("duration_%1_%2").arg(unit, form));
+    if (choices.isEmpty()) return QString::number(value);
+    QString text = choices.first();
+    text.replace(QStringLiteral("{value}"), QString::number(value));
+    return text;
+}
+
+QString VoiceCoach::durationText(int seconds) const
 {
     const int minutes = seconds / 60;
     const int remainder = seconds % 60;
     QStringList parts;
-    if (minutes > 0) parts << QStringLiteral("%1 %2").arg(minutes).arg(
-        minutes == 1 ? QStringLiteral("minute") : QStringLiteral("minutes"));
-    if (remainder > 0 || parts.isEmpty()) parts << QStringLiteral("%1 %2").arg(remainder).arg(
-        remainder == 1 ? QStringLiteral("second") : QStringLiteral("seconds"));
-    return parts.join(QStringLiteral(" and "));
+    if (minutes > 0) parts << durationUnit(QStringLiteral("minute"), minutes);
+    if (remainder > 0 || parts.isEmpty())
+        parts << durationUnit(QStringLiteral("second"), remainder);
+    return parts.join(m_phrases.value(QStringLiteral("duration_join")).value(0, QStringLiteral(" and ")));
 }
 
-QString VoiceCoach::rideDurationText(int seconds)
+QString VoiceCoach::rideDurationText(int seconds) const
 {
     const int hours = seconds / 3600;
     const int minutes = (seconds % 3600) / 60;
-    if (hours == 0 && minutes == 0) return durationText(seconds);
-    QStringList parts;
-    if (hours > 0) parts << QStringLiteral("%1 %2").arg(hours).arg(
-        hours == 1 ? QStringLiteral("hour") : QStringLiteral("hours"));
-    if (minutes > 0) parts << QStringLiteral("%1 %2").arg(minutes).arg(
-        minutes == 1 ? QStringLiteral("minute") : QStringLiteral("minutes"));
-    return parts.join(QStringLiteral(" and "));
+    if (hours == 0) return durationText(seconds);
+    QStringList parts{durationUnit(QStringLiteral("hour"), hours)};
+    if (minutes > 0) parts << durationUnit(QStringLiteral("minute"), minutes);
+    return parts.join(m_phrases.value(QStringLiteral("duration_join")).value(0, QStringLiteral(" and ")));
 }
 
 QString VoiceCoach::fill(const QString &key, const QHash<QString, QString> &values) const
