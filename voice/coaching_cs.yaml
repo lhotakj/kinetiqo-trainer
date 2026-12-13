@@ -73,3 +73,5 @@ duration_hour_many:
   - "{value} hodin"
 duration_join:
   - "a"
+duration_plural_rule:
+  - "slavic"
