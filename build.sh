@@ -808,8 +808,14 @@ build_linux_target() {
         export GST_PLUGIN_PATH_1_0=""
         export LD_LIBRARY_PATH="$QT_COPY/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         trap "rm -rf \"$STAGE\" \"$QT_COPY\" \"${TOOL_DIR:-}\"" EXIT
-        SPEECH_PLUGIN="$QT_COPY/plugins/texttospeech/libqtexttospeech_speechd.so"
+        # Keep only the Speech Dispatcher TextToSpeech backend. Qt's
+        # plugin deployer scans every backend in the Qt installation, including
+        # optional Flite and mock plugins that this application never selects.
+        SPEECH_PLUGIN_DIR="$QT_COPY/plugins/texttospeech"
+        SPEECH_PLUGIN="$SPEECH_PLUGIN_DIR/libqtexttospeech_speechd.so"
         test -f "$SPEECH_PLUGIN" || { echo "[ERROR] Qt speech-dispatcher plugin missing" >&2; exit 1; }
+        find "$SPEECH_PLUGIN_DIR" -maxdepth 1 -type f -name 'libqtexttospeech_*.so' \
+          ! -name 'libqtexttospeech_speechd.so' -delete
         mkdir -p "$STAGE/usr/plugins/texttospeech"
         cp "$SPEECH_PLUGIN" "$STAGE/usr/plugins/texttospeech/"
         "$LINUXDEPLOY_CMD" --appimage-extract-and-run --appdir "$STAGE" \
@@ -820,7 +826,6 @@ build_linux_target() {
           --icon-file packaging/kinetiqo-trainer.png \
           --plugin qt
         test -f "$STAGE/usr/plugins/texttospeech/libqtexttospeech_speechd.so"
-        rm -f "$STAGE/usr/plugins/texttospeech/libqtexttospeech_mock.so"
         LDAI_OUTPUT="$APPIMAGE_OUT" "$LINUXDEPLOY_CMD" --appimage-extract-and-run --appdir "$STAGE" --output appimage
         test -s "$APPIMAGE_OUT"
       '
