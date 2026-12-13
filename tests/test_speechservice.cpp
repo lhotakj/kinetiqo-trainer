@@ -32,6 +32,8 @@ int main(int argc, char **argv)
     assert(!speech.speak());
     pump(100);
     assert(speech.status() == QStringLiteral("Voice coaching ready."));
+    assert(!speech.setupGuidance().isEmpty());
+    assert(!speech.activeLocale().isEmpty());
     assert(speech.locales().size() == 2);
     const auto voices = speech.voices();
     assert(voices.size() == 2);
@@ -59,7 +61,7 @@ int main(int argc, char **argv)
     assert(speech.status() == QStringLiteral("Voice coaching ready."));
     speech.setPreferences(QStringLiteral("fr-FR"), {});
     assert(!speech.speak());
-    assert(speech.status().contains(QStringLiteral("No selected English")));
+    assert(speech.status().contains(QStringLiteral("selected speech language")));
 
     const QLocale english(QLocale::English, QLocale::UnitedKingdom);
     const VoiceData duplicates{
