@@ -788,9 +788,20 @@ build_linux_target() {
         if [[ "$(uname -m)" == "aarch64" ]] && ! ldconfig -p 2>/dev/null | grep -q "libgstpbutils-1.0.so.0"; then
           GST_DEB_DIR="/tmp/kinetiqo-gstreamer-deb-${BASHPID}"
           mkdir -p "$GST_DEB_DIR"
-          # The builder image uses a BuildKit cache mount for apt lists, so refresh indexes here.
-          apt-get update -qq
-          (cd "$GST_DEB_DIR" && apt-get download libgstreamer-plugins-base1.0-0)
+          # Run APT as the unprivileged build user: keep its writable state in /tmp.
+          GST_APT_LISTS="/tmp/kinetiqo-apt-lists-${BASHPID}"
+          GST_APT_CACHE="/tmp/kinetiqo-apt-cache-${BASHPID}"
+          mkdir -p "$GST_APT_LISTS/partial" "$GST_APT_CACHE/archives/partial"
+          apt-get \
+            -o "Dir::State::lists=$GST_APT_LISTS" \
+            -o "Dir::Cache=$GST_APT_CACHE" \
+            -o "Dir::Cache::archives=$GST_APT_CACHE/archives" \
+            update -qq
+          (cd "$GST_DEB_DIR" && apt-get \
+            -o "Dir::State::lists=$GST_APT_LISTS" \
+            -o "Dir::Cache=$GST_APT_CACHE" \
+            -o "Dir::Cache::archives=$GST_APT_CACHE/archives" \
+            download libgstreamer-plugins-base1.0-0)
           GST_DEB="$(find "$GST_DEB_DIR" -maxdepth 1 -type f -name "libgstreamer-plugins-base1.0-0_*.deb" -print -quit)"
           test -n "$GST_DEB"
           dpkg-deb -x "$GST_DEB" "$STAGE"
