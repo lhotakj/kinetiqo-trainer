@@ -791,7 +791,7 @@ build_linux_target() {
           GST_APT_CACHE="/tmp/kinetiqo-apt-cache-${BASHPID}"
           mkdir -p "$GST_DEB_DIR" "$GST_APT_LISTS/partial" "$GST_APT_CACHE/archives/partial"
 
-          # Qt Multimedia's GStreamer backend needs both pbutils and base.
+          # Qt Multimedia GStreamer backend needs both pbutils and base.
           # Download the matching Noble runtime packages into user-writable
           # temporary APT state, then extract them without installing system-wide.
           apt-get \
