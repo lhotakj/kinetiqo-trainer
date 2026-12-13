@@ -5,33 +5,33 @@ start:
   - "Ideme!"
   - "Začíname!"
 first_timed:
-  - "Začneme na {duration} s výkonom {watts} wattov."
+  - "Začneme na {duration} s výkonom {watts} W."
 first_distance:
-  - "Začneme na výkone {watts} wattov."
+  - "Začneme na výkone {watts} W."
 recovery:
   - "Vydrž, o {seconds} sekúnd príde oddychový úsek."
   - "Dobrá práca, o {seconds} sekúnd zvoľníme."
 harder:
-  - "Priprav sa, o {seconds} sekúnd zvýšime výkon na {watts} wattov."
-  - "O {seconds} sekúnd ťa čaká vyššia záťaž, {watts} wattov."
+  - "Priprav sa, o {seconds} sekúnd zvýšime výkon na {watts} W."
+  - "O {seconds} sekúnd ťa čaká vyššia záťaž, {watts} W."
 tough:
-  - "Priprav sa na náročný úsek s výkonom {watts} wattov."
-  - "Čaká ťa poriadna výzva, {watts} wattov. To zvládneš!"
+  - "Priprav sa na náročný úsek s výkonom {watts} W."
+  - "Čaká ťa poriadna výzva, {watts} W. To zvládneš!"
 steady:
   - "Ďalší úsek začne o {seconds} sekúnd na {watts} wattoch."
-  - "Drž rytmus, čoskoro pôjdeš na {watts} wattov."
+  - "Drž rytmus, čoskoro pôjdeš na {watts} W."
 final:
   - "Zostáva len {seconds} sekúnd, vydrž!"
   - "Už len {seconds} sekúnd, skvelá práca!"
 segment:
-  - "Drž výkon {watts} wattov."
+  - "Drž výkon {watts} W."
   - "Ustáľ sa na {watts} wattoch."
 low:
-  - "Pridaj, cieľom je {watts} wattov."
-  - "Zvýš výkon na {watts} wattov."
+  - "Pridaj, cieľom je {watts} W."
+  - "Zvýš výkon na {watts} W."
 high:
-  - "Spomaľ na {watts} wattov."
-  - "Zníž výkon na {watts} wattov."
+  - "Spomaľ na {watts} W."
+  - "Zníž výkon na {watts} W."
 hour_one:
   - "Máš za sebou jednu hodinu, skvelá práca!"
   - "Hodina jazdy je za tebou, len tak ďalej!"
@@ -45,8 +45,8 @@ finished:
   - "Tréning je hotový, skvelá práca!"
   - "Cieľ splnený, výborná jazda!"
 summary:
-  - "Jazdil si {duration}, priemerný výkon bol {avg_watts} wattov a maximum {max_watts} wattov."
-  - "Celkový čas {duration}, priemer {avg_watts} wattov, maximum {max_watts} wattov."
+  - "Jazdil si {duration}, priemerný výkon bol {avg_watts} W a maximum {max_watts} W."
+  - "Celkový čas {duration}, priemer {avg_watts} W, maximum {max_watts} W."
 summary_time:
   - "Jazdil si celkom {duration}."
   - "Celkový čas jazdy bol {duration}."
@@ -73,5 +73,3 @@ duration_hour_many:
   - "{value} hodín"
 duration_join:
   - "a"
-duration_plural_rule:
-  - "slavic"
