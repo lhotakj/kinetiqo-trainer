@@ -814,8 +814,7 @@ build_linux_target() {
         SPEECH_PLUGIN_DIR="$QT_COPY/plugins/texttospeech"
         SPEECH_PLUGIN="$SPEECH_PLUGIN_DIR/libqtexttospeech_speechd.so"
         test -f "$SPEECH_PLUGIN" || { echo "[ERROR] Qt speech-dispatcher plugin missing" >&2; exit 1; }
-        find "$SPEECH_PLUGIN_DIR" -maxdepth 1 -type f -name 'libqtexttospeech_*.so' \
-          ! -name 'libqtexttospeech_speechd.so' -delete
+        find "$SPEECH_PLUGIN_DIR" -maxdepth 1 -type f -name "libqtexttospeech_*.so" ! -name "libqtexttospeech_speechd.so" -delete
         mkdir -p "$STAGE/usr/plugins/texttospeech"
         cp "$SPEECH_PLUGIN" "$STAGE/usr/plugins/texttospeech/"
         "$LINUXDEPLOY_CMD" --appimage-extract-and-run --appdir "$STAGE" \
