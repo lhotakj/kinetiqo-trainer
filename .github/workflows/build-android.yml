@@ -96,7 +96,7 @@ jobs:
         if: needs.platforms.outputs.android_phone == 'true'
         run: ./build.sh android-phone --no-pull --image "$BUILDER_IMAGE" --version "${{ steps.version.outputs.value }}" --version-code "${{ github.run_number }}" --jobs 2
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: needs.platforms.outputs.android_phone == 'true'
         with:
           name: kinetiqo-trainer-android-phone
@@ -108,7 +108,7 @@ jobs:
         if: needs.platforms.outputs.android_tv == 'true'
         run: ./build.sh android-tv --no-pull --image "$BUILDER_IMAGE" --version "${{ steps.version.outputs.value }}" --version-code "${{ github.run_number }}" --jobs 2
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: needs.platforms.outputs.android_tv == 'true'
         with:
           name: kinetiqo-trainer-android-tv
@@ -182,14 +182,14 @@ jobs:
               --version "$TAG_VERSION" --version-code "${GITHUB_RUN_NUMBER}" --jobs 2
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: kinetiqo-trainer-play-phone
           path: dist/play/kinetiqo-trainer-android-phone-multi-abi-*.aab
           if-no-files-found: error
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: kinetiqo-trainer-play-tv
           path: dist/play/kinetiqo-trainer-android-tv-multi-abi-*.aab
