@@ -17,7 +17,7 @@ successful build does not guarantee audible speech on a particular device.
 2. Enable **Voice coaching**, which is off by default. Both switches must be
    on for workout speech.
 3. Leave the language on **System default (preferred)** to use the operating
-   system language when a matching English, Czech, Slovak, Polish or German coaching catalog
+   system language when a matching supported European-language coaching catalog
    and installed voice are available. Otherwise the app prefers English, then
    another supported installed voice. You can explicitly choose any available
    supported language and voice.
@@ -255,3 +255,8 @@ expanded coach still require device acceptance, including Windows and Android
 TV. Other platforms and Android ABIs require fresh validation for the
 expanded functionality; earlier TTS build checks do not prove this version
 works on every device.
+
+
+## Regional and European language catalogs
+
+Locale suffixes use BCP 47 language-region identifiers. Regional variants include `de_AT` (Austrian Standard German), `de_CH` (Swiss Standard German spelling), `fr_CH` (Swiss French) and `it_CH` (Swiss Italian). Swiss German is provided in Swiss Standard German orthography rather than dialect transcription, because installed TTS engines generally use standard-language text processing. The app selects the closest bundled regional catalog. Speech output still depends on a compatible system voice being installed. These initial translations should be reviewed by native speakers before production release.

@@ -1,0 +1,61 @@
+# Swiss French (fr-CH).
+countdown:
+  - "{seconds}"
+start:
+  - "Allons-y !"
+first_timed:
+  - "Commençons par {duration} à {watts} watts."
+first_distance:
+  - "Commençons à {watts} watts."
+recovery:
+  - "Tiens bon, récupération dans {seconds} secondes."
+harder:
+  - "Prépare-toi : {watts} watts dans {seconds} secondes."
+tough:
+  - "Un effort intense arrive : {watts} watts. Tu peux le faire !"
+steady:
+  - "Le prochain intervalle commence dans {seconds} secondes à {watts} watts."
+final:
+  - "Plus que {seconds} secondes, continue !"
+segment:
+  - "Maintiens {watts} watts."
+low:
+  - "Pédale plus fort pour atteindre {watts} watts."
+high:
+  - "Relâche un peu pour rester à {watts} watts."
+hour_one:
+  - "Une heure déjà, bravo !"
+hour_two:
+  - "Deux heures déjà, superbe effort !"
+hour_many:
+  - "Tu roules depuis {hours}, continue comme ça !"
+finished:
+  - "Entraînement terminé, bravo !"
+summary:
+  - "Tu as roulé {duration}, à {avg_watts} watts de moyenne et {max_watts} watts au maximum."
+summary_time:
+  - "Durée totale : {duration}."
+summary_cadence:
+  - "Ta cadence moyenne était de {cadence} tours par minute."
+duration_minute_one:
+  - "{value} minute"
+duration_minute_few:
+  - "{value} minutes"
+duration_minute_many:
+  - "{value} minutes"
+duration_second_one:
+  - "{value} seconde"
+duration_second_few:
+  - "{value} secondes"
+duration_second_many:
+  - "{value} secondes"
+duration_hour_one:
+  - "{value} heure"
+duration_hour_few:
+  - "{value} heures"
+duration_hour_many:
+  - "{value} heures"
+duration_join:
+  - "et"
+duration_plural_rule:
+  - "standard"

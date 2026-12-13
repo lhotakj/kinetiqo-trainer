@@ -134,10 +134,15 @@ QString VoiceCoach::durationUnit(const QString &unit, int value) const
                                    .value(0, QStringLiteral("standard"));
     const int lastTwoDigits = value % 100;
     const int lastDigit = value % 10;
-    const bool few = pluralRule == QStringLiteral("slavic")
+    const bool one = pluralRule == QStringLiteral("slavic_east")
+        ? lastDigit == 1 && lastTwoDigits != 11 : value == 1;
+    const bool few = (pluralRule == QStringLiteral("slavic") ||
+                      pluralRule == QStringLiteral("slavic_east"))
         ? lastDigit >= 2 && lastDigit <= 4 && !(lastTwoDigits >= 12 && lastTwoDigits <= 14)
-        : value >= 2 && value <= 4;
-    const QString form = value == 1 ? QStringLiteral("one")
+        : pluralRule == QStringLiteral("romanian")
+            ? (value == 0 || (value >= 2 && value <= 19))
+            : value >= 2 && value <= 4;
+    const QString form = one ? QStringLiteral("one")
         : few ? QStringLiteral("few") : QStringLiteral("many");
     const auto choices = m_phrases.value(QStringLiteral("duration_%1_%2").arg(unit, form));
     if (choices.isEmpty()) return QString::number(value);

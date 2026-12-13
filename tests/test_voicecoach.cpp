@@ -75,7 +75,34 @@ int main(int argc, char **argv)
              QStringLiteral(":/voice/coaching_cs_CZ.yaml"),
              QStringLiteral(":/voice/coaching_sk_SK.yaml"),
              QStringLiteral(":/voice/coaching_pl_PL.yaml"),
-             QStringLiteral(":/voice/coaching_de_DE.yaml")}) {
+             QStringLiteral(":/voice/coaching_de_DE.yaml"),
+             QStringLiteral(":/voice/coaching_fr_FR.yaml"),
+             QStringLiteral(":/voice/coaching_fr_CH.yaml"),
+             QStringLiteral(":/voice/coaching_it_IT.yaml"),
+             QStringLiteral(":/voice/coaching_it_CH.yaml"),
+             QStringLiteral(":/voice/coaching_hu_HU.yaml"),
+             QStringLiteral(":/voice/coaching_nl_NL.yaml"),
+             QStringLiteral(":/voice/coaching_es_ES.yaml"),
+             QStringLiteral(":/voice/coaching_pt_PT.yaml"),
+             QStringLiteral(":/voice/coaching_ro_RO.yaml"),
+             QStringLiteral(":/voice/coaching_bg_BG.yaml"),
+             QStringLiteral(":/voice/coaching_el_GR.yaml"),
+             QStringLiteral(":/voice/coaching_hr_HR.yaml"),
+             QStringLiteral(":/voice/coaching_sr_RS.yaml"),
+             QStringLiteral(":/voice/coaching_sl_SI.yaml"),
+             QStringLiteral(":/voice/coaching_uk_UA.yaml"),
+             QStringLiteral(":/voice/coaching_ru_RU.yaml"),
+             QStringLiteral(":/voice/coaching_da_DK.yaml"),
+             QStringLiteral(":/voice/coaching_sv_SE.yaml"),
+             QStringLiteral(":/voice/coaching_nb_NO.yaml"),
+             QStringLiteral(":/voice/coaching_fi_FI.yaml"),
+             QStringLiteral(":/voice/coaching_et_EE.yaml"),
+             QStringLiteral(":/voice/coaching_lv_LV.yaml"),
+             QStringLiteral(":/voice/coaching_lt_LT.yaml"),
+             QStringLiteral(":/voice/coaching_tr_TR.yaml"),
+             QStringLiteral(":/voice/coaching_de_CH.yaml"),
+             QStringLiteral(":/voice/coaching_de_AT.yaml")
+    }) {
         QFile localizedFile(catalog);
         assert(localizedFile.open(QIODevice::ReadOnly));
         assert(validation.coach.loadPhrases(localizedFile.readAll(), &error));

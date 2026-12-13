@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Aiziet!"
+first_timed:
+  - "Sāksim ar {duration} pie {watts} vatiem."
+first_distance:
+  - "Sāksim pie {watts} vatiem."
+recovery:
+  - "Turies, atjaunošanās sāksies pēc {seconds} sekundēm."
+harder:
+  - "Sagatavojies: pēc {seconds} sekundēm palielināsim jaudu līdz {watts} vatiem."
+tough:
+  - "Priekšā grūts posms ar {watts} vatiem. Tu to vari!"
+steady:
+  - "Nākamais posms sāksies pēc {seconds} sekundēm ar {watts} vatiem."
+final:
+  - "Atlikušas tikai {seconds} sekundes, turpini!"
+segment:
+  - "Uzturi {watts} vatus."
+low:
+  - "Minkies spēcīgāk, lai sasniegtu {watts} vatus."
+high:
+  - "Samazini piepūli, lai noturētu {watts} vatus."
+hour_one:
+  - "Viena stunda paveikta, lieliski!"
+hour_two:
+  - "Jau divas stundas, iespaidīgi!"
+hour_many:
+  - "Tu brauc jau {hours}, turpini tādā garā!"
+finished:
+  - "Treniņš pabeigts, apsveicu!"
+summary:
+  - "Tu brauci {duration}, vidējā jauda bija {avg_watts} vati, maksimālā {max_watts} vati."
+summary_time:
+  - "Kopējais braukšanas laiks: {duration}."
+summary_cadence:
+  - "Vidējā kadence bija {cadence} apgriezieni minūtē."
+duration_minute_one:
+  - "{value} minūte"
+duration_minute_few:
+  - "{value} minūtes"
+duration_minute_many:
+  - "{value} minūtes"
+duration_second_one:
+  - "{value} sekunde"
+duration_second_few:
+  - "{value} sekundes"
+duration_second_many:
+  - "{value} sekundes"
+duration_hour_one:
+  - "{value} stunda"
+duration_hour_few:
+  - "{value} stundas"
+duration_hour_many:
+  - "{value} stundas"
+duration_join:
+  - "un"
+duration_plural_rule:
+  - "standard"

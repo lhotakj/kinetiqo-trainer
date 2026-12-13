@@ -122,11 +122,11 @@ QString SpeechService::activeLocale() const
 QString SpeechService::setupGuidance() const
 {
 #ifdef Q_OS_ANDROID
-    return tr("Coaching phrases are included for US and UK English, Czech, Slovak, Polish and German. Android: open Settings → System → Languages & input → Text-to-speech output. Select an installed engine (for example Speech Services by Google), download the matching voice, then return here and press Retry voices. Menu names vary by phone and TV manufacturer.");
+    return tr("Coaching phrases are included for English, Czech, Slovak, Polish, German, French, Italian, Hungarian and other major European languages. Android: open Settings → System → Languages & input → Text-to-speech output. Select an installed engine (for example Speech Services by Google), download the matching voice, then return here and press Retry voices. Menu names vary by phone and TV manufacturer.");
 #elif defined(Q_OS_WIN)
-    return tr("Coaching phrases are included for US and UK English, Czech, Slovak, Polish and German. Windows: open Settings → Time & language → Speech. Install the matching language or speech pack, then return here and press Retry voices. Also check that Windows has a default speech voice selected.");
+    return tr("Coaching phrases are included for English, Czech, Slovak, Polish, German, French, Italian, Hungarian and other major European languages. Windows: open Settings → Time & language → Speech. Install the matching language or speech pack, then return here and press Retry voices. Also check that Windows has a default speech voice selected.");
 #else
-    return tr("Coaching phrases are included for US and UK English, Czech, Slovak, Polish and German. Linux: install and start Speech Dispatcher and a matching speech synthesizer/voice (for example espeak-ng with speech-dispatcher). Ensure the speech-dispatcher service is running in your desktop session, then return here and press Retry voices. Package names vary by distribution.");
+    return tr("Coaching phrases are included for English, Czech, Slovak, Polish, German, French, Italian, Hungarian and other major European languages. Linux: install and start Speech Dispatcher and a matching speech synthesizer/voice (for example espeak-ng with speech-dispatcher). Ensure the speech-dispatcher service is running in your desktop session, then return here and press Retry voices. Package names vary by distribution.");
 #endif
 }
 
@@ -136,7 +136,7 @@ QList<QLocale> SpeechService::locales() const
     if (!m_speech || m_speech->state() == QTextToSpeech::Error) return result;
     for (const auto &locale : m_speech->availableLocales()) {
         const auto language = locale.language();
-        if ((language == QLocale::English || language == QLocale::Czech || language == QLocale::Slovak || language == QLocale::Polish || language == QLocale::German) &&
+        if (QStringList{QStringLiteral("en"), QStringLiteral("cs"), QStringLiteral("sk"), QStringLiteral("pl"), QStringLiteral("de"), QStringLiteral("fr"), QStringLiteral("it"), QStringLiteral("hu"), QStringLiteral("nl"), QStringLiteral("es"), QStringLiteral("pt"), QStringLiteral("ro"), QStringLiteral("bg"), QStringLiteral("el"), QStringLiteral("hr"), QStringLiteral("sr"), QStringLiteral("sl"), QStringLiteral("uk"), QStringLiteral("ru"), QStringLiteral("da"), QStringLiteral("sv"), QStringLiteral("nb"), QStringLiteral("fi"), QStringLiteral("et"), QStringLiteral("lv"), QStringLiteral("lt"), QStringLiteral("tr")}.contains(locale.bcp47Name().section(QLatin1Char('-'), 0, 0).toLower()) &&
             !result.contains(locale))
             result.append(locale);
     }
@@ -236,8 +236,8 @@ void SpeechService::configure()
     if (!found) {
         m_configuring = false;
         setStatus(m_localePreference.isEmpty()
-            ? tr("No supported speech voice is installed. Install an English, Czech, Slovak, Polish or German voice.")
-            : tr("The selected language is not available in the supported coaching catalogs or installed speech voices. Choose English, Czech, Slovak, Polish or German, or install a matching voice."));
+            ? tr("No supported speech voice is installed. Install an English, Czech, Slovak, Polish, German, French, Italian, Hungarian or another supported European language voice.")
+            : tr("The selected language is not available in the supported coaching catalogs or installed speech voices. Choose English, Czech, Slovak, Polish, German, French, Italian, Hungarian or another supported European language, or install a matching voice."));
         emit changed();
         return;
     }

@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Gyerünk!"
+first_timed:
+  - "Kezdjünk {duration} időtartammal, {watts} watton."
+first_distance:
+  - "Kezdjünk {watts} watton."
+recovery:
+  - "Tarts ki, {seconds} másodperc múlva jön a pihenő."
+harder:
+  - "Készülj: {seconds} másodperc múlva {watts} wattra váltunk."
+tough:
+  - "Nehéz szakasz következik {watts} watton. Menni fog!"
+steady:
+  - "A következő szakasz {seconds} másodperc múlva indul, {watts} watton."
+final:
+  - "Már csak {seconds} másodperc, hajrá!"
+segment:
+  - "Tartsd a {watts} wattot."
+low:
+  - "Növeld a pedálozás erejét {watts} wattra."
+high:
+  - "Vegyél vissza, és tartsd a {watts} wattot."
+hour_one:
+  - "Egy óra megvan, szép munka!"
+hour_two:
+  - "Már két órája tekersz, remek teljesítmény!"
+hour_many:
+  - "Már {hours} ideje tekersz, csak így tovább!"
+finished:
+  - "Edzés teljesítve, gratulálok!"
+summary:
+  - "{duration} ideig tekertél, az átlag {avg_watts} watt, a maximum {max_watts} watt volt."
+summary_time:
+  - "Teljes menetidő: {duration}."
+summary_cadence:
+  - "Az átlagos pedálfordulat {cadence} fordulat/perc volt."
+duration_minute_one:
+  - "{value} perc"
+duration_minute_few:
+  - "{value} perc"
+duration_minute_many:
+  - "{value} perc"
+duration_second_one:
+  - "{value} másodperc"
+duration_second_few:
+  - "{value} másodperc"
+duration_second_many:
+  - "{value} másodperc"
+duration_hour_one:
+  - "{value} óra"
+duration_hour_few:
+  - "{value} óra"
+duration_hour_many:
+  - "{value} óra"
+duration_join:
+  - "és"
+duration_plural_rule:
+  - "standard"

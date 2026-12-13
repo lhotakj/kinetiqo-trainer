@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Sådan!"
+first_timed:
+  - "Vi starter med {duration} ved {watts} watt."
+first_distance:
+  - "Vi starter ved {watts} watt."
+recovery:
+  - "Hold ud, restitution begynder om {seconds} sekunder."
+harder:
+  - "Gør dig klar: om {seconds} sekunder går vi op på {watts} watt."
+tough:
+  - "Et hårdt interval på {watts} watt venter. Du kan godt!"
+steady:
+  - "Næste interval starter om {seconds} sekunder ved {watts} watt."
+final:
+  - "Kun {seconds} sekunder tilbage, bliv ved!"
+segment:
+  - "Hold {watts} watt."
+low:
+  - "Træd hårdere for at nå {watts} watt."
+high:
+  - "Tag lidt af trykket for at holde {watts} watt."
+hour_one:
+  - "En time klaret, godt arbejde!"
+hour_two:
+  - "To timer på cyklen, flot indsats!"
+hour_many:
+  - "Du har cyklet i {hours}, fortsæt sådan!"
+finished:
+  - "Træningen er færdig, godt kørt!"
+summary:
+  - "Du cyklede i {duration} med {avg_watts} watt i gennemsnit og {max_watts} watt som maksimum."
+summary_time:
+  - "Samlet cykeltid: {duration}."
+summary_cadence:
+  - "Din gennemsnitlige kadence var {cadence} omdrejninger i minuttet."
+duration_minute_one:
+  - "{value} minut"
+duration_minute_few:
+  - "{value} minutter"
+duration_minute_many:
+  - "{value} minutter"
+duration_second_one:
+  - "{value} sekund"
+duration_second_few:
+  - "{value} sekunder"
+duration_second_many:
+  - "{value} sekunder"
+duration_hour_one:
+  - "{value} time"
+duration_hour_few:
+  - "{value} timer"
+duration_hour_many:
+  - "{value} timer"
+duration_join:
+  - "og"
+duration_plural_rule:
+  - "standard"

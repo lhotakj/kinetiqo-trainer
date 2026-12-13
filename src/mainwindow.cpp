@@ -6495,19 +6495,36 @@ private:
 void MainWindow::reloadVoicePhrases(const QString &locale)
 {
     const QLocale activeLocale(locale);
-    const QString language = activeLocale.name().section(QLatin1Char('_'), 0, 0).toLower();
+    const QString bcp47 = activeLocale.bcp47Name();
+    const QString language = bcp47.section(QLatin1Char('-'), 0, 0).toLower();
+    const QString territory = bcp47.section(QLatin1Char('-'), 1, 1).toUpper();
     QString catalogLocale = QStringLiteral("en_US");
     if (language == QStringLiteral("en")) {
-        if (activeLocale.territory() == QLocale::UnitedKingdom)
-            catalogLocale = QStringLiteral("en_GB");
-    } else if (language == QStringLiteral("cs")) {
-        catalogLocale = QStringLiteral("cs_CZ");
-    } else if (language == QStringLiteral("sk")) {
-        catalogLocale = QStringLiteral("sk_SK");
-    } else if (language == QStringLiteral("pl")) {
-        catalogLocale = QStringLiteral("pl_PL");
+        catalogLocale = territory == QStringLiteral("GB") ? QStringLiteral("en_GB") : QStringLiteral("en_US");
     } else if (language == QStringLiteral("de")) {
-        catalogLocale = QStringLiteral("de_DE");
+        catalogLocale = territory == QStringLiteral("CH") ? QStringLiteral("de_CH")
+            : territory == QStringLiteral("AT") ? QStringLiteral("de_AT") : QStringLiteral("de_DE");
+    } else if (language == QStringLiteral("fr")) {
+        catalogLocale = territory == QStringLiteral("CH") ? QStringLiteral("fr_CH") : QStringLiteral("fr_FR");
+    } else if (language == QStringLiteral("it")) {
+        catalogLocale = territory == QStringLiteral("CH") ? QStringLiteral("it_CH") : QStringLiteral("it_IT");
+    } else {
+        static const QHash<QString, QString> regions{
+            {QStringLiteral("cs"),QStringLiteral("CZ")},{QStringLiteral("sk"),QStringLiteral("SK")},
+            {QStringLiteral("pl"),QStringLiteral("PL")},{QStringLiteral("hu"),QStringLiteral("HU")},
+            {QStringLiteral("nl"),QStringLiteral("NL")},{QStringLiteral("es"),QStringLiteral("ES")},
+            {QStringLiteral("pt"),QStringLiteral("PT")},{QStringLiteral("ro"),QStringLiteral("RO")},
+            {QStringLiteral("bg"),QStringLiteral("BG")},{QStringLiteral("el"),QStringLiteral("GR")},
+            {QStringLiteral("hr"),QStringLiteral("HR")},{QStringLiteral("sr"),QStringLiteral("RS")},
+            {QStringLiteral("sl"),QStringLiteral("SI")},{QStringLiteral("uk"),QStringLiteral("UA")},
+            {QStringLiteral("ru"),QStringLiteral("RU")},{QStringLiteral("da"),QStringLiteral("DK")},
+            {QStringLiteral("sv"),QStringLiteral("SE")},{QStringLiteral("nb"),QStringLiteral("NO")},
+            {QStringLiteral("no"),QStringLiteral("NO")},{QStringLiteral("fi"),QStringLiteral("FI")},
+            {QStringLiteral("et"),QStringLiteral("EE")},{QStringLiteral("lv"),QStringLiteral("LV")},
+            {QStringLiteral("lt"),QStringLiteral("LT")},{QStringLiteral("tr"),QStringLiteral("TR")}
+        };
+        if (regions.contains(language))
+            catalogLocale = language + QLatin1Char('_') + regions.value(language);
     }
     if (m_voiceCatalogLocale == catalogLocale)
         return;
@@ -6648,7 +6665,7 @@ void MainWindow::openSetup()
 
     auto *languageCombo = new QComboBox(leftCol);
     languageCombo->setAccessibleName(QStringLiteral("Voice language"));
-    languageCombo->setToolTip(QStringLiteral("Use the system language when supported, or choose an installed English, Czech, Slovak, Polish or German voice"));
+    languageCombo->setToolTip(QStringLiteral("Use the system language when supported, or choose an installed supported European-language voice"));
     languageCombo->setStyleSheet(comboStyle);
     languageCombo->setMinimumHeight(setupControlHeight);
     languageCombo->setFocusPolicy(Qt::StrongFocus);
