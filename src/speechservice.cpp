@@ -231,10 +231,25 @@ void SpeechService::configure()
         emit changed();
         return;
     }
-    const auto availableVoices = m_speech->availableVoices();
+    auto availableVoices = m_speech->availableVoices();
+    if (availableVoices.isEmpty() && m_localePreference.isEmpty() &&
+        selected.language() != QLocale::English) {
+        // Some providers advertise a locale but do not have its voice data
+        // installed. In automatic mode, retry with English before failing.
+        for (const auto &locale : available) {
+            if (locale.language() == QLocale::English) {
+                selected = locale;
+                m_speech->setLocale(selected);
+                if (m_speech->state() == QTextToSpeech::Ready &&
+                    m_speech->locale() == selected)
+                    availableVoices = m_speech->availableVoices();
+                break;
+            }
+        }
+    }
     if (availableVoices.isEmpty()) {
         m_configuring = false;
-        setStatus(tr("No voice is available for the selected language. Install one in system settings."));
+        setStatus(tr("No voice is available for the selected language. Install its voice in system settings or choose another language."));
         emit changed();
         return;
     }
