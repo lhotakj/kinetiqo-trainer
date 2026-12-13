@@ -130,13 +130,8 @@ QString VoiceCoach::phrase(const QString &key, int seconds, int watts,
 
 QString VoiceCoach::durationUnit(const QString &unit, int value) const
 {
-    const int mod100 = value % 100;
-    const int mod10 = value % 10;
-    const bool slavic = m_phrases.value(QStringLiteral("duration_plural_rule")).value(0) == QStringLiteral("slavic");
-    const bool singular = value == 1 || (slavic && mod10 == 1 && mod100 != 11);
-    const QString form = singular ? QStringLiteral("one")
-        : (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14))
-            ? QStringLiteral("few") : QStringLiteral("many");
+    const QString form = value == 1 ? QStringLiteral("one")
+        : (value >= 2 && value <= 4) ? QStringLiteral("few") : QStringLiteral("many");
     const auto choices = m_phrases.value(QStringLiteral("duration_%1_%2").arg(unit, form));
     if (choices.isEmpty()) return QString::number(value);
     QString text = choices.first();
