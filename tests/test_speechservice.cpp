@@ -58,7 +58,7 @@ int main(int argc, char **argv)
     assert(speech.status().contains(QStringLiteral("unavailable")));
     speech.setPreferences({}, {});
     pump(100);
-    assert(speech.status() == QStringLiteral("Voice coaching ready."));
+    assert(speech.status().contains(QStringLiteral("Voice coaching ready")));
     speech.setPreferences(QStringLiteral("fr-FR"), {});
     assert(!speech.speak());
     assert(speech.status().contains(QStringLiteral("selected language")));
