@@ -75,3 +75,23 @@ summary_time:
 summary_cadence:
   - "You kept your cadence at {cadence} rpm."
   - "Your average cadence was {cadence} rpm."
+duration_minute_one:
+  - "{value} minute"
+duration_minute_few:
+  - "{value} minutes"
+duration_minute_many:
+  - "{value} minutes"
+duration_second_one:
+  - "{value} second"
+duration_second_few:
+  - "{value} seconds"
+duration_second_many:
+  - "{value} seconds"
+duration_hour_one:
+  - "{value} hour"
+duration_hour_few:
+  - "{value} hours"
+duration_hour_many:
+  - "{value} hours"
+duration_join:
+  - " and "
