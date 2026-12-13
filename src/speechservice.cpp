@@ -239,6 +239,14 @@ void SpeechService::configure()
         return;
     }
     if (!m_voicePreference.isEmpty()) {
+        // A saved voice from a previous language must not block automatic
+        // system-language selection after the OS language has changed.
+        const auto savedDescriptor = QJsonDocument::fromJson(m_voicePreference.toUtf8()).object();
+        const QLocale savedVoiceLocale(savedDescriptor.value(QStringLiteral("locale")).toString());
+        if (!savedDescriptor.isEmpty() && savedVoiceLocale.language() != selected.language())
+            m_voicePreference.clear();
+    }
+    if (!m_voicePreference.isEmpty()) {
         QList<QVoice> matches;
         for (const auto &voice : availableVoices)
             if (describeVoice(voice) == m_voicePreference) matches.append(voice);
