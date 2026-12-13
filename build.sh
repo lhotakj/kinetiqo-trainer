@@ -805,13 +805,13 @@ build_linux_target() {
               -o "Dir::State::lists=$GST_APT_LISTS" \
               -o "Dir::Cache=$GST_APT_CACHE" \
               -o "Dir::Cache::archives=$GST_APT_CACHE/archives" \
-              download libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libunwind8 libdw1t64 libelf1t64 liborc-0.4-0t64 gstreamer1.0-plugins-base
+              download libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libunwind8 libdw1t64 libelf1t64 liborc-0.4-0t64 gstreamer1.0-plugins-base libgstreamer-plugins-good1.0-0 libgstreamer-plugins-bad1.0-0
           )
 
           shopt -s nullglob
           GST_DEBS=("$GST_DEB_DIR"/*.deb)
-          (("${#GST_DEBS[@]}" >= 7)) || {
-            echo "[ERROR] Expected GStreamer base, GStreamer core, libunwind, libdw, libelf, ORC, and GStreamer base plugin runtime packages; found ${#GST_DEBS[@]}." >&2
+          (("${#GST_DEBS[@]}" >= 9)) || {
+            echo "[ERROR] Expected GStreamer base, GStreamer core, libunwind, libdw, libelf, ORC, and GStreamer base/good/bad plugin runtime packages; found ${#GST_DEBS[@]}." >&2
             exit 1
           }
           for gst_deb in "${GST_DEBS[@]}"; do
