@@ -27,6 +27,7 @@ public:
     bool isUsable() const { return m_usable; }
     QString status() const { return m_status; }
     QString activeLocale() const;
+    bool usingFallbackLanguage() const { return m_usingFallbackLanguage; }
     QString setupGuidance() const;
     QList<QLocale> locales() const;
     QList<VoiceOption> voices() const;
@@ -51,4 +52,5 @@ private:
     bool m_configuring = false;
     bool m_usable = false;
     bool m_inFlight = false;
+    bool m_usingFallbackLanguage = false;
 };
