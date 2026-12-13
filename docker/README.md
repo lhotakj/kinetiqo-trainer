@@ -3,25 +3,29 @@
 Kinetiqo Trainer uses **one unified Docker builder image** hosted on Docker Hub:
 
 - **Repository:** `kinetiqo/trainer-builder-qt6`
-- **Pinned tag:** `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4` (and `:latest`)
+- **Pinned tag:** `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5` (and `:latest`)
 - **Dockerfile:** [`docker/Dockerfile`](Dockerfile)
 
 Both GitHub Actions (`.github/workflows/build-app.yml`, `.github/workflows/build-android.yml`) and local developer runs (`./build.sh`) consume this same image so every Linux and Android artifact is compiled against identical, pinned toolchains.
+
+The v5 builder adds Qt `qtspeech` and `qtmultimedia` to the desktop and Android
+kits and speech-dispatcher runtime libraries on Linux. Build and publish v5
+before using CI or pulling the new tag; existing v4 images lack these modules.
 
 ## What is inside
 
 | Component | `linux/amd64` (Unified Fat Image) | `linux/arm64` |
 |---|---|---|
 | Base OS & compilers | Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, `apt-packages.txt` | Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, `apt-packages.txt` |
-| Desktop Qt 6 | Official Qt `6.12.1` (`linux_gcc_64` + `qtconnectivity`) | Official Qt `6.12.1` (`linux_gcc_arm64` + `qtconnectivity`) |
+| Desktop Qt 6 | Official Qt `6.12.1` (`linux_gcc_64` + `qtconnectivity`, `qtspeech`, `qtmultimedia`) | Official Qt `6.12.1` (`linux_gcc_arm64` + the same modules) |
 | Rust toolchain | Rust `1.100.1` + Cargo (`--locked` ANT+ bridge builds) | Rust `1.100.1` + Cargo (`--locked` ANT+ bridge builds) |
 | AppImage tooling | Checksum-pinned `linuxdeploy` + `qt` + `appimage` plugins (`x86_64`) | Checksum-pinned `linuxdeploy` + `qt` + `appimage` plugins (`aarch64`) |
 | JDK | OpenJDK 21 (`openjdk-21-jdk-headless`, `keytool`, `jarsigner`) | — |
 | Android SDK & NDK | `platform-tools`, `platforms;android-36`, `build-tools;36.0.0`, `ndk;27.2.12479018` | — |
-| Qt Android ABI kits | Qt `6.12.1` for `android_arm64_v8a`, `android_armv7`, `android_x86_64`, `android_x86` (+ `qtconnectivity`) | — |
+| Qt Android ABI kits | Qt `6.12.1` for `android_arm64_v8a`, `android_armv7`, `android_x86_64`, `android_x86` (+ `qtconnectivity`, `qtspeech`, `qtmultimedia`) | — |
 | Gradle seed cache | Pre-warmed at `/opt/gradle-cache` during image build | — |
 
-> **Why Android lives in `linux/amd64`:** Google's Android NDK/build-tools and Qt's prebuilt Linux Android host tools target `x86_64`. Embedding them into the `linux/amd64` variant gives one single image reference (`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4`) that compiles Linux x64, Linux ARM64, Android Phone, Android TV, and Play AABs with zero per-run SDK/Qt bootstrap.
+> **Why Android lives in `linux/amd64`:** Google's Android NDK/build-tools and Qt's prebuilt Linux Android host tools target `x86_64`. Embedding them into the `linux/amd64` variant gives one single image reference (`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5`) that compiles Linux x64, Linux ARM64, Android Phone, Android TV, and Play AABs with zero per-run SDK/Qt bootstrap.
 
 ## Managing builds & Docker Hub publishing (`build.sh`)
 
@@ -31,7 +35,7 @@ All Docker builder and artifact builds are driven by [`../build.sh`](../build.sh
 
 | Command | Local behavior (default) | With `--push` |
 |---|---|---|
-| `./build.sh builder` | Builds the `linux/amd64` image locally (or `linux/arm64` with `--platform linux-arm64`), loads it, and runs `/usr/local/bin/verify-builder` | Logs in to Docker Hub, creates/uses multi-arch `buildx` builder, builds `linux/amd64,linux/arm64`, and pushes `:ubuntu24.04-qt6-v4` + `:latest` |
+| `./build.sh builder` | Builds the `linux/amd64` image locally (or `linux/arm64` with `--platform linux-arm64`), loads it, and runs `/usr/local/bin/verify-builder` | Logs in to Docker Hub, creates/uses multi-arch `buildx` builder, builds `linux/amd64,linux/arm64`, and pushes `:ubuntu24.04-qt6-v5` + `:latest` |
 | `./build.sh linux-x64` | Tests/builds ANT+ bridge, builds C++ app, runs CTest + smoke test, packages `dist/linux/kinetiqo-trainer-linux-x64-<version>.AppImage` | N/A (only `builder` pushes to Docker Hub) |
 | `./build.sh linux-arm64` | Same pipeline on `linux/arm64`, outputs `dist/linux/kinetiqo-trainer-linux-arm64-<version>.AppImage` | N/A |
 | `./build.sh android-phone` | Compiles, signs, and verifies (`apksigner` + `aapt`) all 4 phone APKs in `dist/phone/` | N/A |
@@ -73,7 +77,7 @@ All Docker builder and artifact builds are driven by [`../build.sh`](../build.sh
 | `-u, --username USER` | `DOCKER_USERNAME` / `DOCKERHUB_USERNAME` | `kinetiqo` | Docker Hub username |
 | `-t, --token TOKEN` | `DOCKER_TOKEN` / `DOCKERHUB_TOKEN` | *(prompted on TTY)* | Docker Hub Personal Access Token or password |
 | `--org ORG` | `DOCKER_ORG` | `kinetiqo` | Docker Hub organization/namespace |
-| `--tag TAG` | `BUILDER_TAG` | `ubuntu24.04-qt6-v4` | Builder image tag |
+| `--tag TAG` | `BUILDER_TAG` | `ubuntu24.04-qt6-v5` | Builder image tag |
 | `--image REF` | `KINETIQO_BUILDER_IMAGE` | `${DOCKER_ORG}/trainer-builder-qt6:${BUILDER_TAG}` | Override full image reference; when pushing, publishes only this reference and does not also push `latest` |
 | `--abi LIST` | — | `all` | Comma-separated Android ABIs (`armv7,arm64,x86_64,x86`), `all`, or `none` |
 | `--aab` | — | `false` | Build signed multi-ABI `.aab` Play bundle under `dist/play/` |
@@ -110,7 +114,7 @@ Run the built-in toolchain smoke test directly:
 
 ```bash
 docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace \
-  kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4 /usr/local/bin/verify-builder
+  kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5 /usr/local/bin/verify-builder
 ```
 
 To temporarily use a different published builder image, set its full reference:

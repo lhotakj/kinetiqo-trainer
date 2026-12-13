@@ -1,0 +1,88 @@
+# Swiss Standard German (de-CH; Swiss spelling).
+countdown:
+  - "{seconds}"
+start:
+  - "Los geht's!"
+  - "Wir starten!"
+first_timed:
+  - "Wir beginnen mit {duration} bei {watts} Watt."
+first_distance:
+  - "Wir beginnen bei {watts} Watt."
+recovery:
+  - "Halte durch, in {seconds} s beginnt ein Erholungsabschnitt."
+  - "Gut gemacht, in {seconds} s wird es leichter."
+  - "Weiter so, in {seconds} s kannst du dich etwas erholen."
+harder:
+  - "Mach dich bereit: In {seconds} Sekunden geht es auf {watts} Watt."
+  - "In {seconds} Sekunden kommt eine höhere Belastung: {watts} Watt."
+  - "Bleib konzentriert, {watts} Watt beginnen in {seconds} s."
+tough:
+  - "Mach dich bereit für einen anspruchsvollen Abschnitt mit {watts} Watt."
+  - "Eine starke Belastung kommt: {watts} Watt. Das schaffst du!"
+  - "Bleib stark, die nächste Herausforderung sind {watts} Watt."
+steady:
+  - "Der nächste Abschnitt beginnt in {seconds} s bei {watts} Watt."
+  - "Halte deinen Rhythmus, in {seconds} s geht es mit {watts} Watt weiter."
+  - "Mach dich bereit, {watts} Watt konstant zu fahren."
+final:
+  - "Nur noch {seconds} s, halte durch!"
+  - "Fast geschafft, noch {seconds} Sekunden!"
+  - "Starke Leistung, bleib für weitere {seconds} s stark."
+  - "Das Ziel ist nah, tritt noch {seconds} s weiter."
+segment:
+  - "Halte {watts} Watt."
+  - "Fahre gleichmässig mit {watts} Watt."
+  - "Halte deine Leistung bei {watts} Watt."
+low:
+  - "Tritt kräftiger, um {watts} Watt zu halten."
+  - "Steigere deine Leistung auf {watts} Watt."
+  - "Etwas mehr Einsatz, ziele auf {watts} Watt."
+high:
+  - "Nimm etwas Druck heraus und halte {watts} Watt."
+  - "Reduziere deine Leistung auf {watts} Watt."
+  - "Fahre etwas lockerer und ziele auf {watts} Watt."
+hour_one:
+  - "Du fährst seit einer Stunde, sehr gut!"
+  - "Eine Stunde geschafft, weiter so!"
+hour_two:
+  - "Beeindruckend, schon zwei Stunden!"
+  - "Zwei Stunden geschafft, grossartige Leistung!"
+hour_many:
+  - "Du fährst schon {hours}, weiter so!"
+  - "{hours} auf dem Rad, starke Leistung!"
+finished:
+  - "Training abgeschlossen, sehr gut!"
+  - "Geschafft, hervorragend gefahren!"
+  - "Fertig! Das war eine grossartige Fahrt."
+  - "Alles erledigt, ausgezeichnete Leistung!"
+summary:
+  - "Du bist {duration} gefahren, mit durchschnittlich {avg_watts} Watt und maximal {max_watts} Watt."
+  - "Die Fahrzeit betrug {duration}. Deine Durchschnittsleistung lag bei {avg_watts} Watt, die Spitzenleistung bei {max_watts} Watt."
+summary_time:
+  - "Du bist insgesamt {duration} gefahren."
+  - "Die gesamte Fahrzeit betrug {duration}."
+summary_cadence:
+  - "Deine durchschnittliche Trittfrequenz lag bei {cadence} Umdrehungen pro Minute."
+  - "Du hast eine Trittfrequenz von {cadence} Umdrehungen pro Minute gehalten."
+duration_minute_one:
+  - "{value} Minute"
+duration_minute_few:
+  - "{value} Minuten"
+duration_minute_many:
+  - "{value} Minuten"
+duration_second_one:
+  - "{value} Sekunde"
+duration_second_few:
+  - "{value} Sekunden"
+duration_second_many:
+  - "{value} Sekunden"
+duration_hour_one:
+  - "{value} Stunde"
+duration_hour_few:
+  - "{value} Stunden"
+duration_hour_many:
+  - "{value} Stunden"
+duration_join:
+  - "und"
+duration_plural_rule:
+  - "standard"

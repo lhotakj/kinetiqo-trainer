@@ -1,0 +1,88 @@
+# Polish voice coaching phrases (Poland).
+countdown:
+  - "{seconds}"
+start:
+  - "Jedziemy!"
+  - "Zaczynamy!"
+first_timed:
+  - "Pierwszy odcinek: {duration}, cel mocy {watts} W."
+first_distance:
+  - "Zaczynamy z mocą {watts} watów."
+recovery:
+  - "Wytrzymaj, za {seconds} s zacznie się lżejszy odcinek."
+  - "Dobra robota, za {seconds} s odpoczniesz."
+  - "Jeszcze chwila, za {seconds} s zmniejszymy obciążenie."
+harder:
+  - "Przygotuj się, za {seconds} s zwiększymy moc do {watts} watów."
+  - "Za {seconds} sekund czeka cię większy wysiłek: {watts} watów."
+  - "Skup się, za {seconds} s zaczynamy przy {watts} watach."
+tough:
+  - "Przygotuj się na trudny odcinek z mocą {watts} watów."
+  - "Przed tobą mocny wysiłek: {watts} watów. Dasz radę!"
+  - "Trzymaj się, następne wyzwanie to {watts} watów."
+steady:
+  - "Następny odcinek zacznie się za {seconds} s przy mocy {watts} watów."
+  - "Utrzymaj rytm, za {seconds} s przechodzimy na {watts} watów."
+  - "Przygotuj się na utrzymanie mocy {watts} watów."
+final:
+  - "Zostało tylko {seconds} sekund, dasz radę!"
+  - "Już prawie koniec, jeszcze {seconds} sekund!"
+  - "Świetna robota, wytrzymaj jeszcze {seconds} s."
+  - "Meta jest blisko, pedałuj jeszcze przez {seconds} sekund."
+segment:
+  - "Utrzymuj moc {watts} watów."
+  - "Ustabilizuj moc na poziomie {watts} watów."
+  - "Trzymaj tempo przy {watts} watach."
+low:
+  - "Mocniej pedałuj, aby utrzymać {watts} watów."
+  - "Zwiększ moc do {watts} watów."
+  - "Dodaj trochę wysiłku, celuj w {watts} watów."
+high:
+  - "Zwolnij, aby utrzymać {watts} watów."
+  - "Zmniejsz moc do {watts} watów."
+  - "Odpuść trochę i celuj w {watts} watów."
+hour_one:
+  - "Jedziesz już godzinę, świetna robota!"
+  - "Pierwsza godzina za tobą, znakomicie!"
+hour_two:
+  - "Niesamowite, już dwie godziny!"
+  - "Dwie godziny za tobą, świetny wysiłek!"
+hour_many:
+  - "Jedziesz już {hours}, tak trzymaj!"
+  - "{hours} na rowerze, świetna robota!"
+finished:
+  - "Trening ukończony, świetna robota!"
+  - "Koniec, brawo!"
+  - "Gotowe! To była znakomita jazda."
+  - "Wszystko zrobione, doskonały trening!"
+summary:
+  - "Jazda trwała {duration}, średnia moc {avg_watts} watów, maksymalna {max_watts} watów."
+  - "Czas jazdy: {duration}. Średnia moc {avg_watts} W, maksymalna {max_watts} W."
+summary_time:
+  - "Czas jazdy wyniósł {duration}."
+  - "Łączny czas jazdy: {duration}."
+summary_cadence:
+  - "Średnia kadencja wyniosła {cadence} obrotów na minutę."
+  - "Utrzymywałeś kadencję {cadence} obrotów na minutę."
+duration_minute_one:
+  - "{value} minuta"
+duration_minute_few:
+  - "{value} minuty"
+duration_minute_many:
+  - "{value} minut"
+duration_second_one:
+  - "{value} sekunda"
+duration_second_few:
+  - "{value} sekundy"
+duration_second_many:
+  - "{value} sekund"
+duration_hour_one:
+  - "{value} godzina"
+duration_hour_few:
+  - "{value} godziny"
+duration_hour_many:
+  - "{value} godzin"
+duration_join:
+  - "i"
+duration_plural_rule:
+  - "slavic"

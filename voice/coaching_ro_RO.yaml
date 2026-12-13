@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Hai!"
+first_timed:
+  - "Începem cu {duration} la {watts} wați."
+first_distance:
+  - "Începem la {watts} wați."
+recovery:
+  - "Rezistă, recuperarea începe în {seconds} secunde."
+harder:
+  - "Pregătește-te: în {seconds} secunde trecem la {watts} wați."
+tough:
+  - "Urmează un efort intens de {watts} wați. Poți reuși!"
+steady:
+  - "Următorul segment începe în {seconds} secunde la {watts} wați."
+final:
+  - "Au mai rămas {seconds} secunde, continuă!"
+segment:
+  - "Menține {watts} wați."
+low:
+  - "Pedalează mai puternic pentru a ajunge la {watts} wați."
+high:
+  - "Redu efortul pentru a menține {watts} wați."
+hour_one:
+  - "O oră încheiată, foarte bine!"
+hour_two:
+  - "Două ore pe bicicletă, efort excelent!"
+hour_many:
+  - "Pedalezi de {hours}, continuă tot așa!"
+finished:
+  - "Antrenament încheiat, felicitări!"
+summary:
+  - "Ai pedalat {duration}, cu o medie de {avg_watts} wați și un maxim de {max_watts} wați."
+summary_time:
+  - "Durata totală: {duration}."
+summary_cadence:
+  - "Cadența medie a fost de {cadence} rotații pe minut."
+duration_minute_one:
+  - "{value} minut"
+duration_minute_few:
+  - "{value} minute"
+duration_minute_many:
+  - "{value} de minute"
+duration_second_one:
+  - "{value} secundă"
+duration_second_few:
+  - "{value} secunde"
+duration_second_many:
+  - "{value} de secunde"
+duration_hour_one:
+  - "{value} oră"
+duration_hour_few:
+  - "{value} ore"
+duration_hour_many:
+  - "{value} de ore"
+duration_join:
+  - "și"
+duration_plural_rule:
+  - "romanian"

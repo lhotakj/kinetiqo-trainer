@@ -1,0 +1,36 @@
+<RCC>
+  <qresource prefix="/voice">
+    <file alias="coaching_en_US.yaml">coaching_en_US.yaml</file>
+    <file alias="coaching_en_GB.yaml">coaching_en_GB.yaml</file>
+    <file alias="coaching_cs_CZ.yaml">coaching_cs_CZ.yaml</file>
+    <file alias="coaching_sk_SK.yaml">coaching_sk_SK.yaml</file>
+    <file alias="coaching_pl_PL.yaml">coaching_pl_PL.yaml</file>
+    <file alias="coaching_de_DE.yaml">coaching_de_DE.yaml</file>
+    <file alias="coaching_fr_FR.yaml">coaching_fr_FR.yaml</file>
+    <file alias="coaching_fr_CH.yaml">coaching_fr_CH.yaml</file>
+    <file alias="coaching_it_IT.yaml">coaching_it_IT.yaml</file>
+    <file alias="coaching_it_CH.yaml">coaching_it_CH.yaml</file>
+    <file alias="coaching_hu_HU.yaml">coaching_hu_HU.yaml</file>
+    <file alias="coaching_nl_NL.yaml">coaching_nl_NL.yaml</file>
+    <file alias="coaching_es_ES.yaml">coaching_es_ES.yaml</file>
+    <file alias="coaching_pt_PT.yaml">coaching_pt_PT.yaml</file>
+    <file alias="coaching_ro_RO.yaml">coaching_ro_RO.yaml</file>
+    <file alias="coaching_bg_BG.yaml">coaching_bg_BG.yaml</file>
+    <file alias="coaching_el_GR.yaml">coaching_el_GR.yaml</file>
+    <file alias="coaching_hr_HR.yaml">coaching_hr_HR.yaml</file>
+    <file alias="coaching_sr_RS.yaml">coaching_sr_RS.yaml</file>
+    <file alias="coaching_sl_SI.yaml">coaching_sl_SI.yaml</file>
+    <file alias="coaching_uk_UA.yaml">coaching_uk_UA.yaml</file>
+    <file alias="coaching_ru_RU.yaml">coaching_ru_RU.yaml</file>
+    <file alias="coaching_da_DK.yaml">coaching_da_DK.yaml</file>
+    <file alias="coaching_sv_SE.yaml">coaching_sv_SE.yaml</file>
+    <file alias="coaching_nb_NO.yaml">coaching_nb_NO.yaml</file>
+    <file alias="coaching_fi_FI.yaml">coaching_fi_FI.yaml</file>
+    <file alias="coaching_et_EE.yaml">coaching_et_EE.yaml</file>
+    <file alias="coaching_lv_LV.yaml">coaching_lv_LV.yaml</file>
+    <file alias="coaching_lt_LT.yaml">coaching_lt_LT.yaml</file>
+    <file alias="coaching_tr_TR.yaml">coaching_tr_TR.yaml</file>
+    <file alias="coaching_de_CH.yaml">coaching_de_CH.yaml</file>
+    <file alias="coaching_de_AT.yaml">coaching_de_AT.yaml</file>
+  </qresource>
+</RCC>

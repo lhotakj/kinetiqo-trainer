@@ -16,6 +16,9 @@ qmake6 -query QT_VERSION
 [[ "$(qmake6 -query QT_VERSION)" == "${QT_VERSION:-6.12.1}" ]]
 test -f "${QT_ROOT_DIR}/lib/cmake/Qt6/Qt6Config.cmake"
 test -f "${QT_ROOT_DIR}/lib/cmake/Qt6Bluetooth/Qt6BluetoothConfig.cmake"
+test -f "${QT_ROOT_DIR}/lib/cmake/Qt6TextToSpeech/Qt6TextToSpeechConfig.cmake"
+test -f "${QT_ROOT_DIR}/plugins/texttospeech/libqtexttospeech_speechd.so"
+test -f "${QT_ROOT_DIR}/lib/cmake/Qt6Multimedia/Qt6MultimediaConfig.cmake"
 test -f "${QT_ROOT_DIR}/plugins/sqldrivers/libqsqlite.so"
 file --version | head -n1
 
@@ -46,6 +49,24 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
     }
     test -f "${kit_dir}/lib/cmake/Qt6Bluetooth/Qt6BluetoothConfig.cmake" || {
       echo "::error::Missing Qt6Bluetooth in ${kit_dir}"
+      exit 1
+    }
+    test -f "${kit_dir}/lib/cmake/Qt6TextToSpeech/Qt6TextToSpeechConfig.cmake" || {
+      echo "::error::Missing Qt6TextToSpeech in ${kit_dir}"
+      exit 1
+    }
+    test -f "${kit_dir}/lib/cmake/Qt6Multimedia/Qt6MultimediaConfig.cmake" || {
+      echo "::error::Missing Qt6Multimedia in ${kit_dir}"
+      exit 1
+    }
+    case "$android_arch" in
+      android_arm64_v8a) abi=arm64-v8a ;;
+      android_armv7) abi=armeabi-v7a ;;
+      android_x86_64) abi=x86_64 ;;
+      android_x86) abi=x86 ;;
+    esac
+    test -f "${kit_dir}/plugins/texttospeech/libplugins_texttospeech_qttexttospeech_android_${abi}.so" || {
+      echo "::error::Missing Android speech plugin in ${kit_dir}"
       exit 1
     }
   done

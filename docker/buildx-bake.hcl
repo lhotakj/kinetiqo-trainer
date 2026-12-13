@@ -3,7 +3,7 @@ variable "DOCKER_ORG" {
 }
 
 variable "TAG" {
-  default = "ubuntu24.04-qt6-v4"
+  default = "ubuntu24.04-qt6-v5"
 }
 
 target "builder" {

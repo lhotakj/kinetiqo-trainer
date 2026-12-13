@@ -64,6 +64,8 @@ public:
     void disconnectSensor(const QString &protocol, int index);
     void disconnectSensorById(const QString &protocol, const QString &id);
     bool hasConnectedRole(const QString &roleKey) const;
+    // One human-readable line per BLE peer / ANT+ session (debug console).
+    QStringList connectedDeviceDetails() const;
     bool isConnectingRole(const QString &roleKey) const;
     QString roleStateHint(const QString &roleKey) const;
     void clearRememberedRole(const QString &roleKey);

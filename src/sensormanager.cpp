@@ -548,6 +548,55 @@ bool SensorManager::peerMatchesRole(const Peer *peer, const QString &roleKey) co
     return false;
 }
 
+QStringList SensorManager::connectedDeviceDetails() const
+{
+    auto phaseText = [](Peer::Phase phase) {
+        switch (phase) {
+        case Peer::Phase::WaitingForScanStop: return QStringLiteral("waiting for scan stop");
+        case Peer::Phase::Connecting: return QStringLiteral("connecting");
+        case Peer::Phase::DiscoveringServices: return QStringLiteral("discovering services");
+        case Peer::Phase::Subscribing: return QStringLiteral("subscribing");
+        case Peer::Phase::Connected: return QStringLiteral("connected");
+        case Peer::Phase::Closing: return QStringLiteral("closing");
+        }
+        return QStringLiteral("unknown");
+    };
+    QStringList lines;
+    for (const auto *peer : m_peers) {
+        if (!peer) continue;
+        QStringList roles;
+        if (peer->trainer) roles << QStringLiteral("trainer");
+        if (peer->powerSensor) roles << QStringLiteral("power");
+        if (peer->cadenceSensor) roles << QStringLiteral("cadence");
+        if (peer->heartRateSensor) roles << QStringLiteral("heart rate");
+        QString line = QStringLiteral("[BLE] %1 · %2 · roles: %3")
+            .arg(bleIdentifier(peer->info), phaseText(peer->phase),
+                 roles.isEmpty() ? QStringLiteral("-") : roles.join(QStringLiteral(", ")));
+        if (!peer->preferredRole.isEmpty())
+            line += QStringLiteral(" · assigned: %1").arg(peer->preferredRole);
+        if (peer->info.rssi() != 0)
+            line += QStringLiteral(" · RSSI %1 dBm").arg(peer->info.rssi());
+        if (peer->trainer)
+            line += QStringLiteral(" · FTMS control: %1").arg(peer->ftmsControlGranted ? QStringLiteral("granted") : QStringLiteral("not granted"));
+        lines << line;
+    }
+    for (const auto &session : m_antPlusSessions) {
+        QStringList values;
+        if (session.powerAvailable) values << QStringLiteral("%1 W").arg(qRound(session.powerWatts));
+        if (session.cadenceAvailable) values << QStringLiteral("%1 rpm").arg(session.cadenceRpm);
+        if (session.heartRateAvailable) values << QStringLiteral("%1 bpm").arg(session.heartRateBpm);
+        QString line = QStringLiteral("[ANT+] %1 (%2) · %3")
+            .arg(antPlusDisplayNameForKey(session.key), session.key,
+                 session.connected ? QStringLiteral("connected") : QStringLiteral("connecting"));
+        if (!session.preferredRole.isEmpty())
+            line += QStringLiteral(" · assigned: %1").arg(session.preferredRole);
+        if (!values.isEmpty())
+            line += QStringLiteral(" · ") + values.join(QStringLiteral(", "));
+        lines << line;
+    }
+    return lines;
+}
+
 bool SensorManager::hasConnectedRole(const QString &roleKey) const
 {
     for (const auto *peer : m_peers) {

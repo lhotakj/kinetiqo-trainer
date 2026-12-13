@@ -75,11 +75,39 @@ public:
         check(restored.rrIntervalsMs == expected, "preserve sequence in activity JSON");
         RecordedActivity activity;
         activity.startedAtSec = sample.timestampSec;
-        activity.endedAtSec = sample.timestampSec;
+        activity.endedAtSec = sample.timestampSec + 1;
         activity.samples.append(restored);
+        ActivitySample following = restored;
+        following.timestampSec += 1;
+        following.rrIntervalsMs.clear();
+        activity.samples.append(following);
         const QByteArray fit = FitExporter::encodeActivity(activity);
-        check(fit.contains(QByteArray::fromHex("4800004e0002fd048600068408")), "FIT contains HRV definition");
-        check(fit.contains(QByteArray::fromHex("e803f401ee02")), "FIT contains the ordered RR values");
+
+        // Garmin FIT HRV global message 78 is an untimestamped time[] array.
+        // Its definition contains only field 0 (uint16, seconds x 1000), not
+        // the generic timestamp field 253.
+        check(fit.contains(QByteArray::fromHex("4800004e0001000684")),
+              "FIT HRV definition contains only the time array field");
+        const QByteArray rrMessage = QByteArray::fromHex("08e803f401ee02");
+        const qsizetype rrOffset = fit.indexOf(rrMessage);
+        check(rrOffset >= 0, "FIT contains the ordered RR values");
+
+        // The HRV array belongs immediately after its sample, before the next
+        // timestamped record; it must not be appended as a trailing file block.
+        QByteArray nextRecordPrefix;
+        nextRecordPrefix.append(static_cast<char>(0x03));
+        const quint32 nextTimestamp = static_cast<quint32>(following.timestampSec - 631065600LL);
+        for (int i = 0; i < 4; ++i)
+            nextRecordPrefix.append(static_cast<char>((nextTimestamp >> (8 * i)) & 0xFF));
+        const qsizetype nextRecordOffset = fit.indexOf(nextRecordPrefix);
+        check(nextRecordOffset > rrOffset,
+              "HRV message is interleaved before the following record");
+
+        RecordedActivity bpmOnly = activity;
+        bpmOnly.samples[0].rrIntervalsMs.clear();
+        const QByteArray noHrvFit = FitExporter::encodeActivity(bpmOnly);
+        check(!noHrvFit.contains(QByteArray::fromHex("4800004e0001000684")),
+              "BPM-only activity does not fabricate HRV data");
     }
 };
 

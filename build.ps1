@@ -289,8 +289,10 @@ function Test-QtRoot {
     if (-not (Test-Path -LiteralPath $resolved -PathType Container)) { return $null }
     $qt6Config = Join-Path $resolved "lib\cmake\Qt6\Qt6Config.cmake"
     $btConfig = Join-Path $resolved "lib\cmake\Qt6Bluetooth\Qt6BluetoothConfig.cmake"
+    $speechConfig = Join-Path $resolved "lib\cmake\Qt6TextToSpeech\Qt6TextToSpeechConfig.cmake"
+    $multimediaConfig = Join-Path $resolved "lib\cmake\Qt6Multimedia\Qt6MultimediaConfig.cmake"
     $windeploy = Join-Path $resolved "bin\windeployqt.exe"
-    if ((Test-Path -LiteralPath $qt6Config) -and (Test-Path -LiteralPath $btConfig) -and (Test-Path -LiteralPath $windeploy)) {
+    if ((Test-Path -LiteralPath $qt6Config) -and (Test-Path -LiteralPath $btConfig) -and (Test-Path -LiteralPath $speechConfig) -and (Test-Path -LiteralPath $multimediaConfig) -and (Test-Path -LiteralPath $windeploy)) {
         return (Resolve-Path -LiteralPath $resolved).Path
     }
     return $null
@@ -400,24 +402,24 @@ function Ensure-QtRoot {
     }
 
     if (-not $AllowBootstrap) {
-        throw "Qt 6 (with Qt6Bluetooth / qtconnectivity for MSVC x64) was not found. Set QT_ROOT_DIR, pass -QtRoot <path>, or rerun with .\build.ps1 -Bootstrap."
+        throw "Qt 6 with qtconnectivity, qtspeech and qtmultimedia for MSVC x64 was not found. Set QT_ROOT_DIR, pass -QtRoot <path>, or rerun with .\build.ps1 -Bootstrap."
     }
 
     $qtCacheRoot = Join-Path $RepoRoot ".cache\qt"
     New-Item -ItemType Directory -Force -Path $qtCacheRoot | Out-Null
-    Write-Info "Installing Qt 6.12.1 (win64_msvc2022_64 + qtconnectivity) into $qtCacheRoot..."
+    Write-Info "Installing Qt 6.12.1 (win64_msvc2022_64 + qtconnectivity + qtspeech + qtmultimedia) into $qtCacheRoot..."
 
     $uv = Get-Command uv.exe -ErrorAction SilentlyContinue
     if ($uv) {
         Invoke-Checked "Install Qt 6.12.1 via aqtinstall (uv)" {
-            & $uv.Source tool run --from git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4 aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtconnectivity -O $qtCacheRoot
+            & $uv.Source tool run --from git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4 aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtconnectivity qtspeech qtmultimedia -O $qtCacheRoot
         }
     } else {
         Invoke-Checked "Install aqtinstall via pip" {
             & $PythonInfo.Executable @($PythonInfo.PrefixArgs) -m pip install --disable-pip-version-check git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4
         }
         Invoke-Checked "Install Qt 6.12.1 via aqtinstall" {
-            & $PythonInfo.Executable @($PythonInfo.PrefixArgs) -m aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtconnectivity -O $qtCacheRoot
+            & $PythonInfo.Executable @($PythonInfo.PrefixArgs) -m aqt install-qt windows desktop 6.12.1 win64_msvc2022_64 -m qtconnectivity qtspeech qtmultimedia -O $qtCacheRoot
         }
     }
 
@@ -560,6 +562,21 @@ function Copy-FileIfChanged {
     Copy-Item -LiteralPath $Source -Destination $Destination -Force
 }
 
+function Test-DeployedSpeechPlugins {
+    param([string]$TargetDir, [string]$BuildConfig)
+
+    $pluginDir = Join-Path $TargetDir "texttospeech"
+    $plugins = @(Get-ChildItem -LiteralPath $pluginDir -Filter "*.dll" -ErrorAction SilentlyContinue)
+    if (@($plugins | Where-Object { $_.Name -match 'mock' }).Count -gt 0) {
+        return $false
+    }
+    return @($plugins | Where-Object {
+        $_.Name -match 'sapi|winrt' -and
+        (($BuildConfig -eq "Debug" -and $_.BaseName.EndsWith("d")) -or
+         ($BuildConfig -ne "Debug" -and -not $_.BaseName.EndsWith("d")))
+    }).Count -gt 0
+}
+
 function Deploy-WindowsRuntime {
     param(
         [string]$QtRootPath,
@@ -577,6 +594,8 @@ function Deploy-WindowsRuntime {
         "Qt6Widgets.dll",
         "Qt6Sql.dll",
         "Qt6Bluetooth.dll",
+        "Qt6TextToSpeech.dll",
+        "Qt6Multimedia.dll",
         "platforms/qwindows.dll",
         "sqldrivers/qsqlite.dll"
     )
@@ -592,6 +611,9 @@ function Deploy-WindowsRuntime {
                     $canFastDeploy = $false
                     break
                 }
+            }
+            if (-not (Test-DeployedSpeechPlugins -TargetDir $TargetDir -BuildConfig $BuildConfig)) {
+                $canFastDeploy = $false
             }
         }
     }
@@ -616,6 +638,17 @@ function Deploy-WindowsRuntime {
         Invoke-Checked "windeployqt" {
             & $windeployqt $deployMode --compiler-runtime --no-translations --no-opengl-sw --no-system-d3d-compiler --dir $stageDir $ExePath
         }
+
+        $speechPluginSource = Join-Path $QtRootPath "plugins\texttospeech"
+        $speechPluginTarget = Join-Path $stageDir "texttospeech"
+        $speechPlugins = @(Get-ChildItem -LiteralPath $speechPluginSource -Filter "*.dll" |
+            Where-Object { $_.Name -match 'sapi|winrt' -and $_.Name -notmatch 'mock' -and
+                (($BuildConfig -eq "Debug" -and $_.BaseName.EndsWith("d")) -or
+                 ($BuildConfig -ne "Debug" -and -not $_.BaseName.EndsWith("d"))) })
+        if ($speechPlugins.Count -eq 0) { throw "Qt speech plugins were not found in $speechPluginSource" }
+        New-Item -ItemType Directory -Force -Path $speechPluginTarget | Out-Null
+        foreach ($plugin in $speechPlugins) { Copy-Item -LiteralPath $plugin.FullName -Destination $speechPluginTarget -Force }
+        Get-ChildItem -LiteralPath $speechPluginTarget -Filter "*mock*.dll" -ErrorAction SilentlyContinue | Remove-Item -Force
 
         $unusedPlugins = @(
             "generic/qtuiotouchplugin.dll",
@@ -668,6 +701,8 @@ function Deploy-WindowsRuntime {
         "Qt6Widgets.dll",
         "Qt6Sql.dll",
         "Qt6Bluetooth.dll",
+        "Qt6TextToSpeech.dll",
+        "Qt6Multimedia.dll",
         "platforms/qwindows.dll",
         "sqldrivers/qsqlite.dll",
         "kinetiqo-trainer.exe",
@@ -676,6 +711,9 @@ function Deploy-WindowsRuntime {
     foreach ($relativePath in $requiredFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $TargetDir $relativePath))) {
             throw "Deployed package is missing required runtime file: $relativePath"
+        }
+        if (-not (Test-DeployedSpeechPlugins -TargetDir $TargetDir -BuildConfig $BuildConfig)) {
+            throw "Deployed package is missing a matching production SAPI/WinRT speech plugin or contains a mock plugin."
         }
     }
     if (-not [string]::IsNullOrWhiteSpace($StampFile)) {
@@ -866,6 +904,15 @@ try {
     }
 
     if (-not $SkipTests) {
+        # The C++ test executables run before windeployqt. Add this Qt kit's
+        # DLL directory so Windows can load Qt6Core/Gui/Sql/etc. when CTest
+        # starts each test process (otherwise Windows reports 0xc0000135).
+        $qtBin = Join-Path $resolvedQtRoot "bin"
+        if ($env:PATH -notlike "*$qtBin*") {
+            $env:PATH = "$qtBin;$env:PATH"
+        }
+        $env:QT_PLUGIN_PATH = Join-Path $resolvedQtRoot "plugins"
+
         Write-Info "Running C++ test suite (CTest)"
         Invoke-Checked "CTest" {
             ctest --test-dir $buildPath -C $Config --output-on-failure
@@ -917,6 +964,9 @@ try {
     }
 
     Write-Info "Build succeeded: $launchExe"
+    # Robocopy uses exit codes 0-7 for successful copies. Clear its non-zero
+    # success code so GitHub Actions does not mark this completed build as failed.
+    $global:LASTEXITCODE = 0
 
     if ($Run) {
         if ($SkipDeploy) {

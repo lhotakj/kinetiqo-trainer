@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Поїхали!"
+first_timed:
+  - "Почнімо з {duration} на потужності {watts} Вт."
+first_distance:
+  - "Почнімо з {watts} Вт."
+recovery:
+  - "Тримайся, відновлення почнеться за {seconds} секунд."
+harder:
+  - "Приготуйся: за {seconds} секунд переходимо на {watts} Вт."
+tough:
+  - "Попереду складний відрізок на {watts} Вт. Ти впораєшся!"
+steady:
+  - "Наступний відрізок почнеться за {seconds} секунд на {watts} Вт."
+final:
+  - "Залишилося лише {seconds} секунд, продовжуй!"
+segment:
+  - "Тримай {watts} Вт."
+low:
+  - "Додай зусиль, щоб досягти {watts} Вт."
+high:
+  - "Зменш зусилля, щоб утримати {watts} Вт."
+hour_one:
+  - "Одна година позаду, чудова робота!"
+hour_two:
+  - "Вже дві години, неймовірно!"
+hour_many:
+  - "Ти крутиш педалі вже {hours}, так тримати!"
+finished:
+  - "Тренування завершено, вітаю!"
+summary:
+  - "Ти їхав {duration}, середня потужність {avg_watts} Вт, максимальна {max_watts} Вт."
+summary_time:
+  - "Загальний час: {duration}."
+summary_cadence:
+  - "Середній каденс становив {cadence} обертів за хвилину."
+duration_minute_one:
+  - "{value} хвилина"
+duration_minute_few:
+  - "{value} хвилини"
+duration_minute_many:
+  - "{value} хвилин"
+duration_second_one:
+  - "{value} секунда"
+duration_second_few:
+  - "{value} секунди"
+duration_second_many:
+  - "{value} секунд"
+duration_hour_one:
+  - "{value} година"
+duration_hour_few:
+  - "{value} години"
+duration_hour_many:
+  - "{value} годин"
+duration_join:
+  - "і"
+duration_plural_rule:
+  - "slavic_east"

@@ -4,7 +4,11 @@
 #include "sensormanager.h"
 #include "workoutengine.h"
 #include "workoutrepository.h"
+#include "speechservice.h"
+#include "voicecoach.h"
 #include <QMainWindow>
+#include <QPointer>
+class DebugConsole;
 class QTableWidget;
 class QLabel;
 class QPushButton;
@@ -46,10 +50,21 @@ private:
     void openIntegrations();
     void openDeviceSetup();
     void openSetup();
+    void reloadVoicePhrases(const QString &locale);
     void openHelp();
     void updateIntegrationsButtonTooltip();
+    void handleDebugCommand(const QString &command);
+    qint64 m_lastFinishedActivityId = 0;
+    QPointer<DebugConsole> m_debugConsole;
     Workout m_displayWorkout;
     WorkoutRepository m_repository;
+    SpeechService m_speech;
+    VoiceCoach m_voiceCoach;
+    QElapsedTimer m_voiceClock;
+    bool m_audioCoachEnabled = true;
+    bool m_voiceCoachEnabled = false;
+    QString m_voiceCatalogLocale;
+    int m_voiceFtp = 200;
     GarminSyncService m_garminSync;
     StravaSyncService m_stravaSync;
     WorkoutEngine m_engine;

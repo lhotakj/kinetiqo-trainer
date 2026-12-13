@@ -72,7 +72,7 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
     (`#69ff94`) when active/connected, render white with the white on-hover
     glow when inactive/disabled, and render dimmed grey (`#5a5a5a`) without
     glow when unsupported.
-- Keep non-prefixed icons (`settings.png`, `bluetooth.png`, `ant.png`, `hr.png`,
+- Keep non-prefixed icons (`settings.png`, `bluetooth.png`, `ant.png`, `heart.png`,
   `power.png`, `cadence.png`, `speed.png`, `trainer.png`, `time.png`,
   `activity.png`, etc.) for headers, metric cards, list rows, and status
   indicators.
@@ -137,29 +137,35 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
   `:/icons/left-arrow.png` (Back) on the top-right. Never show a `READY`
   lozenge. Sensors must stay connected across all screen transitions and when
   opening Device setup.
-- **6-box live telemetry row:** Six borderless translucent cards across the
-  top (`Speed`, `Cadence`, `Power`, `Heart rate`, `Energy`, `Distance`) with
-  very light semi-transparent accent-tinted fills and subtle darker morphing
-  accent shapes inside each card (`:/icons/speed.png`, `:/icons/cadence.png`,
-  `:/icons/power.png`, `:/icons/hr.png` pulsing when live HR is active,
-  `:/icons/flame.png`, and `:/icons/distance.png`). The first four show large
-  current values + smaller `AVG` values below; `Energy` (`kcal`) and `Distance`
-  (`km`) show totals only.
+- **Live telemetry row:** Six always-visible borderless translucent cards
+  (`Speed`, `Cadence`, `Power`, `Heart rate`, `Energy`, `Distance`) plus a
+  seventh `HRV` card that appears only after valid RR-interval data arrives.
+  Use the matching icons (`speed.png`, `cadence.png`, `power.png`, pulsing
+  `heart.png`, `flame.png`, `distance.png`, and `hrv.png`). The first four
+  cards show current, `AVG`, and `MAX` values; MAX is the highest raw recorded
+  sample, not a smoothed value. If data smoothing is enabled, name the power
+  card `Power (Ns)` (for example `Power (3s)`); do not show a separate
+  smoothing badge. Energy (`kcal`) and Distance (`km`) show totals only. The
+  HRV card uses a light-red accent and displays current RMSSD in ms plus
+  `AVG` and `MAX` when valid RR intervals are received. Cards are slightly
+  taller to accommodate the additional rows.
 - **Two-column body:**
   - **Left (~30%):** Scrollable structured interval list — completed segments
     marked with green checkmarks (`:/icons/ok.png`), ongoing segment with a
     glowing border and live countdown, and upcoming segments with durations.
   - **Right (~70%):** Large expected target intensity (`TARGET W` + `% FTP` /
-    cadence cue) and a second-by-second shortening progress bar for the active
-    interval, above the full-workout `ActivityChartWidget` (planned zone bars,
-    time-based moving gray vertical playhead, thick white live power trace, and
-    red dotted HR trace).
-- **Manual first-start countdown overlay:** Entering the Activity screen from
-  the workout list or Workout Detail opens it ready/idle (never auto-starts).
-  Clicking the Activity Start button the first time triggers the `30%`
-  semi-transparent dark backdrop over a `30%` blurred HUD with large shadowless
-  centered `3`, `2`, `1` numbers at `40%` of screen height and `10%`
-  transparency (`90%` opacity), synchronized with embedded audio tones
+    cadence cue), live `Interval AVG xxxx W` for the active interval, and a
+    second-by-second shortening progress bar. The countdown visibly blinks
+    during the final five seconds of timed intervals. The full-workout
+    `ActivityChartWidget` shows planned zone bars, time-based moving gray
+    vertical playhead, thick white live power trace, red dotted HR trace, and
+    the HRV RMSSD trace when HRV is enabled in Setup and RR data is available.
+- **Initial focus and first-start countdown:** Entering Activity opens
+  ready/idle (never auto-starts) with keyboard/remote focus on the Start button.
+  Space or Enter activates it. Clicking/activating Start the first time triggers
+  the `30%` semi-transparent dark backdrop over a `30%` blurred HUD with large
+  shadowless centered `3`, `2`, `1` numbers at `40%` of screen height and
+  `10%` transparency (`90%` opacity), synchronized with embedded audio tones
   (`:/sounds/countdown_3.wav`, `countdown_2.wav`, `countdown_1.wav`, and
   `countdown_go.wav`) before starting the timer.
 - **Keyboard & exit confirmation:** `Esc` on any secondary or activity screen
@@ -173,7 +179,9 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
   `:/icons/button_stop.png` aligned bottom-right with normalized uniform circle
   sizes and no distance/kJ footer text. Stopping finishes and saves the 1 Hz
   activity record into SQLite (`activities` table) per Garmin FIT fields and
-  returns to the main screen.
+  returns to the main screen. When the plan ends naturally, the activity is
+  saved, the centered `FINISH` banner shows for 3 seconds (Esc / Back skips
+  it), then the engine stops and the Activity result page opens.
 
 ### 4.4 Device Setup, Sensor Picker, Adapters, User Profile & Help
 - **Device setup:** 2x2 role cards (`Heart rate`, `Cadence`, `Power meter`,
@@ -189,3 +197,154 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
 - Bundle and verify **Inter** font across all labels, cards, charts, and tables.
 - Preserve responsive sizing, tooltips, keyboard navigation, and safe zones.
 - Verify Linux x64, Linux ARM64, and Windows x64 compilation cleanly.
+
+## 6. Mandatory Accessibility & Navigation Contract
+
+This section applies to every existing page and every new page, dialog, overlay,
+card, row and control. Accessibility is a design requirement, not a later
+polish task. A page is not complete until its controls work with Tab /
+Shift+Tab, directional keys and the platform's Select/OK action wherever those
+input methods are available.
+
+### 6.1 Focus and tab order
+
+- Every interactive control MUST be reachable with Tab and Shift+Tab. This
+  includes icon-only buttons, buttons inside cards, text fields, combo boxes,
+  spin boxes, sliders, tabs, switches, legal links, refresh/rescan controls and
+  actions inside scrollable lists.
+- Never leave an interactive control at NoFocus. Use StrongFocus; if a control
+  is intentionally not tab-stoppable, document the reason and provide an
+  equivalent accessible action.
+- Set an explicit, predictable tab order for composite pages. Follow visual
+  reading order: top Back / page actions, main content from top-left to
+  bottom-right, then bottom actions from left to right. Avoid focus jumps to
+  unrelated pages or hidden stacked-widget children.
+- A focused control MUST have an unmistakable visible focus indicator. Do not
+  rely on a subtle color change alone. The shared rounded cyan focus ring
+  (`#65d8ff`) drawn by the `src/tvnavigation.cpp` overlay is the standard for
+  buttons, cards, switches, text fields and dropdowns. Do not add `:focus`
+  stylesheet borders; set `tvFocusRadius` if the ring radius must differ from
+  the stylesheet radius. Native square focus rectangles are suppressed.
+- The ring is shown only in keyboard/remote mode: after Tab / arrows on a
+  desktop, and from startup on Android TV or Android devices without a
+  touchscreen. Mouse or touch input hides it.
+- Every page and dialog MUST have a default focused control when shown.
+  Full-screen pages start on the first content control (not Back); use the
+  window property `tvInitialFocus` for an explicit start control (for example
+  the Heart rate card in Device setup).
+- Scroll containers that hold controls MUST NOT be focus stops; focus goes to
+  the controls inside.
+- Scroll the nearest scroll area to keep the focused control fully visible.
+- Provide accessible names/descriptions and tooltips for icon-only controls.
+  Labels must describe the action, not only the icon.
+
+### 6.2 Directional keys and activation
+
+- Left / Right / Up / Down MUST either move focus spatially or perform the
+  control's in-control action. Editors, sliders, tab bars, item views and
+  custom directional controls keep their arrows while they can act, and hand
+  off to spatial navigation at their edges so a remote can never be trapped.
+- A closed combo box uses arrows only to move focus (never to change the value
+  by accident); Select / OK opens the option list. The open list itself must
+  be navigable and selectable with the same keys. Spin boxes use Left / Right
+  to change the value and Up / Down to move focus.
+- Select / OK and Enter activate focused buttons and rows. Space toggles
+  switches and checkboxes and activates ordinary buttons. Do not make users
+  rely on mouse clicks.
+- A switch MUST be keyboard focusable, have a visible on/off state, respond to
+  Space and Select / OK, and expose its state through its accessible name or
+  description. Use the shared blue accent for the switch artwork. Do not add a
+  state glow to an "on" switch: it would blend into the cyan focus ring.
+- Tab bars are navigated per tab: the focus ring surrounds only the selected
+  tab, Left / Right change the tab, Down enters the page and Up from the page
+  returns to the tab bar.
+- Text inputs retain normal editing behavior. Select / OK requests the
+  Android soft keyboard; moving onto a field with the remote must not open it.
+  Arrows move the cursor and leave the field at the text edges.
+- List rows and device rows must support directional movement between items.
+  Connect/disconnect actions must be separately focusable and clearly labelled.
+  Refresh/rescan must be reachable by Tab as well as by mouse.
+- For tables, keep a consistent row/column navigation model and focus actual
+  action buttons in action cells.
+
+### 6.3 Page and dialog structure
+
+- Every secondary page MUST have a top Back button, reachable by Tab and
+  directional navigation, and Esc / Android Back must invoke the same action.
+- Important page actions belong in the bottom action bar and must be reachable
+  by Tab. Do not hide essential actions behind hover-only behavior.
+- Result/summary pages must expose their upload, export, retry and close/back
+  actions through keyboard focus.
+- Dialogs with one acknowledgement action (for example Terms or Help) must
+  make that action focusable and default. Set initial focus to it after the
+  dialog is shown.
+- Confirmation dialogs must initially focus the safe dismissal action (Cancel,
+  Back or No), never the destructive confirmation.
+- In-window overlays (confirmation prompts, banners, consoles) MUST set the
+  widget property `tvModal=true` so arrow/Tab navigation stays inside them
+  while they are visible and focus returns to the opener afterwards.
+- Do not let hidden pages, hidden tabs or off-screen stacked-widget children
+  enter the tab sequence.
+
+### 6.4 Form consistency and affordances
+
+- Related text fields, combo boxes and buttons in the same form row should use
+  a shared height constant and consistent vertical alignment.
+- Every combo box must visibly look like a dropdown: retain a real down-arrow
+  indicator. Do not hide its arrow or use an empty pseudo-element.
+- Palette, browse, refresh, rescan, upload and other icon actions must have
+  visible affordances, accessible labels and the same focus treatment as text
+  buttons.
+- A focused primary action (especially Start / Play) needs adequate spacing and
+  a large enough hit target so the focus ring and action are easy to identify
+  from TV viewing distance.
+- Do not place a status badge or telemetry-only indicator on a configuration
+  page if it describes live activity state. Put it on the active workout card
+  instead.
+
+### 6.5 Shared-page review checklist
+
+Before marking any UI change complete, review all affected pages and check:
+
+1. Tab / Shift+Tab reaches every interactive control in a logical order.
+2. All four arrows behave correctly, including when a combo popup is open.
+3. Space toggles every switch; Select / OK and Enter activate buttons.
+4. Focus is clearly visible and does not disappear after editing a text field.
+5. Back works from the top button, Esc and Android TV Back.
+6. Bottom actions and legal/help acknowledgement actions are reachable.
+7. Scroll areas follow focus; list rows can connect/disconnect and refresh.
+8. Controls have accessible names/tooltips and consistent sizes.
+9. Windows, Linux x64, Linux ARM64 and Android builds are considered. Shared
+   Qt code must remain platform-neutral; Android-specific soft-keyboard behavior
+   must be guarded by the Android platform check.
+10. Validate with an actual keyboard and TV remote. A successful compile alone
+    does not prove navigation works.
+
+
+## 7. Library tables and single-stop device rows
+
+- A device row is a visual container, not an additional focus target. Keep the
+  row container at `Qt::NoFocus`; expose only its connect/disconnect button
+  as a Tab stop. This prevents a phantom intermediate stop between devices.
+- Library tables must not display a focus border around the entire table.
+  Highlight the active row with the shared cyan accent and focus the actual
+  action button when navigating into an action cell.
+- Tab / Shift+Tab inside Workouts and Activities must traverse actual action
+  buttons in row order (view, available workout/result actions, provider
+  upload, download, delete), skipping empty or disabled cells. Leaving the last
+  action must continue to the next page control.
+- Arrow navigation may move through row data cells, but entering an action cell
+  must transfer focus to its button. Activity provider buttons must be
+  keyboard reachable just like workout actions.
+- All focused controls, including dropdowns, text fields and icon buttons,
+  use the same cyan `#65d8ff` focus border. Page-specific white/yellow focus
+  borders must not override it.
+- Setup text fields and dropdowns keep their rounded corners while focused and
+  use a cyan `#65d8ff` border. Integration action buttons such as Test
+  Connection and Disconnect must remain reachable by Tab / Shift+Tab on the
+  connected account page.
+- Normalize transparent icon margins before scaling so the visible glyph has
+  a consistent size across rounded icon buttons. Keep icon-button focus
+  outlines rounded.
+- On the Activity screen, keep Play / Pause / Stop grouped at the bottom-right;
+  status text must not push the controls away from that edge.

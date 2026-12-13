@@ -19,16 +19,22 @@ project(KinetiqoTrainer VERSION ${_cmake_project_version} LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network TextToSpeech)
 if(NOT WIN32 AND NOT ANDROID)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
 qt_standard_project_setup()
+if(ANDROID)
+    qt_policy(SET QTP0002 NEW)
+endif()
 set(CMAKE_AUTORCC ON)
 qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/main.cpp
     resources.qrc
+    voice/coaching.qrc
     src/mainwindow.cpp src/mainwindow.h
+    src/tvnavigation.cpp src/tvnavigation.h
+    src/debugconsole.cpp src/debugconsole.h
     src/workout.h
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h
@@ -43,9 +49,11 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/fitimporter.cpp src/fitimporter.h
     src/zwoimporter.cpp src/zwoimporter.h
     src/workoutengine.cpp src/workoutengine.h
+    src/speechservice.cpp src/speechservice.h src/voicecoach.cpp src/voicecoach.h
     src/sensormanager.cpp src/sensormanager.h
 )
-target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network)
+target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network Qt6::TextToSpeech)
+qt_import_plugins(kinetiqo-trainer EXCLUDE Qt6::QTextToSpeechMockPlugin)
 if(WIN32)
     target_link_libraries(kinetiqo-trainer PRIVATE bcrypt)
 elseif(NOT ANDROID)
@@ -83,6 +91,21 @@ if(ANDROID)
         endif()
         set(_android_abis "${KINETIQO_ANDROID_ABI}")
     endif()
+    # androiddeployqt leaves previously deployed plugins in incremental build
+    # directories even after qt_import_plugins excludes them.
+    set(_android_removed_mock_speech FALSE)
+    foreach(_android_abi IN LISTS _android_abis)
+        set(_android_mock_speech_plugin
+            "${CMAKE_CURRENT_BINARY_DIR}/android-build/libs/${_android_abi}/libplugins_texttospeech_qtexttospeech_mock_${_android_abi}.so")
+        if(EXISTS "${_android_mock_speech_plugin}")
+            file(REMOVE "${_android_mock_speech_plugin}")
+            set(_android_removed_mock_speech TRUE)
+        endif()
+    endforeach()
+    if(_android_removed_mock_speech)
+        file(REMOVE "${CMAKE_CURRENT_BINARY_DIR}/android-build/kinetiqo-trainer.apk"
+                    "${CMAKE_CURRENT_BINARY_DIR}/android-build/kinetiqo-trainer.aab")
+    endif()
     if(KINETIQO_ANDROID_FLAVOR STREQUAL "phone")
         set(_android_package_name "org.kinetiqo.trainer")
         set(_android_app_name "Kinetiqo Trainer")
@@ -94,6 +117,12 @@ if(ANDROID)
     else()
         message(FATAL_ERROR "KINETIQO_ANDROID_FLAVOR must be 'phone' or 'tv'.")
     endif()
+    # QTP0002 NEW requires Android deployment paths to be JSON-escaped.
+    string(REPLACE "\\" "\\\\" _android_package_source "${_android_package_source}")
+    string(REPLACE "\"" "\\\"" _android_package_source "${_android_package_source}")
+    string(REPLACE "\n" "\\n" _android_package_source "${_android_package_source}")
+    string(REPLACE "\r" "\\r" _android_package_source "${_android_package_source}")
+    string(REPLACE "\t" "\\t" _android_package_source "${_android_package_source}")
     set_target_properties(kinetiqo-trainer PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${_android_package_source}"
         QT_ANDROID_PACKAGE_NAME "${_android_package_name}"
@@ -189,6 +218,11 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING AND NOT ANDROID)
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        add_test(NAME android-tts-manifest
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_android_tts.py")
+    endif()
     add_executable(test-fit-importer
         tests/test_fitimporter.cpp
         src/fitimporter.cpp src/fitimporter.h
@@ -216,6 +250,14 @@ if(BUILD_TESTING AND NOT ANDROID)
     add_executable(test-workout-coaching tests/test_workoutcoaching.cpp src/workoutcoaching.h)
     target_link_libraries(test-workout-coaching PRIVATE Qt6::Core)
     add_test(NAME workout-coaching COMMAND test-workout-coaching)
+
+    add_executable(test-voicecoach tests/test_voicecoach.cpp src/voicecoach.cpp src/voicecoach.h voice/coaching.qrc)
+    target_link_libraries(test-voicecoach PRIVATE Qt6::Core)
+    add_test(NAME voicecoach COMMAND test-voicecoach)
+
+    add_executable(test-speechservice tests/test_speechservice.cpp src/speechservice.cpp src/speechservice.h)
+    target_link_libraries(test-speechservice PRIVATE Qt6::Core Qt6::TextToSpeech)
+    add_test(NAME speechservice COMMAND test-speechservice)
 
     add_executable(test-rr-recording
         tests/test_rrrecording.cpp
@@ -301,4 +343,37 @@ if(BUILD_TESTING AND NOT ANDROID)
         target_link_libraries(test-strava-integration PRIVATE OpenSSL::Crypto)
     endif()
     add_test(NAME strava-integration COMMAND test-strava-integration)
+
+    add_executable(test-tv-navigation
+        tests/test_tvnavigation.cpp
+        src/tvnavigation.cpp
+        src/tvnavigation.h
+    )
+    target_link_libraries(test-tv-navigation PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
+    add_test(NAME tv-navigation COMMAND test-tv-navigation)
+    set_tests_properties(tv-navigation PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    
+    # CTest launches test executables directly, before windeployqt stages the
+    # application runtime. On Windows, make the selected Qt kit DLLs and
+    # plugins discoverable to every test process.
+    if(WIN32)
+        set(_windows_qt_tests
+            fit-importer
+            workoutengine-distance
+            workout-cadence-import
+            workout-coaching
+            voicecoach
+            speechservice
+            rr-recording
+            ftms-control
+            garmin-secret-store
+            garmin-integration
+            strava-integration
+            tv-navigation
+        )
+        set_tests_properties(${_windows_qt_tests} PROPERTIES
+            ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=set:$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
+        )
+    endif()
 endif()

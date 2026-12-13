@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Kinetiqo Trainer unified builder v4 (Docker Hub: kinetiqo/trainer-builder-qt6).
+# Kinetiqo Trainer unified builder v5 (Docker Hub: kinetiqo/trainer-builder-qt6).
 # Multi-architecture Ubuntu 24.04 image with Qt 6.12.1, Rust, and AppImage tooling.
 # On linux/amd64 it also embeds the full Android build environment (OpenJDK 21,
 # Android SDK/NDK, all 4 Qt 6.12.1 Android ABI kits, and a pre-seeded Gradle cache)
@@ -23,9 +23,9 @@ ARG LINUXDEPLOY_QT_ARM64_SHA256=d5b5a9020065cefda8c7af7c9500f686b23640eac50c8820
 ARG LINUXDEPLOY_APPIMAGE_X64_SHA256=31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098
 ARG LINUXDEPLOY_APPIMAGE_ARM64_SHA256=158b3310cc30fbebd934accc0d14a4975125882ad45a52623b7d8bccb0be7d7d
 
-LABEL org.opencontainers.image.title="Kinetiqo Trainer Unified Builder v4" \
+LABEL org.opencontainers.image.title="Kinetiqo Trainer Unified Builder v5" \
       org.opencontainers.image.description="Ubuntu 24.04 Qt 6.12.1, Rust, AppImage, and (amd64) Android SDK/NDK/Qt multi-ABI builder" \
-      org.opencontainers.image.version="4"
+      org.opencontainers.image.version="5"
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -49,7 +49,7 @@ RUN python3 -m venv /opt/aqt-venv \
       arm64) qt_host=linux_arm64; qt_arch=linux_gcc_arm64;; \
       *) echo "Unsupported TARGETARCH for Qt: ${TARGETARCH}" >&2; exit 1;; \
     esac \
-    && /opt/aqt-venv/bin/aqt install-qt "${qt_host}" desktop "${QT_VERSION}" "${qt_arch}" -m qtconnectivity --outputdir /opt/Qt \
+    && /opt/aqt-venv/bin/aqt install-qt "${qt_host}" desktop "${QT_VERSION}" "${qt_arch}" -m qtconnectivity qtspeech qtmultimedia --outputdir /opt/Qt \
     && qt_install_dir="$(find "/opt/Qt/${QT_VERSION}" -mindepth 1 -maxdepth 1 -type d -print -quit)" \
     && test -n "${qt_install_dir}" \
     && ln -s "${qt_install_dir}" /opt/Qt/current \
@@ -72,7 +72,7 @@ RUN if [[ "${TARGETARCH}" == "amd64" ]]; then \
            "build-tools;${ANDROID_BUILD_TOOLS}" \
            "ndk;${ANDROID_NDK_VERSION}" \
       && for android_arch in android_arm64_v8a android_armv7 android_x86_64 android_x86; do \
-           /opt/aqt-venv/bin/aqt install-qt all_os android "${QT_VERSION}" "${android_arch}" -m qtconnectivity --outputdir /opt/Qt; \
+           /opt/aqt-venv/bin/aqt install-qt all_os android "${QT_VERSION}" "${android_arch}" -m qtconnectivity qtspeech qtmultimedia --outputdir /opt/Qt; \
          done \
       && chmod -R a+rX /opt/Qt/${QT_VERSION} /opt/Android \
       && find "/opt/Qt/${QT_VERSION}" -maxdepth 2 -type d -name 'bin' -path '*/android_*/bin' -exec chmod 0755 {} + \

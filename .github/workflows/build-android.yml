@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BUILDER_IMAGE: kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4
+  BUILDER_IMAGE: kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5
 
 jobs:
   platforms:
@@ -29,7 +29,7 @@ jobs:
       android_phone: ${{ steps.config.outputs.android_phone }}
       android_tv: ${{ steps.config.outputs.android_tv }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: config
         name: Read platforms.yaml
         shell: bash
@@ -67,15 +67,15 @@ jobs:
     if: needs.platforms.outputs.android_phone == 'true' || needs.platforms.outputs.android_tv == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Cache Android build outputs
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             .cache/ccache
             .cache/gradle
-          key: ${{ runner.os }}-android-builder-v4-manual-${{ hashFiles('src/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
+          key: ${{ runner.os }}-android-builder-v4-manual-${{ hashFiles('src/**', 'voice/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
           restore-keys: |
             ${{ runner.os }}-android-builder-v4-
 
@@ -96,7 +96,7 @@ jobs:
         if: needs.platforms.outputs.android_phone == 'true'
         run: ./build.sh android-phone --no-pull --image "$BUILDER_IMAGE" --version "${{ steps.version.outputs.value }}" --version-code "${{ github.run_number }}" --jobs 2
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: needs.platforms.outputs.android_phone == 'true'
         with:
           name: kinetiqo-trainer-android-phone
@@ -108,7 +108,7 @@ jobs:
         if: needs.platforms.outputs.android_tv == 'true'
         run: ./build.sh android-tv --no-pull --image "$BUILDER_IMAGE" --version "${{ steps.version.outputs.value }}" --version-code "${{ github.run_number }}" --jobs 2
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: needs.platforms.outputs.android_tv == 'true'
         with:
           name: kinetiqo-trainer-android-tv
@@ -123,15 +123,15 @@ jobs:
     environment: android-play-release
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Cache Android Play build outputs
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             .cache/ccache
             .cache/gradle
-          key: ${{ runner.os }}-android-builder-v4-play-${{ hashFiles('src/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
+          key: ${{ runner.os }}-android-builder-v4-play-${{ hashFiles('src/**', 'voice/**', 'CMakeLists.txt', 'resources.qrc', 'docker/Dockerfile') }}
           restore-keys: |
             ${{ runner.os }}-android-builder-v4-
 
@@ -182,14 +182,14 @@ jobs:
               --version "$TAG_VERSION" --version-code "${GITHUB_RUN_NUMBER}" --jobs 2
           done
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: kinetiqo-trainer-play-phone
           path: dist/play/kinetiqo-trainer-android-phone-multi-abi-*.aab
           if-no-files-found: error
           retention-days: 30
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: kinetiqo-trainer-play-tv
           path: dist/play/kinetiqo-trainer-android-tv-multi-abi-*.aab

@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Daar gaan we!"
+first_timed:
+  - "We beginnen met {duration} op {watts} watt."
+first_distance:
+  - "We beginnen op {watts} watt."
+recovery:
+  - "Hou vol, over {seconds} seconden volgt herstel."
+harder:
+  - "Maak je klaar: over {seconds} seconden naar {watts} watt."
+tough:
+  - "Er komt een zwaar stuk aan: {watts} watt. Je kunt dit!"
+steady:
+  - "Het volgende onderdeel begint over {seconds} seconden op {watts} watt."
+final:
+  - "Nog {seconds} seconden, hou vol!"
+segment:
+  - "Blijf op {watts} watt."
+low:
+  - "Trap harder om {watts} watt te halen."
+high:
+  - "Neem gas terug en blijf op {watts} watt."
+hour_one:
+  - "Eén uur gefietst, goed gedaan!"
+hour_two:
+  - "Al twee uur onderweg, geweldig!"
+hour_many:
+  - "Je fietst al {hours}, ga zo door!"
+finished:
+  - "Training voltooid, goed gedaan!"
+summary:
+  - "Je fietste {duration}, gemiddeld {avg_watts} watt en maximaal {max_watts} watt."
+summary_time:
+  - "Totale fietstijd: {duration}."
+summary_cadence:
+  - "Je gemiddelde cadans was {cadence} omwentelingen per minuut."
+duration_minute_one:
+  - "{value} minuut"
+duration_minute_few:
+  - "{value} minuten"
+duration_minute_many:
+  - "{value} minuten"
+duration_second_one:
+  - "{value} seconde"
+duration_second_few:
+  - "{value} seconden"
+duration_second_many:
+  - "{value} seconden"
+duration_hour_one:
+  - "{value} uur"
+duration_hour_few:
+  - "{value} uur"
+duration_hour_many:
+  - "{value} uur"
+duration_join:
+  - "en"
+duration_plural_rule:
+  - "standard"

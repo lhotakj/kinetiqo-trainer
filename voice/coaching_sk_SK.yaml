@@ -1,0 +1,77 @@
+# Slovak voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Ideme!"
+  - "Začíname!"
+first_timed:
+  - "Začneme na {duration} s výkonom {watts} W."
+first_distance:
+  - "Začneme na výkone {watts} W."
+recovery:
+  - "Vydrž, o {seconds} sekúnd príde oddychový úsek."
+  - "Dobrá práca, o {seconds} sekúnd zvoľníme."
+harder:
+  - "Priprav sa, o {seconds} sekúnd zvýšime výkon na {watts} W."
+  - "O {seconds} sekúnd ťa čaká vyššia záťaž, {watts} W."
+tough:
+  - "Priprav sa na náročný úsek s výkonom {watts} W."
+  - "Čaká ťa poriadna výzva, {watts} W. To zvládneš!"
+steady:
+  - "Ďalší úsek začne o {seconds} sekúnd na {watts} wattoch."
+  - "Drž rytmus, čoskoro pôjdeš na {watts} W."
+final:
+  - "Zostáva len {seconds} sekúnd, vydrž!"
+  - "Už len {seconds} sekúnd, skvelá práca!"
+segment:
+  - "Drž výkon {watts} W."
+  - "Ustáľ sa na {watts} wattoch."
+low:
+  - "Pridaj, cieľom je {watts} W."
+  - "Zvýš výkon na {watts} W."
+high:
+  - "Spomaľ na {watts} W."
+  - "Zníž výkon na {watts} W."
+hour_one:
+  - "Máš za sebou jednu hodinu, skvelá práca!"
+  - "Hodina jazdy je za tebou, len tak ďalej!"
+hour_two:
+  - "Už dve hodiny v sedle, výborne!"
+  - "Dve hodiny hotové, obdivuhodný výkon!"
+hour_many:
+  - "Už jazdíš {hours}, len tak ďalej!"
+  - "{hours} na bicykli, skvelá práca!"
+finished:
+  - "Tréning je hotový, skvelá práca!"
+  - "Cieľ splnený, výborná jazda!"
+summary:
+  - "Jazdil si {duration}, priemerný výkon bol {avg_watts} W a maximum {max_watts} W."
+  - "Celkový čas {duration}, priemer {avg_watts} W, maximum {max_watts} W."
+summary_time:
+  - "Jazdil si celkom {duration}."
+  - "Celkový čas jazdy bol {duration}."
+summary_cadence:
+  - "Priemerná kadencia bola {cadence} otáčok za minútu."
+  - "Udržal si kadenciu {cadence} otáčok za minútu."
+duration_minute_one:
+  - "{value} minúta"
+duration_minute_few:
+  - "{value} minúty"
+duration_minute_many:
+  - "{value} minút"
+duration_second_one:
+  - "{value} sekunda"
+duration_second_few:
+  - "{value} sekundy"
+duration_second_many:
+  - "{value} sekúnd"
+duration_hour_one:
+  - "{value} hodina"
+duration_hour_few:
+  - "{value} hodiny"
+duration_hour_many:
+  - "{value} hodín"
+duration_join:
+  - "a"
+duration_plural_rule:
+  - "slavic"

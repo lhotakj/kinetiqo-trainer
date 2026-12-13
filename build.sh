@@ -2,7 +2,7 @@
 # build.sh — Unified build & Docker Hub publishing driver for Kinetiqo Trainer.
 #
 # Uses one unified builder image on Docker Hub:
-#   kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v4
+#   kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5
 #   - linux/amd64: Ubuntu 24.04, Qt 6.12.1 desktop, Rust, linuxdeploy, PLUS
 #                  OpenJDK 21, Android SDK/NDK, all 4 Qt 6.12.1 Android ABI kits,
 #                  and a pre-seeded Gradle cache.
@@ -63,7 +63,7 @@ target_header() {
 # ---------------------------------------------------------------------------
 DOCKER_ORG="${DOCKER_ORG:-kinetiqo}"
 BUILDER_REPO="${BUILDER_REPO:-trainer-builder-qt6}"
-BUILDER_TAG="${BUILDER_TAG:-ubuntu24.04-qt6-v4}"
+BUILDER_TAG="${BUILDER_TAG:-ubuntu24.04-qt6-v5}"
 IMAGE_OVERRIDE="${KINETIQO_BUILDER_IMAGE:-}"
 DOCKER_USERNAME="${DOCKER_USERNAME:-${DOCKERHUB_USERNAME:-}}"
 DOCKER_TOKEN="${DOCKER_TOKEN:-${DOCKERHUB_TOKEN:-${DOCKER_PASSWORD:-}}}"
@@ -781,6 +781,20 @@ build_linux_target() {
         rm -rf "$STAGE" "$QT_COPY"
         mkdir -p "$QT_COPY"
         cp -a "$QT_SOURCE/." "$QT_COPY/"
+        # The application does not link Qt Multimedia. Keep the Qt
+        # multimedia GStreamer backend out of the AppImage dependency scan:
+        # bundling the system GStreamer plugin directory pulls in optional
+        # codecs, WebRTC, visualization and desktop-integration plugins that
+        # are unrelated to Kinetiqo Trainer and create an unbounded host-
+        # distro dependency chain on ARM64.
+        if [[ "$(uname -m)" == "aarch64" ]]; then
+          QT_GSTREAMER_PLUGIN="$QT_COPY/plugins/multimedia/libgstmediaplayer.so"
+          if [[ -d "$QT_COPY/plugins/multimedia" ]]; then
+            rm -rf "$QT_COPY/plugins/multimedia"
+          fi
+          # Qt TextToSpeech remains enabled; only the unused Multimedia plugin
+          # tree is excluded from linuxdeploy.
+        fi
         # Keep only SQLite in the writable packaging copy: optional SQL
         # drivers may require external vendor libraries not shipped here.
         QT_SQL_DRIVERS="$QT_COPY/plugins/sqldrivers"
@@ -790,14 +804,27 @@ build_linux_target() {
         export QMAKE="$QT_COPY/bin/qmake"
         export QT_PLUGIN_PATH="$QT_COPY/plugins"
         export QT_QPA_PLATFORM_PLUGIN_PATH="$QT_COPY/plugins/platforms"
+        export GST_PLUGIN_SYSTEM_PATH_1_0=""
+        export GST_PLUGIN_PATH_1_0=""
         export LD_LIBRARY_PATH="$QT_COPY/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         trap "rm -rf \"$STAGE\" \"$QT_COPY\" \"${TOOL_DIR:-}\"" EXIT
+        # Keep only the Speech Dispatcher TextToSpeech backend. Qt
+        # plugin deployer scans every backend in the Qt installation, including
+        # optional Flite and mock plugins that this application never selects.
+        SPEECH_PLUGIN_DIR="$QT_COPY/plugins/texttospeech"
+        SPEECH_PLUGIN="$SPEECH_PLUGIN_DIR/libqtexttospeech_speechd.so"
+        test -f "$SPEECH_PLUGIN" || { echo "[ERROR] Qt speech-dispatcher plugin missing" >&2; exit 1; }
+        find "$SPEECH_PLUGIN_DIR" -maxdepth 1 -type f -name "libqtexttospeech_*.so" ! -name "libqtexttospeech_speechd.so" -delete
+        mkdir -p "$STAGE/usr/plugins/texttospeech"
+        cp "$SPEECH_PLUGIN" "$STAGE/usr/plugins/texttospeech/"
         "$LINUXDEPLOY_CMD" --appimage-extract-and-run --appdir "$STAGE" \
           --executable "${BUILD_DIR}/kinetiqo-trainer" \
           --executable "${BUILD_DIR}/antplus-bridge" \
+          --deploy-deps-only "$STAGE/usr/plugins/texttospeech/libqtexttospeech_speechd.so" \
           --desktop-file packaging/kinetiqo-trainer.desktop \
           --icon-file packaging/kinetiqo-trainer.png \
           --plugin qt
+        test -f "$STAGE/usr/plugins/texttospeech/libqtexttospeech_speechd.so"
         LDAI_OUTPUT="$APPIMAGE_OUT" "$LINUXDEPLOY_CMD" --appimage-extract-and-run --appdir "$STAGE" --output appimage
         test -s "$APPIMAGE_OUT"
       '
@@ -877,7 +904,7 @@ prepare_android_keystore() {
       -e QT_ANDROID_KEYSTORE_STORE_PASS -e QT_ANDROID_KEYSTORE_KEY_PASS \
       -v "$ks_dir_docker:/ks" \
       "$IMAGE_FOR_TARGET" \
-      keytool -genkeypair -v -storetype JKS \
+      keytool -genkeypair -v -storetype PKCS12 \
         -keystore /ks/kinetiqo-android-dev.jks \
         -alias kinetiqo-dev \
         -keyalg RSA -keysize 3072 -validity 3650 \
@@ -946,6 +973,8 @@ build_android_flavor() {
   run_docker run --rm --platform linux/amd64 \
     --user "$uid_gid" \
     -e HOME=/tmp \
+    -e LANG=C.UTF-8 \
+    -e LC_ALL=C.UTF-8 \
     -e GRADLE_USER_HOME=/workspace/.cache/gradle \
     -e "APP_VERSION=$VERSION" \
     -e "ANDROID_FLAVOR=$flavor" \
@@ -999,18 +1028,25 @@ build_android_flavor() {
           -DQT_ANDROID_SIGN_APK=ON
 
         cmake --build "$build_dir" --target apk --parallel "$BUILD_JOBS"
-        APK="$(find "$build_dir" -type f -name "*.apk" -print -quit)"
-        test -n "$APK"
+        APK="$(bash scripts/android-artifact-path.sh apk "$build_dir" "$CMAKE_CONFIG")"
         OUT_APK="dist/${ANDROID_FLAVOR}/kinetiqo-trainer-android-${ANDROID_FLAVOR}-${abi_tag}-${APP_VERSION}.apk"
         cp "$APK" "$OUT_APK"
 
         "$APKSIGNER" verify --verbose --print-certs "$OUT_APK" >/dev/null
         BADGING="$("$AAPT" dump badging "$OUT_APK")"
-        grep -F "package: name='\''${EXPECTED_PKG}'\''" <<< "$BADGING" >/dev/null
-        grep -F "versionCode='\''${ANDROID_VERSION_CODE}'\'' versionName='\''${APP_VERSION}'\''" <<< "$BADGING" >/dev/null
-        grep -F "sdkVersion:'\''28'\''" <<< "$BADGING" >/dev/null
-        grep -F "targetSdkVersion:'\''36'\''" <<< "$BADGING" >/dev/null
-        grep -F "native-code: '\''${abi}'\''" <<< "$BADGING" >/dev/null
+        grep -E "package: name=.${EXPECTED_PKG}." <<< "$BADGING" >/dev/null
+        grep -E "versionCode=.${ANDROID_VERSION_CODE}. versionName=.${APP_VERSION}." <<< "$BADGING" >/dev/null
+        grep -E "sdkVersion:.28." <<< "$BADGING" >/dev/null
+        grep -E "targetSdkVersion:.36." <<< "$BADGING" >/dev/null
+        grep -E "native-code: .${abi}." <<< "$BADGING" >/dev/null
+        APK_CONTENTS="$(unzip -Z1 "$OUT_APK")"
+        grep -F "lib/${abi}/libplugins_texttospeech_qttexttospeech_android_${abi}.so" <<< "$APK_CONTENTS" >/dev/null
+        if grep -F "texttospeech_mock" <<< "$APK_CONTENTS" >/dev/null; then
+          echo "[ERROR] Android APK contains the Qt mock speech engine" >&2
+          exit 1
+        fi
+        APK_MANIFEST="$("$AAPT" dump xmltree "$OUT_APK" AndroidManifest.xml)"
+        grep -F "android.intent.action.TTS_SERVICE" <<< "$APK_MANIFEST" >/dev/null
         echo "[OK] Verified ${OUT_APK}"
       done
 
@@ -1038,15 +1074,19 @@ build_android_flavor() {
           -DBUILD_TESTING=OFF \
           -DQT_ANDROID_SIGN_AAB=ON
         cmake --build "$aab_dir" --target aab --parallel "$BUILD_JOBS"
-        AAB="$(find "$aab_dir" -type f -name "*.aab" -print -quit)"
-        test -n "$AAB"
+        AAB="$(bash scripts/android-artifact-path.sh aab "$aab_dir" "$CMAKE_CONFIG")"
         OUT_AAB="dist/play/kinetiqo-trainer-android-${ANDROID_FLAVOR}-multi-abi-${APP_VERSION}.aab"
         cp "$AAB" "$OUT_AAB"
         jarsigner -verify -certs "$OUT_AAB" | grep -F "jar verified." >/dev/null
         AAB_CONTENTS="$(unzip -Z1 "$OUT_AAB")"
         for abi in armeabi-v7a arm64-v8a x86_64 x86; do
           grep -F "base/lib/${abi}/" <<< "$AAB_CONTENTS" >/dev/null
+          grep -F "base/lib/${abi}/libplugins_texttospeech_qttexttospeech_android_${abi}.so" <<< "$AAB_CONTENTS" >/dev/null
         done
+        if grep -F "texttospeech_mock" <<< "$AAB_CONTENTS" >/dev/null; then
+          echo "[ERROR] Android bundle contains the Qt mock speech engine" >&2
+          exit 1
+        fi
         echo "[OK] Verified ${OUT_AAB}"
       fi
     '
