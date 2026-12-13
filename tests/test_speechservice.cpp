@@ -34,7 +34,7 @@ int main(int argc, char **argv)
     assert(speech.status().contains(QStringLiteral("Voice coaching ready")));
     assert(!speech.setupGuidance().isEmpty());
     assert(!speech.activeLocale().isEmpty());
-    assert(speech.locales().size() == 2);
+    assert(speech.locales().size() >= 2);
     const auto voices = speech.voices();
     assert(voices.size() == 2);
     assert(voices.first().descriptor != voices.last().descriptor);

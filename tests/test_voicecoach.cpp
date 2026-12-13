@@ -67,13 +67,15 @@ static WorkoutSnapshot snapshot(const Workout &w)
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
-    QFile file(QStringLiteral(":/voice/coaching.yaml"));
-    assert(file.open(QIODevice::ReadOnly));
     Fake validation;
     QString error;
-    assert(validation.coach.loadPhrases(file.readAll(), &error));
-    for (const QString &catalog : {QStringLiteral(":/voice/coaching_cs.yaml"),
-                                   QStringLiteral(":/voice/coaching_sk.yaml")}) {
+    for (const QString &catalog : {
+             QStringLiteral(":/voice/coaching_en_US.yaml"),
+             QStringLiteral(":/voice/coaching_en_GB.yaml"),
+             QStringLiteral(":/voice/coaching_cs_CZ.yaml"),
+             QStringLiteral(":/voice/coaching_sk_SK.yaml"),
+             QStringLiteral(":/voice/coaching_pl_PL.yaml"),
+             QStringLiteral(":/voice/coaching_de_DE.yaml")}) {
         QFile localizedFile(catalog);
         assert(localizedFile.open(QIODevice::ReadOnly));
         assert(validation.coach.loadPhrases(localizedFile.readAll(), &error));

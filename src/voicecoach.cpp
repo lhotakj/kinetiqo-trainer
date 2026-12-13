@@ -130,8 +130,12 @@ QString VoiceCoach::phrase(const QString &key, int seconds, int watts,
 
 QString VoiceCoach::durationUnit(const QString &unit, int value) const
 {
+    const int lastTwoDigits = value % 100;
+    const int lastDigit = value % 10;
+    const bool few = lastDigit >= 2 && lastDigit <= 4 &&
+                     !(lastTwoDigits >= 12 && lastTwoDigits <= 14);
     const QString form = value == 1 ? QStringLiteral("one")
-        : (value >= 2 && value <= 4) ? QStringLiteral("few") : QStringLiteral("many");
+        : few ? QStringLiteral("few") : QStringLiteral("many");
     const auto choices = m_phrases.value(QStringLiteral("duration_%1_%2").arg(unit, form));
     if (choices.isEmpty()) return QString::number(value);
     QString text = choices.first();

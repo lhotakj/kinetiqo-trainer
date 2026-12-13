@@ -6494,24 +6494,34 @@ private:
 
 void MainWindow::reloadVoicePhrases(const QString &locale)
 {
-    const QString language = locale.section(QLatin1Char('-'), 0, 0).toLower();
-    const QString catalogLanguage = (language == QStringLiteral("cs") || language == QStringLiteral("sk"))
-        ? language : QStringLiteral("en");
-    if (m_voiceCatalogLocale == catalogLanguage)
+    const QLocale activeLocale(locale);
+    const QString language = activeLocale.name().section(QLatin1Char('_'), 0, 0).toLower();
+    QString catalogLocale = QStringLiteral("en_US");
+    if (language == QStringLiteral("en")) {
+        if (activeLocale.territory() == QLocale::UnitedKingdom)
+            catalogLocale = QStringLiteral("en_GB");
+    } else if (language == QStringLiteral("cs")) {
+        catalogLocale = QStringLiteral("cs_CZ");
+    } else if (language == QStringLiteral("sk")) {
+        catalogLocale = QStringLiteral("sk_SK");
+    } else if (language == QStringLiteral("pl")) {
+        catalogLocale = QStringLiteral("pl_PL");
+    } else if (language == QStringLiteral("de")) {
+        catalogLocale = QStringLiteral("de_DE");
+    }
+    if (m_voiceCatalogLocale == catalogLocale)
         return;
 
-    QFile voicePhrases(QStringLiteral(":/voice/coaching_%1.yaml").arg(catalogLanguage));
-    if (catalogLanguage == QStringLiteral("en"))
-        voicePhrases.setFileName(QStringLiteral(":/voice/coaching.yaml"));
+    QFile voicePhrases(QStringLiteral(":/voice/coaching_%1.yaml").arg(catalogLocale));
 
     QString voiceError;
     if (!voicePhrases.open(QIODevice::ReadOnly) ||
         !m_voiceCoach.loadPhrases(voicePhrases.readAll(), &voiceError)) {
         qCritical() << "[TTS] Cannot load" << catalogLanguage
-                    << "coaching phrases:" << voiceError << voicePhrases.errorString();
+                    << "coaching phrases (" << catalogLocale << "):" << voiceError << voicePhrases.errorString();
         return;
     }
-    m_voiceCatalogLocale = catalogLanguage;
+    m_voiceCatalogLocale = catalogLocale;
     qInfo() << "[TTS] Loaded coaching phrase catalog:" << catalogLanguage;
 }
 
@@ -6638,7 +6648,7 @@ void MainWindow::openSetup()
 
     auto *languageCombo = new QComboBox(leftCol);
     languageCombo->setAccessibleName(QStringLiteral("Voice language"));
-    languageCombo->setToolTip(QStringLiteral("Use the system language when supported, or choose an installed Czech, Slovak or English voice"));
+    languageCombo->setToolTip(QStringLiteral("Use the system language when supported, or choose an installed English, Czech, Slovak, Polish or German voice"));
     languageCombo->setStyleSheet(comboStyle);
     languageCombo->setMinimumHeight(setupControlHeight);
     languageCombo->setFocusPolicy(Qt::StrongFocus);
