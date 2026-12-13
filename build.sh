@@ -787,26 +787,58 @@ build_linux_target() {
         # bundle the dependency instead of aborting AppImage creation.
         if [[ "$(uname -m)" == "aarch64" ]] && ! ldconfig -p 2>/dev/null | grep -q "libgstpbutils-1.0.so.0"; then
           GST_DEB_DIR="/tmp/kinetiqo-gstreamer-deb-${BASHPID}"
-          mkdir -p "$GST_DEB_DIR"
-          # Run APT as the unprivileged build user: keep its writable state in /tmp.
           GST_APT_LISTS="/tmp/kinetiqo-apt-lists-${BASHPID}"
           GST_APT_CACHE="/tmp/kinetiqo-apt-cache-${BASHPID}"
-          mkdir -p "$GST_APT_LISTS/partial" "$GST_APT_CACHE/archives/partial"
+          mkdir -p "$GST_DEB_DIR" "$GST_APT_LISTS/partial" "$GST_APT_CACHE/archives/partial"
+
+          # Qt Multimedia's GStreamer backend needs both pbutils and base.
+          # Download the matching Noble runtime packages into user-writable
+          # temporary APT state, then extract them without installing system-wide.
           apt-get \
             -o "Dir::State::lists=$GST_APT_LISTS" \
             -o "Dir::Cache=$GST_APT_CACHE" \
             -o "Dir::Cache::archives=$GST_APT_CACHE/archives" \
             update -qq
-          (cd "$GST_DEB_DIR" && apt-get \
-            -o "Dir::State::lists=$GST_APT_LISTS" \
-            -o "Dir::Cache=$GST_APT_CACHE" \
-            -o "Dir::Cache::archives=$GST_APT_CACHE/archives" \
-            download libgstreamer-plugins-base1.0-0)
-          GST_DEB="$(find "$GST_DEB_DIR" -maxdepth 1 -type f -name "libgstreamer-plugins-base1.0-0_*.deb" -print -quit)"
-          test -n "$GST_DEB"
-          dpkg-deb -x "$GST_DEB" "$STAGE"
-          GST_LIB_DIR="$STAGE/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
-          export LD_LIBRARY_PATH="$GST_LIB_DIR:${LD_LIBRARY_PATH:-}"
+          (
+            cd "$GST_DEB_DIR"
+            apt-get \
+              -o "Dir::State::lists=$GST_APT_LISTS" \
+              -o "Dir::Cache=$GST_APT_CACHE" \
+              -o "Dir::Cache::archives=$GST_APT_CACHE/archives" \
+              download libgstreamer-plugins-base1.0-0 libgstreamer1.0-0
+          )
+
+          shopt -s nullglob
+          GST_DEBS=("$GST_DEB_DIR"/*.deb)
+          (("${#GST_DEBS[@]}" >= 2)) || {
+            echo "[ERROR] Expected both GStreamer base runtime packages; found ${#GST_DEBS[@]}." >&2
+            exit 1
+          }
+          for gst_deb in "${GST_DEBS[@]}"; do
+            dpkg-deb -x "$gst_deb" "$STAGE"
+          done
+
+          # Include every extracted library directory. Debian's multiarch
+          # packages can place plugins and their dependencies in nested paths.
+          GST_LIB_DIRS=()
+          while IFS= read -r -d "" gst_lib_dir; do
+            GST_LIB_DIRS+=("$gst_lib_dir")
+          done < <(find "$STAGE/usr/lib" -type d -print0)
+          if (("${#GST_LIB_DIRS[@]}" == 0)); then
+            echo "[ERROR] No GStreamer library directories were extracted." >&2
+            exit 1
+          fi
+          GST_LD_PATH="$(IFS=:; printf '%s' "${GST_LIB_DIRS[*]}")"
+          export LD_LIBRARY_PATH="$GST_LD_PATH:${LD_LIBRARY_PATH:-}"
+
+          # Fail with a precise diagnostic before linuxdeploy starts if the
+          # two direct Qt Multimedia dependencies are not staged.
+          for gst_soname in libgstpbutils-1.0.so.0 libgstbase-1.0.so.0; do
+            if ! find "$STAGE/usr/lib" -type f -o -type l | grep -q "/$gst_soname"; then
+              echo "[ERROR] Required ARM64 GStreamer runtime $gst_soname was not staged." >&2
+              exit 1
+            fi
+          done
         fi
         # Keep only SQLite in the writable packaging copy: optional SQL
         # drivers may require external vendor libraries not shipped here.
