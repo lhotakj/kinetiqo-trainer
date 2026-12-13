@@ -29,7 +29,7 @@ jobs:
       android_phone: ${{ steps.config.outputs.android_phone }}
       android_tv: ${{ steps.config.outputs.android_tv }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: config
         name: Read platforms.yaml
         shell: bash
@@ -67,7 +67,7 @@ jobs:
     if: needs.platforms.outputs.android_phone == 'true' || needs.platforms.outputs.android_tv == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Cache Android build outputs
         uses: actions/cache@v4
@@ -123,7 +123,7 @@ jobs:
     environment: android-play-release
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Cache Android Play build outputs
         uses: actions/cache@v4
