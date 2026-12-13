@@ -818,7 +818,7 @@ build_linux_target() {
             dpkg-deb -x "$gst_deb" "$STAGE"
           done
 
-          # Include every extracted library directory. Debian's multiarch
+          # Include every extracted library directory. Debian multiarch
           # packages can place plugins and their dependencies in nested paths.
           GST_LIB_DIRS=()
           while IFS= read -r -d "" gst_lib_dir; do
@@ -828,7 +828,7 @@ build_linux_target() {
             echo "[ERROR] No GStreamer library directories were extracted." >&2
             exit 1
           fi
-          GST_LD_PATH="$(IFS=:; printf '%s' "${GST_LIB_DIRS[*]}")"
+          GST_LD_PATH="$(IFS=:; printf "%s" "${GST_LIB_DIRS[*]}")"
           export LD_LIBRARY_PATH="$GST_LD_PATH:${LD_LIBRARY_PATH:-}"
 
           # Fail with a precise diagnostic before linuxdeploy starts if the
