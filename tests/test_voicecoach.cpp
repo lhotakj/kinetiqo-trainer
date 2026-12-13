@@ -18,12 +18,73 @@ struct Fake {
 
     Fake()
     {
-        // Keep the fake speech callbacks, but load real phrases so the state-machine
-        // tests exercise the same validated catalog data as the application.
-        QFile catalog(QStringLiteral(":/voice/coaching_en_US.yaml"));
-        assert(catalog.open(QIODevice::ReadOnly));
+        // Use a deterministic test catalog for state-machine assertions. Production
+        // catalogs are validated separately below; their localized wording is not
+        // suitable for assertions against internal phrase keys.
+        static const QByteArray testCatalog = R"yaml(
+countdown:
+  - "{seconds}"
+start:
+  - "start"
+first_timed:
+  - "first_timed {duration} {watts}"
+first_distance:
+  - "first_distance {watts}"
+recovery:
+  - "recovery {seconds}"
+harder:
+  - "harder {seconds} {watts}"
+tough:
+  - "tough {seconds} {watts}"
+steady:
+  - "steady {seconds} {watts}"
+final:
+  - "final {seconds}"
+segment:
+  - "segment {watts}"
+low:
+  - "low {watts}"
+high:
+  - "high {watts}"
+hour_one:
+  - "hour_one"
+hour_two:
+  - "hour_two"
+hour_many:
+  - "hour_many 0 0  {hours}"
+finished:
+  - "finished"
+summary:
+  - "summary {duration} {avg_watts} {max_watts}"
+summary_time:
+  - "summary_time {duration}"
+summary_cadence:
+  - "summary_cadence {cadence}"
+duration_minute_one:
+  - "{value} minute"
+duration_minute_few:
+  - "{value} minutes"
+duration_minute_many:
+  - "{value} minutes"
+duration_second_one:
+  - "{value} second"
+duration_second_few:
+  - "{value} seconds"
+duration_second_many:
+  - "{value} seconds"
+duration_hour_one:
+  - "{value} hour"
+duration_hour_few:
+  - "{value} hours"
+duration_hour_many:
+  - "{value} hours"
+duration_join:
+  - "and"
+duration_plural_rule:
+  - "standard"
+)yaml";
         QString error;
-        assert(coach.loadPhrases(catalog.readAll(), &error));
+        assert(coach.loadPhrases(testCatalog, &error));
     }
 
     void complete(qint64 now)
