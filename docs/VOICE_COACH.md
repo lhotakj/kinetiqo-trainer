@@ -16,9 +16,11 @@ successful build does not guarantee audible speech on a particular device.
    master switch for the existing deviation tones and voice coaching.
 2. Enable **Voice coaching**, which is off by default. Both switches must be
    on for workout speech.
-3. Choose an available English language and voice, or leave either at its
-   system-default choice. The voice list depends on what the system engine
-   reports for the selected language.
+3. Leave the language on **System default (preferred)** to use the operating
+   system language when a matching English, Czech or Slovak coaching catalog
+   and installed voice are available. Otherwise the app prefers English, then
+   another supported installed voice. You can explicitly choose any available
+   supported language and voice.
 4. Select **Preview voice** to hear a sample. Preview is a deliberate exception
    to activity-only speech and is disabled while a workout is running.
 5. After installing or changing system voices, select **Retry voices** to
