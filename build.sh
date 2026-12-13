@@ -789,7 +789,7 @@ build_linux_target() {
           GST_DEB_DIR="/tmp/kinetiqo-gstreamer-deb-${BASHPID}"
           mkdir -p "$GST_DEB_DIR"
           (cd "$GST_DEB_DIR" && apt-get download libgstreamer-plugins-base1.0-0)
-          GST_DEB="$(find "$GST_DEB_DIR" -maxdepth 1 -type f -name 'libgstreamer-plugins-base1.0-0_*.deb' -print -quit)"
+          GST_DEB="$(find "$GST_DEB_DIR" -maxdepth 1 -type f -name "libgstreamer-plugins-base1.0-0_*.deb" -print -quit)"
           test -n "$GST_DEB"
           dpkg-deb -x "$GST_DEB" "$STAGE"
           GST_LIB_DIR="$STAGE/usr/lib/$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
