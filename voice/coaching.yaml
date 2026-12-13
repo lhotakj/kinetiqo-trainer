@@ -56,10 +56,10 @@ hour_two:
   - "You've reached two hours, keep going strong!"
   - "Two hours on the bike, excellent work!"
 hour_many:
-  - "You've been riding for {hours} hours, great job!"
-  - "Amazing work, {hours} hours completed!"
-  - "{hours} hours on the bike, keep going strong!"
-  - "Impressive effort, you've reached {hours} hours!"
+  - "You've been riding for {hours}, great job!"
+  - "Amazing work, {hours} completed!"
+  - "{hours} on the bike, keep going strong!"
+  - "Impressive effort, you've reached {hours}!"
 finished:
   - "Workout complete, great job!"
   - "That's the finish, well done!"
