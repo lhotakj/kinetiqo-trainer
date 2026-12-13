@@ -357,8 +357,10 @@ int main(int argc, char **argv)
     Fake expired;
     expired.available = false;
     expired.coach.countdown(3, 0);
+    expired.coach.poll(3000); // The countdown becomes eligible, but speech is still unavailable.
+    assert(expired.spoken.isEmpty());
     expired.available = true;
-    expired.coach.poll(3001);
+    expired.coach.poll(6000); // It must be discarded once its expiry time is reached.
     assert(expired.spoken.isEmpty());
 
     Fake disabled;
