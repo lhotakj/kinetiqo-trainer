@@ -805,13 +805,13 @@ build_linux_target() {
               -o "Dir::State::lists=$GST_APT_LISTS" \
               -o "Dir::Cache=$GST_APT_CACHE" \
               -o "Dir::Cache::archives=$GST_APT_CACHE/archives" \
-              download libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libunwind8
+              download libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libunwind8 libdw1t64 libelf1t64
           )
 
           shopt -s nullglob
           GST_DEBS=("$GST_DEB_DIR"/*.deb)
-          (("${#GST_DEBS[@]}" >= 3)) || {
-            echo "[ERROR] Expected GStreamer base, GStreamer core, and libunwind runtime packages; found ${#GST_DEBS[@]}." >&2
+          (("${#GST_DEBS[@]}" >= 5)) || {
+            echo "[ERROR] Expected GStreamer base, GStreamer core, libunwind, libdw, and libelf runtime packages; found ${#GST_DEBS[@]}." >&2
             exit 1
           }
           for gst_deb in "${GST_DEBS[@]}"; do
@@ -833,7 +833,7 @@ build_linux_target() {
 
           # Fail with a precise diagnostic before linuxdeploy starts if the
           # two direct Qt Multimedia dependencies are not staged.
-          for gst_soname in libgstpbutils-1.0.so.0 libgstbase-1.0.so.0 libunwind.so.8; do
+          for gst_soname in libgstpbutils-1.0.so.0 libgstbase-1.0.so.0 libunwind.so.8 libdw.so.1; do
             if ! find "$STAGE/usr/lib" -type f -o -type l | grep -q "/$gst_soname"; then
               echo "[ERROR] Required ARM64 GStreamer runtime $gst_soname was not staged." >&2
               exit 1
