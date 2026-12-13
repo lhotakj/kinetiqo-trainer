@@ -360,9 +360,12 @@ void VoiceCoach::observe(const WorkoutSnapshot &s, const Workout &workout,
         ((!resumed && m_previousRemaining > remaining) ||
          (newInterval && s.intervalElapsedSeconds == 0))) {
         m_pending.removeIf([](const Message &m) { return m.kind == Kind::Countdown; });
-        const qint64 startAt = nowMs + 900;
+        // Schedule just before the nominal 900 ms hand-off. The first-interval
+        // announcement may finish on the same poll tick; using an earlier due
+        // time avoids leaving the countdown queued until a later workout update.
+        const qint64 startAt = nowMs + 800;
         enqueue({Kind::Countdown, phrase(QStringLiteral("countdown"), remaining),
-                 startAt + 2000, m_interval, startAt}, nowMs, true);
+                 startAt + 2100, m_interval, startAt}, nowMs, true);
     }
     m_previousRemaining = remaining;
 
