@@ -3626,11 +3626,11 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
       m_garminSync(m_repository, this), m_stravaSync(m_repository, this)
 {
     m_voiceClock.start();
-    QFile voicePhrases(QStringLiteral(":/voice/coaching.yaml"));
-    QString voiceError;
-    if (!voicePhrases.open(QIODevice::ReadOnly) ||
-        !m_voiceCoach.loadPhrases(voicePhrases.readAll(), &voiceError))
-        qCritical() << "[TTS] Cannot load bundled coaching phrases:" << voiceError << voicePhrases.errorString();
+    reloadVoicePhrases(QStringLiteral("en"));
+    connect(&m_speech, &SpeechService::changed, this, [this] {
+        if (m_speech.isUsable())
+            reloadVoicePhrases(m_speech.activeLocale());
+    });
     auto *voiceTimer = new QTimer(this);
     voiceTimer->setInterval(100);
     connect(voiceTimer, &QTimer::timeout, this, [this] { m_voiceCoach.poll(m_voiceClock.elapsed()); });
@@ -6476,6 +6476,29 @@ private:
     QLineEdit *m_hexEdit = nullptr;
 };
 
+void MainWindow::reloadVoicePhrases(const QString &locale)
+{
+    const QString language = QLocale(locale).name().section(QLatin1Char('_'), 0, 0).toLower();
+    const QString catalogLanguage = (language == QStringLiteral("cs") || language == QStringLiteral("sk"))
+        ? language : QStringLiteral("en");
+    if (m_voiceCatalogLocale == catalogLanguage)
+        return;
+
+    QFile voicePhrases(QStringLiteral(":/voice/coaching_%1.yaml").arg(catalogLanguage));
+    if (catalogLanguage == QStringLiteral("en"))
+        voicePhrases.setFileName(QStringLiteral(":/voice/coaching.yaml"));
+
+    QString voiceError;
+    if (!voicePhrases.open(QIODevice::ReadOnly) ||
+        !m_voiceCoach.loadPhrases(voicePhrases.readAll(), &voiceError)) {
+        qCritical() << "[TTS] Cannot load" << catalogLanguage
+                    << "coaching phrases:" << voiceError << voicePhrases.errorString();
+        return;
+    }
+    m_voiceCatalogLocale = catalogLanguage;
+    qInfo() << "[TTS] Loaded coaching phrase catalog:" << catalogLanguage;
+}
+
 void MainWindow::openSetup()
 {
     QSettings settings;
@@ -6599,7 +6622,7 @@ void MainWindow::openSetup()
 
     auto *languageCombo = new QComboBox(leftCol);
     languageCombo->setAccessibleName(QStringLiteral("Voice language"));
-    languageCombo->setToolTip(QStringLiteral("Choose an installed English voice language"));
+    languageCombo->setToolTip(QStringLiteral("Use the system language when supported, or choose an installed Czech, Slovak or English voice"));
     languageCombo->setStyleSheet(comboStyle);
     languageCombo->setMinimumHeight(setupControlHeight);
     languageCombo->setFocusPolicy(Qt::StrongFocus);
@@ -6617,6 +6640,11 @@ void MainWindow::openSetup()
     speechStatus->setWordWrap(true);
     speechStatus->setStyleSheet(QStringLiteral("font-size:%1px;color:#b9c3d0;background:transparent;").arg(hintPx));
     leftLayout->addWidget(speechStatus);
+    auto *speechHelp = new QLabel(leftCol);
+    speechHelp->setWordWrap(true);
+    speechHelp->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    speechHelp->setStyleSheet(QStringLiteral("font-size:%1px;color:#8fa4ba;background:transparent;").arg(hintPx));
+    leftLayout->addWidget(speechHelp);
     auto *speechActions = new QHBoxLayout();
     auto *speechPreview = new QPushButton(QStringLiteral("Preview voice"), leftCol);
     auto *speechRetry = new QPushButton(QStringLiteral("Retry voices"), leftCol);
@@ -6631,13 +6659,13 @@ void MainWindow::openSetup()
     speechActions->addWidget(speechRetry);
     speechActions->addStretch(1);
     leftLayout->addLayout(speechActions);
-    auto refreshSpeech = [this, languageCombo, speechVoiceCombo, speechStatus, speechPreview] {
+    auto refreshSpeech = [this, languageCombo, speechVoiceCombo, speechStatus, speechHelp, speechPreview] {
         const QSignalBlocker languageBlocker(languageCombo);
         const QSignalBlocker voiceBlocker(speechVoiceCombo);
         const QString savedLocale = m_repository.settingValue(QStringLiteral("speech/locale"));
         const QString savedVoice = m_repository.settingValue(QStringLiteral("speech/voice"));
         languageCombo->clear();
-        languageCombo->addItem(QStringLiteral("English (system default)"), QString());
+        languageCombo->addItem(QStringLiteral("System default (preferred)"), QString());
         for (const auto &locale : m_speech.locales())
             languageCombo->addItem(locale.nativeLanguageName() + QStringLiteral(" — ") + locale.bcp47Name(), locale.bcp47Name());
         int languageIndex = languageCombo->findData(savedLocale);
@@ -6657,6 +6685,7 @@ void MainWindow::openSetup()
         }
         speechVoiceCombo->setCurrentIndex(voiceIndex);
         speechStatus->setText(m_speech.status());
+        speechHelp->setText(m_speech.setupGuidance());
         speechPreview->setEnabled(m_engine.snapshot().state != WorkoutSnapshot::State::Running);
     };
     connect(&m_speech, &SpeechService::changed, &page, refreshSpeech);
