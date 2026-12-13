@@ -50,8 +50,12 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/zwoimporter.cpp src/zwoimporter.h
     src/workoutengine.cpp src/workoutengine.h
     src/speechservice.cpp src/speechservice.h src/voicecoach.cpp src/voicecoach.h
+    src/antplusprotocol.cpp src/antplusprotocol.h
     src/sensormanager.cpp src/sensormanager.h
 )
+if(ANDROID)
+    target_sources(kinetiqo-trainer PRIVATE src/androidantusb.cpp src/androidantusb.h)
+endif()
 target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network Qt6::TextToSpeech)
 qt_import_plugins(kinetiqo-trainer EXCLUDE Qt6::QTextToSpeechMockPlugin)
 if(WIN32)
@@ -261,12 +265,20 @@ if(BUILD_TESTING AND NOT ANDROID)
 
     add_executable(test-rr-recording
         tests/test_rrrecording.cpp
+        src/antplusprotocol.cpp src/antplusprotocol.h
         src/sensormanager.cpp src/sensormanager.h
         src/workoutengine.cpp src/workoutengine.h
         src/fitexporter.cpp src/fitexporter.h
     )
     target_link_libraries(test-rr-recording PRIVATE Qt6::Core Qt6::Bluetooth)
     add_test(NAME rr-recording COMMAND test-rr-recording)
+
+    add_executable(test-antplus-protocol
+        tests/test_antplusprotocol.cpp
+        src/antplusprotocol.cpp src/antplusprotocol.h
+    )
+    target_link_libraries(test-antplus-protocol PRIVATE Qt6::Core)
+    add_test(NAME antplus-protocol COMMAND test-antplus-protocol)
 
     add_executable(test-ftms-control tests/test_ftmscontrol.cpp src/ftmscontrol.h)
     target_link_libraries(test-ftms-control PRIVATE Qt6::Core)
@@ -365,6 +377,7 @@ if(BUILD_TESTING AND NOT ANDROID)
             voicecoach
             speechservice
             rr-recording
+            antplus-protocol
             ftms-control
             garmin-secret-store
             garmin-integration

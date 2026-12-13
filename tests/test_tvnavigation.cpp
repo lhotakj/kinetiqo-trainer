@@ -1,5 +1,6 @@
 #include "../src/tvnavigation.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
 #include <QDebug>
@@ -435,15 +436,21 @@ int main(int argc, char **argv)
     }
 
     // Long combo boxes cap visible popup items, hide the outer focus ring while
-    // open, and close cleanly on remote Back so focus can move away.
+    // open, and close cleanly on remote Back/OK/Enter/mouse so arrows move away.
     {
         Page page = makePage(&root);
+        auto *cols = new QHBoxLayout();
+        auto *leftCol = new QVBoxLayout();
         auto *combo = new QComboBox(page.content);
         for (int i = 0; i < 30; ++i)
             combo->addItem(QStringLiteral("Voice %1").arg(i + 1));
         auto *after = new QPushButton(QStringLiteral("After"), page.content);
-        page.contentLayout->addWidget(combo);
-        page.contentLayout->addWidget(after);
+        leftCol->addWidget(combo);
+        leftCol->addWidget(after);
+        auto *rightBtn = new QPushButton(QStringLiteral("Right"), page.content);
+        cols->addLayout(leftCol);
+        cols->addWidget(rightBtn);
+        page.contentLayout->addLayout(cols);
         page.dialog->show();
         page.dialog->activateWindow();
         settle();
@@ -460,6 +467,8 @@ int main(int argc, char **argv)
         check(QApplication::activePopupWidget() == nullptr, "Back closes open combo popup");
         check(page.dialog->isVisible(), "Back closing popup does not close the page");
         check(QApplication::focusWidget() == combo, "focus returns to closed combo");
+
+        // Remote Select confirms and Right moves to the right column.
         pressKey(Qt::Key_Select);
         settle();
         check(QApplication::activePopupWidget() != nullptr, "Select reopens combo popup");
@@ -468,7 +477,50 @@ int main(int argc, char **argv)
         settle();
         check(QApplication::activePopupWidget() == nullptr, "Select inside popup confirms and closes it");
         check(combo->currentIndex() == 1, "Down + Select inside popup selects second option");
-        check(QApplication::focusWidget() == combo, "focus returns to combo after confirming");
+        check(QApplication::focusWidget() == combo, "focus returns to combo after Select");
+        pressKey(Qt::Key_Right);
+        check(QApplication::focusWidget() == rightBtn, "Right moves from combo to right column after Select");
+
+        // Desktop Return confirms and Right moves to the right column.
+        combo->setFocus(Qt::TabFocusReason);
+        settle();
+        pressKey(Qt::Key_Return);
+        settle();
+        check(QApplication::activePopupWidget() != nullptr, "Return opens combo popup");
+        pressKey(Qt::Key_Down);
+        pressKey(Qt::Key_Return);
+        settle();
+        check(QApplication::activePopupWidget() == nullptr, "Return inside popup confirms and closes it");
+        check(combo->currentIndex() == 2, "Down + Return inside popup selects third option");
+        check(QApplication::focusWidget() == combo, "focus returns to combo after Return");
+        pressKey(Qt::Key_Right);
+        check(QApplication::focusWidget() == rightBtn, "Right moves from combo to right column after Return");
+
+        // Mouse click on popup item returns focus to combo so Right moves immediately.
+        combo->setFocus(Qt::TabFocusReason);
+        settle();
+        combo->showPopup();
+        settle();
+        if (QWidget *popup = QApplication::activePopupWidget()) {
+            if (auto *list = popup->findChild<QAbstractItemView *>()) {
+                const QRect itemRect = list->visualRect(list->model()->index(0, 0));
+                const QPointF pt(itemRect.center());
+                QMouseEvent mp(QEvent::MouseButtonPress, pt, list->mapToGlobal(pt.toPoint()),
+                               Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+                QMouseEvent mr(QEvent::MouseButtonRelease, pt, list->mapToGlobal(pt.toPoint()),
+                               Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+                QApplication::sendEvent(list->viewport(), &mp);
+                QApplication::sendEvent(list->viewport(), &mr);
+                settle();
+            }
+        }
+        check(QApplication::activePopupWidget() == nullptr, "Mouse click closes combo popup");
+        check(QApplication::focusWidget() == combo, "focus returns to combo after mouse click");
+        pressKey(Qt::Key_Right);
+        check(QApplication::focusWidget() == rightBtn, "Right moves immediately after mouse selection");
+
+        combo->setFocus(Qt::TabFocusReason);
+        settle();
         pressKey(Qt::Key_Down);
         check(QApplication::focusWidget() == after, "Down moves past closed combo");
         pressKey(Qt::Key_Back);

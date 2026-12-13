@@ -85,13 +85,14 @@ Current functional gaps:
 - Android plays the bundled startup, click and countdown sounds through the
   platform MediaPlayer using the device's media volume. Playback and remote
   Back behavior still require validation on physical TVs.
-- The desktop Rust ANT+ USB sidecar is deliberately excluded from Android APKs.
-  Native Android ANT+ SDK / Plugins integration is a separate implementation
-  task. BLE compatibility must be validated on real devices.
-- Android runtime Bluetooth permission prompts and a foreground service for
-  long-running workouts are not implemented in this initial compile slice.
-  BLE scanning on Android 12+ and workout continuity while backgrounded or
-  screen-off must be treated as unaccepted until those lifecycle changes land.
+- The desktop Rust ANT+ USB sidecar is excluded from Android APKs. Instead,
+  Android uses `AntUsbManager` (via Android `UsbManager` host API and JNI) +
+  `AndroidAntUsb` to discover, request USB permission for, and communicate with
+  supported ANT+ USB dongles (`0x0FCF:0x1008` / `0x1009`) directly over USB bulk
+  transfers. Real-device ANT+ USB dongle testing is still required.
+- `SensorManager` requests Android `QBluetoothPermission` (`Access`) at runtime
+  on Android 12+ before BLE scanning; a foreground service for long-running
+  background/screen-off workouts is not yet implemented.
 - The existing desktop AES-GCM credential store is not used on Android.
   Android builds fail closed for credential encryption until an Android
   Keystore-backed implementation is added. Do not expect Garmin/Strava

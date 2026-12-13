@@ -18,6 +18,8 @@
 #include <QSet>
 #include <QTimer>
 
+class AndroidAntUsb;
+
 struct DiscoveredSensor {
     QString displayName;
     QString identifier;
@@ -245,6 +247,8 @@ private:
     bool m_discoveryWanted = false;
 #ifdef Q_OS_ANDROID
     bool m_blePermissionRequestPending = false;
+    bool m_antUsbPermissionPending = false;
+    AndroidAntUsb *m_androidAnt = nullptr;
 #endif
     bool m_pickerOpen = false;
     bool m_idleSetupScanPending = false;

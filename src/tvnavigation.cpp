@@ -336,7 +336,10 @@ protected:
             prepareWidget(widget);
             if (widget->isWindow() && isNavigableWindow(widget))
                 scheduleInitialFocus(widget, true);
-            else if (isModalOverlay(widget))
+            else if (widget->windowType() == Qt::Popup) {
+                if (auto *list = widget->findChild<QAbstractItemView *>())
+                    list->setFocus(Qt::PopupFocusReason);
+            } else if (isModalOverlay(widget))
                 handleModalShown(widget);
             trackRingGeometry(widget);
             break;
@@ -347,6 +350,21 @@ protected:
         case QEvent::Hide:
             if (isModalOverlay(widget))
                 handleModalHidden(widget);
+            if (widget->windowType() == Qt::Popup) {
+                if (auto *combo = qobject_cast<QComboBox *>(widget->parentWidget())) {
+                    QPointer<QComboBox> guardedCombo(combo);
+                    QPointer<TvNavigationFilter> guardedFilter(this);
+                    QTimer::singleShot(0, combo, [guardedCombo, guardedFilter] {
+                        if (!guardedCombo || !guardedFilter) return;
+                        if (guardedCombo->isVisible() && guardedCombo->isEnabled() &&
+                            !guardedCombo->hasFocus() && !QApplication::activePopupWidget()) {
+                            guardedCombo->setFocus(Qt::OtherFocusReason);
+                        }
+                        guardedFilter->m_comboJustClosed = true;
+                        guardedFilter->updateRingLater();
+                    });
+                }
+            }
             trackRingGeometry(widget);
             break;
         case QEvent::Move:
@@ -681,8 +699,10 @@ private:
                 QWidget *target = (focus && qobject_cast<QAbstractItemView *>(focus))
                     ? focus : popup->findChild<QAbstractItemView *>();
                 if (!target) target = focus ? focus : popup;
-                QKeyEvent returnKey(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
-                QCoreApplication::sendEvent(target, &returnKey);
+                QKeyEvent pressReturn(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                QCoreApplication::sendEvent(target, &pressReturn);
+                QKeyEvent releaseReturn(QEvent::KeyRelease, Qt::Key_Return, Qt::NoModifier);
+                QCoreApplication::sendEvent(target, &releaseReturn);
                 return true;
             }
             if (k == Qt::Key_Back) {
@@ -733,6 +753,9 @@ private:
         const bool focusUsable = focus && !focus->isWindow() && isCandidate(controlOwner(focus));
 
         if (!m_keyboardMode) {
+            const bool fromClosedCombo = m_comboJustClosed &&
+                qobject_cast<QComboBox *>(controlOwner(focus)) != nullptr;
+            m_comboJustClosed = false;
             m_keyboardMode = true;
             if ((tabKey || isDirectionKey(k)) && !focusUsable) {
                 focusInitialTarget(window);
@@ -740,10 +763,13 @@ private:
             }
             updateRingLater();
             // The first navigation key after pointer use only reveals where
-            // focus is. Arrow keys inside text keep moving the caret.
-            if (tabKey || (isDirectionKey(k) && !isTextInput(controlOwner(focus))))
+            // focus is. Arrow keys inside text keep moving the caret, and
+            // arrows right after closing a combo popup move immediately.
+            if (!fromClosedCombo &&
+                (tabKey || (isDirectionKey(k) && !isTextInput(controlOwner(focus)))))
                 return true;
         }
+        m_comboJustClosed = false;
 
         if ((tabKey || isDirectionKey(k)) && !focusUsable && !tableAncestor(focus)) {
             focusInitialTarget(window);
@@ -1236,6 +1262,7 @@ private:
     QPointer<FocusRing> m_ring;
     QPointer<QWidget> m_ringTarget;
     bool m_keyboardMode = false;
+    bool m_comboJustClosed = false;
     bool m_ringUpdatePending = false;
     QHash<QWidget *, QPointer<QWidget>> m_modalReturnFocus;
 };

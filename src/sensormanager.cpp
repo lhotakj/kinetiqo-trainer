@@ -1,4 +1,5 @@
 #include "sensormanager.h"
+#include "antplusprotocol.h"
 #include "ftmscontrol.h"
 
 #include <QBluetoothLocalDevice>
@@ -12,6 +13,7 @@
 #include <QMetaType>
 #include <QProcessEnvironment>
 #ifdef Q_OS_ANDROID
+#include "androidantusb.h"
 #include <QPermissions>
 #endif
 #include <QRandomGenerator>
@@ -210,6 +212,29 @@ SensorManager::SensorManager(QObject *parent) : QObject(parent)
     m_antPlusEnabled = QSettings().value("protocols/antPlusEnabled", true).toBool();
 
     m_discovery = new QBluetoothDeviceDiscoveryAgent(this);
+#ifdef Q_OS_ANDROID
+    m_androidAnt = new AndroidAntUsb(this);
+    connect(m_androidAnt, &AndroidAntUsb::messageReceived, this, &SensorManager::handleAntPlusMessage);
+    connect(m_androidAnt, &AndroidAntUsb::finished, this, [this](int exitCode) {
+        m_antPlusSessions.clear();
+        m_activeAntPlusAdapterTarget.clear();
+        clearAntPlusTelemetry();
+        emit sensorStateChanged();
+        if (exitCode != 0) refreshProtocolSupport();
+    });
+    connect(m_androidAnt, &AndroidAntUsb::usbPermissionResult, this, [this](bool granted, const QString &) {
+        m_antUsbPermissionPending = false;
+        if (granted) {
+            refreshProtocolSupport();
+            startAntPlusDiscovery(false);
+        } else {
+            m_antPlusSupported = false;
+            m_antPlusUnsupportedReason = QStringLiteral("ANT+ USB permission denied");
+            setStatus("ANT+ USB permission denied");
+            emit sensorStateChanged();
+        }
+    });
+#endif
     m_discovery->setLowEnergyDiscoveryTimeout(kBleDiscoveryWindowMs);
 
     m_discoveryRestartTimer = new QTimer(this);
@@ -498,11 +523,27 @@ void SensorManager::disconnectSensorById(const QString &protocol, const QString 
                 m_userDisconnectedIds.insert(reconnectMapKey(QStringLiteral("ANT+"), it.key()));
             }
             m_antPlusSessions.clear();
+#ifdef Q_OS_ANDROID
+            if (m_androidAnt && m_androidAnt->isRunning()) m_androidAnt->disconnectAll();
+#else
             if (m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning) {
                 m_antPlusProcess->write("{\"command\":\"disconnect\"}\n");
             }
+#endif
         } else {
             m_antPlusSessions.remove(id);
+#ifdef Q_OS_ANDROID
+            if (m_androidAnt && m_androidAnt->isRunning()) {
+                int num = 0, type = 0, tx = 0;
+                if (parseAntPlusKey(id, &num, &type, &tx)) {
+                    m_androidAnt->disconnectDevice(static_cast<uint16_t>(num),
+                                                   static_cast<uint8_t>(type),
+                                                   static_cast<uint8_t>(tx));
+                } else {
+                    m_androidAnt->disconnectAll();
+                }
+            }
+#else
             if (m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning) {
                 int num = 0, type = 0, tx = 0;
                 if (parseAntPlusKey(id, &num, &type, &tx)) {
@@ -517,6 +558,7 @@ void SensorManager::disconnectSensorById(const QString &protocol, const QString 
                     m_antPlusProcess->write("{\"command\":\"disconnect\"}\n");
                 }
             }
+#endif
         }
         reconcileAntPlusTelemetry();
         setStatus("ANT+ sensor disconnected");
@@ -805,6 +847,45 @@ void SensorManager::refreshProtocolSupport()
         }
         return;
     }
+
+#ifdef Q_OS_ANDROID
+    const QJsonArray arr = AndroidAntUsb::listAdapters();
+    QList<HardwareAdapter> probedAdapters;
+    bool supported = false;
+    for (const QJsonValue &val : arr) {
+        const QJsonObject obj = val.toObject();
+        HardwareAdapter adapter;
+        adapter.protocol = QStringLiteral("ANT+");
+        const QString vid = obj.value(QStringLiteral("vid")).toString();
+        const QString pid = obj.value(QStringLiteral("pid")).toString();
+        const int bus = obj.value(QStringLiteral("bus")).toInt();
+        const int addr = obj.value(QStringLiteral("address")).toInt();
+        const QString serial = obj.value(QStringLiteral("serial")).toString();
+        adapter.name = obj.value(QStringLiteral("name")).toString();
+        adapter.identifier = serial.isEmpty()
+            ? QString("%1:%2 · Bus %3 Addr %4").arg(vid, pid).arg(bus).arg(addr)
+            : QString("%1:%2 · Bus %3 Addr %4 · SN %5").arg(vid, pid).arg(bus).arg(addr).arg(serial);
+        adapter.available = obj.value(QStringLiteral("available")).toBool();
+        adapter.active = adapter.available && m_antPlusEnabled;
+        adapter.statusText = obj.value(QStringLiteral("status")).toString();
+        adapter.target = obj.value(QStringLiteral("target")).toString();
+        probedAdapters.append(adapter);
+        if (adapter.available) supported = true;
+    }
+    m_antPlusAdapters = probedAdapters;
+    m_antPlusUnsupportedReason = supported
+        ? QString()
+        : QStringLiteral("ANT+ is not supported (no ANT+ USB receiver detected)");
+    if (m_antPlusSupported != supported)
+        m_antPlusSupported = supported;
+    emit sensorStateChanged();
+    if (supported && m_antPlusEnabled && !isAntPlusRunning() &&
+        (m_backgroundAntAutoConnectPending || m_discoveryWanted || m_pickerOpen)) {
+        m_backgroundAntAutoConnectPending = false;
+        startAntPlusDiscovery(false);
+    }
+    return;
+#endif
 
     const QString program = antPlusBridgePath();
     if (!QFileInfo::exists(program)) {
@@ -1841,7 +1922,7 @@ void SensorManager::setTrainerTargetPower(int watts)
         // simultaneous control channels trying to drive the same trainer.
         m_lastAntPlusTargetPowerWatts = -2;
         m_lastAntPlusTargetPowerAtMs = 0;
-    } else if (m_antPlusProcess && m_antPlusProcess->state() == QProcess::Running) {
+    } else if (isAntPlusRunning()) {
         // Do not switch a connected FE-C trainer into 0 W ERG merely because
         // the application is idle before a workout has ever started.
         if (requested < 0 && m_lastAntPlusTargetPowerWatts == -2) return;
@@ -1849,9 +1930,13 @@ void SensorManager::setTrainerTargetPower(int watts)
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
         if (antTarget != m_lastAntPlusTargetPowerWatts &&
             (requested < 0 || m_lastAntPlusTargetPowerAtMs == 0 || nowMs - m_lastAntPlusTargetPowerAtMs >= 1000)) {
+#ifdef Q_OS_ANDROID
+            if (m_androidAnt) m_androidAnt->setTargetPower(antTarget);
+#else
             const QJsonObject command{{QStringLiteral("command"), QStringLiteral("setTargetPower")},
                                       {QStringLiteral("watts"), antTarget}};
             m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\n');
+#endif
             m_lastAntPlusTargetPowerWatts = antTarget;
             m_lastAntPlusTargetPowerAtMs = nowMs;
             qInfo() << "[ANT-FEC] Requested target power" << antTarget << "W";
@@ -2296,7 +2381,11 @@ bool SensorManager::antPlusNetworkKeyConfigured() const
 
 bool SensorManager::isAntPlusRunning() const
 {
+#ifdef Q_OS_ANDROID
+    return m_androidAnt && m_androidAnt->isRunning();
+#else
     return m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning;
+#endif
 }
 
 void SensorManager::configureAntPlusNetworkKey(const QString &key)
@@ -2313,7 +2402,7 @@ void SensorManager::configureAntPlusNetworkKey(const QString &key)
 void SensorManager::startAntPlusDiscovery(bool restartIfRunning)
 {
     if (!m_antPlusEnabled) return;
-    if (m_antPlusProcess && m_antPlusProcess->state() != QProcess::NotRunning) {
+    if (isAntPlusRunning()) {
         if (!restartIfRunning || !m_antPlusSessions.isEmpty()) {
             emit antPlusDevicesChanged(antPlusDeviceNames());
             tryAutoConnectRemembered(false);
@@ -2326,6 +2415,44 @@ void SensorManager::startAntPlusDiscovery(bool restartIfRunning)
     if (key.isEmpty()) {
         key = qEnvironmentVariable("KINETIQO_ANTPLUS_NETWORK_KEY");
     }
+
+#ifdef Q_OS_ANDROID
+    QString target;
+    for (const auto &adapter : m_antPlusAdapters) {
+        if (adapter.available && !adapter.target.isEmpty()) {
+            target = adapter.target;
+            break;
+        }
+    }
+    if (target.isEmpty()) {
+        const QJsonArray arr = AndroidAntUsb::listAdapters();
+        if (!arr.isEmpty()) target = arr.first().toObject().value(QStringLiteral("target")).toString();
+    }
+    if (target.isEmpty()) {
+        m_antPlusSupported = false;
+        emit sensorStateChanged();
+        setStatus("No ANT+ USB receiver detected");
+        return;
+    }
+    if (!AndroidAntUsb::hasPermission(target)) {
+        if (!m_antUsbPermissionPending) {
+            m_antUsbPermissionPending = true;
+            setStatus("Requesting ANT+ USB permission…");
+            AndroidAntUsb::requestPermission(target);
+        }
+        return;
+    }
+    QByteArray netKey = key.isEmpty() ? AntPlus::defaultNetworkKey() : AntPlus::parseNetworkKey(key);
+    if (netKey.size() != 8) netKey = AntPlus::defaultNetworkKey();
+
+    m_antPlusDevices.clear();
+    m_antPlusSessions.clear();
+    m_activeAntPlusAdapterTarget.clear();
+    emit antPlusDevicesChanged({});
+    if (m_androidAnt) m_androidAnt->start(target, netKey);
+    setStatus("Starting ANT+ USB scan…");
+    return;
+#endif
 
     const QString program = antPlusBridgePath();
     if (!QFileInfo::exists(program)) {
@@ -2399,7 +2526,7 @@ bool SensorManager::connectAntPlusDevice(int index)
 
 bool SensorManager::sendAntPlusConnect(const QString &antKey, const QString &preferredRole)
 {
-    if (!m_antPlusProcess || m_antPlusProcess->state() == QProcess::NotRunning || antKey.isEmpty()) {
+    if (!isAntPlusRunning() || antKey.isEmpty()) {
         return false;
     }
 
@@ -2429,14 +2556,22 @@ bool SensorManager::sendAntPlusConnect(const QString &antKey, const QString &pre
         session.preferredRole = preferredRole;
     }
     session.connected = false;
+    qInfo() << "[ANT+-CONNECT] Sending connect for" << displayName << antKey;
+#ifdef Q_OS_ANDROID
+    if (m_androidAnt) {
+        m_androidAnt->connectDevice(static_cast<uint16_t>(deviceNumber),
+                                    static_cast<uint8_t>(deviceType),
+                                    static_cast<uint8_t>(transmissionType));
+    }
+#else
     const QJsonObject command{
         {"command", "connect"},
         {"deviceNumber", deviceNumber},
         {"deviceType", deviceType},
         {"transmissionType", transmissionType}
     };
-    qInfo() << "[ANT+-CONNECT] Sending connect for" << displayName << antKey;
     m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + "\n");
+#endif
     emit sensorStateChanged();
     return true;
 }
@@ -2457,6 +2592,13 @@ void SensorManager::stopAntPlus()
     }
     m_antPlusSessions.clear();
     m_activeAntPlusAdapterTarget.clear();
+#ifdef Q_OS_ANDROID
+    Q_UNUSED(process);
+    if (m_androidAnt) m_androidAnt->stop();
+    clearAntPlusTelemetry();
+    emit sensorStateChanged();
+    return;
+#endif
     if (!process) return;
     m_antPlusProcess = nullptr;
     QObject::disconnect(process, nullptr, this, nullptr);

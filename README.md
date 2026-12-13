@@ -91,8 +91,9 @@ These are experimental compatibility builds, not production mobile releases.
 They share the current Qt Widgets interface; D-pad focus navigation,
 Select/OK activation, Back-key handling and accessible list actions are
 implemented for Android TV. Touch optimization, Android lifecycle behavior
-and hardware validation remain in progress. The desktop ANT+ USB sidecar is
-not included in Android packages.
+and hardware validation remain in progress. On Android, ANT+ USB dongles
+(`0x0FCF:0x1008` / `0x1009`) use Android `UsbManager` host mode instead of the
+desktop Rust sidecar, and Bluetooth LE requests runtime permission before scanning.
 
 Android APKs are built as part of the main
 [Build Kinetiqo Trainer](https://github.com/lhotakj/kinetiqo-trainer/actions/workflows/build-app.yml)
