@@ -95,3 +95,5 @@ duration_hour_many:
   - "{value} hours"
 duration_join:
   - "and"
+duration_plural_rule:
+  - "english"
