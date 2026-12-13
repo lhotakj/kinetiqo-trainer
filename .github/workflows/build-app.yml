@@ -22,6 +22,19 @@ env:
   BUILDER_IMAGE: kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5
 
 jobs:
+  preflight:
+    name: Validate shell scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax before platform builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n build.sh
+          bash -n scripts/android-artifact-path.sh
+          echo "Shell syntax checks passed."
+
   platforms:
     name: Resolve platform build selection
     runs-on: ubuntu-latest
