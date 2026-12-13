@@ -85,8 +85,8 @@ speech; other messages wait only while relevant. Pause, stop, exit, workout
 replacement and backgrounding cancel current and pending speech. Existing
 tones remain independent, and speech never controls the workout or trainer.
 
-Developers can edit the embedded [`voice/coaching.yaml`](../voice/coaching.yaml)
-and rebuild. It uses top-level keys and lists of double-quoted strings, with
+Developers can edit the embedded English (US) catalog [`voice/coaching_en_US.yaml`](../voice/coaching_en_US.yaml)
+and rebuild. Regional and other language catalogs use the same format: top-level keys and lists of double-quoted strings, with
 `{seconds}`, `{watts}`, `{duration}` and `{hours}` placeholders. The app
 validates required lists and placeholders; this is a deliberately restricted
 YAML subset, not a general-purpose YAML parser. There is no runtime override.
