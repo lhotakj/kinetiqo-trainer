@@ -120,7 +120,7 @@ unified Docker Hub builder image
 
 - Ubuntu 24.04 container with OpenJDK 21 pre-installed.
 - Qt 6.12.1 for Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86` ABIs) with Qt Connectivity, executable wrappers verified at image-build time, and `QT_ROOT_DIR` / `Qt6_DIR` / `CMAKE_PREFIX_PATH` isolated per ABI.
-- Android SDK platform/build tools 36 and NDK 27.2.12479018 pre-installed at `/opt/Android/Sdk`.
+- Android SDK platform/build tools 36 and NDK 30.0.16248370 pre-installed at `/opt/Android/Sdk`.
 - Pre-seeded Gradle cache (`/opt/gradle-cache`) copied to a writable workspace cache (`.cache/gradle`) on first run.
 - Minimum Android API 28 and target API 36, configured through CMake Qt Android properties (not `<uses-sdk>` manifest tags, which AGP 9 rejects).
 - CMake/Ninja and Qt's `androiddeployqt` packaging pipeline.
@@ -322,11 +322,11 @@ C:\\Qt\\6.12.1\\android_x86_64.
 ~~~powershell
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
-$env:ANDROID_NDK_ROOT = "$env:ANDROID_HOME\\ndk\\27.2.12479018"
+$env:ANDROID_NDK_ROOT = "$env:ANDROID_HOME\\ndk\\30.0.16248370"
 $env:Path = "$env:ANDROID_HOME\platform-tools;$env:ANDROID_HOME\emulator;$env:Path"
 $sdkmanager = "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat"
 & $sdkmanager --licenses
-& $sdkmanager "platform-tools" "emulator" "platforms;android-36" "build-tools;36.0.0" "system-images;android-36;google_apis;x86_64" "ndk;27.2.12479018"
+& $sdkmanager "platform-tools" "emulator" "platforms;android-36" "build-tools;36.0.0" "system-images;android-36;google_apis;x86_64" "ndk;30.0.16248370"
 ~~~
 
 4. Ensure Windows virtualization support is enabled. The Android Emulator can

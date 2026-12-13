@@ -21,7 +21,7 @@ before using CI or pulling the new tag; existing v4 images lack these modules.
 | Rust toolchain | Rust `1.100.1` + Cargo (`--locked` ANT+ bridge builds) | Rust `1.100.1` + Cargo (`--locked` ANT+ bridge builds) |
 | AppImage tooling | Checksum-pinned `linuxdeploy` + `qt` + `appimage` plugins (`x86_64`) | Checksum-pinned `linuxdeploy` + `qt` + `appimage` plugins (`aarch64`) |
 | JDK | OpenJDK 21 (`openjdk-21-jdk-headless`, `keytool`, `jarsigner`) | — |
-| Android SDK & NDK | `platform-tools`, `platforms;android-36`, `build-tools;36.0.0`, `ndk;27.2.12479018` | — |
+| Android SDK & NDK | `platform-tools`, `platforms;android-36`, `build-tools;36.0.0`, `ndk;30.0.16248370` | — |
 | Qt Android ABI kits | Qt `6.12.1` for `android_arm64_v8a`, `android_armv7`, `android_x86_64`, `android_x86` (+ `qtconnectivity`, `qtspeech`, `qtmultimedia`) | — |
 | Gradle seed cache | Pre-warmed at `/opt/gradle-cache` during image build | — |
 

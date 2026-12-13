@@ -19,7 +19,7 @@ built and published before CI can pull this tag. An older v4 image cannot
 build this revision. Windows kits require the same modules.
 
 Both CI workflows and local `./build.sh` consume this same image:
-- **`linux/amd64` (unified fat image):** Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, official desktop Qt `6.12.1` (`linux_gcc_64` + `qtconnectivity`), Rust `1.100.1`/Cargo, checksum-pinned `linuxdeploy` AppImage tooling, **plus** OpenJDK 21, Android SDK (`platform-tools`, `platforms;android-36`, `build-tools;36.0.0`), Android NDK `27.2.12479018`, all four Qt `6.12.1` Android ABI kits (`android_arm64_v8a`, `android_armv7`, `android_x86_64`, `android_x86` + `qtconnectivity`), and a pre-seeded Gradle cache (`/opt/gradle-cache`).
+- **`linux/amd64` (unified fat image):** Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, official desktop Qt `6.12.1` (`linux_gcc_64` + `qtconnectivity`), Rust `1.100.1`/Cargo, checksum-pinned `linuxdeploy` AppImage tooling, **plus** OpenJDK 21, Android SDK (`platform-tools`, `platforms;android-36`, `build-tools;36.0.0`), Android NDK `30.0.16248370`, all four Qt `6.12.1` Android ABI kits (`android_arm64_v8a`, `android_armv7`, `android_x86_64`, `android_x86` + `qtconnectivity`), and a pre-seeded Gradle cache (`/opt/gradle-cache`).
 - **`linux/arm64`:** Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, official desktop Qt `6.12.1` (`linux_gcc_arm64` + `qtconnectivity`), Rust `1.100.1`/Cargo, and ARM64 `linuxdeploy` AppImage tooling.
 
 See [`docker/README.md`](../docker/README.md) for full image contents, Docker Hub publishing, and rollback instructions.
