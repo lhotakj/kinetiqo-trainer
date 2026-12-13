@@ -55,7 +55,7 @@ bool VoiceCoach::loadPhrases(const QByteArray &yaml, QString *error)
         QStringLiteral("duration_minute_many"), QStringLiteral("duration_second_one"),
         QStringLiteral("duration_second_few"), QStringLiteral("duration_second_many"),
         QStringLiteral("duration_hour_one"), QStringLiteral("duration_hour_few"),
-        QStringLiteral("duration_hour_many"), QStringLiteral("duration_join")};
+        QStringLiteral("duration_hour_many"), QStringLiteral("duration_join"), QStringLiteral("duration_plural_rule")};
     for (const auto &name : required) {
         if (parsed.value(name).isEmpty()) {
             if (error) *error = QStringLiteral("Missing or empty phrase list: %1").arg(name);
@@ -132,7 +132,9 @@ QString VoiceCoach::durationUnit(const QString &unit, int value) const
 {
     const int mod100 = value % 100;
     const int mod10 = value % 10;
-    const QString form = value == 1 ? QStringLiteral("one")
+    const bool slavic = m_phrases.value(QStringLiteral("duration_plural_rule")).value(0) == QStringLiteral("slavic");
+    const bool singular = value == 1 || (slavic && mod10 == 1 && mod100 != 11);
+    const QString form = singular ? QStringLiteral("one")
         : (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14))
             ? QStringLiteral("few") : QStringLiteral("many");
     const auto choices = m_phrases.value(QStringLiteral("duration_%1_%2").arg(unit, form));
