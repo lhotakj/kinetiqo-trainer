@@ -348,6 +348,8 @@ int main(int argc, char **argv)
     sample = snapshot(plan);
     sample.intervalRemainingSeconds = 3;
     shortInterval.coach.observe(sample, plan, 200, true, 0);
+    assert(shortInterval.spoken.isEmpty()); // Short-interval countdown is intentionally delayed.
+    shortInterval.coach.poll(900);
     assert(shortInterval.spoken.last().startsWith("3"));
 
     Fake expired;
