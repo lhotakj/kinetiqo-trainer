@@ -61,7 +61,7 @@ int main(int argc, char **argv)
     assert(speech.status() == QStringLiteral("Voice coaching ready."));
     speech.setPreferences(QStringLiteral("fr-FR"), {});
     assert(!speech.speak());
-    assert(speech.status().contains(QStringLiteral("selected speech language")));
+    assert(speech.status().contains(QStringLiteral("selected language")));
 
     const QLocale english(QLocale::English, QLocale::UnitedKingdom);
     const VoiceData duplicates{
