@@ -25,7 +25,7 @@ struct Fake {
 countdown:
   - "{seconds}"
 start:
-  - "start"
+  - "start workout"
 first_timed:
   - "first_timed {duration} {watts}"
 first_distance:
@@ -41,7 +41,7 @@ steady:
 final:
   - "final {seconds}"
 segment:
-  - "segment {watts}"
+  - "segment {seconds} {watts}"
 low:
   - "low {watts}"
 high:
