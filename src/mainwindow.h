@@ -50,6 +50,7 @@ private:
     void openIntegrations();
     void openDeviceSetup();
     void openSetup();
+    void reloadVoicePhrases(const QString &locale);
     void openHelp();
     void updateIntegrationsButtonTooltip();
     void handleDebugCommand(const QString &command);
@@ -62,6 +63,7 @@ private:
     QElapsedTimer m_voiceClock;
     bool m_audioCoachEnabled = true;
     bool m_voiceCoachEnabled = false;
+    QString m_voiceCatalogLocale;
     int m_voiceFtp = 200;
     GarminSyncService m_garminSync;
     StravaSyncService m_stravaSync;
