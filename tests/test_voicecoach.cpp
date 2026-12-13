@@ -158,7 +158,23 @@ int main(int argc, char **argv)
     }) {
         QFile localizedFile(catalog);
         assert(localizedFile.open(QIODevice::ReadOnly));
-        assert(validation.coach.loadPhrases(localizedFile.readAll(), &error));
+        const QByteArray rawCatalog = localizedFile.readAll();
+        assert(validation.coach.loadPhrases(rawCatalog, &error));
+        QStringList previews;
+        for (int i = 0; i < 64; ++i) {
+            const QString preview = validation.coach.previewText();
+            assert(!preview.isEmpty() && !preview.contains(QLatin1Char('{')) && !preview.contains(QLatin1Char('}')));
+            previews.append(preview);
+        }
+        assert(previews.first() != previews.at(1));
+        if (catalog.endsWith(QStringLiteral("coaching_cs_CZ.yaml"))) {
+            assert(!rawCatalog.contains(" W"));
+            assert(previews.first().contains(QStringLiteral("watt")));
+            const int cycleLength = previews.indexOf(previews.first(), 1);
+            assert(cycleLength >= 19);
+            assert(previews.contains(QStringLiteral("Jel jsi 1 hodina a 30 minut, průměrný výkon byl 215 wattů a maximum 580 wattů.")));
+            assert(previews.contains(QStringLiteral("Celkový čas 2 hodiny, průměr 230 wattů, maximum 600 wattů.")));
+        }
     }
     assert(!validation.coach.loadPhrases("bad: value\n", &error));
     assert(!error.isEmpty());

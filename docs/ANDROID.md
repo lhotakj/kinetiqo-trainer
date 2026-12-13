@@ -30,9 +30,9 @@ also declares a branded 320 × 180 launcher banner for Android TV launchers;
 its appearance should be checked on the target device.
 
 Voice coaching uses the installed Android TTS service. Both packages declare
-visibility of TTS services; a working English voice is not guaranteed,
+visibility of TTS services; a working voice is not guaranteed,
 especially on TVs. Install or enable a compatible voice in Android settings,
-then use Setup's Retry voices and Preview controls. Real-device speech,
+restart the application, then use Setup's **Preview voice** control. Real-device speech,
 audio routing and remote navigation still require acceptance testing.
 
 The default CI artifacts are **development-signed APKs** (ARMv7 `armeabi-v7a`,

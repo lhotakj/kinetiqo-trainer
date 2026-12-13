@@ -113,7 +113,15 @@ bool VoiceCoach::loadPhrases(const QByteArray &yaml, QString *error)
         }
     }
     m_phrases = std::move(parsed);
+    m_previewIndex = 0;
     return true;
+}
+
+static QString fillTemplate(QString text, const QHash<QString, QString> &values)
+{
+    for (auto it = values.cbegin(); it != values.cend(); ++it)
+        text.replace(QLatin1Char('{') + it.key() + QLatin1Char('}'), it.value());
+    return text;
 }
 
 QString VoiceCoach::phrase(const QString &key, int seconds, int watts,
@@ -176,10 +184,8 @@ QString VoiceCoach::fill(const QString &key, const QHash<QString, QString> &valu
 {
     const auto choices = m_phrases.value(key);
     if (choices.isEmpty()) return {};
-    QString text = choices.at(QRandomGenerator::global()->bounded(static_cast<int>(choices.size())));
-    for (auto it = values.cbegin(); it != values.cend(); ++it)
-        text.replace(QLatin1Char('{') + it.key() + QLatin1Char('}'), it.value());
-    return text;
+    const QString text = choices.at(QRandomGenerator::global()->bounded(static_cast<int>(choices.size())));
+    return fillTemplate(text, values);
 }
 
 QString VoiceCoach::finishText(int elapsedSeconds) const
@@ -279,6 +285,85 @@ void VoiceCoach::countdown(int number, qint64 nowMs)
 bool VoiceCoach::busy() const
 {
     return !m_pending.isEmpty() || (m_current.kind != Kind::None && !m_ready());
+}
+
+QString VoiceCoach::previewText()
+{
+    struct Entry {
+        QString key;
+        QString text;
+        int variant = 0;
+    };
+    static const QStringList previewKeys{
+        QStringLiteral("first_timed"),
+        QStringLiteral("first_distance"),
+        QStringLiteral("recovery"),
+        QStringLiteral("harder"),
+        QStringLiteral("tough"),
+        QStringLiteral("steady"),
+        QStringLiteral("final"),
+        QStringLiteral("segment"),
+        QStringLiteral("low"),
+        QStringLiteral("high"),
+        QStringLiteral("hour_one"),
+        QStringLiteral("hour_two"),
+        QStringLiteral("hour_many"),
+        QStringLiteral("finished"),
+        QStringLiteral("summary"),
+        QStringLiteral("summary_time"),
+        QStringLiteral("summary_cadence"),
+        QStringLiteral("start"),
+        QStringLiteral("countdown"),
+    };
+
+    QList<Entry> entries;
+    for (const QString &key : previewKeys) {
+        const QStringList choices = m_phrases.value(key);
+        for (int i = 0; i < choices.size(); ++i)
+            entries.append({key, choices.at(i), i});
+    }
+    if (entries.isEmpty())
+        return {};
+
+    const int index = m_previewIndex % entries.size();
+    m_previewIndex = (index + 1) % entries.size();
+    const Entry &selected = entries.at(index);
+
+    const bool isSummary = selected.key == QStringLiteral("summary") ||
+                           selected.key == QStringLiteral("summary_time");
+    static constexpr int intervalDurations[] = {150, 300, 90, 240};
+    static constexpr int rideDurations[] = {5400, 7200, 4500, 6300};
+    static constexpr int steadyWatts[] = {180, 210, 235, 195};
+    static constexpr int harderWatts[] = {260, 290, 310, 275};
+    static constexpr int toughWatts[] = {450, 600, 520, 580};
+    static constexpr int lowWatts[] = {220, 240, 200, 250};
+    static constexpr int highWatts[] = {175, 190, 165, 205};
+    static constexpr int avgWattsList[] = {215, 230, 195, 245};
+    static constexpr int maxWattsList[] = {580, 600, 540, 595};
+    static constexpr int cadences[] = {88, 92, 85, 90};
+    static constexpr int warningSeconds[] = {10, 8, 9, 7};
+
+    const int v = selected.variant % 4;
+    int watts = steadyWatts[v];
+    if (selected.key == QStringLiteral("harder")) watts = harderWatts[v];
+    else if (selected.key == QStringLiteral("tough")) watts = toughWatts[v];
+    else if (selected.key == QStringLiteral("low")) watts = lowWatts[v];
+    else if (selected.key == QStringLiteral("high")) watts = highWatts[v];
+
+    const int seconds = selected.key == QStringLiteral("countdown") ? 3 : warningSeconds[v];
+    const QString duration = isSummary
+        ? rideDurationText(rideDurations[v])
+        : durationText(intervalDurations[v]);
+
+    return fillTemplate(selected.text, {
+        {QStringLiteral("seconds"), QString::number(seconds)},
+        {QStringLiteral("watts"), QString::number(watts)},
+        {QStringLiteral("duration"), duration},
+        {QStringLiteral("hours"), durationUnit(QStringLiteral("hour"), 3)},
+        {QStringLiteral("avg_watts"), QString::number(avgWattsList[v])},
+        {QStringLiteral("max_watts"), QString::number(maxWattsList[v])},
+        {QStringLiteral("cadence"), QString::number(cadences[v])},
+    });
 }
 
 void VoiceCoach::observe(const WorkoutSnapshot &s, const Workout &workout,

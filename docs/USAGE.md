@@ -98,18 +98,19 @@ Current BLE data support:
 
 Open **Setup** in the library header to configure activity presentation. Setup typography scales with display height, while selectors and color controls use content-sized widths instead of stretching across their columns. The telemetry editors use compact icon tabs with a continuous baseline and a distinct active underline; the Power, HR and HRV tabs show their respective stream icons. Controls remain top-aligned within the page's responsive margins. The telemetry-chart smoothing interval can be set to 2, 3, 4 or 5 seconds (default 3 seconds). The same trailing moving-average window is applied consistently to every rendered telemetry trace: Watts and HR on live and historical activity charts, and HRV on the live workout chart when RR-interval data is available. The **Show HR** switch controls whether the heart-rate trace is drawn on the activity chart (default off). When enabled, choose its color with the color picker, select **Solid**, **Dotted** (default) or **Dashed** line style, and choose **Thin** (default), **Medium** or **Thick** size. The HR trace controls are disabled while Show HR is off. HR line preferences are saved in the local SQLite profile settings and are applied to live workout charts and activity result charts. A separate **Display Watts** section controls the power trace with its own switch, color, line style and thickness; it defaults to enabled with white, solid, medium styling to preserve the standard Watts trace. The Watts trace can be hidden or styled independently of HR. A third **Show HRV** section uses the same reusable editor and SQLite persistence. HRV defaults to off, green (`#36C878`), solid and thin. During a live ride, the HRV trace is drawn only when the connected BLE or ANT+ heart-rate sensor actually broadcasts valid RR intervals; BPM-only sensors do not produce an HRV line. The HRV trace is intentionally limited to the live workout screen and is not shown on historical activity charts. Smoothing and line styling affect presentation only; recorded samples and FIT exports remain unchanged. Respiratory rate is not part of the standard BLE heart-rate characteristic and is not inferred when unavailable.
 
-**Voice coaching** in Setup is off by default and requires **Audio coach** to
-be on. Select an installed English language and voice, then use **Preview
-voice**; preview is unavailable during a running workout. Voices show gender
+Under **Audio Controls** in Setup, **Voice coaching** is off by default and
+requires **Audio coach** to be on. Select an installed supported language and
+voice, then use **Preview voice** to cycle through localized coaching sample
+phrases; preview is unavailable during a running workout. Voices show gender
 only when the engine reports it, and some devices have no choice of gender.
-Use **Retry voices** after changing system voice settings. An unavailable or
+Restart the application after installing or changing system voices. An unavailable or
 ambiguous saved voice remains saved but is not spoken; select another voice or
-the system default. Install a usable English TTS service and voice in your
+the system default. Install a usable TTS service and voice in your
 operating system if Setup reports none. Linux requires Speech Dispatcher and
 a working speech synthesizer; Android TV devices may not include a usable
 TTS service. A provider may use a network service: offline operation and
 privacy depend on the provider and installed voice. During coaching, fixed
-English templates and numerical workout information (target watts, remaining
+localized templates and numerical workout information (target watts, remaining
 time, interval duration and riding hours) are sent to the speech provider.
 Workout names, imported free text, rider names and measured power are not sent.
 An explicit voice preview is available outside an activity.

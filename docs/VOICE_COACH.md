@@ -12,7 +12,7 @@ successful build does not guarantee audible speech on a particular device.
 
 ## Enable and choose a voice
 
-1. Open **Setup** and enable **Audio coach**. It is on by default and is the
+1. Open **Setup** and under **Audio Controls** enable **Audio coach**. It is on by default and is the
    master switch for the existing deviation tones and voice coaching.
 2. Enable **Voice coaching**, which is off by default. Both switches must be
    on for workout speech.
@@ -21,11 +21,15 @@ successful build does not guarantee audible speech on a particular device.
    and installed voice are available. Otherwise the app prefers English, then
    another supported installed voice. You can explicitly choose any available
    supported language and voice.
-4. Select **Preview voice** to hear a sample. Preview is a deliberate exception
-   to activity-only speech and is disabled while a workout is running.
-5. After installing or changing system voices, select **Retry voices** to
-   recreate the engine and refresh the available options. Check the status
-   displayed in Setup if initialization or selection fails.
+4. Select **Preview voice** to cycle through all localized coaching sample
+   phrases in the active language using realistic sample values. While the
+   sample plays, the same karaoke-style subtitle appears below **Preview
+   voice** and hides 1 second after speech finishes. Preview is a deliberate
+   exception to activity-only speech and is disabled while a workout is
+   running.
+5. After installing or changing system voices, restart the application to
+   refresh the available options. Check the status displayed in Setup if
+   initialization or selection fails.
 
 Voice names include their locale and reported gender. A male or female voice
 can be selected only if the installed engine exposes one; gender may be
@@ -93,6 +97,8 @@ corrections are not implemented.
 
 Every spoken coaching phrase except the 3-2-1 countdown is shown as a subtitle in the
 free space at the bottom left of the activity screen, next to the transport buttons.
+Setup shows the same subtitle below **Preview voice** during voice preview and hides
+it 1 second after speech finishes.
 The text is centered, uses at most two lines (shrinking slightly if needed) and is
 highlighted as it is pronounced, in the style of the device-scan shimmer. Progress follows
 the speech engine's word callbacks when available, otherwise it is estimated from a typical
@@ -150,7 +156,8 @@ declare TTS service visibility for Android 11 and later. The TTS provider is
 selected and managed by Android; the app does not provide an Android engine
 selector. Windows ARM is not a documented target.
 
-When speech does not work, check the Setup status and retry the voices, then
+When speech does not work, check the Setup status and restart the application
+after changing system voice settings, then
 check the system TTS service, matching-language voice installation and selected audio
 output. On Linux also check Speech Dispatcher and its synthesizer. On Android
 TV, verify the installed service and voice in system settings. A provider may

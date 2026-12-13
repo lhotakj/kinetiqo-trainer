@@ -637,7 +637,7 @@ private:
 // available and otherwise estimates progress from a typical speaking rate.
 class SubtitleLabel final : public QWidget {
 public:
-    explicit SubtitleLabel(int pixelSize, QWidget *parent = nullptr)
+    explicit SubtitleLabel(int pixelSize, QWidget *parent = nullptr, int hideDelayMs = 1500)
         : QWidget(parent), m_pixelSize(pixelSize)
     {
         setAttribute(Qt::WA_TranslucentBackground);
@@ -651,7 +651,7 @@ public:
         });
         m_hide.setParent(this);
         m_hide.setSingleShot(true);
-        m_hide.setInterval(1500);
+        m_hide.setInterval(hideDelayMs);
         connect(&m_hide, &QTimer::timeout, this, [this] { m_text.clear(); update(); });
     }
 
@@ -6604,6 +6604,11 @@ void MainWindow::openSetup()
         settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"), smoothingCombo->currentData().toInt());
     });
 
+    leftLayout->addSpacing(qMax(14, qRound(screenH * 0.022)));
+    auto *audioControlsLabel = new QLabel(QStringLiteral("Audio Controls"), leftCol);
+    audioControlsLabel->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:white;background:transparent;").arg(headingPx));
+    leftLayout->addWidget(audioControlsLabel);
+
     auto *audioCoachRow = new QWidget(leftCol);
     audioCoachRow->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *audioCoachLayout = new QHBoxLayout(audioCoachRow);
@@ -6690,18 +6695,15 @@ void MainWindow::openSetup()
     leftLayout->addWidget(speechHelp);
     auto *speechActions = new QHBoxLayout();
     auto *speechPreview = new QPushButton(QStringLiteral("Preview voice"), leftCol);
-    auto *speechRetry = new QPushButton(QStringLiteral("Retry voices"), leftCol);
-    for (auto *button : {speechPreview, speechRetry}) {
-        button->setFocusPolicy(Qt::StrongFocus);
-        button->setMinimumHeight(setupControlHeight);
-        button->setStyleSheet(QStringLiteral("QPushButton{background:#171b20;color:white;border:1px solid rgba(255,255,255,80);border-radius:10px;padding:6px 12px;font-size:%1px;}").arg(controlPx));
-    }
+    speechPreview->setFocusPolicy(Qt::StrongFocus);
+    speechPreview->setMinimumHeight(setupControlHeight);
+    speechPreview->setStyleSheet(QStringLiteral("QPushButton{background:#171b20;color:white;border:1px solid rgba(255,255,255,80);border-radius:10px;padding:6px 12px;font-size:%1px;}").arg(controlPx));
     speechPreview->setToolTip(QStringLiteral("Speak a sample using the selected voice"));
-    speechRetry->setToolTip(QStringLiteral("Reload the system speech engine and voices"));
     speechActions->addWidget(speechPreview);
-    speechActions->addWidget(speechRetry);
     speechActions->addStretch(1);
     leftLayout->addLayout(speechActions);
+    auto *previewSubtitle = new SubtitleLabel(controlPx, leftCol, 1000);
+    leftLayout->addWidget(previewSubtitle);
     auto refreshSpeech = [this, languageCombo, speechVoiceCombo, speechStatus, speechHelp, speechPreview] {
         const QSignalBlocker languageBlocker(languageCombo);
         const QSignalBlocker voiceBlocker(speechVoiceCombo);
@@ -6732,6 +6734,16 @@ void MainWindow::openSetup()
         speechPreview->setEnabled(m_engine.snapshot().state != WorkoutSnapshot::State::Running);
     };
     connect(&m_speech, &SpeechService::changed, &page, refreshSpeech);
+    connect(&m_speech, &SpeechService::changed, &page, [this, previewSubtitle] {
+        if (!m_speech.isUsable())
+            previewSubtitle->clearText();
+    });
+    connect(&m_speech, &SpeechService::wordSpoken, &page, [previewSubtitle](int start, int length) {
+        previewSubtitle->setWord(start, length);
+    });
+    connect(&m_speech, &SpeechService::utteranceFinished, &page, [previewSubtitle] {
+        previewSubtitle->finishText();
+    });
     connect(&m_engine, &WorkoutEngine::updated, &page, [speechPreview](const WorkoutSnapshot &snapshot) {
         speechPreview->setEnabled(snapshot.state != WorkoutSnapshot::State::Running);
     });
@@ -6757,12 +6769,21 @@ void MainWindow::openSetup()
                                 m_repository.settingValue(QStringLiteral("speech/voice")));
         refreshSpeech();
     });
-    connect(speechPreview, &QPushButton::clicked, &page, [this] {
+    connect(speechPreview, &QPushButton::clicked, &page, [this, previewSubtitle] {
         m_speech.stop();
-        if (!m_speech.speak())
+        if (!m_speech.isReady()) {
+            qWarning() << "[TTS] Voice preview unavailable:" << m_speech.status();
+            return;
+        }
+        if (!m_speech.activeLocale().isEmpty())
+            reloadVoicePhrases(m_speech.activeLocale());
+        const QString sample = m_voiceCoach.previewText();
+        const QString text = sample.isEmpty() ? m_speech.defaultPreviewText() : sample;
+        if (m_speech.speak(text))
+            previewSubtitle->showText(text);
+        else
             qWarning() << "[TTS] Voice preview unavailable:" << m_speech.status();
     });
-    connect(speechRetry, &QPushButton::clicked, &page, [this] { m_speech.retry(); });
     refreshSpeech();
 
     // Right column (ratio 3): Active telemetry during workout (Power, HR, HRV tabs)

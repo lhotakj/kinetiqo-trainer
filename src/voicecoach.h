@@ -19,6 +19,7 @@ public:
     void observe(const WorkoutSnapshot &snapshot, const Workout &workout,
                  int ftp, bool enabled, qint64 nowMs);
     void poll(qint64 nowMs);
+    QString previewText();
     bool busy() const;
     bool speakingCountdown() const { return m_speakingCountdown; }
 
@@ -51,6 +52,7 @@ private:
     int m_previousRemaining = -1;
     int m_lastHour = 0;
     int m_lastCorrectionSeconds = -30;
+    int m_previewIndex = 0;
     bool m_running = false;
     bool m_started = false;
     bool m_enabled = false;

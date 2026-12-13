@@ -19,10 +19,10 @@ public:
 
     void setPreferences(const QString &locale, const QString &voice);
     void start();
-    void retry();
     void stop();
     bool speak();
     bool speak(const QString &text);
+    QString defaultPreviewText() const;
     bool isReady() const;
     bool isUsable() const { return m_usable; }
     QString status() const { return m_status; }

@@ -52,10 +52,6 @@ int main(int argc, char **argv)
     speech.setPreferences({}, QStringLiteral("unavailable"));
     assert(!speech.speak());
     assert(speech.status().contains(QStringLiteral("unavailable")));
-    speech.retry();
-    pump(100);
-    assert(!speech.speak());
-    assert(speech.status().contains(QStringLiteral("unavailable")));
     speech.setPreferences({}, {});
     pump(100);
     assert(speech.status().contains(QStringLiteral("Voice coaching ready")));
