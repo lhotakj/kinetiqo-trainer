@@ -27,7 +27,7 @@ struct Fake {
                                "duration_second_few", "duration_second_many", "duration_hour_one",
                                "duration_hour_few", "duration_hour_many", "duration_join"};
         for (const auto &key : keys) {
-            QString phrase = key == "duration_join" ? QStringLiteral(" and ")
+            QString phrase = key == "duration_join" ? QStringLiteral("and")
                 : key.startsWith("duration_") ? QStringLiteral("{value} minutes")
                 : key + QStringLiteral(" {seconds} {watts} {duration} {hours} {avg_watts} {max_watts} {cadence}");
             yaml += key.toUtf8() + ":\n  - \"" + phrase.toUtf8() + "\"\n";
