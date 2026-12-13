@@ -106,9 +106,13 @@ int main(int argc, char **argv)
     Workout w = workout();
     WorkoutSnapshot s = snapshot(w);
     f.coach.countdown(3, 0);
+    assert(f.spoken.isEmpty()); // Initial countdown is intentionally delayed by 3 seconds.
+    f.coach.poll(3000);
     assert(f.spoken.last().startsWith("countdown 3"));
-    f.coach.countdown(2, 1000);
-    assert(f.stops == 1 && f.spoken.last().startsWith("countdown 2"));
+    f.coach.countdown(2, 4000); // A new countdown interrupts the active utterance.
+    assert(f.stops == 1 && f.spoken.last().startsWith("countdown 3"));
+    f.coach.poll(7000);
+    assert(f.spoken.last().startsWith("countdown 2"));
     f.coach.cancel();
     f.coach.observe(s, w, 200, true, 2000);
     assert(f.spoken.last().startsWith("start "));
@@ -126,25 +130,28 @@ int main(int argc, char **argv)
     assert(f.spoken.count() == 5);
     s.intervalRemainingSeconds = 3;
     f.coach.observe(s, w, 200, true, 17000);
+    f.coach.poll(17900);
     assert(f.spoken.last().startsWith("countdown 3"));
     s.intervalRemainingSeconds = 2;
     f.coach.observe(s, w, 200, true, 18000);
+    f.coach.poll(18900);
     assert(f.spoken.last().startsWith("countdown 2"));
     s.intervalRemainingSeconds = 1;
     f.coach.observe(s, w, 200, true, 19000);
+    f.coach.poll(19900);
     assert(f.spoken.last().startsWith("countdown 1"));
-    f.complete(19500);
+    f.complete(20400);
     s.intervalIndex = 1;
     s.interval = w.intervals.last();
     s.intervalRemainingSeconds = 120;
     s.targetPowerWatts = 120;
-    f.coach.observe(s, w, 200, true, 20000);
-    assert(f.spoken.last().startsWith("segment 0 120"));
-    f.complete(20100);
-    s.intervalRemainingSeconds = 11;
     f.coach.observe(s, w, 200, true, 21000);
-    s.intervalRemainingSeconds = 10;
+    assert(f.spoken.last().startsWith("segment 0 120"));
+    f.complete(21100);
+    s.intervalRemainingSeconds = 11;
     f.coach.observe(s, w, 200, true, 22000);
+    s.intervalRemainingSeconds = 10;
+    f.coach.observe(s, w, 200, true, 23000);
     assert(f.spoken.last().startsWith("final 10"));
 
     for (const auto &[fraction, expected] : QList<std::pair<double, QString>>{
