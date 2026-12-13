@@ -119,7 +119,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Cache Rust dependencies and bridge build
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             .cache/cargo
@@ -159,7 +159,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Cache Rust dependencies and bridge build
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             .cache/cargo
@@ -239,7 +239,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Cache Android ccache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             .cache/ccache
@@ -277,7 +277,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Cache Android ccache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             .cache/ccache
