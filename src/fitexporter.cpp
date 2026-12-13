@@ -217,6 +217,10 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
         {7, 2, 0x84},   // power (W)
         {73, 4, 0x86}   // enhanced_speed (mm/s)
     });
+    // Activity records and HRV messages are emitted together in timestamp order.
+    // Garmin HRV (global message 78) is deliberately NOT timestamped: its field 0
+    // is an array of RR intervals in seconds (scale 1000), synchronized by its
+    // position among timestamped record/event messages in the FIT stream.
     for (const auto &s : activity.samples) {
         appendU8(payload, 0x03);
         appendU32LE(payload, toFitTimestamp(s.timestampSec));
@@ -226,19 +230,19 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
         appendU16LE(payload, clampU16Speed(s.speedKmh));
         appendU16LE(payload, clampU16Power(s.powerWatts, s.hasPower));
         appendU32LE(payload, clampU32Speed(s.speedKmh));
-    }
 
-    // HRV global message 78: RR intervals are encoded as seconds with scale 1000.
-    // Emit only when the sensor supplied real RR intervals; BPM-only data is not HRV.
-    for (const auto &sample : activity.samples) {
+        // Only real sensor-provided RR intervals are exported; BPM alone is not HRV.
         QList<quint16> rr;
-        for (double ms : sample.rrIntervalsMs) if (ms >= 250.0 && ms <= 2500.0) rr.append(static_cast<quint16>(qBound(1, qRound(ms), 65534)));
-        if (rr.isEmpty()) continue;
+        for (double ms : s.rrIntervalsMs) {
+            if (ms >= 250.0 && ms <= 2500.0)
+                rr.append(static_cast<quint16>(qBound(1, qRound(ms), 65534)));
+        }
         for (qsizetype first = 0; first < rr.size(); first += 127) {
             const qsizetype count = qMin<qsizetype>(127, rr.size() - first);
-            appendDefinition(payload, 8, 78, {{253, 4, 0x86}, {0, static_cast<quint8>(count * 2), 0x84}});
+            // HRV has exactly one field: time[] (uint16, seconds x 1000).
+            // Do not add field 253 timestamp; FIT HRV messages are not timestamped.
+            appendDefinition(payload, 8, 78, {{0, static_cast<quint8>(count * 2), 0x84}});
             appendU8(payload, 0x08);
-            appendU32LE(payload, toFitTimestamp(sample.timestampSec));
             for (qsizetype i = 0; i < count; ++i) appendU16LE(payload, rr.at(first + i));
         }
     }
