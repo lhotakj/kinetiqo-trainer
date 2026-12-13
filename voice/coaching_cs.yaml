@@ -72,4 +72,4 @@ duration_hour_few:
 duration_hour_many:
   - "{value} hodin"
 duration_join:
-  - " a "
+  - "a"
