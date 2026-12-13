@@ -964,6 +964,9 @@ try {
     }
 
     Write-Info "Build succeeded: $launchExe"
+    # Robocopy uses exit codes 0-7 for successful copies. Clear its non-zero
+    # success code so GitHub Actions does not mark this completed build as failed.
+    $global:LASTEXITCODE = 0
 
     if ($Run) {
         if ($SkipDeploy) {
