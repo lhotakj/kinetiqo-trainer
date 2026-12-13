@@ -11,6 +11,9 @@
 #include <QJsonObject>
 #include <QMetaType>
 #include <QProcessEnvironment>
+#ifdef Q_OS_ANDROID
+#include <QPermissions>
+#endif
 #include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QSettings>
@@ -895,6 +898,43 @@ void SensorManager::startDiscovery(bool rescan)
     m_discoveryWanted = true;
     m_idleSetupScanPending = true;
     if (!m_bluetoothSupported || !m_bluetoothEnabled) return;
+
+#ifdef Q_OS_ANDROID
+    // Qt 6.6+ no longer requests Android Bluetooth runtime permissions itself.
+    // Ask only for peripheral access (scan + connect), and only when BLE is
+    // actually needed. The callback resumes this exact scan after user consent.
+    QBluetoothPermission bluetoothPermission;
+    bluetoothPermission.setCommunicationModes(QBluetoothPermission::Access);
+    const Qt::PermissionStatus permissionStatus =
+        QCoreApplication::instance()->checkPermission(bluetoothPermission);
+    if (permissionStatus == Qt::PermissionStatus::Undetermined) {
+        if (m_blePermissionRequestPending) return;
+        m_blePermissionRequestPending = true;
+        qInfo() << "[BLE-PERMISSION] Requesting Android Bluetooth scan/connect permission";
+        QCoreApplication::instance()->requestPermission(
+            bluetoothPermission, this,
+            [this, rescan](const QPermission &permission) {
+                m_blePermissionRequestPending = false;
+                if (permission.status() == Qt::PermissionStatus::Granted) {
+                    qInfo() << "[BLE-PERMISSION] Android Bluetooth access granted";
+                    startDiscovery(rescan);
+                } else {
+                    qWarning() << "[BLE-PERMISSION] Android Bluetooth access denied";
+                    m_discoveryWanted = false;
+                    m_idleSetupScanPending = false;
+                    setStatus("Bluetooth permission denied — allow Nearby devices access in Android settings.");
+                    emit sensorStateChanged();
+                }
+            });
+        return;
+    }
+    if (permissionStatus == Qt::PermissionStatus::Denied) {
+        qWarning() << "[BLE-PERMISSION] Android Bluetooth access is denied";
+        setStatus("Bluetooth permission denied — allow Nearby devices access in Android settings.");
+        emit sensorStateChanged();
+        return;
+    }
+#endif
 
     m_discoveryRestartTimer->stop();
 
