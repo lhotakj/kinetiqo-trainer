@@ -79,15 +79,15 @@ int main(int argc, char **argv)
     assert(!ambiguous.speak());
     assert(ambiguous.status().contains(QStringLiteral("ambiguous")));
 
-    const VoiceData finnish{
-        {QStringLiteral("Voice"), QLocale(QLocale::Finnish, QLocale::Finland), QVoice::Unknown, QVoice::Adult}
+    const VoiceData unsupported{
+        {QStringLiteral("Voice"), QLocale(QLocale::Japanese, QLocale::Japan), QVoice::Unknown, QVoice::Adult}
     };
     SpeechService unsupportedLanguage(nullptr, QStringLiteral("mock"),
                                       {{QStringLiteral("voices"), QVariant::fromValue(unsupported)}});
-    noEnglish.start();
+    unsupportedLanguage.start();
     pump(10);
-    assert(noEnglish.locales().isEmpty());
-    assert(!noEnglish.speak());
+    assert(unsupportedLanguage.locales().isEmpty());
+    assert(!unsupportedLanguage.speak());
 
     SpeechService missing(nullptr, QStringLiteral("missing-test-engine"));
     missing.start();
