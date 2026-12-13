@@ -272,7 +272,8 @@ void VoiceCoach::countdown(int number, qint64 nowMs)
 {
     if (number < 1 || number > 3) return;
     m_pending.removeIf([](const Message &m) { return m.kind == Kind::Countdown; });
-    enqueue({Kind::Countdown, phrase(QStringLiteral("countdown"), number), nowMs + 3000, -1}, nowMs, true);
+    const qint64 startAt = nowMs + 3000;
+    enqueue({Kind::Countdown, phrase(QStringLiteral("countdown"), number), startAt + 3000, -1, startAt}, nowMs, true);
 }
 
 bool VoiceCoach::busy() const
@@ -359,8 +360,9 @@ void VoiceCoach::observe(const WorkoutSnapshot &s, const Workout &workout,
         ((!resumed && m_previousRemaining > remaining) ||
          (newInterval && s.intervalElapsedSeconds == 0))) {
         m_pending.removeIf([](const Message &m) { return m.kind == Kind::Countdown; });
+        const qint64 startAt = nowMs + 900;
         enqueue({Kind::Countdown, phrase(QStringLiteral("countdown"), remaining),
-                 nowMs + 900, m_interval}, nowMs, true);
+                 startAt + 2000, m_interval, startAt}, nowMs, true);
     }
     m_previousRemaining = remaining;
 
