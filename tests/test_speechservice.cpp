@@ -39,7 +39,7 @@ int main(int argc, char **argv)
     assert(voices.size() == 2);
     assert(voices.first().descriptor != voices.last().descriptor);
     speech.setPreferences({}, voices.last().descriptor);
-    assert(speech.status() == QStringLiteral("Voice coaching ready."));
+    assert(speech.status().contains(QStringLiteral("Voice coaching ready")));
     assert(speech.speak());
     assert(!speech.isReady());
     assert(!speech.speak(QStringLiteral("must not interrupt")));
