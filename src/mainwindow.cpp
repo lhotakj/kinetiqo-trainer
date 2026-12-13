@@ -6517,12 +6517,12 @@ void MainWindow::reloadVoicePhrases(const QString &locale)
     QString voiceError;
     if (!voicePhrases.open(QIODevice::ReadOnly) ||
         !m_voiceCoach.loadPhrases(voicePhrases.readAll(), &voiceError)) {
-        qCritical() << "[TTS] Cannot load" << catalogLanguage
-                    << "coaching phrases (" << catalogLocale << "):" << voiceError << voicePhrases.errorString();
+        qCritical() << "[TTS] Cannot load" << catalogLocale
+                    << "coaching phrases:" << voiceError << voicePhrases.errorString();
         return;
     }
     m_voiceCatalogLocale = catalogLocale;
-    qInfo() << "[TTS] Loaded coaching phrase catalog:" << catalogLanguage;
+    qInfo() << "[TTS] Loaded coaching phrase catalog:" << catalogLocale;
 }
 
 void MainWindow::openSetup()

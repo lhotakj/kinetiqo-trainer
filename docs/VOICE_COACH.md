@@ -140,7 +140,7 @@ sounds.
 
 | Platform | Speech requirements and limitations |
 |---|---|
-| Windows x64 | Qt's `winrt` or `sapi` plugin and an installed English Windows voice. The app prefers WinRT when available; otherwise it selects SAPI. Keep the entire deployed folder, including its `texttospeech` plugin directory and DLLs. |
+| Windows x64 | Qt's `winrt` or `sapi` plugin and an installed matching-language Windows voice. The app prefers WinRT when available; otherwise it selects SAPI. Keep the entire deployed folder, including its `texttospeech` plugin directory and DLLs. |
 | Linux x64 and ARM64 | The Qt `speechd` plugin, a running Speech Dispatcher service, a working synthesizer and an installed matching-language voice. Configure audio output for the current desktop session. The AppImage bundles the Qt plugin and its library dependencies, not the host service or voices. |
 | Android phone, tablet and TV | Android 9 / API 28 or later, the Qt Android TTS plugin, an enabled Android TTS service and installed matching-language voice data. The build targets API 36. Some TVs have no usable service, voice or convenient voice-installation interface. |
 

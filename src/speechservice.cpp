@@ -181,11 +181,23 @@ void SpeechService::configure()
         // Respect the operating-system language when we have a matching coaching
         // catalog and installed TTS locale. English is the preferred fallback.
         const QLocale systemLocale = QLocale::system();
+        // Prefer an exact language-and-region match so en-GB and en-US
+        // select their corresponding phrase catalogs when both voices exist.
         for (const auto &locale : available) {
-            if (locale.language() == systemLocale.language()) {
+            if (locale.language() == systemLocale.language() &&
+                locale.territory() == systemLocale.territory()) {
                 selected = locale;
                 found = true;
                 break;
+            }
+        }
+        if (!found) {
+            for (const auto &locale : available) {
+                if (locale.language() == systemLocale.language()) {
+                    selected = locale;
+                    found = true;
+                    break;
+                }
             }
         }
         if (!found) {
@@ -204,11 +216,20 @@ void SpeechService::configure()
     } else {
         const QLocale requested(m_localePreference);
         for (const auto &locale : available) {
-            if (locale.bcp47Name().compare(m_localePreference, Qt::CaseInsensitive) == 0 ||
-                (requested.language() != QLocale::C && locale.language() == requested.language())) {
+            if (locale.bcp47Name().compare(m_localePreference, Qt::CaseInsensitive) == 0) {
                 selected = locale;
                 found = true;
                 break;
+            }
+        }
+        if (!found) {
+            for (const auto &locale : available) {
+                if (requested.language() != QLocale::C &&
+                    locale.language() == requested.language()) {
+                    selected = locale;
+                    found = true;
+                    break;
+                }
             }
         }
     }
