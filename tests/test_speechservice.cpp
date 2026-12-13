@@ -82,8 +82,8 @@ int main(int argc, char **argv)
     const VoiceData finnish{
         {QStringLiteral("Voice"), QLocale(QLocale::Finnish, QLocale::Finland), QVoice::Unknown, QVoice::Adult}
     };
-    SpeechService noEnglish(nullptr, QStringLiteral("mock"),
-                            {{QStringLiteral("voices"), QVariant::fromValue(finnish)}});
+    SpeechService unsupportedLanguage(nullptr, QStringLiteral("mock"),
+                                      {{QStringLiteral("voices"), QVariant::fromValue(unsupported)}});
     noEnglish.start();
     pump(10);
     assert(noEnglish.locales().isEmpty());

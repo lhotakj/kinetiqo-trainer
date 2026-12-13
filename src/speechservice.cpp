@@ -3,6 +3,7 @@
 #include <QDebug>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStringList>
 #include <QTimer>
 
 SpeechService::SpeechService(QObject *parent, const QString &engineOverride, const QVariantMap &engineParameters)
@@ -135,7 +136,6 @@ QList<QLocale> SpeechService::locales() const
     QList<QLocale> result;
     if (!m_speech || m_speech->state() == QTextToSpeech::Error) return result;
     for (const auto &locale : m_speech->availableLocales()) {
-        const auto language = locale.language();
         if (QStringList{QStringLiteral("en"), QStringLiteral("cs"), QStringLiteral("sk"), QStringLiteral("pl"), QStringLiteral("de"), QStringLiteral("fr"), QStringLiteral("it"), QStringLiteral("hu"), QStringLiteral("nl"), QStringLiteral("es"), QStringLiteral("pt"), QStringLiteral("ro"), QStringLiteral("bg"), QStringLiteral("el"), QStringLiteral("hr"), QStringLiteral("sr"), QStringLiteral("sl"), QStringLiteral("uk"), QStringLiteral("ru"), QStringLiteral("da"), QStringLiteral("sv"), QStringLiteral("nb"), QStringLiteral("fi"), QStringLiteral("et"), QStringLiteral("lv"), QStringLiteral("lt"), QStringLiteral("tr")}.contains(locale.bcp47Name().section(QLatin1Char('-'), 0, 0).toLower()) &&
             !result.contains(locale))
             result.append(locale);
