@@ -808,7 +808,7 @@ build_linux_target() {
         export GST_PLUGIN_PATH_1_0=""
         export LD_LIBRARY_PATH="$QT_COPY/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         trap "rm -rf \"$STAGE\" \"$QT_COPY\" \"${TOOL_DIR:-}\"" EXIT
-        # Keep only the Speech Dispatcher TextToSpeech backend. Qt's
+        # Keep only the Speech Dispatcher TextToSpeech backend. Qt
         # plugin deployer scans every backend in the Qt installation, including
         # optional Flite and mock plugins that this application never selects.
         SPEECH_PLUGIN_DIR="$QT_COPY/plugins/texttospeech"
