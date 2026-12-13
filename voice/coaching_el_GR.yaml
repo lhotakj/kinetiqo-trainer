@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Πάμε!"
+first_timed:
+  - "Ξεκινάμε με {duration} στα {watts} watt."
+first_distance:
+  - "Ξεκινάμε στα {watts} watt."
+recovery:
+  - "Κράτα γερά, η αποκατάσταση αρχίζει σε {seconds} δευτερόλεπτα."
+harder:
+  - "Ετοιμάσου: σε {seconds} δευτερόλεπτα ανεβαίνουμε στα {watts} watt."
+tough:
+  - "Έρχεται δύσκολο κομμάτι στα {watts} watt. Μπορείς!"
+steady:
+  - "Το επόμενο τμήμα αρχίζει σε {seconds} δευτερόλεπτα στα {watts} watt."
+final:
+  - "Μόνο {seconds} δευτερόλεπτα ακόμη, συνέχισε!"
+segment:
+  - "Κράτησε τα {watts} watt."
+low:
+  - "Πίεσε περισσότερο για να φτάσεις τα {watts} watt."
+high:
+  - "Χαλάρωσε για να κρατήσεις τα {watts} watt."
+hour_one:
+  - "Μία ώρα ολοκληρώθηκε, μπράβο!"
+hour_two:
+  - "Δύο ώρες στο ποδήλατο, εξαιρετική προσπάθεια!"
+hour_many:
+  - "Κάνεις ποδήλατο εδώ και {hours}, συνέχισε έτσι!"
+finished:
+  - "Η προπόνηση ολοκληρώθηκε, μπράβο!"
+summary:
+  - "Έκανες ποδήλατο {duration}, με μέση ισχύ {avg_watts} watt και μέγιστη {max_watts} watt."
+summary_time:
+  - "Συνολικός χρόνος: {duration}."
+summary_cadence:
+  - "Ο μέσος ρυθμός πεταλαρίσματος ήταν {cadence} στροφές ανά λεπτό."
+duration_minute_one:
+  - "{value} λεπτό"
+duration_minute_few:
+  - "{value} λεπτά"
+duration_minute_many:
+  - "{value} λεπτά"
+duration_second_one:
+  - "{value} δευτερόλεπτο"
+duration_second_few:
+  - "{value} δευτερόλεπτα"
+duration_second_many:
+  - "{value} δευτερόλεπτα"
+duration_hour_one:
+  - "{value} ώρα"
+duration_hour_few:
+  - "{value} ώρες"
+duration_hour_many:
+  - "{value} ώρες"
+duration_join:
+  - "και"
+duration_plural_rule:
+  - "standard"

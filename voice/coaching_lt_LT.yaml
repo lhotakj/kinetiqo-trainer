@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Pirmyn!"
+first_timed:
+  - "Pradėkime nuo {duration} ties {watts} vatų galia."
+first_distance:
+  - "Pradėkime ties {watts} vatų galia."
+recovery:
+  - "Ištverk, atsigavimo etapas prasidės po {seconds} sekundžių."
+harder:
+  - "Pasiruošk: po {seconds} sekundžių didinsime galią iki {watts} vatų."
+tough:
+  - "Laukia sunkus etapas ties {watts} vatų galia. Tau pavyks!"
+steady:
+  - "Kitas etapas prasidės po {seconds} sekundžių ties {watts} vatų galia."
+final:
+  - "Liko tik {seconds} sekundžių, tęsk!"
+segment:
+  - "Išlaikyk {watts} vatų galią."
+low:
+  - "Mink stipriau, kad pasiektum {watts} vatų."
+high:
+  - "Sumažink pastangas ir išlaikyk {watts} vatų."
+hour_one:
+  - "Viena valanda įveikta, puikus darbas!"
+hour_two:
+  - "Jau dvi valandos, įspūdinga!"
+hour_many:
+  - "Min i jau {hours}, taip ir toliau!"
+finished:
+  - "Treniruotė baigta, sveikiname!"
+summary:
+  - "Važiavai {duration}, vidutinė galia buvo {avg_watts} W, didžiausia {max_watts} W."
+summary_time:
+  - "Bendra važiavimo trukmė: {duration}."
+summary_cadence:
+  - "Vidutinis pedalų dažnis buvo {cadence} aps./min."
+duration_minute_one:
+  - "{value} minutė"
+duration_minute_few:
+  - "{value} minutės"
+duration_minute_many:
+  - "{value} minučių"
+duration_second_one:
+  - "{value} sekundė"
+duration_second_few:
+  - "{value} sekundės"
+duration_second_many:
+  - "{value} sekundžių"
+duration_hour_one:
+  - "{value} valanda"
+duration_hour_few:
+  - "{value} valandos"
+duration_hour_many:
+  - "{value} valandų"
+duration_join:
+  - "ir"
+duration_plural_rule:
+  - "slavic"

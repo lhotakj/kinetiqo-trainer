@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Nyt mennään!"
+first_timed:
+  - "Aloitetaan {duration} jaksolla teholla {watts} wattia."
+first_distance:
+  - "Aloitetaan teholla {watts} wattia."
+recovery:
+  - "Jaksa vielä, palautus alkaa {seconds} sekunnin kuluttua."
+harder:
+  - "Valmistaudu: {seconds} sekunnin kuluttua teho nousee {watts} wattiin."
+tough:
+  - "Tulossa on kova jakso teholla {watts} wattia. Pystyt siihen!"
+steady:
+  - "Seuraava jakso alkaa {seconds} sekunnin kuluttua teholla {watts} wattia."
+final:
+  - "Vain {seconds} sekuntia jäljellä, jatka!"
+segment:
+  - "Pidä teho {watts} watissa."
+low:
+  - "Polje kovempaa saavuttaaksesi {watts} wattia."
+high:
+  - "Kevennä, jotta pysyt {watts} watissa."
+hour_one:
+  - "Tunti takana, hienoa työtä!"
+hour_two:
+  - "Jo kaksi tuntia, mahtavaa!"
+hour_many:
+  - "Olet pyöräillyt {hours}, jatka samaan malliin!"
+finished:
+  - "Harjoitus valmis, hienoa!"
+summary:
+  - "Pyöräilit {duration}, keskiteho oli {avg_watts} wattia ja enimmäisteho {max_watts} wattia."
+summary_time:
+  - "Ajoaika yhteensä: {duration}."
+summary_cadence:
+  - "Keskimääräinen poljinnopeus oli {cadence} kierrosta minuutissa."
+duration_minute_one:
+  - "{value} minuutti"
+duration_minute_few:
+  - "{value} minuuttia"
+duration_minute_many:
+  - "{value} minuuttia"
+duration_second_one:
+  - "{value} sekunti"
+duration_second_few:
+  - "{value} sekuntia"
+duration_second_many:
+  - "{value} sekuntia"
+duration_hour_one:
+  - "{value} tunti"
+duration_hour_few:
+  - "{value} tuntia"
+duration_hour_many:
+  - "{value} tuntia"
+duration_join:
+  - "ja"
+duration_plural_rule:
+  - "standard"

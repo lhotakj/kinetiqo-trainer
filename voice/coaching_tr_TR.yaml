@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Başlıyoruz!"
+first_timed:
+  - "{duration} boyunca {watts} watt ile başlayalım."
+first_distance:
+  - "{watts} watt ile başlayalım."
+recovery:
+  - "Dayan, {seconds} saniye sonra toparlanma başlıyor."
+harder:
+  - "Hazır ol: {seconds} saniye sonra {watts} watt seviyesine çıkıyoruz."
+tough:
+  - "{watts} watt seviyesinde zorlu bir bölüm geliyor. Başarabilirsin!"
+steady:
+  - "Sonraki bölüm {seconds} saniye sonra {watts} watt ile başlayacak."
+final:
+  - "Sadece {seconds} saniye kaldı, devam et!"
+segment:
+  - "{watts} watt seviyesini koru."
+low:
+  - "{watts} watt değerine ulaşmak için daha güçlü pedal çevir."
+high:
+  - "{watts} watt seviyesinde kalmak için biraz rahatla."
+hour_one:
+  - "Bir saat tamamlandı, harika iş!"
+hour_two:
+  - "Bisiklette iki saat, müthiş çaba!"
+hour_many:
+  - "{hours} süredir pedal çeviriyorsun, böyle devam!"
+finished:
+  - "Antrenman tamamlandı, tebrikler!"
+summary:
+  - "{duration} boyunca sürdün; ortalama güç {avg_watts} watt, en yüksek güç {max_watts} watt."
+summary_time:
+  - "Toplam sürüş süresi: {duration}."
+summary_cadence:
+  - "Ortalama kadansın dakikada {cadence} devir oldu."
+duration_minute_one:
+  - "{value} dakika"
+duration_minute_few:
+  - "{value} dakika"
+duration_minute_many:
+  - "{value} dakika"
+duration_second_one:
+  - "{value} saniye"
+duration_second_few:
+  - "{value} saniye"
+duration_second_many:
+  - "{value} saniye"
+duration_hour_one:
+  - "{value} saat"
+duration_hour_few:
+  - "{value} saat"
+duration_hour_many:
+  - "{value} saat"
+duration_join:
+  - "ve"
+duration_plural_rule:
+  - "standard"

@@ -55,11 +55,44 @@ While a workout interval is running and power telemetry is available:
 
 ## Audio coaching
 
-The Audio coach checkbox on the workout screen enables or disables audio
+The Audio coach switch in Setup enables or disables audio
 alerts. It is enabled by default and the preference is saved locally. Alerts
 require a deviation to persist for three seconds and are rate-limited to one
 sound every eight seconds. This avoids repeated sounds during short telemetry
 fluctuations.
+
+Voice coaching is a separate opt-in Setup switch gated by Audio coach. It
+speaks the opening countdown, a randomly chosen start word and the first
+segment's duration and initial target (or just the target for a distance
+segment). Later segment starts announce the new initial target.
+
+Timed segments receive a warning at the 10-second crossing, including a
+finish message on the last segment, and a 3-2-1 countdown at their end.
+Warnings classify the next target as recovery when below the current target,
+tough when at least 90% of FTP, harder when at least 10 W higher, and otherwise
+steady. Distance-based segment end times are estimates, so they have no
+spoken end warning or countdown. Late crossings below six seconds, segments
+starting at 10 seconds or less, and missed crossings during pause are skipped.
+Short, late or unavailable-engine messages can expire before they are spoken.
+
+At each whole hour of riding, the coach announces a milestone; it defers the
+message near a timed segment's end and can interrupt and replay a milestone
+for an end warning or countdown. Power readings at least 10 W below or above a
+positive target trigger a spoken correction, at most once per 30 seconds,
+using raw telemetry. Corrections are suppressed near segment ends and are not
+queued when speech is busy. Countdown speech may interrupt lower-priority
+speech; other messages wait only while relevant. Pause, stop, exit, workout
+replacement and backgrounding cancel current and pending speech. Existing
+tones remain independent, and speech never controls the workout or trainer.
+
+Developers can edit the embedded English (US) catalog [`voice/coaching_en_US.yaml`](../voice/coaching_en_US.yaml)
+and rebuild. Regional and other language catalogs use the same format: top-level keys and lists of double-quoted strings, with
+`{seconds}`, `{watts}`, `{duration}` and `{hours}` placeholders. The app
+validates required lists and placeholders; this is a deliberately restricted
+YAML subset, not a general-purpose YAML parser. There is no runtime override.
+Phrase variants are selected randomly.
+See the [voice coach guide](VOICE_COACH.md) for the complete event, priority,
+platform and build details.
 
 ## Test coverage and hardware acceptance
 

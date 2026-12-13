@@ -6,6 +6,7 @@
 #include "tvnavigation.h"
 #include "debugconsole.h"
 #include <QLocale>
+#include <QJsonDocument>
 #include <QAbstractItemView>
 #include <QCheckBox>
 #include <QComboBox>
@@ -30,6 +31,8 @@
 #include <QImage>
 #include <QPainter>
 #include <QPainterPath>
+#include <QTextLayout>
+#include <QElapsedTimer>
 #include <QPaintEvent>
 #include <QRadialGradient>
 #include <QShowEvent>
@@ -70,7 +73,9 @@
 #include <QProcess>
 #include <QScreen>
 #include <QScrollArea>
+#include <QRegularExpression>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QGroupBox>
@@ -626,6 +631,137 @@ private:
     QFont m_font;
     QTimer m_timer;
     int m_activeIndex = 0;
+};
+
+// Karaoke-style subtitle for spoken coaching phrases. Uses the engine's word callbacks when
+// available and otherwise estimates progress from a typical speaking rate.
+class SubtitleLabel final : public QWidget {
+public:
+    explicit SubtitleLabel(int pixelSize, QWidget *parent = nullptr)
+        : QWidget(parent), m_pixelSize(pixelSize)
+    {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        m_tick.setParent(this);
+        m_tick.setInterval(50);
+        connect(&m_tick, &QTimer::timeout, this, [this] {
+            if (m_wordDriven || m_text.isEmpty()) return;
+            m_spokenEnd = qMin(static_cast<int>(m_text.size()), static_cast<int>(m_clock.elapsed() * 0.014));
+            update();
+        });
+        m_hide.setParent(this);
+        m_hide.setSingleShot(true);
+        m_hide.setInterval(1500);
+        connect(&m_hide, &QTimer::timeout, this, [this] { m_text.clear(); update(); });
+    }
+
+    QSize minimumSizeHint() const override { return QSize(0, 0); }
+    QSize sizeHint() const override { return QSize(0, qCeil(QFontMetricsF(fontAt(m_pixelSize)).height() * 2)); }
+
+    void showText(const QString &text)
+    {
+        m_hide.stop();
+        m_text = text.simplified();
+        m_spokenEnd = 0;
+        m_wordDriven = false;
+        m_clock.restart();
+        m_tick.start();
+        update();
+    }
+
+    void setWord(int start, int length)
+    {
+        if (m_text.isEmpty()) return;
+        m_wordDriven = true;
+        m_spokenStart = qBound(0, start, static_cast<int>(m_text.size()));
+        m_spokenEnd = qBound(m_spokenStart, start + length, static_cast<int>(m_text.size()));
+        update();
+    }
+
+    void finishText()
+    {
+        m_tick.stop();
+        m_spokenEnd = m_text.size();
+        m_spokenStart = m_spokenEnd;
+        m_wordDriven = true;
+        m_hide.start();
+        update();
+    }
+
+    void clearText()
+    {
+        m_tick.stop();
+        m_hide.stop();
+        m_text.clear();
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        if (m_text.isEmpty()) return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::TextAntialiasing, true);
+        const int margin = 8;
+        const int available = qMax(10, width() - 2 * margin);
+        int px = m_pixelSize;
+        QFont font = fontAt(px);
+        QTextLayout layout(m_text, font);
+        auto build = [&] {
+            layout.setFont(font);
+            layout.beginLayout();
+            int lines = 0;
+            qreal y = 0;
+            for (;;) {
+                QTextLine line = layout.createLine();
+                if (!line.isValid()) break;
+                line.setLineWidth(available);
+                line.setPosition(QPointF(0, y));
+                y += line.height();
+                ++lines;
+            }
+            layout.endLayout();
+            return lines;
+        };
+        while (build() > 2 && px > 11) font = fontAt(--px);
+
+        const qreal totalHeight = layout.boundingRect().height();
+        const qreal top = qMax<qreal>(0, (height() - totalHeight) * 0.5);
+        painter.setFont(font);
+        for (int li = 0; li < layout.lineCount(); ++li) {
+            const QTextLine line = layout.lineAt(li);
+            const qreal offsetX = (width() - line.naturalTextWidth()) * 0.5;
+            const qreal baseline = top + line.position().y() + line.ascent();
+            for (int i = line.textStart(); i < line.textStart() + line.textLength(); ++i) {
+                const QChar ch = m_text.at(i);
+                if (ch.isSpace()) continue;
+                const bool current = m_wordDriven ? (i >= m_spokenStart && i < m_spokenEnd && m_spokenEnd > m_spokenStart)
+                                                  : (i == m_spokenEnd - 1);
+                const bool spoken = i < m_spokenEnd;
+                painter.setPen(QColor(current ? "#ffffff" : spoken ? "#d0dae8" : "#8f9bb0"));
+                painter.drawText(QPointF(offsetX + line.cursorToX(i), baseline), QString(ch));
+            }
+        }
+    }
+
+private:
+    static QFont fontAt(int pixelSize)
+    {
+        QFont f;
+        f.setFamily(QStringLiteral("Inter"));
+        f.setPixelSize(pixelSize);
+        f.setWeight(QFont::Bold);
+        return f;
+    }
+
+    QString m_text;
+    QTimer m_tick;
+    QTimer m_hide;
+    QElapsedTimer m_clock;
+    int m_pixelSize;
+    int m_spokenStart = 0;
+    int m_spokenEnd = 0;
+    bool m_wordDriven = false;
 };
 
 struct FullscreenMetrics {
@@ -2230,8 +2366,9 @@ public:
                 .arg(qMax(15, qRound(h * 0.022))));
         m_postRideStatusLabel->hide();
 
+        m_subtitle = new SubtitleLabel(qMax(14, qRound(h * 0.026)), m_hudContent);
         bottomBar->addWidget(m_postRideStatusLabel, 0, Qt::AlignVCenter);
-        bottomBar->addStretch(1);
+        bottomBar->addWidget(m_subtitle, 1, Qt::AlignVCenter);
         bottomBar->addWidget(m_playBtn);
         bottomBar->addWidget(m_pauseBtn);
         bottomBar->addWidget(m_stopBtn);
@@ -2277,7 +2414,7 @@ public:
                 QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;")
                     .arg(m_intervalCountdownFontPx).arg(color.name()));
         });
-        connect(m_finishOverlayTimer, &QTimer::timeout, this, [this] { completeFinishOverlay(); });
+        connect(m_finishOverlayTimer, &QTimer::timeout, this, [this] { endFinishOverlayAfterVoice(); });
 
         m_hrBeatTimer = new QTimer(this);
         m_hrPulseOffTimer = new QTimer(this);
@@ -2314,6 +2451,7 @@ public:
             m_countdownOverlay->show();
             m_countdownOverlay->raise();
         }
+        if (m_onCountdown) m_onCountdown(m_countdownValue);
         playEmbeddedSoundAsync(QStringLiteral(":/sounds/countdown_3.wav"));
         m_countdownTimer->start();
     }
@@ -2346,23 +2484,57 @@ public:
     void completeFinishOverlay()
     {
         if (m_finishOverlayTimer) m_finishOverlayTimer->stop();
+        ++m_finishGeneration;
+        hideFinishOverlay();
+        if (m_onFinishShown) m_onFinishShown();
+    }
+
+    // Normal end of the FINISH overlay: reveal the HUD (with subtitles), let the spoken
+    // summary finish, then switch to the result page.
+    void endFinishOverlayAfterVoice()
+    {
+        hideFinishOverlay();
+        waitForFinishVoice(++m_finishGeneration, 0);
+    }
+
+    void hideFinishOverlay()
+    {
         if (m_countdownOverlay && !m_countdownActive) {
             m_countdownOverlay->hide();
         }
         if (m_hudContent && !m_countdownActive && (!m_exitOverlay || !m_exitOverlay->isVisible())) {
             m_hudContent->setGraphicsEffect(nullptr);
         }
-        if (m_onFinishShown) m_onFinishShown();
+    }
+
+    void waitForFinishVoice(int generation, int waitedMs)
+    {
+        if (generation != m_finishGeneration) return;
+        if (waitedMs < 45000 && m_voiceBusy && m_voiceBusy()) {
+            QTimer::singleShot(100, this, [this, generation, waitedMs] {
+                waitForFinishVoice(generation, waitedMs + 100);
+            });
+            return;
+        }
+        // Brief pause so the last subtitle words stay readable.
+        QTimer::singleShot(1500, this, [this, generation] {
+            if (generation != m_finishGeneration) return;
+            ++m_finishGeneration;
+            if (m_onFinishShown) m_onFinishShown();
+        });
     }
 
     void setFinishShownHandler(const std::function<void()> &handler) { m_onFinishShown = handler; }
 
     void cancelCountdown()
     {
+        const bool wasActive = m_countdownActive;
         if (m_countdownTimer && m_countdownTimer->isActive()) {
             m_countdownTimer->stop();
         }
         m_countdownActive = false;
+        ++m_countdownGeneration;
+        if (wasActive && m_onCountdown) m_onCountdown(0);
         stopEmbeddedSounds();
         if (m_countdownOverlay) {
             m_countdownOverlay->hide();
@@ -2478,6 +2650,11 @@ public:
     bool hasRecordedData() const { return !m_samples.isEmpty(); }
     QWidget *hudContent() const { return m_hudContent; }
     void setAudioCoachEnabled(bool enabled) { m_audioCoachEnabled = enabled; }
+    void setCountdownHandler(const std::function<void(int)> &handler) { m_onCountdown = handler; }
+    void setVoiceBusyHandler(const std::function<bool()> &handler) { m_voiceBusy = handler; }
+    void showSubtitle(const QString &text) { if (m_subtitle) m_subtitle->showText(text); }
+    void setSubtitleWord(int start, int length) { if (m_subtitle) m_subtitle->setWord(start, length); }
+    void finishSubtitle() { if (m_subtitle) m_subtitle->finishText(); }
 
     void setPostRideStatus(const QString &text, const QColor &color)
     {
@@ -2907,11 +3084,26 @@ private:
         --m_countdownValue;
         if (m_countdownValue > 0) {
             if (m_countdownOverlay) m_countdownOverlay->setCount(m_countdownValue);
+            if (m_onCountdown) m_onCountdown(m_countdownValue);
             if (m_countdownValue == 2) {
                 playEmbeddedSoundAsync(QStringLiteral(":/sounds/countdown_2.wav"));
             } else if (m_countdownValue == 1) {
                 playEmbeddedSoundAsync(QStringLiteral(":/sounds/countdown_1.wav"));
             }
+            return;
+        }
+        m_countdownTimer->stop();
+        completeCountdownWhenVoiceIdle(++m_countdownGeneration, 0);
+    }
+
+    // Let the spoken countdown finish before the workout starts (bounded wait).
+    void completeCountdownWhenVoiceIdle(int generation, int waitedMs)
+    {
+        if (!m_countdownActive || generation != m_countdownGeneration) return;
+        if (m_voiceBusy && waitedMs < 4000 && m_voiceBusy()) {
+            QTimer::singleShot(100, this, [this, generation, waitedMs] {
+                completeCountdownWhenVoiceIdle(generation, waitedMs + 100);
+            });
             return;
         }
         cancelCountdown();
@@ -3214,11 +3406,16 @@ private:
     std::function<void()> m_onPlay;
     std::function<void()> m_onPause;
     std::function<void()> m_onBack;
+    std::function<void(int)> m_onCountdown;
+    std::function<bool()> m_voiceBusy;
+    SubtitleLabel *m_subtitle = nullptr;
+    int m_countdownGeneration = 0;
     QWidget *m_hudContent = nullptr;
     CountdownOverlay *m_countdownOverlay = nullptr;
     ConfirmOverlay *m_exitOverlay = nullptr;
     QTimer *m_countdownTimer = nullptr;
     QTimer *m_finishOverlayTimer = nullptr;
+    int m_finishGeneration = 0;
     int m_countdownValue = 3;
     bool m_countdownActive = false;
     bool m_hasStartedOnce = false;
@@ -3418,8 +3615,42 @@ MainWindow::MainWindow(QWidget *parent)
 {}
 
 MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
-    : QMainWindow(parent), m_garminSync(m_repository, this), m_stravaSync(m_repository, this)
+    : QMainWindow(parent), m_speech(this),
+      m_voiceCoach([this] { return m_speech.isReady(); },
+                   [this](const QString &text) {
+                       const bool spoken = m_speech.speak(text);
+                       if (spoken && m_activityPage && !m_voiceCoach.speakingCountdown())
+                           m_activityPage->showSubtitle(text);
+                       return spoken;
+                   },
+                   [this] { m_speech.stop(); }),
+      m_garminSync(m_repository, this), m_stravaSync(m_repository, this)
 {
+    m_voiceClock.start();
+    reloadVoicePhrases(QStringLiteral("en"));
+    connect(&m_speech, &SpeechService::changed, this, [this] {
+        if (!m_speech.isUsable())
+            return;
+        const QString savedVoice = m_repository.settingValue(QStringLiteral("speech/voice"));
+        if (!savedVoice.isEmpty()) {
+            const QString savedLocale = QJsonDocument::fromJson(savedVoice.toUtf8())
+                .object().value(QStringLiteral("locale")).toString();
+            if (!savedLocale.isEmpty() &&
+                QLocale(savedLocale).language() != QLocale(m_speech.activeLocale()).language()) {
+                QString error;
+                if (m_repository.setSettingValue(QStringLiteral("speech/voice"), QString(), &error)) {
+                    m_speech.setPreferences(m_repository.settingValue(QStringLiteral("speech/locale")), QString());
+                    return;
+                }
+                qWarning() << "[TTS] Could not reset voice preference after system language change:" << error;
+            }
+        }
+        reloadVoicePhrases(m_speech.activeLocale());
+    });
+    auto *voiceTimer = new QTimer(this);
+    voiceTimer->setInterval(100);
+    connect(voiceTimer, &QTimer::timeout, this, [this] { m_voiceCoach.poll(m_voiceClock.elapsed()); });
+    voiceTimer->start();
     // One-time migration from the previous QSettings location to the
     // application SQLite settings table.
     if (m_repository.settingValue(QStringLiteral("workout/audio_coaching")).isEmpty()) {
@@ -3429,6 +3660,16 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
         if (!m_repository.setSettingValue(QStringLiteral("workout/audio_coaching"), legacyValue, &migrationError))
             qWarning() << "[DB] Could not migrate audio coach preference:" << migrationError;
     }
+    m_audioCoachEnabled = m_repository.settingValue(QStringLiteral("workout/audio_coaching"), QStringLiteral("1")) == QStringLiteral("1");
+    m_voiceCoachEnabled = m_repository.settingValue(QStringLiteral("speech/enabled"), QStringLiteral("0")) == QStringLiteral("1");
+    m_speech.setPreferences(m_repository.settingValue(QStringLiteral("speech/locale")),
+                            m_repository.settingValue(QStringLiteral("speech/voice")));
+    if (m_audioCoachEnabled && m_voiceCoachEnabled) m_speech.start();
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state != Qt::ApplicationActive) {
+            m_voiceCoach.cancel();
+        }
+    });
     if (startupSplash) {
         startupSplash->showMessage(QStringLiteral("✓  Activity database opened and integrity checked\n◌  Building application interface …"), Qt::AlignHCenter | Qt::AlignBottom, QColor("#dce5f2"));
         qApp->processEvents(QEventLoop::AllEvents, 25);
@@ -3820,6 +4061,23 @@ void MainWindow::buildUi()
             QTimer::singleShot(0, this, [this, activityId] { openActivityResult(activityId); });
         }
     });
+    m_activityPage->setCountdownHandler([this](int number) {
+        if (number == 0) {
+            m_voiceCoach.cancel();
+        } else if (m_audioCoachEnabled && m_voiceCoachEnabled &&
+                   QGuiApplication::applicationState() == Qt::ApplicationActive) {
+            m_voiceCoach.countdown(number, m_voiceClock.elapsed());
+        }
+    });
+    m_activityPage->setVoiceBusyHandler([this] {
+        return m_audioCoachEnabled && m_voiceCoachEnabled && m_speech.isUsable() && m_voiceCoach.busy();
+    });
+    connect(&m_speech, &SpeechService::wordSpoken, m_activityPage, [this](int start, int length) {
+        m_activityPage->setSubtitleWord(start, length);
+    });
+    connect(&m_speech, &SpeechService::utteranceFinished, m_activityPage, [this] {
+        m_activityPage->finishSubtitle();
+    });
     m_pages->addWidget(m_activityPage);
     setCentralWidget(m_pages);
     statusBar()->hide();
@@ -4061,8 +4319,8 @@ public:
 
         auto *card = new QFrame(this);
         card->setObjectName(QStringLiteral("appMessageCard"));
-        card->setMinimumWidth(minCardW);
-        card->setMaximumWidth(maxCardW);
+        card->setFixedWidth(minCardW);
+        Q_UNUSED(maxCardW);
         if (isError) {
             card->setStyleSheet(QString(
                 "QFrame#appMessageCard{background:rgba(24,10,14,222);"
@@ -4104,7 +4362,15 @@ public:
             titleLbl->setStyleSheet(QString("font-size:%1px;font-weight:800;color:%2;background:transparent;border:0;")
                                         .arg(titlePx)
                                         .arg(isError ? QStringLiteral("#ff5c70") : QStringLiteral("#ffffff")));
-            headerRow->addWidget(titleLbl);
+            // Reserve wrapped-title height explicitly so long titles are not clipped.
+            QFont titleFont = titleLbl->font();
+            titleFont.setPixelSize(titlePx);
+            titleFont.setWeight(QFont::ExtraBold);
+            const int titleTextW = qMax(120, minCardW - 84 - (isError ? iconPx + 14 : 0));
+            const QRect titleRect = QFontMetrics(titleFont).boundingRect(
+                QRect(0, 0, titleTextW, 10000), Qt::AlignCenter | Qt::TextWordWrap, title);
+            titleLbl->setMinimumHeight(titleRect.height() + 8);
+            headerRow->addWidget(titleLbl, 1);
             cl->addLayout(headerRow);
         }
 
@@ -6226,15 +6492,71 @@ private:
     QLineEdit *m_hexEdit = nullptr;
 };
 
+void MainWindow::reloadVoicePhrases(const QString &locale)
+{
+    const QLocale activeLocale(locale);
+    const QString bcp47 = activeLocale.bcp47Name();
+    const QString language = bcp47.section(QLatin1Char('-'), 0, 0).toLower();
+    const QString territory = bcp47.section(QLatin1Char('-'), 1, 1).toUpper();
+    QString catalogLocale = QStringLiteral("en_US");
+    if (language == QStringLiteral("en")) {
+        catalogLocale = territory == QStringLiteral("GB") ? QStringLiteral("en_GB") : QStringLiteral("en_US");
+    } else if (language == QStringLiteral("de")) {
+        catalogLocale = territory == QStringLiteral("CH") ? QStringLiteral("de_CH")
+            : territory == QStringLiteral("AT") ? QStringLiteral("de_AT") : QStringLiteral("de_DE");
+    } else if (language == QStringLiteral("fr")) {
+        catalogLocale = territory == QStringLiteral("CH") ? QStringLiteral("fr_CH") : QStringLiteral("fr_FR");
+    } else if (language == QStringLiteral("it")) {
+        catalogLocale = territory == QStringLiteral("CH") ? QStringLiteral("it_CH") : QStringLiteral("it_IT");
+    } else {
+        static const QHash<QString, QString> regions{
+            {QStringLiteral("cs"),QStringLiteral("CZ")},{QStringLiteral("sk"),QStringLiteral("SK")},
+            {QStringLiteral("pl"),QStringLiteral("PL")},{QStringLiteral("hu"),QStringLiteral("HU")},
+            {QStringLiteral("nl"),QStringLiteral("NL")},{QStringLiteral("es"),QStringLiteral("ES")},
+            {QStringLiteral("pt"),QStringLiteral("PT")},{QStringLiteral("ro"),QStringLiteral("RO")},
+            {QStringLiteral("bg"),QStringLiteral("BG")},{QStringLiteral("el"),QStringLiteral("GR")},
+            {QStringLiteral("hr"),QStringLiteral("HR")},{QStringLiteral("sr"),QStringLiteral("RS")},
+            {QStringLiteral("sl"),QStringLiteral("SI")},{QStringLiteral("uk"),QStringLiteral("UA")},
+            {QStringLiteral("ru"),QStringLiteral("RU")},{QStringLiteral("da"),QStringLiteral("DK")},
+            {QStringLiteral("sv"),QStringLiteral("SE")},{QStringLiteral("nb"),QStringLiteral("NO")},
+            {QStringLiteral("no"),QStringLiteral("NO")},{QStringLiteral("fi"),QStringLiteral("FI")},
+            {QStringLiteral("et"),QStringLiteral("EE")},{QStringLiteral("lv"),QStringLiteral("LV")},
+            {QStringLiteral("lt"),QStringLiteral("LT")},{QStringLiteral("tr"),QStringLiteral("TR")}
+        };
+        if (regions.contains(language))
+            catalogLocale = language + QLatin1Char('_') + regions.value(language);
+    }
+    if (m_voiceCatalogLocale == catalogLocale)
+        return;
+
+    QFile voicePhrases(QStringLiteral(":/voice/coaching_%1.yaml").arg(catalogLocale));
+
+    QString voiceError;
+    if (!voicePhrases.open(QIODevice::ReadOnly) ||
+        !m_voiceCoach.loadPhrases(voicePhrases.readAll(), &voiceError)) {
+        qCritical() << "[TTS] Cannot load" << catalogLocale
+                    << "coaching phrases:" << voiceError << voicePhrases.errorString();
+        return;
+    }
+    m_voiceCatalogLocale = catalogLocale;
+    qInfo() << "[TTS] Loaded coaching phrase catalog:" << catalogLocale;
+}
+
 void MainWindow::openSetup()
 {
     QSettings settings;
+    m_speech.start();
     FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_settings.png"), QStringLiteral("Setup"), [&page] { page.accept(); });
     auto *card = new QWidget(page.middleZone());
     card->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *columns = new QHBoxLayout(card);
     const int screenH = page.metrics().screenH;
-    const int pad = qMax(12, qRound(screenH * 0.018));
+    {
+        const FullscreenMetrics &pm = page.metrics();
+        const int baseMargin = qMax(18, (pm.screenW - pm.contentWidth) / 2);
+        page.applyCompactDetailSpacing(baseMargin, 8, qMax(96, qRound(screenH * 0.12)));
+    }
+    const int pad = qMax(8, qRound(screenH * 0.008));
     columns->setContentsMargins(pad, pad, pad, pad);
     columns->setSpacing(qMax(24, qRound(screenH * 0.04)));
     columns->setAlignment(Qt::AlignTop);
@@ -6278,8 +6600,6 @@ void MainWindow::openSetup()
     smoothingCombo->setFixedWidth(smoothingCombo->sizeHint().width() + qMax(8, qRound(screenH * 0.010)));
     leftLayout->addWidget(smoothingCombo, 0, Qt::AlignLeft | Qt::AlignTop);
 
-    leftLayout->addStretch(1);
-
     connect(smoothingCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [smoothingCombo, &settings](int) {
         settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"), smoothingCombo->currentData().toInt());
     });
@@ -6298,14 +6618,152 @@ void MainWindow::openSetup()
     audioCoachLayout->addWidget(audioCoachToggle);
     audioCoachLayout->addStretch(1);
     leftLayout->addWidget(audioCoachRow);
-    connect(audioCoachToggle, &QPushButton::toggled, &page, [this](bool enabled) {
+    connect(audioCoachToggle, &QPushButton::toggled, &page, [this, audioCoachToggle](bool enabled) {
         QString error;
         if (!m_repository.setSettingValue(QStringLiteral("workout/audio_coaching"), enabled ? QStringLiteral("1") : QStringLiteral("0"), &error)) {
+            const QSignalBlocker blocker(audioCoachToggle);
+            audioCoachToggle->setChecked(!enabled);
             showAppError(this, QStringLiteral("Could not save audio coach setting"), error);
             return;
         }
+        m_audioCoachEnabled = enabled;
+        if (!enabled) m_voiceCoach.cancel();
+        else if (m_voiceCoachEnabled) m_speech.start();
         if (m_activityPage) m_activityPage->setAudioCoachEnabled(enabled);
     });
+
+    auto *voiceRow = new QWidget(leftCol);
+    auto *voiceRowLayout = new QHBoxLayout(voiceRow);
+    voiceRowLayout->setContentsMargins(0, 0, 0, 0);
+    voiceRowLayout->setSpacing(18);
+    auto *voiceLabel = new QLabel(QStringLiteral("Voice coaching"), voiceRow);
+    voiceLabel->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:600;color:#e8edf5;background:transparent;").arg(controlPx));
+    auto *voiceToggle = new ToggleSwitch(qMax(30, qRound(screenH * 0.038)), voiceRow);
+    voiceToggle->setAccessibleName(QStringLiteral("Voice coaching"));
+    voiceToggle->setToolTip(QStringLiteral("Voice coaching requires Audio coach"));
+    voiceToggle->setChecked(m_voiceCoachEnabled);
+    voiceToggle->setEnabled(m_audioCoachEnabled);
+    voiceRowLayout->addWidget(voiceLabel);
+    voiceRowLayout->addWidget(voiceToggle);
+    voiceRowLayout->addStretch(1);
+    leftLayout->addWidget(voiceRow);
+    connect(audioCoachToggle, &QPushButton::toggled, &page, [this, voiceToggle](bool) {
+        voiceToggle->setEnabled(m_audioCoachEnabled);
+    });
+    connect(voiceToggle, &QPushButton::toggled, &page, [this, voiceToggle](bool enabled) {
+        QString error;
+        if (!m_repository.setSettingValue(QStringLiteral("speech/enabled"), enabled ? QStringLiteral("1") : QStringLiteral("0"), &error)) {
+            const QSignalBlocker blocker(voiceToggle);
+            voiceToggle->setChecked(!enabled);
+            showAppError(this, QStringLiteral("Could not save voice coaching setting"), error);
+            return;
+        }
+        m_voiceCoachEnabled = enabled;
+        if (!enabled) m_voiceCoach.cancel();
+        else if (m_audioCoachEnabled) m_speech.start();
+    });
+
+    auto *languageCombo = new QComboBox(leftCol);
+    languageCombo->setAccessibleName(QStringLiteral("Voice language"));
+    languageCombo->setToolTip(QStringLiteral("Use the system language when supported, or choose an installed supported European-language voice"));
+    languageCombo->setStyleSheet(comboStyle);
+    languageCombo->setMinimumHeight(setupControlHeight);
+    languageCombo->setFocusPolicy(Qt::StrongFocus);
+    leftLayout->addWidget(languageCombo);
+
+    auto *speechVoiceCombo = new QComboBox(leftCol);
+    speechVoiceCombo->setAccessibleName(QStringLiteral("Speech voice"));
+    speechVoiceCombo->setToolTip(QStringLiteral("Choose an installed voice; gender is shown when reported by the engine"));
+    speechVoiceCombo->setStyleSheet(comboStyle);
+    speechVoiceCombo->setMinimumHeight(setupControlHeight);
+    speechVoiceCombo->setFocusPolicy(Qt::StrongFocus);
+    leftLayout->addWidget(speechVoiceCombo);
+
+    auto *speechStatus = new QLabel(leftCol);
+    speechStatus->setWordWrap(true);
+    speechStatus->setStyleSheet(QStringLiteral("font-size:%1px;color:#b9c3d0;background:transparent;").arg(hintPx));
+    leftLayout->addWidget(speechStatus);
+    auto *speechHelp = new QLabel(leftCol);
+    speechHelp->setWordWrap(true);
+    speechHelp->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    speechHelp->setStyleSheet(QStringLiteral("font-size:%1px;color:#8fa4ba;background:transparent;").arg(hintPx));
+    leftLayout->addWidget(speechHelp);
+    auto *speechActions = new QHBoxLayout();
+    auto *speechPreview = new QPushButton(QStringLiteral("Preview voice"), leftCol);
+    auto *speechRetry = new QPushButton(QStringLiteral("Retry voices"), leftCol);
+    for (auto *button : {speechPreview, speechRetry}) {
+        button->setFocusPolicy(Qt::StrongFocus);
+        button->setMinimumHeight(setupControlHeight);
+        button->setStyleSheet(QStringLiteral("QPushButton{background:#171b20;color:white;border:1px solid rgba(255,255,255,80);border-radius:10px;padding:6px 12px;font-size:%1px;}").arg(controlPx));
+    }
+    speechPreview->setToolTip(QStringLiteral("Speak a sample using the selected voice"));
+    speechRetry->setToolTip(QStringLiteral("Reload the system speech engine and voices"));
+    speechActions->addWidget(speechPreview);
+    speechActions->addWidget(speechRetry);
+    speechActions->addStretch(1);
+    leftLayout->addLayout(speechActions);
+    auto refreshSpeech = [this, languageCombo, speechVoiceCombo, speechStatus, speechHelp, speechPreview] {
+        const QSignalBlocker languageBlocker(languageCombo);
+        const QSignalBlocker voiceBlocker(speechVoiceCombo);
+        const QString savedLocale = m_repository.settingValue(QStringLiteral("speech/locale"));
+        const QString savedVoice = m_repository.settingValue(QStringLiteral("speech/voice"));
+        languageCombo->clear();
+        languageCombo->addItem(QStringLiteral("System default (preferred)"), QString());
+        for (const auto &locale : m_speech.locales())
+            languageCombo->addItem(locale.nativeLanguageName() + QStringLiteral(" — ") + locale.bcp47Name(), locale.bcp47Name());
+        int languageIndex = languageCombo->findData(savedLocale);
+        if (languageIndex < 0) {
+            languageCombo->addItem(QStringLiteral("Unavailable: %1").arg(savedLocale), savedLocale);
+            languageIndex = languageCombo->count() - 1;
+        }
+        languageCombo->setCurrentIndex(languageIndex);
+        speechVoiceCombo->clear();
+        speechVoiceCombo->addItem(QStringLiteral("System default voice"), QString());
+        for (const auto &voice : m_speech.voices())
+            speechVoiceCombo->addItem(voice.label, voice.descriptor);
+        int voiceIndex = speechVoiceCombo->findData(savedVoice);
+        if (voiceIndex < 0) {
+            speechVoiceCombo->addItem(QStringLiteral("Selected voice unavailable"), savedVoice);
+            voiceIndex = speechVoiceCombo->count() - 1;
+        }
+        speechVoiceCombo->setCurrentIndex(voiceIndex);
+        speechStatus->setText(m_speech.status());
+        speechHelp->setText((!m_speech.isUsable() || m_speech.usingFallbackLanguage()) ? m_speech.setupGuidance() : QString());
+        speechPreview->setEnabled(m_engine.snapshot().state != WorkoutSnapshot::State::Running);
+    };
+    connect(&m_speech, &SpeechService::changed, &page, refreshSpeech);
+    connect(&m_engine, &WorkoutEngine::updated, &page, [speechPreview](const WorkoutSnapshot &snapshot) {
+        speechPreview->setEnabled(snapshot.state != WorkoutSnapshot::State::Running);
+    });
+    connect(languageCombo, qOverload<int>(&QComboBox::activated), &page, [this, languageCombo, refreshSpeech](int) {
+        QString error;
+        if (!m_repository.setSettingValue(QStringLiteral("speech/locale"), languageCombo->currentData().toString(), &error)) {
+            refreshSpeech();
+            showAppError(this, QStringLiteral("Could not save voice language"), error);
+            return;
+        }
+        m_speech.setPreferences(m_repository.settingValue(QStringLiteral("speech/locale")),
+                                m_repository.settingValue(QStringLiteral("speech/voice")));
+        refreshSpeech();
+    });
+    connect(speechVoiceCombo, qOverload<int>(&QComboBox::activated), &page, [this, speechVoiceCombo, refreshSpeech](int) {
+        QString error;
+        if (!m_repository.setSettingValue(QStringLiteral("speech/voice"), speechVoiceCombo->currentData().toString(), &error)) {
+            refreshSpeech();
+            showAppError(this, QStringLiteral("Could not save voice selection"), error);
+            return;
+        }
+        m_speech.setPreferences(m_repository.settingValue(QStringLiteral("speech/locale")),
+                                m_repository.settingValue(QStringLiteral("speech/voice")));
+        refreshSpeech();
+    });
+    connect(speechPreview, &QPushButton::clicked, &page, [this] {
+        m_speech.stop();
+        if (!m_speech.speak())
+            qWarning() << "[TTS] Voice preview unavailable:" << m_speech.status();
+    });
+    connect(speechRetry, &QPushButton::clicked, &page, [this] { m_speech.retry(); });
+    refreshSpeech();
 
     // Right column (ratio 3): Active telemetry during workout (Power, HR, HRV tabs)
     auto *rightCol = new QWidget(card);
@@ -6515,8 +6973,15 @@ void MainWindow::openSetup()
     columns->addWidget(rightCol, 3, Qt::AlignTop);
     // The shared fullscreen page starts with a stretch spacer; insert before it so
     // Setup content is top-aligned and the remaining space stays below the card.
-    page.middleLayout()->insertWidget(0, card, 1, Qt::AlignTop);
+    auto *setupScroll = new QScrollArea(page.middleZone());
+    setupScroll->setWidgetResizable(true);
+    setupScroll->setFocusPolicy(Qt::NoFocus);
+    setupScroll->setFrameShape(QFrame::NoFrame);
+    setupScroll->setWidget(card);
+    page.middleLayout()->insertWidget(0, setupScroll, 1);
+    page.middleLayout()->setStretch(1, 0);
     page.execFullscreen();
+    if (m_engine.snapshot().state != WorkoutSnapshot::State::Running) m_speech.stop();
 }
 
 void MainWindow::openDeviceSetup()
@@ -7669,7 +8134,9 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
     }
     qInfo() << "[UI] Opening activity session for workout id=" << workoutId << "name=" << workout.name;
     m_displayWorkout = workout;
+    m_voiceCoach.reset();
     const int ftp = m_repository.ftp();
+    m_voiceFtp = ftp;
     QSettings settings;
     const int maxHr = qBound(100, settings.value("profile/maxHeartRate", 180).toInt(), 240);
     const double weightKg = settings.value("profile/weightKg", 82).toDouble();
@@ -7725,6 +8192,24 @@ void MainWindow::handleDebugCommand(const QString &command)
         }
         m_debugConsole->hideConsole();
         m_engine.skipToEnd();
+    } else if (cmd == QStringLiteral("/forward")) {
+        const auto state = m_engine.snapshot().state;
+        const bool recording = m_activityPage && m_pages && m_pages->currentWidget() == m_activityPage &&
+            (state == WorkoutSnapshot::State::Running || state == WorkoutSnapshot::State::Paused);
+        if (!recording) {
+            m_debugConsole->appendError(QStringLiteral("No activity recording"));
+            return;
+        }
+        const QRegularExpressionMatch match = QRegularExpression(
+            QStringLiteral("^/forward\\s+(\\d+)\\s*([smSM])$")).match(command.trimmed());
+        const qint64 amount = match.hasMatch() ? match.captured(1).toLongLong() : 0;
+        if (!match.hasMatch() || amount <= 0 || amount > 100000) {
+            m_debugConsole->appendError(QStringLiteral("Usage: /forward <x>s or /forward <x>m"));
+            return;
+        }
+        const int seconds = static_cast<int>(match.captured(2).toLower() == QStringLiteral("m") ? amount * 60 : amount);
+        m_debugConsole->hideConsole();
+        m_engine.skipForward(seconds);
     } else if (cmd == QStringLiteral("/version")) {
         const QDate buildDate = QLocale::c().toDate(QString::fromLatin1(__DATE__).simplified(), QStringLiteral("MMM d yyyy"));
         m_debugConsole->appendLine(QStringLiteral("Kinetiqo Trainer %1 · built %2 %3 · Qt %4")
@@ -7735,6 +8220,7 @@ void MainWindow::handleDebugCommand(const QString &command)
     } else if (cmd == QStringLiteral("/help")) {
         m_debugConsole->appendLine(QStringLiteral("/devices  list connected sensors with details\n"
                                                   "/finish   jump the active ride to its end\n"
+                                                  "/forward <x>s|<x>m  move the active ride forward by x seconds or minutes\n"
                                                   "/version  show version and build date"));
     } else {
         m_debugConsole->appendError(QStringLiteral("Unknown command: %1 (try /help)").arg(command));
@@ -8529,6 +9015,10 @@ void MainWindow::updateSensorReadouts(const WorkoutTelemetry &telemetry)
 
 void MainWindow::updateExecution(const WorkoutSnapshot &s)
 {
+    const bool active = m_audioCoachEnabled && m_voiceCoachEnabled &&
+        QGuiApplication::applicationState() == Qt::ApplicationActive;
+    m_voiceCoach.observe(s, m_displayWorkout, m_voiceFtp, active, m_voiceClock.elapsed());
+
     // Compatible Bluetooth FTMS trainers automatically follow the workout's ERG target.
     // Telemetry-only trainers and ANT+ sensors are unaffected.
     m_sensors.setTrainerTargetPower(

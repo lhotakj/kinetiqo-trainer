@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Vamos!"
+first_timed:
+  - "Vamos começar com {duration} a {watts} watts."
+first_distance:
+  - "Vamos começar a {watts} watts."
+recovery:
+  - "Aguenta, a recuperação começa dentro de {seconds} segundos."
+harder:
+  - "Prepara-te: dentro de {seconds} segundos passamos para {watts} watts."
+tough:
+  - "Vem aí um esforço forte de {watts} watts. Consegues!"
+steady:
+  - "O próximo segmento começa dentro de {seconds} segundos a {watts} watts."
+final:
+  - "Só faltam {seconds} segundos, continua!"
+segment:
+  - "Mantém {watts} watts."
+low:
+  - "Pedala com mais força para atingir {watts} watts."
+high:
+  - "Alivia o esforço para manter {watts} watts."
+hour_one:
+  - "Uma hora concluída, muito bem!"
+hour_two:
+  - "Duas horas na bicicleta, excelente esforço!"
+hour_many:
+  - "Já pedalas há {hours}, continua assim!"
+finished:
+  - "Treino concluído, parabéns!"
+summary:
+  - "Pedalaste {duration}, com média de {avg_watts} watts e máximo de {max_watts} watts."
+summary_time:
+  - "Tempo total de pedalada: {duration}."
+summary_cadence:
+  - "A cadência média foi de {cadence} rotações por minuto."
+duration_minute_one:
+  - "{value} minuto"
+duration_minute_few:
+  - "{value} minutos"
+duration_minute_many:
+  - "{value} minutos"
+duration_second_one:
+  - "{value} segundo"
+duration_second_few:
+  - "{value} segundos"
+duration_second_many:
+  - "{value} segundos"
+duration_hour_one:
+  - "{value} hora"
+duration_hour_few:
+  - "{value} horas"
+duration_hour_many:
+  - "{value} horas"
+duration_join:
+  - "e"
+duration_plural_rule:
+  - "standard"

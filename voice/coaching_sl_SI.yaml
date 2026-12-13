@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Gremo!"
+first_timed:
+  - "Začnimo z {duration} pri {watts} W."
+first_distance:
+  - "Začnimo pri {watts} W."
+recovery:
+  - "Vztrajaj, regeneracija se začne čez {seconds} sekund."
+harder:
+  - "Pripravi se: čez {seconds} sekund preidemo na {watts} W."
+tough:
+  - "Sledi zahteven interval pri {watts} W. Zmoreš!"
+steady:
+  - "Naslednji interval se začne čez {seconds} sekund pri {watts} W."
+final:
+  - "Samo še {seconds} sekund, vztrajaj!"
+segment:
+  - "Vzdržuj {watts} W."
+low:
+  - "Povečaj moč na {watts} W."
+high:
+  - "Zmanjšaj napor in ohrani {watts} W."
+hour_one:
+  - "Ena ura je za tabo, odlično!"
+hour_two:
+  - "Že dve uri, izjemen trud!"
+hour_many:
+  - "Kolesariš že {hours}, kar tako naprej!"
+finished:
+  - "Trening je končan, čestitke!"
+summary:
+  - "Kolesaril si {duration}, s povprečno močjo {avg_watts} W in največjo {max_watts} W."
+summary_time:
+  - "Skupni čas vožnje: {duration}."
+summary_cadence:
+  - "Povprečna kadenca je bila {cadence} vrtljajev na minuto."
+duration_minute_one:
+  - "{value} minuta"
+duration_minute_few:
+  - "{value} minuti"
+duration_minute_many:
+  - "{value} minut"
+duration_second_one:
+  - "{value} sekunda"
+duration_second_few:
+  - "{value} sekundi"
+duration_second_many:
+  - "{value} sekund"
+duration_hour_one:
+  - "{value} ura"
+duration_hour_few:
+  - "{value} uri"
+duration_hour_many:
+  - "{value} ur"
+duration_join:
+  - "in"
+duration_plural_rule:
+  - "slavic_east"

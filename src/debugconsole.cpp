@@ -54,7 +54,7 @@ DebugConsole::DebugConsole(QWidget *host) : QWidget(host), m_home(host)
 
     m_input = new QLineEdit(this);
     m_input->setFont(mono);
-    m_input->setPlaceholderText(QStringLiteral("Type a command (/devices, /finish, /version, /help) and press Enter"));
+    m_input->setPlaceholderText(QStringLiteral("Type a command (/devices, /finish, /forward, /version, /help) and press Enter"));
     m_input->setAccessibleName(QStringLiteral("Debug console command"));
     m_input->setStyleSheet(QStringLiteral(
         "QLineEdit{background:rgba(255,255,255,18);color:#ffffff;border:1px solid rgba(255,255,255,48);"

@@ -98,6 +98,22 @@ Current BLE data support:
 
 Open **Setup** in the library header to configure activity presentation. Setup typography scales with display height, while selectors and color controls use content-sized widths instead of stretching across their columns. The telemetry editors use compact icon tabs with a continuous baseline and a distinct active underline; the Power, HR and HRV tabs show their respective stream icons. Controls remain top-aligned within the page's responsive margins. The telemetry-chart smoothing interval can be set to 2, 3, 4 or 5 seconds (default 3 seconds). The same trailing moving-average window is applied consistently to every rendered telemetry trace: Watts and HR on live and historical activity charts, and HRV on the live workout chart when RR-interval data is available. The **Show HR** switch controls whether the heart-rate trace is drawn on the activity chart (default off). When enabled, choose its color with the color picker, select **Solid**, **Dotted** (default) or **Dashed** line style, and choose **Thin** (default), **Medium** or **Thick** size. The HR trace controls are disabled while Show HR is off. HR line preferences are saved in the local SQLite profile settings and are applied to live workout charts and activity result charts. A separate **Display Watts** section controls the power trace with its own switch, color, line style and thickness; it defaults to enabled with white, solid, medium styling to preserve the standard Watts trace. The Watts trace can be hidden or styled independently of HR. A third **Show HRV** section uses the same reusable editor and SQLite persistence. HRV defaults to off, green (`#36C878`), solid and thin. During a live ride, the HRV trace is drawn only when the connected BLE or ANT+ heart-rate sensor actually broadcasts valid RR intervals; BPM-only sensors do not produce an HRV line. The HRV trace is intentionally limited to the live workout screen and is not shown on historical activity charts. Smoothing and line styling affect presentation only; recorded samples and FIT exports remain unchanged. Respiratory rate is not part of the standard BLE heart-rate characteristic and is not inferred when unavailable.
 
+**Voice coaching** in Setup is off by default and requires **Audio coach** to
+be on. Select an installed English language and voice, then use **Preview
+voice**; preview is unavailable during a running workout. Voices show gender
+only when the engine reports it, and some devices have no choice of gender.
+Use **Retry voices** after changing system voice settings. An unavailable or
+ambiguous saved voice remains saved but is not spoken; select another voice or
+the system default. Install a usable English TTS service and voice in your
+operating system if Setup reports none. Linux requires Speech Dispatcher and
+a working speech synthesizer; Android TV devices may not include a usable
+TTS service. A provider may use a network service: offline operation and
+privacy depend on the provider and installed voice. During coaching, fixed
+English templates and numerical workout information (target watts, remaining
+time, interval duration and riding hours) are sent to the speech provider.
+Workout names, imported free text, rider names and measured power are not sent.
+An explicit voice preview is available outside an activity.
+
 A device may connect successfully but provide only the measurements supported
 by its advertised BLE services. Compatible Bluetooth FTMS smart trainers can also receive workout target power through
 the FTMS Fitness Machine Control Point (ERG mode). The trainer must expose the
@@ -169,7 +185,7 @@ are calculated from the FTP configured in the library. During a running interval
 power is considered on target within ±10% of the planned watts. Below 90% the
 power readout turns red with an upward “ride harder” cue; above 110% it turns
 red with a downward “ease off” cue. Optional audio coaching can be enabled or
-disabled with the **Audio coach** checkbox on the workout screen. Alerts are
+disabled with the **Audio coach** switch in Setup. Alerts are
 rate-limited and require a sustained deviation to avoid repeated beeps. When a compatible Bluetooth FTMS trainer grants control, the app sends each
 interval target power automatically; pause/stop sends the FTMS Stop command.
 ANT+ FE-C target power is sent on the paired fitness-equipment channel. The app
@@ -303,10 +319,11 @@ stays inside it. Type a command and press Enter:
 |---|---|
 | `/devices` | Lists BLE peers and ANT+ sessions (connection phase, detected roles, assigned role, RSSI, FTMS control state, live values) and the current telemetry. |
 | `/finish` | During an active (running or paused) recording, hides the console and jumps the ride to the end of the plan, which then follows the normal FINISH → result flow. Skipped seconds are recorded with the current telemetry values. Outside a recording it prints `No activity recording`. |
+| `/forward <x>s` / `/forward <x>m` | During an active (running or paused) recording, hides the console and moves the ride forward by `x` seconds or minutes (for example `/forward 90s`, `/forward 5m`), updating the current segment; reaching the planned end behaves like `/finish`. Skipped seconds are recorded with the current telemetry values. Outside a recording it prints `No activity recording`. |
 | `/version` | Prints the application version, build date/time and Qt version; the console stays open. |
 | `/help` | Lists the commands. |
 
-The console is a diagnostics aid; `/finish` changes the saved activity and is
+The console is a diagnostics aid; `/finish` and `/forward` change the saved activity and are
 intended only for testing.
 
 ## Current limitations

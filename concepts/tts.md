@@ -1,11 +1,16 @@
 # Text-to-speech workout coaching
 
-> **Status:** Proposed concept, not implemented. Platform API and repository
-> integration points were reviewed on 2026-12-12; packaged builds and physical
-> devices have not been validated for TTS.
+> **Status:** Voice settings, preview, a system speech backend and workout
+> coaching are implemented. Physical-device acceptance remains outstanding.
 >
 > **Targets:** Windows x64, Linux x64 and ARM64, Android phone/tablet and
 > Android TV, including every currently supported Android ABI.
+>
+> The sections below retain the original design and acceptance plan; future
+> items such as a gender filter are not claimed as shipped. The current
+> implementation uses an application-owned priority/deadline scheduler; see
+> the [voice coach guide](../docs/VOICE_COACH.md) for implemented behavior and
+> build requirements.
 
 ## Objective and current behavior
 
@@ -15,7 +20,7 @@ recorded voice files. Voice coaching must be optional, responsive, accessible
 with a remote, and never interfere with workout timing, recording or trainer
 control. Existing non-speech sounds remain available.
 
-Today there is **no TTS implementation**. `src/mainwindow.cpp` exposes the
+`src/mainwindow.cpp` exposes the
 **Audio coach** switch in Setup and stores it in the SQLite settings table as
 `workout/audio_coaching` (default enabled; migrated from the older QSettings
 key). While running, sustained power or cadence deviations trigger a
@@ -36,16 +41,13 @@ not its completion criterion. See
    Voice announcements require both switches to be on. Turning Audio coach
    off stops and clears coaching speech immediately; toggling Voice coaching
    does not change clicks, startup audio or workout countdown tones.
-2. Initially announce only the next interval for timed intervals: once when
-   remaining time crosses 15 seconds, say “Get ready for the next segment.”
-   Do not announce a next segment on the final interval. If an interval begins
-   with 15 seconds or less remaining, skip the advance cue; do not generate
-   retrospective or catch-up speech. Do not promise 15-second warning for a
-   distance interval: speed and its estimated time can change abruptly.
-3. Keep the existing deviation beep behavior unchanged in the first release;
-   spoken power/cadence coaching, distance warnings, segment descriptions and
-   spoken workout completion are future additions, not implied current
-   behavior. Do not read imported workout names or free text by default.
+2. Speak timed-segment warnings at the 15-second crossing and count down
+   the last three seconds, including the final segment. Distance-based segment
+   end times are estimates and are not announced.
+3. Keep the existing deviation beep behavior; spoken power corrections use raw
+   telemetry and a separate 30-second limit. Spoken cadence coaching and
+   distance warnings are not implemented. Do not read imported workout names
+   or free text.
 4. Pause, stop, exit, workout replacement, app backgrounding, and natural
    completion cancel current and pending workout speech. Resume does not
    replay a missed cue. An explicit Setup preview is independent of the
@@ -55,8 +57,9 @@ not its completion criterion. See
    and audio tones continue as configured. Do not silently fall back to a
    synthesized success state or repeatedly show modal errors during a ride.
 
-These are recommended defaults for implementation, not a claim that the
-current application behaves this way.
+The scheduler defers relevant messages while speech is busy; time-sensitive
+messages expire, and countdowns can interrupt lower-priority speech. Templates
+are bundled from `voice/coaching.yaml` and changed by developers at build time.
 
 ## Platform capability and prerequisites
 
@@ -164,31 +167,15 @@ records requests in tests. Construct once, react to `stateChanged` and
 `errorOccurred`, and handle initialization being asynchronous. No synchronous
 wait, TTS initialization, locale scan or audio preparation in the workout tick.
 
-Translate workout snapshots into **semantic events**, not speech inside paint
-or telemetry code. A session-scoped announcer tracks workout generation,
-interval index, the previous *running* remaining time and whether that
-interval's warning was sent. Only trigger on a crossing from `>15` to `<=15`
-while running, with a valid current and next interval. Snapshot publications
-from telemetry and repeated updates must not duplicate events. Invalidate
-previous observation on pause/resume, late attach, new workout, index jump or
-session reset; never infer a missed event on resume. Handle timer jumps,
-zero-duration intervals and final completion without speaking stale warnings.
-When a segment changes, invalidate any pending warning for the previous one.
+The session-scoped `VoiceCoach` converts workout snapshots into events, tracks
+interval crossings, and maintains app-owned messages with priority and
+deadlines. It invalidates interval-specific messages on a segment change,
+defers hour milestones near a timed ending and never infers a missed warning
+after a pause. Countdown numbers interrupt lower-priority speech. TTS and the
+existing countdown tones are separate audio paths and may overlap. Explicit
+preview is unavailable while running.
 
-Use a bounded app-owned queue (at most one pending workout announcement).
-Associate each request with the session/interval generation and a deadline;
-drop it when stale or no longer running. Coalesce duplicate events. Never
-allow a delayed initialization to speak an expired cue. Prefer `say()` only
-when the backend is ready and no higher-priority sound is active; it replaces
-in-progress speech, so never call it blindly on every snapshot. `enqueue()`
-queues speech but does not itself enforce the workout's expiry policy.
-`stop()` clears queued speech. Explicit preview replaces a previous preview
-but must not unexpectedly interrupt a live workout announcement; disable the
-preview while a workout is running, or present a clear busy state.
-
-Prioritize workout countdown tones over TTS: suppress/cancel speech around the
-3-2-1 countdown and during its tones, rather than delaying the timer. Existing
-click and startup sounds remain independent. Android MediaPlayer, Windows
+Android MediaPlayer, Windows
 PlaySound and Linux sound-player processes have different mixing/stop
 semantics; do not reuse global `stopEmbeddedSounds()` to stop TTS or assume
 all audio mixes automatically. Verify conflicts, volume and audio routing on
@@ -265,7 +252,7 @@ the only way to receive essential workout information.
   sides of the threshold, index changes, new session, skip-to-end, stop and
   finish. Each eligible segment speaks at most once; no stale cue is spoken.
 - Test both settings combinations, persistence and save failure, preview
-  cancellation, bounded queue, deadline expiry, delayed backend readiness,
+  cancellation, message deadline expiry, delayed backend readiness,
   countdown priority, lifecycle cancellation and destruction during playback.
   Confirm the existing 3-second/8-second deviation beep rules and other
   non-speech sounds are unaffected.
@@ -289,7 +276,8 @@ the only way to receive essential workout information.
   offline voice, countdown, pause/resume and workout finish. Verify each
   chosen voice's gender label only if supplied by its backend.
 - Validate the actual warning at the 15-second threshold, at-most-once
-  delivery and absence of speech on distance/final/short segments. Record
+  delivery, final-segment messages and absence of end warnings on distance
+  segments. Record
   platform, OS, engine, voice, locale and result without personal data.
   Build success and emulator results alone do not satisfy physical-TV
   acceptance. Linux ARM64 and all Android ABIs require independent build
