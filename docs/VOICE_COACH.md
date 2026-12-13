@@ -6,9 +6,7 @@ not change the workout timer, recorded data, displayed targets or trainer
 commands. If speech is unavailable, the workout and existing visual and audio
 feedback continue.
 
-Coaching phrases are currently English. The app supplies the phrases and Qt
-speech backend; the operating system or a separately installed provider
-supplies the speech service and voices. Speech during a workout depends on
+Coaching phrases are supplied as separate English, Czech and Slovak catalogs. The app prefers the operating-system language when a matching catalog and installed TTS voice are available; otherwise it falls back to English, then another supported installed voice. An explicit language choice is respected. The app supplies the phrase catalogs and Qt speech backend; the operating system or a separately installed provider supplies the speech service and voices. Speech during a workout depends on
 the app being active and on a working engine, voice and audio output. A
 successful build does not guarantee audible speech on a particular device.
 
@@ -210,9 +208,7 @@ Packaging still does not install a system speech service or voice. See the
 
 ## Developer phrase catalog
 
-[`voice/coaching.yaml`](../voice/coaching.yaml) is embedded using
-[`voice/coaching.qrc`](../voice/coaching.qrc). Edit it in the source tree and
-rebuild to change phrases; there is no runtime override or Setup editor.
+The catalogs [`voice/coaching.yaml`](../voice/coaching.yaml), [`voice/coaching_cs.yaml`](../voice/coaching_cs.yaml) and [`voice/coaching_sk.yaml`](../voice/coaching_sk.yaml) are embedded using [`voice/coaching.qrc`](../voice/coaching.qrc). Edit the relevant source catalog and rebuild to change phrases; there is no runtime override or Setup editor.
 Only a restricted YAML subset is supported: top-level keys, full-line comments
 and lists of nonempty double-quoted strings. Quoted strings must use
 JSON-compatible escaping. This is not a general-purpose YAML parser.
@@ -221,8 +217,7 @@ The required lists are `countdown`, `start`, `first_timed`, `first_distance`,
 `recovery`, `harder`, `tough`, `steady`, `final`, `segment`, `low`, `high`,
 `hour_one`, `hour_two`, `hour_many`, `finished` (spoken once when the workout finishes), `summary`, `summary_time` and `summary_cadence`.
 The finish phrase and summary are held until the 3 s FINISH overlay has gone, so the subtitle is visible; the result screen opens after the summary has been spoken. `summary_time` (needs `{duration}`) replaces `summary` when no power data was recorded, for example after `/finish` without sensors.
-After the `finished` phrase the coach appends a ride summary: `summary` (needs `{duration}`, `{avg_watts}`, `{max_watts}`; the duration reads like "35 minutes", "1 hour and 5 minutes" or "2 hours") when power data was recorded, and `summary_cadence` (needs `{cadence}`) when cadence data was recorded. The supported placeholders are
-`{seconds}`, `{watts}`, `{duration}`, `{hours}`, `{avg_watts}`, `{max_watts}` and `{cadence}`. Each phrase must retain
+After the `finished` phrase the coach appends a ride summary: `summary` (needs `{duration}`, `{avg_watts}`, `{max_watts}`; the duration reads like "35 minutes", "1 hour and 5 minutes" or "2 hours") when power data was recorded, and `summary_cadence` (needs `{cadence}`) when cadence data was recorded. The supported coaching placeholders are `{seconds}`, `{watts}`, `{duration}`, `{hours}`, `{avg_watts}`, `{max_watts}` and `{cadence}`. Duration unit templates use `{value}` and separate singular, few and many forms so Czech and Slovak grammar is preserved. Each phrase must retain
 the placeholders required for its category; see
 [`voicecoach.cpp`](../src/voicecoach.cpp) for the exact validation rules.
 Invalid or missing lists and unknown placeholders cause the bundled catalog
