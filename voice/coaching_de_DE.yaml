@@ -9,26 +9,26 @@ first_timed:
 first_distance:
   - "Wir beginnen bei {watts} Watt."
 recovery:
-  - "Halte durch, in {seconds} Sekunden beginnt ein Erholungsabschnitt."
-  - "Gut gemacht, in {seconds} Sekunden wird es leichter."
-  - "Weiter so, in {seconds} Sekunden kannst du dich etwas erholen."
+  - "Halte durch, in {seconds} s beginnt ein Erholungsabschnitt."
+  - "Gut gemacht, in {seconds} s wird es leichter."
+  - "Weiter so, in {seconds} s kannst du dich etwas erholen."
 harder:
   - "Mach dich bereit: In {seconds} Sekunden geht es auf {watts} Watt."
   - "In {seconds} Sekunden kommt eine höhere Belastung: {watts} Watt."
-  - "Bleib konzentriert, {watts} Watt beginnen in {seconds} Sekunden."
+  - "Bleib konzentriert, {watts} Watt beginnen in {seconds} s."
 tough:
   - "Mach dich bereit für einen anspruchsvollen Abschnitt mit {watts} Watt."
   - "Eine starke Belastung kommt: {watts} Watt. Das schaffst du!"
   - "Bleib stark, die nächste Herausforderung sind {watts} Watt."
 steady:
-  - "Der nächste Abschnitt beginnt in {seconds} Sekunden bei {watts} Watt."
-  - "Halte deinen Rhythmus, in {seconds} Sekunden geht es mit {watts} Watt weiter."
+  - "Der nächste Abschnitt beginnt in {seconds} s bei {watts} Watt."
+  - "Halte deinen Rhythmus, in {seconds} s geht es mit {watts} Watt weiter."
   - "Mach dich bereit, {watts} Watt konstant zu fahren."
 final:
-  - "Nur noch {seconds} Sekunden, halte durch!"
+  - "Nur noch {seconds} s, halte durch!"
   - "Fast geschafft, noch {seconds} Sekunden!"
-  - "Starke Leistung, gib auf den letzten {seconds} Sekunden nicht nach."
-  - "Das Ziel ist nah, tritt noch {seconds} Sekunden weiter."
+  - "Starke Leistung, bleib für weitere {seconds} s stark."
+  - "Das Ziel ist nah, tritt noch {seconds} s weiter."
 segment:
   - "Halte {watts} Watt."
   - "Fahre gleichmäßig mit {watts} Watt."

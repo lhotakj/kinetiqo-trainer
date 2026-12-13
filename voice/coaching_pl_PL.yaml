@@ -9,25 +9,25 @@ first_timed:
 first_distance:
   - "Zaczynamy z mocą {watts} watów."
 recovery:
-  - "Wytrzymaj, za {seconds} sekund zacznie się lżejszy odcinek."
-  - "Dobra robota, za {seconds} sekund odpoczniesz."
-  - "Jeszcze chwila, za {seconds} sekund zmniejszymy obciążenie."
+  - "Wytrzymaj, za {seconds} s zacznie się lżejszy odcinek."
+  - "Dobra robota, za {seconds} s odpoczniesz."
+  - "Jeszcze chwila, za {seconds} s zmniejszymy obciążenie."
 harder:
-  - "Przygotuj się, za {seconds} sekund zwiększymy moc do {watts} watów."
+  - "Przygotuj się, za {seconds} s zwiększymy moc do {watts} watów."
   - "Za {seconds} sekund czeka cię większy wysiłek: {watts} watów."
-  - "Skup się, za {seconds} sekund zaczynamy przy {watts} watach."
+  - "Skup się, za {seconds} s zaczynamy przy {watts} watach."
 tough:
   - "Przygotuj się na trudny odcinek z mocą {watts} watów."
   - "Przed tobą mocny wysiłek: {watts} watów. Dasz radę!"
   - "Trzymaj się, następne wyzwanie to {watts} watów."
 steady:
-  - "Następny odcinek zacznie się za {seconds} sekund przy mocy {watts} watów."
-  - "Utrzymaj rytm, za {seconds} sekund przechodzimy na {watts} watów."
+  - "Następny odcinek zacznie się za {seconds} s przy mocy {watts} watów."
+  - "Utrzymaj rytm, za {seconds} s przechodzimy na {watts} watów."
   - "Przygotuj się na utrzymanie mocy {watts} watów."
 final:
   - "Zostało tylko {seconds} sekund, dasz radę!"
   - "Już prawie koniec, jeszcze {seconds} sekund!"
-  - "Świetna robota, wytrzymaj przez ostatnie {seconds} sekund."
+  - "Świetna robota, wytrzymaj jeszcze {seconds} s."
   - "Meta jest blisko, pedałuj jeszcze przez {seconds} sekund."
 segment:
   - "Utrzymuj moc {watts} watów."
@@ -56,8 +56,8 @@ finished:
   - "Gotowe! To była znakomita jazda."
   - "Wszystko zrobione, doskonały trening!"
 summary:
-  - "Czas jazdy: {duration}, średnia moc {avg_watts} watów, maksymalna {max_watts} watów."
-  - "Przejechałeś {duration}. Średnia moc wyniosła {avg_watts} watów, a maksymalna {max_watts} watów."
+  - "Jazda trwała {duration}, średnia moc {avg_watts} watów, maksymalna {max_watts} watów."
+  - "Jazda trwała {duration}. Średnia moc wyniosła {avg_watts} watów, a maksymalna {max_watts} watów."
 summary_time:
   - "Czas jazdy wyniósł {duration}."
   - "Łączny czas jazdy: {duration}."
