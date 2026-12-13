@@ -94,4 +94,4 @@ duration_hour_few:
 duration_hour_many:
   - "{value} hours"
 duration_join:
-  - " and "
+  - "and"
