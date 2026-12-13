@@ -35,8 +35,9 @@ private:
                    const QString &duration = {}, int hours = 0) const;
     void enqueue(const Message &message, qint64 nowMs, bool interrupt = false);
     void discardIntervalMessages();
-    static QString durationText(int seconds);
-    static QString rideDurationText(int seconds);
+    QString durationText(int seconds) const;
+    QString rideDurationText(int seconds) const;
+    QString durationUnit(const QString &unit, int value) const;
     QString fill(const QString &key, const QHash<QString, QString> &values) const;
     QString finishText(int elapsedSeconds) const;
 
