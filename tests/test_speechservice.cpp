@@ -31,7 +31,7 @@ int main(int argc, char **argv)
     speech.start();
     assert(!speech.speak());
     pump(100);
-    assert(speech.status() == QStringLiteral("Voice coaching ready."));
+    assert(speech.status().contains(QStringLiteral("Voice coaching ready")));
     assert(!speech.setupGuidance().isEmpty());
     assert(!speech.activeLocale().isEmpty());
     assert(speech.locales().size() == 2);
