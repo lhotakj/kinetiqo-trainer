@@ -106,7 +106,8 @@ int main(int argc, char **argv)
     Workout w = workout();
     WorkoutSnapshot s = snapshot(w);
     f.coach.countdown(3, 0);
-    assert(f.spoken.isEmpty()); // Initial countdown is intentionally delayed by 3 seconds.
+    f.coach.poll(2999);
+    assert(f.spoken.isEmpty()); // Initial countdown must wait for its scheduled start time.
     f.coach.poll(3000);
     assert(f.spoken.last().startsWith("countdown 3"));
     f.coach.countdown(2, 4000); // A new countdown interrupts the active utterance.
