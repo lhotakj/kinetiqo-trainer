@@ -1028,11 +1028,11 @@ build_android_flavor() {
 
         "$APKSIGNER" verify --verbose --print-certs "$OUT_APK" >/dev/null
         BADGING="$("$AAPT" dump badging "$OUT_APK")"
-        grep -F "package: name='\''${EXPECTED_PKG}'\''" <<< "$BADGING" >/dev/null
-        grep -F "versionCode='\''${ANDROID_VERSION_CODE}'\'' versionName='\''${APP_VERSION}'\''" <<< "$BADGING" >/dev/null
-        grep -F "sdkVersion:'\''28'\''" <<< "$BADGING" >/dev/null
-        grep -F "targetSdkVersion:'\''36'\''" <<< "$BADGING" >/dev/null
-        grep -F "native-code: '\''${abi}'\''" <<< "$BADGING" >/dev/null
+        grep -E "package: name=.${EXPECTED_PKG}." <<< "$BADGING" >/dev/null
+        grep -E "versionCode=.${ANDROID_VERSION_CODE}. versionName=.${APP_VERSION}." <<< "$BADGING" >/dev/null
+        grep -E "sdkVersion:.28." <<< "$BADGING" >/dev/null
+        grep -E "targetSdkVersion:.36." <<< "$BADGING" >/dev/null
+        grep -E "native-code: .${abi}." <<< "$BADGING" >/dev/null
         APK_CONTENTS="$(unzip -Z1 "$OUT_APK")"
         grep -F "lib/${abi}/libplugins_texttospeech_qttexttospeech_android_${abi}.so" <<< "$APK_CONTENTS" >/dev/null
         if grep -F "texttospeech_mock" <<< "$APK_CONTENTS" >/dev/null; then
