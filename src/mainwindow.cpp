@@ -6478,7 +6478,7 @@ private:
 
 void MainWindow::reloadVoicePhrases(const QString &locale)
 {
-    const QString language = QLocale(locale).name().section(QLatin1Char('_'), 0, 0).toLower();
+    const QString language = locale.section(QLatin1Char('-'), 0, 0).toLower();
     const QString catalogLanguage = (language == QStringLiteral("cs") || language == QStringLiteral("sk"))
         ? language : QStringLiteral("en");
     if (m_voiceCatalogLocale == catalogLanguage)
@@ -6685,7 +6685,7 @@ void MainWindow::openSetup()
         }
         speechVoiceCombo->setCurrentIndex(voiceIndex);
         speechStatus->setText(m_speech.status());
-        speechHelp->setText(m_speech.setupGuidance());
+        speechHelp->setText(m_speech.isUsable() ? QString() : m_speech.setupGuidance());
         speechPreview->setEnabled(m_engine.snapshot().state != WorkoutSnapshot::State::Running);
     };
     connect(&m_speech, &SpeechService::changed, &page, refreshSpeech);
