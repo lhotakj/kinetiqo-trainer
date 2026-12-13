@@ -73,6 +73,12 @@ int main(int argc, char **argv)
     Fake validation;
     QString error;
     assert(validation.coach.loadPhrases(file.readAll(), &error));
+    for (const QString &catalog : {QStringLiteral(":/voice/coaching_cs.yaml"),
+                                   QStringLiteral(":/voice/coaching_sk.yaml")}) {
+        QFile localizedFile(catalog);
+        assert(localizedFile.open(QIODevice::ReadOnly));
+        assert(validation.coach.loadPhrases(localizedFile.readAll(), &error));
+    }
     assert(!validation.coach.loadPhrases("bad: value\n", &error));
     assert(!error.isEmpty());
 
