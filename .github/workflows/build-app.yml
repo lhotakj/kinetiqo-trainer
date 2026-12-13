@@ -114,7 +114,7 @@ jobs:
   linux-amd64:
     if: needs.platforms.outputs.linux == 'true'
     name: Linux x64
-    needs: [version, platforms]
+    needs: [version, platforms, preflight]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -153,7 +153,7 @@ jobs:
   linux-arm64:
     if: needs.platforms.outputs.arm64 == 'true'
     name: Linux ARM64
-    needs: [version, platforms]
+    needs: [version, platforms, preflight]
     # Native ARM64 avoids the QEMU emulation overhead of the previous x64 runner.
     runs-on: ubuntu-24.04-arm
     steps:
@@ -193,7 +193,7 @@ jobs:
   windows-x64:
     if: needs.platforms.outputs.win64 == 'true'
     name: Windows x64 GUI
-    needs: [version, platforms]
+    needs: [version, platforms, preflight]
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -232,7 +232,7 @@ jobs:
           retention-days: 90
 
   android-phone:
-    needs: [version, platforms]
+    needs: [version, platforms, preflight]
     if: needs.platforms.outputs.android_phone == 'true'
     name: Android phone (ARMv7 + ARM64 + x86_64 + x86)
     runs-on: ubuntu-24.04
@@ -270,7 +270,7 @@ jobs:
           retention-days: 30
 
   android-tv:
-    needs: [version, platforms]
+    needs: [version, platforms, preflight]
     if: needs.platforms.outputs.android_tv == 'true'
     name: Android TV (ARMv7 + ARM64 + x86_64 + x86)
     runs-on: ubuntu-24.04
