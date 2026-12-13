@@ -1,5 +1,7 @@
 <RCC>
   <qresource prefix="/voice">
     <file alias="coaching.yaml">coaching.yaml</file>
+    <file alias="coaching_cs.yaml">coaching_cs.yaml</file>
+    <file alias="coaching_sk.yaml">coaching_sk.yaml</file>
   </qresource>
 </RCC>
