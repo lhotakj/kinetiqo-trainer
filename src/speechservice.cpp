@@ -122,11 +122,11 @@ QString SpeechService::activeLocale() const
 QString SpeechService::setupGuidance() const
 {
 #ifdef Q_OS_ANDROID
-    return tr("Android: open Settings → System → Languages & input → Text-to-speech output. Select an installed engine (for example Speech Services by Google), download the required language voice, then return here and press Retry voices. Menu names vary by phone and TV manufacturer.");
+    return tr("Only English, Czech and Slovak coaching phrases are included. Android: open Settings → System → Languages & input → Text-to-speech output. Select an installed engine (for example Speech Services by Google), download the matching voice, then return here and press Retry voices. Menu names vary by phone and TV manufacturer.");
 #elif defined(Q_OS_WIN)
-    return tr("Windows: open Settings → Time & language → Speech. Install the required language or speech pack, then return here and press Retry voices. Also check that Windows has a default speech voice selected.");
+    return tr("Only English, Czech and Slovak coaching phrases are included. Windows: open Settings → Time & language → Speech. Install the matching language or speech pack, then return here and press Retry voices. Also check that Windows has a default speech voice selected.");
 #else
-    return tr("Linux: install and start Speech Dispatcher and an English, Czech or Slovak speech synthesizer/voice (for example espeak-ng with speech-dispatcher). Ensure the speech-dispatcher service is running in your desktop session, then return here and press Retry voices. Package names vary by distribution.");
+    return tr("Only English, Czech and Slovak coaching phrases are included. Linux: install and start Speech Dispatcher and a matching speech synthesizer/voice (for example espeak-ng with speech-dispatcher). Ensure the speech-dispatcher service is running in your desktop session, then return here and press Retry voices. Package names vary by distribution.");
 #endif
 }
 
