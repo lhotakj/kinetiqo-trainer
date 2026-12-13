@@ -781,64 +781,19 @@ build_linux_target() {
         rm -rf "$STAGE" "$QT_COPY"
         mkdir -p "$QT_COPY"
         cp -a "$QT_SOURCE/." "$QT_COPY/"
-        # The ARM64 builder image does not include GStreamer base utilities,
-        # but the Qt multimedia plugin links libgstpbutils. Download and stage
-        # the matching distro runtime package so linuxdeploy can resolve and
-        # bundle the dependency instead of aborting AppImage creation.
-        if [[ "$(uname -m)" == "aarch64" ]] && ! ldconfig -p 2>/dev/null | grep -q "libgstpbutils-1.0.so.0"; then
-          GST_DEB_DIR="/tmp/kinetiqo-gstreamer-deb-${BASHPID}"
-          GST_APT_LISTS="/tmp/kinetiqo-apt-lists-${BASHPID}"
-          GST_APT_CACHE="/tmp/kinetiqo-apt-cache-${BASHPID}"
-          mkdir -p "$GST_DEB_DIR" "$GST_APT_LISTS/partial" "$GST_APT_CACHE/archives/partial"
-
-          # Qt Multimedia GStreamer backend needs both pbutils and base.
-          # Download the matching Noble runtime packages into user-writable
-          # temporary APT state, then extract them without installing system-wide.
-          apt-get \
-            -o "Dir::State::lists=$GST_APT_LISTS" \
-            -o "Dir::Cache=$GST_APT_CACHE" \
-            -o "Dir::Cache::archives=$GST_APT_CACHE/archives" \
-            update -qq
-          (
-            cd "$GST_DEB_DIR"
-            apt-get \
-              -o "Dir::State::lists=$GST_APT_LISTS" \
-              -o "Dir::Cache=$GST_APT_CACHE" \
-              -o "Dir::Cache::archives=$GST_APT_CACHE/archives" \
-              download libgstreamer-plugins-base1.0-0 libgstreamer1.0-0 libunwind8 libdw1t64 libelf1t64 liborc-0.4-0t64 gstreamer1.0-plugins-base libgstreamer-plugins-good1.0-0 libgstreamer-plugins-bad1.0-0 libnice10 libgupnp-igd-1.6-0 libgupnp-1.6-0 libgssdp-1.6-0 libsoup-3.0-0 libpsl5t64 libnghttp2-14 libbrotli1 libtheora0 libcairo2 libpixman-1-0 libxcb-shm0 libxcb-render0 libxrender1
-          )
-
-          shopt -s nullglob
-          GST_DEBS=("$GST_DEB_DIR"/*.deb)
-          (("${#GST_DEBS[@]}" >= 22)) || {
-            echo "[ERROR] Expected GStreamer base, GStreamer core, libunwind, libdw, libelf, ORC, and GStreamer base/good/bad plugin runtime packages and libnice; found ${#GST_DEBS[@]}." >&2
-            exit 1
-          }
-          for gst_deb in "${GST_DEBS[@]}"; do
-            dpkg-deb -x "$gst_deb" "$STAGE"
-          done
-
-          # Include every extracted library directory. Debian multiarch
-          # packages can place plugins and their dependencies in nested paths.
-          GST_LIB_DIRS=()
-          while IFS= read -r -d "" gst_lib_dir; do
-            GST_LIB_DIRS+=("$gst_lib_dir")
-          done < <(find "$STAGE/usr/lib" -type d -print0)
-          if (("${#GST_LIB_DIRS[@]}" == 0)); then
-            echo "[ERROR] No GStreamer library directories were extracted." >&2
-            exit 1
+        # The application does not link Qt Multimedia. Keep the Qt
+        # multimedia GStreamer backend out of the AppImage dependency scan:
+        # bundling the system GStreamer plugin directory pulls in optional
+        # codecs, WebRTC, visualization and desktop-integration plugins that
+        # are unrelated to Kinetiqo Trainer and create an unbounded host-
+        # distro dependency chain on ARM64.
+        if [[ "$(uname -m)" == "aarch64" ]]; then
+          QT_GSTREAMER_PLUGIN="$QT_COPY/plugins/multimedia/libgstmediaplayer.so"
+          if [[ -d "$QT_COPY/plugins/multimedia" ]]; then
+            rm -rf "$QT_COPY/plugins/multimedia"
           fi
-          GST_LD_PATH="$(IFS=:; printf "%s" "${GST_LIB_DIRS[*]}")"
-          export LD_LIBRARY_PATH="$GST_LD_PATH:${LD_LIBRARY_PATH:-}"
-
-          # Fail with a precise diagnostic before linuxdeploy starts if the
-          # two direct Qt Multimedia dependencies are not staged.
-          for gst_soname in libgstpbutils-1.0.so.0 libgstbase-1.0.so.0 libunwind.so.8 libdw.so.1 liborc-0.4.so.0 libgstplay-1.0.so.0 libnice.so.10 libgupnp-igd-1.6.so.0 libsoup-3.0.so.0 libtheoradec.so.1 libcairo.so.2; do
-            if ! find "$STAGE/usr/lib" -type f -o -type l | grep -q "/$gst_soname"; then
-              echo "[ERROR] Required ARM64 GStreamer runtime $gst_soname was not staged." >&2
-              exit 1
-            fi
-          done
+          # Qt TextToSpeech remains enabled; only the unused Multimedia plugin
+          # tree is excluded from linuxdeploy.
         fi
         # Keep only SQLite in the writable packaging copy: optional SQL
         # drivers may require external vendor libraries not shipped here.
@@ -849,6 +804,8 @@ build_linux_target() {
         export QMAKE="$QT_COPY/bin/qmake"
         export QT_PLUGIN_PATH="$QT_COPY/plugins"
         export QT_QPA_PLATFORM_PLUGIN_PATH="$QT_COPY/plugins/platforms"
+        export GST_PLUGIN_SYSTEM_PATH_1_0=""
+        export GST_PLUGIN_PATH_1_0=""
         export LD_LIBRARY_PATH="$QT_COPY/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
         trap "rm -rf \"$STAGE\" \"$QT_COPY\" \"${TOOL_DIR:-}\"" EXIT
         SPEECH_PLUGIN="$QT_COPY/plugins/texttospeech/libqtexttospeech_speechd.so"
