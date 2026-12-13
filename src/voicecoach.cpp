@@ -125,7 +125,7 @@ QString VoiceCoach::phrase(const QString &key, int seconds, int watts,
     return text.replace(QStringLiteral("{seconds}"), QString::number(seconds))
         .replace(QStringLiteral("{watts}"), QString::number(watts))
         .replace(QStringLiteral("{duration}"), duration)
-        .replace(QStringLiteral("{hours}"), QString::number(hours));
+        .replace(QStringLiteral("{hours}"), durationUnit(QStringLiteral("hour"), hours));
 }
 
 QString VoiceCoach::durationUnit(const QString &unit, int value) const
