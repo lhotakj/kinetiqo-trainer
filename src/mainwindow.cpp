@@ -4174,6 +4174,14 @@ public:
                 reject();
             }
         });
+        auto *backShortcut = new QShortcut(QKeySequence(Qt::Key_Back), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+        connect(backShortcut, &QShortcut::activated, this, [this] {
+            if (m_onBack) {
+                m_onBack();
+            } else {
+                reject();
+            }
+        });
         topBar->addWidget(leaveBtn);
         topZoneLayout->addLayout(topBar);
         topZoneLayout->addStretch(1);
@@ -4405,7 +4413,7 @@ public:
 
         root->addWidget(card, 0, Qt::AlignCenter);
 
-        for (const Qt::Key k : {Qt::Key_Escape, Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+        for (const Qt::Key k : {Qt::Key_Escape, Qt::Key_Back, Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
             auto *sc = new QShortcut(QKeySequence(k), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
             connect(sc, &QShortcut::activated, this, &QDialog::accept);
         }
@@ -4567,7 +4575,7 @@ public:
         root->addWidget(card, 0, Qt::AlignCenter);
         QTimer::singleShot(0, okBtn, [okBtn] { okBtn->setFocus(Qt::OtherFocusReason); });
 
-        for (const Qt::Key k : {Qt::Key_Escape, Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+        for (const Qt::Key k : {Qt::Key_Escape, Qt::Key_Back, Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
             auto *sc = new QShortcut(QKeySequence(k), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
             connect(sc, &QShortcut::activated, this, &QDialog::accept);
         }
@@ -4662,6 +4670,8 @@ static bool showAppConfirm(QWidget *parent, const QString &promptText)
 
     auto *escShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), &dlg, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
     QObject::connect(escShortcut, &QShortcut::activated, &dlg, &QDialog::reject);
+    auto *backShortcut = new QShortcut(QKeySequence(Qt::Key_Back), &dlg, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+    QObject::connect(backShortcut, &QShortcut::activated, &dlg, &QDialog::reject);
 
     const int res = dlg.exec();
 
@@ -6569,11 +6579,14 @@ void MainWindow::openSetup()
     const int tabIconPx = qMax(20, qRound(screenH * 0.030));
 
     const int setupControlHeight = qMax(52, qRound(screenH * 0.064));
+    const int comboItemHeight = qMax(36, qRound(screenH * 0.044));
     const QString comboStyle = QStringLiteral(
-        "QComboBox{background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
+        "QComboBox{combobox-popup:0;background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
         "QComboBox::drop-down{border:none;width:32px;}"
-        "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:rgba(101,216,255,65);selection-color:white;border:1px solid rgba(255,255,255,45);outline:0;}")
-        .arg(controlPx);
+        "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:#185a80;selection-color:#ffffff;border:2px solid #65d8ff;border-radius:10px;padding:4px;outline:0;}"
+        "QComboBox QAbstractItemView::item{min-height:%2px;padding:6px 12px;border-radius:6px;color:#dce5f2;}"
+        "QComboBox QAbstractItemView::item:selected,QComboBox QAbstractItemView::item:hover{background:#185a80;color:#ffffff;border:2px solid #65d8ff;}")
+        .arg(controlPx).arg(comboItemHeight);
 
     // Left column (ratio 2): Data Smoothing Interval
     auto *leftCol = new QWidget(card);
@@ -6672,6 +6685,7 @@ void MainWindow::openSetup()
     languageCombo->setAccessibleName(QStringLiteral("Voice language"));
     languageCombo->setToolTip(QStringLiteral("Use the system language when supported, or choose an installed supported European-language voice"));
     languageCombo->setStyleSheet(comboStyle);
+    languageCombo->setMaxVisibleItems(6);
     languageCombo->setMinimumHeight(setupControlHeight);
     languageCombo->setFocusPolicy(Qt::StrongFocus);
     leftLayout->addWidget(languageCombo);
@@ -6680,6 +6694,7 @@ void MainWindow::openSetup()
     speechVoiceCombo->setAccessibleName(QStringLiteral("Speech voice"));
     speechVoiceCombo->setToolTip(QStringLiteral("Choose an installed voice; gender is shown when reported by the engine"));
     speechVoiceCombo->setStyleSheet(comboStyle);
+    speechVoiceCombo->setMaxVisibleItems(6);
     speechVoiceCombo->setMinimumHeight(setupControlHeight);
     speechVoiceCombo->setFocusPolicy(Qt::StrongFocus);
     leftLayout->addWidget(speechVoiceCombo);

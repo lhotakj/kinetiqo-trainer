@@ -398,6 +398,10 @@ private:
     void prepareWidget(QWidget *widget)
     {
         if (!widget || widget->isWindow()) return;
+        if (auto *combo = qobject_cast<QComboBox *>(widget)) {
+            if (combo->maxVisibleItems() > 6)
+                combo->setMaxVisibleItems(6);
+        }
         if (isInteractiveType(widget) && controlOwner(widget) == widget &&
             widget->focusPolicy() == Qt::NoFocus) {
             // Make every interactive control reachable by Tab/Shift+Tab, even
@@ -672,26 +676,42 @@ private:
 
         if (QWidget *popup = QApplication::activePopupWidget()) {
             // Combo drop-downs and menus keep native arrows; the remote's
-            // Select/OK key confirms the highlighted entry.
+            // Select/OK key confirms the highlighted entry and Back closes it.
             if (k == Qt::Key_Select) {
+                QWidget *target = (focus && qobject_cast<QAbstractItemView *>(focus))
+                    ? focus : popup->findChild<QAbstractItemView *>();
+                if (!target) target = focus ? focus : popup;
                 QKeyEvent returnKey(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
-                QCoreApplication::sendEvent(focus ? focus : popup, &returnKey);
+                QCoreApplication::sendEvent(target, &returnKey);
+                return true;
+            }
+            if (k == Qt::Key_Back) {
+                QKeyEvent escKey(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+                QCoreApplication::sendEvent(focus ? focus : popup, &escKey);
+                if (QApplication::activePopupWidget() == popup)
+                    popup->close();
                 return true;
             }
             return false;
         }
 
         if (k == Qt::Key_Back) {
-            // Route through the same shortcuts and focused editor handling as
-            // Escape, rather than rejecting dialogs (which bypasses overlays).
+            // Route through the focused widget and its ancestors (matching Qt's
+            // key propagation) so Escape-based handlers and dialogs respond to
+            // the Android TV remote Back button.
             QPointer<QWidget> target = focus ? focus : QApplication::activeWindow();
-            if (!target) return false;
-            QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, key->modifiers(),
-                            QString(), key->isAutoRepeat(), key->count());
-            QCoreApplication::sendEvent(target, &press);
-            if (target) {
-                QKeyEvent release(QEvent::KeyRelease, Qt::Key_Escape, key->modifiers());
-                QCoreApplication::sendEvent(target, &release);
+            while (target) {
+                QKeyEvent press(QEvent::KeyPress, Qt::Key_Escape, key->modifiers(),
+                                QString(), key->isAutoRepeat(), key->count());
+                QCoreApplication::sendEvent(target, &press);
+                const bool accepted = press.isAccepted();
+                if (target) {
+                    QKeyEvent release(QEvent::KeyRelease, Qt::Key_Escape, key->modifiers());
+                    QCoreApplication::sendEvent(target, &release);
+                }
+                if (accepted || !target || target->isWindow())
+                    break;
+                target = target->parentWidget();
             }
             return true;
         }
@@ -1174,7 +1194,9 @@ private:
     void updateRing()
     {
         QWidget *target = controlOwner(QApplication::focusWidget());
+        const bool inPopup = target && target->window()->windowType() == Qt::Popup;
         const bool show = m_keyboardMode && target && !target->isWindow() &&
+                          !inPopup && !QApplication::activePopupWidget() &&
                           target->isVisible() && belongsToRoot(target) &&
                           !target->property("tvSuppressFocusStyle").toBool();
         if (!show) {

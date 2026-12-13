@@ -4,8 +4,8 @@
 #
 # Android APK jobs run in .github/workflows/build-app.yml (and manually via build-android.yml).
 # Phone/tablet and TV each build ARMv7 (armeabi-v7a), ARM64 (arm64-v8a), x86_64, and x86 development packages.
-win64: true
-linux: true
-arm64: true
-android-phone: true
+win64: false
+linux: false
+arm64: false
+android-phone: false
 android-tv: true

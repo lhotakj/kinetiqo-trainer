@@ -434,6 +434,50 @@ int main(int argc, char **argv)
         settle();
     }
 
+    // Long combo boxes cap visible popup items, hide the outer focus ring while
+    // open, and close cleanly on remote Back so focus can move away.
+    {
+        Page page = makePage(&root);
+        auto *combo = new QComboBox(page.content);
+        for (int i = 0; i < 30; ++i)
+            combo->addItem(QStringLiteral("Voice %1").arg(i + 1));
+        auto *after = new QPushButton(QStringLiteral("After"), page.content);
+        page.contentLayout->addWidget(combo);
+        page.contentLayout->addWidget(after);
+        page.dialog->show();
+        page.dialog->activateWindow();
+        settle();
+        check(combo->maxVisibleItems() <= 6, "combo caps visible popup items");
+        check(QApplication::focusWidget() == combo, "combo starts focused");
+        pressKey(Qt::Key_Select);
+        settle();
+        check(QApplication::activePopupWidget() != nullptr, "Select opens combo popup");
+        settle(60);
+        check(!ringOf(page.dialog) || !ringOf(page.dialog)->isVisible(),
+              "outer focus ring is hidden while combo popup is open");
+        pressKey(Qt::Key_Back);
+        settle();
+        check(QApplication::activePopupWidget() == nullptr, "Back closes open combo popup");
+        check(page.dialog->isVisible(), "Back closing popup does not close the page");
+        check(QApplication::focusWidget() == combo, "focus returns to closed combo");
+        pressKey(Qt::Key_Select);
+        settle();
+        check(QApplication::activePopupWidget() != nullptr, "Select reopens combo popup");
+        pressKey(Qt::Key_Down);
+        pressKey(Qt::Key_Select);
+        settle();
+        check(QApplication::activePopupWidget() == nullptr, "Select inside popup confirms and closes it");
+        check(combo->currentIndex() == 1, "Down + Select inside popup selects second option");
+        check(QApplication::focusWidget() == combo, "focus returns to combo after confirming");
+        pressKey(Qt::Key_Down);
+        check(QApplication::focusWidget() == after, "Down moves past closed combo");
+        pressKey(Qt::Key_Back);
+        settle();
+        check(!page.dialog->isVisible(), "Back on page without popup closes dialog");
+        delete page.dialog;
+        settle();
+    }
+
     qInfo() << "TV navigation tests passed";
     return 0;
 }

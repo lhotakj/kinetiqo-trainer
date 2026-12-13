@@ -144,8 +144,11 @@ not a heartbeat animation.
   and Preview voice control under Audio Controls in Setup. Voice choices depend on installed
   voices; gender is shown only when supplied by the speech engine. Preview is
   disabled during a running workout.
-- Dropdowns show a down-arrow. Focus a dropdown and press OK / Enter to open
-  its choices; arrows on a closed dropdown move focus.
+- Dropdowns show a down-arrow and cap their visible popup list to avoid filling
+  the screen on TVs with many installed voices. Focus a dropdown and press
+  OK / Enter to open its choices; Up / Down highlight an item with a cyan border,
+  OK / Select confirms it, and Back / Esc closes the list without leaving the page.
+  Arrows on a closed dropdown move focus.
 - The selected data-smoothing interval is shown in the live Activity Power card
   title (for example `Power (3s)`), not as a separate badge.
 - Setup text fields and dropdowns retain rounded corners and use the cyan focus
