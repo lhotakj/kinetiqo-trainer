@@ -215,7 +215,7 @@ void SpeechService::configure()
         m_configuring = false;
         setStatus(m_localePreference.isEmpty()
             ? tr("No supported speech voice is installed. Install an English, Czech or Slovak voice, or select another available language.")
-            : tr("The selected speech language is not installed. Install its voice in system settings or choose another language."));
+            : tr("The selected language is not available in the supported coaching catalogs or installed speech voices. Choose English, Czech or Slovak, or install a matching voice."));
         emit changed();
         return;
     }
