@@ -2,13 +2,13 @@
 
 This guide is the source of truth for local builds, the shared Linux builder image,
 CI workflows, Windows packaging, versioning, releases, artifacts, and troubleshooting.
-The current application version baseline is maintained separately in `version.txt`.
+The current application version baseline is maintained separately in `version_app.txt`, and the builder image version is maintained in `version_builder.txt`.
 
 ## Build architecture
 
 Kinetiqo Trainer uses **one unified, multi-architecture Docker Hub builder image**:
 
-`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5` (also tagged `:latest`)
+`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.0` (resolved from `version_builder.txt`, also tagged `:latest`)
 
 The image is built from [`docker/Dockerfile`](../docker/Dockerfile) for both
 `linux/amd64` and `linux/arm64` and published to Docker Hub. Docker selects the
@@ -463,7 +463,7 @@ the gate so documentation cannot silently drift.
 
 ## Automatic versioning
 
-`version.txt` is the **single source of truth** for the release baseline.
+`version_app.txt` is the **single source of truth** for the release baseline.
 Keep its value in `MAJOR.MINOR.PATCH` form (currently `0.11.3`). The
 patch component in this file is a baseline placeholder; each build resolves
 its own patch/build identifier using the same convention as Cmdiqo.
@@ -491,9 +491,9 @@ CMake receives the resolved version as
 `KINETIQO_TRAINER_VERSION`; it is embedded in the application via
 `KINETIQO_TRAINER_VERSION` compile definition and is also used in artifact
 filenames. If CMake is run directly without the build script or CI, it reads
-the baseline from `version.txt`.
+the baseline from `version_app.txt`.
 
-To bump the application baseline, edit **only** `version.txt`, for example
+To bump the application baseline, edit **only** `version_app.txt`, for example
 from `0.11.2` to `0.11.3`. Do not edit the CMake project version separately.
 
 ## Build summary and downloads
@@ -518,4 +518,4 @@ rather than presenting a broken download link.
 
 ### Documentation gate and version-only commits
 
-The documentation coverage check is intended to gate implementation changes. A version-only update to `version.txt` is release metadata and does not require a separate Markdown edit; changes to CMake configuration, build scripts, application source, tests, packaging, or workflows still require a documentation review/update where relevant. On feature-branch pushes, CI compares the complete branch against its merge base with `main`, so documentation may be committed separately from implementation without causing a false failure on an individual push. Pull requests use the same branch-wide comparison; pushes to `main` validate the pushed commit range.
+The documentation coverage check is intended to gate implementation changes. A version-only update to `version_app.txt` or `version_builder.txt` is release metadata and does not require a separate Markdown edit; changes to CMake configuration, build scripts, application source, tests, packaging, or workflows still require a documentation review/update where relevant. On feature-branch pushes, CI compares the complete branch against its merge base with `main`, so documentation may be committed separately from implementation without causing a false failure on an individual push. Pull requests use the same branch-wide comparison; pushes to `main` validate the pushed commit range.

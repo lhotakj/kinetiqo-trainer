@@ -3,7 +3,7 @@
 Kinetiqo Trainer uses **one unified Docker builder image** hosted on Docker Hub:
 
 - **Repository:** `kinetiqo/trainer-builder-qt6`
-- **Pinned tag:** `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5` (and `:latest`)
+- **Pinned tag:** `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v<version_builder.txt>` (currently `ubuntu24.04-qt6-v6.0`, and `:latest`)
 - **Dockerfile:** [`docker/Dockerfile`](Dockerfile)
 
 Both GitHub Actions (`.github/workflows/build-app.yml`, `.github/workflows/build-android.yml`) and local developer runs (`./build.sh`) consume this same image so every Linux and Android artifact is compiled against identical, pinned toolchains.
@@ -77,7 +77,7 @@ All Docker builder and artifact builds are driven by [`../build.sh`](../build.sh
 | `-u, --username USER` | `DOCKER_USERNAME` / `DOCKERHUB_USERNAME` | `kinetiqo` | Docker Hub username |
 | `-t, --token TOKEN` | `DOCKER_TOKEN` / `DOCKERHUB_TOKEN` | *(prompted on TTY)* | Docker Hub Personal Access Token or password |
 | `--org ORG` | `DOCKER_ORG` | `kinetiqo` | Docker Hub organization/namespace |
-| `--tag TAG` | `BUILDER_TAG` | `ubuntu24.04-qt6-v5` | Builder image tag |
+| `--tag TAG` | `BUILDER_TAG` | `ubuntu24.04-qt6-v<version_builder.txt>` | Builder image tag |
 | `--image REF` | `KINETIQO_BUILDER_IMAGE` | `${DOCKER_ORG}/trainer-builder-qt6:${BUILDER_TAG}` | Override full image reference; when pushing, publishes only this reference and does not also push `latest` |
 | `--abi LIST` | — | `all` | Comma-separated Android ABIs (`armv7,arm64,x86_64,x86`), `all`, or `none` |
 | `--aab` | — | `false` | Build signed multi-ABI `.aab` Play bundle under `dist/play/` |

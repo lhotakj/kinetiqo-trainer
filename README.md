@@ -106,8 +106,8 @@ Enabled APKs are also attached individually to GitHub Releases. A `/release`
 commit on `main` uses the build run number as the version's patch component.
 
 The Android build uses the unified Docker Hub builder image
-(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5` with OpenJDK 21,
-Android SDK platform/build tools 36, NDK 27.2.12479018, Qt 6.12.1 for
+(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.0` with OpenJDK 21,
+Android SDK platform/build tools 36, NDK 30.0.16248370, Qt 6.12.1 for
 `armeabi-v7a`, `arm64-v8a`, `x86_64`, and `x86`, and a pre-seeded Gradle
 cache). CI and `./build.sh` package ARMv7 (`armeabi-v7a`), ARM64 (`arm64-v8a`),
 `x86_64`, and `x86` APKs for both phone and Android TV, and
@@ -268,7 +268,7 @@ The application uses **C++20 and Qt 6.12 or newer**. The supported Qt 6.12.1
 kits include Qt Connectivity, TextToSpeech and Multimedia.
 
 Build all Linux and Android artifacts locally using the unified Docker Hub
-builder image (`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5`):
+builder image (`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.0`):
 
 ```bash
 chmod +x build.sh

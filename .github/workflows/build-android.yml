@@ -18,9 +18,6 @@ concurrency:
   group: trainer-android-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  BUILDER_IMAGE: kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5
-
 jobs:
   platforms:
     name: Resolve Android platform selection
@@ -28,6 +25,7 @@ jobs:
     outputs:
       android_phone: ${{ steps.config.outputs.android_phone }}
       android_tv: ${{ steps.config.outputs.android_tv }}
+      builder_image: ${{ steps.builder.outputs.builder_image }}
     steps:
       - uses: actions/checkout@v5
       - id: config
@@ -60,6 +58,16 @@ jobs:
           for key, output_name in mapping.items():
               print(f"{output_name}={str(enabled[key]).lower()}")
           PY
+      - id: builder
+        name: Resolve builder image from version_builder.txt
+        shell: bash
+        run: |
+          BUILDER_VER="$(tr -d ' \t\r\n' < version_builder.txt)"
+          if [[ -z "$BUILDER_VER" ]]; then
+            echo "::error::version_builder.txt must not be empty."
+            exit 1
+          fi
+          echo "builder_image=kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v${BUILDER_VER}" >> "$GITHUB_OUTPUT"
 
   android:
     name: Android packages (phone + TV)
@@ -81,7 +89,12 @@ jobs:
 
       - name: Pull unified Docker Hub builder image
         shell: bash
-        run: docker pull --platform linux/amd64 "$BUILDER_IMAGE"
+        run: docker pull --platform linux/amd64 "${{ needs.platforms.outputs.builder_image }}"
+
+      - name: Ensure builder image has pinned Android NDK
+        id: ndk
+        shell: bash
+        run: bash scripts/ensure-android-ndk.sh "${{ needs.platforms.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
 
       - name: Resolve application version
         id: version
@@ -94,7 +107,7 @@ jobs:
 
       - name: Build Android phone APKs via build.sh
         if: needs.platforms.outputs.android_phone == 'true'
-        run: ./build.sh android-phone --no-pull --image "$BUILDER_IMAGE" --version "${{ steps.version.outputs.value }}" --version-code "${{ github.run_number }}" --jobs 2
+        run: ./build.sh android-phone --no-pull --image "${{ steps.ndk.outputs.BUILDER_IMAGE }}" --version "${{ steps.version.outputs.value }}" --version-code "${{ github.run_number }}" --jobs 2
 
       - uses: actions/upload-artifact@v5
         if: needs.platforms.outputs.android_phone == 'true'
@@ -106,7 +119,7 @@ jobs:
 
       - name: Build Android TV APKs via build.sh
         if: needs.platforms.outputs.android_tv == 'true'
-        run: ./build.sh android-tv --no-pull --image "$BUILDER_IMAGE" --version "${{ steps.version.outputs.value }}" --version-code "${{ github.run_number }}" --jobs 2
+        run: ./build.sh android-tv --no-pull --image "${{ steps.ndk.outputs.BUILDER_IMAGE }}" --version "${{ steps.version.outputs.value }}" --version-code "${{ github.run_number }}" --jobs 2
 
       - uses: actions/upload-artifact@v5
         if: needs.platforms.outputs.android_tv == 'true'
@@ -137,7 +150,12 @@ jobs:
 
       - name: Pull unified Docker Hub builder image
         shell: bash
-        run: docker pull --platform linux/amd64 "$BUILDER_IMAGE"
+        run: docker pull --platform linux/amd64 "${{ needs.platforms.outputs.builder_image }}"
+
+      - name: Ensure builder image has pinned Android NDK
+        id: ndk
+        shell: bash
+        run: bash scripts/ensure-android-ndk.sh "${{ needs.platforms.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
 
       - name: Build, sign, and verify Play App Bundles
         shell: bash
@@ -160,7 +178,7 @@ jobs:
           done
 
           TAG_VERSION="${GITHUB_REF_NAME#v}"
-          BASE_VERSION="$(cut -d. -f1-2 version.txt)"
+          BASE_VERSION="$(cut -d. -f1-2 version_app.txt)"
           if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "${TAG_VERSION%.*}" != "$BASE_VERSION" ]]; then
             echo "::error::Play bundles require a vMAJOR.MINOR.PATCH tag matching the current major.minor version."
             exit 1
@@ -177,7 +195,7 @@ jobs:
           export QT_ANDROID_KEYSTORE_KEY_PASS="$ANDROID_UPLOAD_KEY_PASSWORD"
 
           for flavor in phone tv; do
-            ./build.sh "android-${flavor}" --no-pull --image "$BUILDER_IMAGE" \
+            ./build.sh "android-${flavor}" --no-pull --image "${{ steps.ndk.outputs.BUILDER_IMAGE }}" \
               --abi none --aab \
               --version "$TAG_VERSION" --version-code "${GITHUB_RUN_NUMBER}" --jobs 2
           done

@@ -116,7 +116,7 @@ keys default to enabled. The workflow currently uses:
 
 Both workflows call the same [`../build.sh`](../build.sh) commands and use the
 unified Docker Hub builder image
-(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5` on `linux/amd64`):
+(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.0` on `linux/amd64`):
 
 - Ubuntu 24.04 container with OpenJDK 21 pre-installed.
 - Qt 6.12.1 for Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86` ABIs) with Qt Connectivity, executable wrappers verified at image-build time, and `QT_ROOT_DIR` / `Qt6_DIR` / `CMAKE_PREFIX_PATH` isolated per ABI.
@@ -452,7 +452,7 @@ The release process is prepared as follows:
    `ANDROID_UPLOAD_KEY_ALIAS`, and `ANDROID_UPLOAD_KEY_PASSWORD`.
 7. Dispatch **Build Android packages (manual)** from a matching `vMAJOR.MINOR.PATCH`
    tag and enable **Build signed phone and TV AABs**. The workflow checks the
-   tag's major/minor against `version.txt`, uses the full tag as `versionName`
+   tag's major/minor against `version_app.txt`, uses the full tag as `versionName`
    and the workflow run number as `versionCode`, builds both multi-ABI bundles,
    verifies their signatures and ABI contents, and uploads separate
    `kinetiqo-trainer-play-phone` and `kinetiqo-trainer-play-tv` artifacts.

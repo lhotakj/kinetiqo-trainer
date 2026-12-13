@@ -5,6 +5,7 @@ on:
     branches: [main, builder-4]
     paths:
       - "docker/**"
+      - "version_builder.txt"
       - "rust-toolchain.toml"
       - "antplus-bridge/Cargo.lock"
       - "build.sh"
@@ -12,6 +13,7 @@ on:
   pull_request:
     paths:
       - "docker/**"
+      - "version_builder.txt"
       - "rust-toolchain.toml"
       - "antplus-bridge/Cargo.lock"
       - "build.sh"
@@ -27,10 +29,27 @@ permissions:
 
 env:
   DOCKER_REPO: kinetiqo/trainer-builder-qt6
-  BUILDER_TAG: ubuntu24.04-qt6-v5
 
 jobs:
+  builder_version:
+    name: Resolve builder tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: tag
+        shell: bash
+        run: |
+          BUILDER_VER="$(tr -d ' \t\r\n' < version_builder.txt)"
+          if [[ -z "$BUILDER_VER" ]]; then
+            echo "::error::version_builder.txt must not be empty."
+            exit 1
+          fi
+          echo "tag=ubuntu24.04-qt6-v${BUILDER_VER}" >> "$GITHUB_OUTPUT"
+
   verify:
+    needs: builder_version
     name: Verify ${{ matrix.platform }} builder
     strategy:
       fail-fast: false
@@ -60,13 +79,13 @@ jobs:
           file: docker/Dockerfile
           platforms: ${{ matrix.platform }}
           load: true
-          tags: ${{ env.DOCKER_REPO }}:${{ env.BUILDER_TAG }}-${{ matrix.arch }}
+          tags: ${{ env.DOCKER_REPO }}:${{ needs.builder_version.outputs.tag }}-${{ matrix.arch }}
           cache-from: type=gha,scope=verify-v4-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=verify-v4-${{ matrix.arch }}
       - name: Verify embedded desktop, Rust, AppImage, and Android toolchains
         shell: bash
         env:
-          IMAGE: ${{ env.DOCKER_REPO }}:${{ env.BUILDER_TAG }}-${{ matrix.arch }}
+          IMAGE: ${{ env.DOCKER_REPO }}:${{ needs.builder_version.outputs.tag }}-${{ matrix.arch }}
         run: |
           set -euo pipefail
           docker run --rm --platform "${{ matrix.platform }}" \
@@ -94,7 +113,7 @@ jobs:
 
   publish:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.publish_credentials.outputs.configured == 'true'
-    needs: [verify, publish_credentials]
+    needs: [builder_version, verify, publish_credentials]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -113,7 +132,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ env.DOCKER_REPO }}:${{ env.BUILDER_TAG }}
+            ${{ env.DOCKER_REPO }}:${{ needs.builder_version.outputs.tag }}
             ${{ env.DOCKER_REPO }}:latest
           cache-from: |
             type=gha,scope=verify-v4-amd64

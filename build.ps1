@@ -779,7 +779,7 @@ try {
     $resolvedVersion = $null
     if ([string]::IsNullOrWhiteSpace($Version) -and -not $Clean -and -not $Zip) {
         $cachedVersion = Get-CmakeCacheValue -CacheFile $cacheFile -Key "KINETIQO_TRAINER_VERSION"
-        $baseVerRaw = (Get-Content -LiteralPath (Join-Path $rootDir "version.txt") -TotalCount 1).Trim()
+        $baseVerRaw = (Get-Content -LiteralPath (Join-Path $rootDir "version_app.txt") -TotalCount 1).Trim()
         if (-not [string]::IsNullOrWhiteSpace($cachedVersion) -and ($baseVerRaw -match '^(\d+\.\d+)')) {
             $expectedPrefix = "$($Matches[1])."
             if ($cachedVersion.StartsWith($expectedPrefix)) {

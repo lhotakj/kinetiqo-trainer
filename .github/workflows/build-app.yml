@@ -7,7 +7,7 @@ on:
   pull_request:
     # Documentation-only changes are covered by documentation-validation.yml;
     # avoid spending the full platform build matrix on them.
-    paths: ["platforms.yaml", "CMakeLists.txt", "version.txt", "development/**", "src/**", "tests/**", "voice/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "build.sh", "build.ps1", "scripts/android-artifact-path.sh", ".github/workflows/**", "docker/**", "rust-toolchain.toml", "antplus-bridge/Cargo.lock"]
+    paths: ["platforms.yaml", "CMakeLists.txt", "version_app.txt", "version_builder.txt", "development/**", "src/**", "tests/**", "voice/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "build.sh", "build.ps1", "scripts/android-artifact-path.sh", "scripts/ensure-android-ndk.sh", ".github/workflows/**", "docker/**", "rust-toolchain.toml", "antplus-bridge/Cargo.lock"]
   workflow_dispatch:
 
 permissions:
@@ -17,9 +17,6 @@ concurrency:
   group: trainer-app-${{ github.ref }}
   # Queue commits instead of cancelling builds that are already running.
   cancel-in-progress: false
-
-env:
-  BUILDER_IMAGE: kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5
 
 jobs:
   preflight:
@@ -33,6 +30,7 @@ jobs:
           set -euo pipefail
           bash -n build.sh
           bash -n scripts/android-artifact-path.sh
+          bash -n scripts/ensure-android-ndk.sh
           echo "Shell syntax checks passed."
 
   platforms:
@@ -88,6 +86,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.value }}
+      builder_image: ${{ steps.version.outputs.builder_image }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -110,6 +109,12 @@ jobs:
           echo "value=$VERSION" >> "$GITHUB_OUTPUT"
           echo "KINETIQO_TRAINER_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "Build version: $VERSION"
+          BUILDER_VER="$(tr -d ' \t\r\n' < version_builder.txt)"
+          if [[ -z "$BUILDER_VER" ]]; then
+            echo "::error::version_builder.txt must not be empty."
+            exit 1
+          fi
+          echo "builder_image=kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v${BUILDER_VER}" >> "$GITHUB_OUTPUT"
 
   linux-amd64:
     if: needs.platforms.outputs.linux == 'true'
@@ -130,6 +135,8 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-builder-v4-cargo-
       - name: Pull unified Docker Hub builder image
         shell: bash
+        env:
+          BUILDER_IMAGE: ${{ needs.version.outputs.builder_image }}
         run: |
           set -euo pipefail
           for attempt in $(seq 1 40); do
@@ -142,7 +149,7 @@ jobs:
           echo "::error::Builder image was not available after 20 minutes."
           exit 1
       - name: Build, test, and package Linux x64 via build.sh
-        run: ./build.sh linux-x64 --no-pull --image "$BUILDER_IMAGE" --version "${{ needs.version.outputs.version }}" --jobs 2
+        run: ./build.sh linux-x64 --no-pull --image "${{ needs.version.outputs.builder_image }}" --version "${{ needs.version.outputs.version }}" --jobs 2
       - uses: actions/upload-artifact@v5
         with:
           name: kinetiqo-trainer-linux-x64
@@ -170,6 +177,8 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-builder-v4-cargo-
       - name: Pull unified Docker Hub builder image
         shell: bash
+        env:
+          BUILDER_IMAGE: ${{ needs.version.outputs.builder_image }}
         run: |
           set -euo pipefail
           for attempt in $(seq 1 40); do
@@ -182,7 +191,7 @@ jobs:
           echo "::error::Builder image was not available after 20 minutes."
           exit 1
       - name: Build, test, and package Linux ARM64 via build.sh
-        run: ./build.sh linux-arm64 --no-pull --image "$BUILDER_IMAGE" --version "${{ needs.version.outputs.version }}" --jobs 2
+        run: ./build.sh linux-arm64 --no-pull --image "${{ needs.version.outputs.builder_image }}" --version "${{ needs.version.outputs.version }}" --jobs 2
       - uses: actions/upload-artifact@v5
         with:
           name: kinetiqo-trainer-linux-arm64
@@ -249,6 +258,8 @@ jobs:
             ${{ runner.os }}-android-builder-v4-
       - name: Pull unified Docker Hub builder image
         shell: bash
+        env:
+          BUILDER_IMAGE: ${{ needs.version.outputs.builder_image }}
         run: |
           set -euo pipefail
           for attempt in $(seq 1 40); do
@@ -260,8 +271,12 @@ jobs:
           done
           echo "::error::Builder image was not available after 20 minutes."
           exit 1
+      - name: Ensure builder image has pinned Android NDK
+        id: ndk
+        shell: bash
+        run: bash scripts/ensure-android-ndk.sh "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
       - name: Build, sign, and verify Android phone APKs via build.sh
-        run: ./build.sh android-phone --no-pull --image "$BUILDER_IMAGE" --version "${{ needs.version.outputs.version }}" --version-code "${{ github.run_number }}" --jobs 2
+        run: ./build.sh android-phone --no-pull --image "${{ steps.ndk.outputs.BUILDER_IMAGE }}" --version "${{ needs.version.outputs.version }}" --version-code "${{ github.run_number }}" --jobs 2
       - uses: actions/upload-artifact@v5
         with:
           name: kinetiqo-trainer-android-phone
@@ -287,6 +302,8 @@ jobs:
             ${{ runner.os }}-android-builder-v4-
       - name: Pull unified Docker Hub builder image
         shell: bash
+        env:
+          BUILDER_IMAGE: ${{ needs.version.outputs.builder_image }}
         run: |
           set -euo pipefail
           for attempt in $(seq 1 40); do
@@ -298,8 +315,12 @@ jobs:
           done
           echo "::error::Builder image was not available after 20 minutes."
           exit 1
+      - name: Ensure builder image has pinned Android NDK
+        id: ndk
+        shell: bash
+        run: bash scripts/ensure-android-ndk.sh "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
       - name: Build, sign, and verify Android TV APKs via build.sh
-        run: ./build.sh android-tv --no-pull --image "$BUILDER_IMAGE" --version "${{ needs.version.outputs.version }}" --version-code "${{ github.run_number }}" --jobs 2
+        run: ./build.sh android-tv --no-pull --image "${{ steps.ndk.outputs.BUILDER_IMAGE }}" --version "${{ needs.version.outputs.version }}" --version-code "${{ github.run_number }}" --jobs 2
       - uses: actions/upload-artifact@v5
         with:
           name: kinetiqo-trainer-android-tv

@@ -2,7 +2,7 @@
 # build.sh — Unified build & Docker Hub publishing driver for Kinetiqo Trainer.
 #
 # Uses one unified builder image on Docker Hub:
-#   kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5
+#   kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v<version_builder.txt>
 #   - linux/amd64: Ubuntu 24.04, Qt 6.12.1 desktop, Rust, linuxdeploy, PLUS
 #                  OpenJDK 21, Android SDK/NDK, all 4 Qt 6.12.1 Android ABI kits,
 #                  and a pre-seeded Gradle cache.
@@ -63,7 +63,19 @@ target_header() {
 # ---------------------------------------------------------------------------
 DOCKER_ORG="${DOCKER_ORG:-kinetiqo}"
 BUILDER_REPO="${BUILDER_REPO:-trainer-builder-qt6}"
-BUILDER_TAG="${BUILDER_TAG:-ubuntu24.04-qt6-v5}"
+BUILDER_VERSION_FILE="${ROOT_DIR}/version_builder.txt"
+if [[ -z "${BUILDER_TAG:-}" ]]; then
+  if [[ ! -f "$BUILDER_VERSION_FILE" ]]; then
+    echo "[ERROR] Missing ${BUILDER_VERSION_FILE}" >&2
+    exit 1
+  fi
+  BUILDER_VERSION="$(tr -d ' \t\r\n' < "$BUILDER_VERSION_FILE")"
+  if [[ -z "$BUILDER_VERSION" ]]; then
+    echo "[ERROR] version_builder.txt must not be empty" >&2
+    exit 1
+  fi
+  BUILDER_TAG="ubuntu24.04-qt6-v${BUILDER_VERSION}"
+fi
 IMAGE_OVERRIDE="${KINETIQO_BUILDER_IMAGE:-}"
 DOCKER_USERNAME="${DOCKER_USERNAME:-${DOCKERHUB_USERNAME:-}}"
 DOCKER_TOKEN="${DOCKER_TOKEN:-${DOCKERHUB_TOKEN:-${DOCKER_PASSWORD:-}}}"
@@ -1047,6 +1059,35 @@ build_android_flavor() {
         fi
         APK_MANIFEST="$("$AAPT" dump xmltree "$OUT_APK" AndroidManifest.xml)"
         grep -F "android.intent.action.TTS_SERVICE" <<< "$APK_MANIFEST" >/dev/null
+        APK_CHECK_DIR="$(mktemp -d)"
+        unzip -q "$OUT_APK" "lib/${abi}/*.so" -d "$APK_CHECK_DIR"
+        NM_BIN="${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+        [[ -x "$NM_BIN" ]] || NM_BIN="nm"
+        python3 - "$APK_CHECK_DIR/lib/${abi}" "$NM_BIN" <<'"'"'PY'"'"'
+import glob, os, subprocess, sys
+lib_dir, nm_bin = sys.argv[1], sys.argv[2]
+cxx_so = os.path.join(lib_dir, "libc++_shared.so")
+defined = {
+    line.split()[-1]
+    for line in subprocess.check_output([nm_bin, "-D", "--defined-only", cxx_so], text=True).splitlines()
+    if line.strip()
+}
+missing = []
+for so in sorted(glob.glob(os.path.join(lib_dir, "*.so"))):
+    undef = {
+        line.split()[-1]
+        for line in subprocess.check_output([nm_bin, "-D", "-u", so], text=True).splitlines()
+        if "_ZNSt6__ndk1" in line
+    }
+    for sym in sorted(undef - defined):
+        missing.append(f"{os.path.basename(so)}: {sym}")
+if missing:
+    print("[ERROR] APK has C++ symbols missing from libc++_shared.so (NDK mismatch):", file=sys.stderr)
+    for item in missing[:20]:
+        print(f"  {item}", file=sys.stderr)
+    sys.exit(1)
+PY
+        rm -rf "$APK_CHECK_DIR"
         echo "[OK] Verified ${OUT_APK}"
       done
 
