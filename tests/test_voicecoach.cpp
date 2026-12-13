@@ -109,11 +109,11 @@ int main(int argc, char **argv)
     f.coach.poll(2999);
     assert(f.spoken.isEmpty()); // Initial countdown must wait for its scheduled start time.
     f.coach.poll(3000);
-    assert(f.spoken.last().startsWith("countdown 3"));
+    assert(f.spoken.last().startsWith("3"));
     f.coach.countdown(2, 4000); // A new countdown interrupts the active utterance.
-    assert(f.stops == 1 && f.spoken.last().startsWith("countdown 3"));
+    assert(f.stops == 1 && f.spoken.last().startsWith("3"));
     f.coach.poll(7000);
-    assert(f.spoken.last().startsWith("countdown 2"));
+    assert(f.spoken.last().startsWith("2"));
     f.coach.cancel();
     f.coach.observe(s, w, 200, true, 2000);
     assert(f.spoken.last().startsWith("start "));
@@ -132,15 +132,15 @@ int main(int argc, char **argv)
     s.intervalRemainingSeconds = 3;
     f.coach.observe(s, w, 200, true, 17000);
     f.coach.poll(17900);
-    assert(f.spoken.last().startsWith("countdown 3"));
+    assert(f.spoken.last().startsWith("3"));
     s.intervalRemainingSeconds = 2;
     f.coach.observe(s, w, 200, true, 18000);
     f.coach.poll(18900);
-    assert(f.spoken.last().startsWith("countdown 2"));
+    assert(f.spoken.last().startsWith("2"));
     s.intervalRemainingSeconds = 1;
     f.coach.observe(s, w, 200, true, 19000);
     f.coach.poll(19900);
-    assert(f.spoken.last().startsWith("countdown 1"));
+    assert(f.spoken.last().startsWith("1"));
     f.complete(20400);
     s.intervalIndex = 1;
     s.interval = w.intervals.last();
@@ -287,7 +287,7 @@ int main(int argc, char **argv)
     sample = snapshot(plan);
     sample.intervalRemainingSeconds = 3;
     shortInterval.coach.observe(sample, plan, 200, true, 0);
-    assert(shortInterval.spoken.last().startsWith("countdown 3"));
+    assert(shortInterval.spoken.last().startsWith("3"));
 
     Fake expired;
     expired.available = false;
