@@ -172,6 +172,8 @@ When the workout plan reaches its end, the activity is saved and a **FINISH**
 banner is shown over the blurred workout screen for 3 seconds (Esc / Back
 skips it). The workout then stops and the app opens the **Activity result**
 page for the saved ride; closing it returns to the **Activities** list.
+A ride is saved only once: pressing **Stop** or Back during the FINISH banner or
+the spoken summary does not store a second copy.
 The execution screen shows the interval countdown, target power, current power,
 cadence and heart rate when those measurements are available. During a workout,
 the application records timestamped telemetry and produces a local activity

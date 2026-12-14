@@ -3,6 +3,7 @@
 #include <QObject>
 #include <QLocale>
 #include <QTextToSpeech>
+#include <QTimer>
 #include <QVoice>
 
 class SpeechService : public QObject {
@@ -31,6 +32,7 @@ public:
     QString setupGuidance() const;
     QList<QLocale> locales() const;
     QList<VoiceOption> voices() const;
+    void setStallTimeout(int baseMs, int perCharacterMs);
 
 signals:
     void changed();
@@ -42,8 +44,12 @@ private:
     void configure();
     void setStatus(const QString &status);
     QString describeVoice(const QVoice &voice) const;
+    void recoverStalledEngine();
 
     QTextToSpeech *m_speech = nullptr;
+    QTimer *m_stallTimer = nullptr;
+    int m_stallBaseMs = 8000;
+    int m_stallPerCharacterMs = 150;
     QString m_localePreference;
     QString m_voicePreference;
     QString m_status;

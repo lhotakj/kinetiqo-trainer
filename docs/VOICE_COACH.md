@@ -55,7 +55,7 @@ messages can be missed if the engine is unavailable or too slow.
 
 | Event | Coaching behavior |
 |---|---|
-| Opening countdown | When the activity start overlay shows 3, 2 and 1, each number is requested for speech as it appears. |
+| Opening countdown | When the activity start overlay shows 3, 2 and 1, each number is requested for immediate speech as it appears and is discarded if it cannot start within 1 second (when the next number appears). |
 | Start | Once recording starts, a random “Go!” or “Start!” is requested, followed by the first segment's initial target and duration, for example “Let's start with 2 minutes at 100 watts.” A distance-based first segment announces the target without a duration. |
 | New segment | Requests a phrase such as “Stay at 120 watts,” using the target at the start of the segment. Ramping targets can change afterward. |
 | Upcoming segment | For a timed segment, the first observed crossing from above 10 seconds to 10 or fewer (spoken late enough to finish a few seconds before the 3-2-1 countdown) requests one advance warning. The next segment's starting target determines the message category below. |
@@ -123,7 +123,8 @@ the platform.
   They can be spoken after the next segment begins, after its higher-priority
   instruction. A milestone deferred until the end of the final segment is
   canceled when the activity finishes.
-- Requests have deadlines: countdown numbers expire after 900 ms, the start
+- Requests have deadlines: opening countdown numbers expire after 1 second and
+  segment-end countdown numbers about 2 seconds after their due time, the start
   word after 2.5 seconds, the first description after 12 seconds, later
   segment instructions after 6 seconds, and milestones after one hour. End
   warnings expire before the closing countdown; corrections have a one-second
@@ -240,6 +241,14 @@ spoken "1" to finish before the workout starts.
 `SpeechService` owns `QTextToSpeech`, selects the platform engine and reports
 readiness and errors. Backend initialization and speech completion are
 asynchronous; neither blocks workout progression.
+
+Each utterance has a stall watchdog (8 seconds plus 150 ms per character). Some
+backends can stop reporting completion; for example, Qt's WinRT engine
+suspends its audio sink after an underrun and stays in the speaking state. When
+the watchdog fires, `SpeechService` logs a `[TTS] Utterance did not finish`
+warning, reports the utterance as finished (clearing the subtitle) and
+recreates the speech engine so later coaching continues. With DEBUG logging,
+every spoken phrase and engine state change is logged with the `[TTS]` prefix.
 
 ## Verification status
 

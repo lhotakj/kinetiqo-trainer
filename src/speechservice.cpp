@@ -10,6 +10,9 @@ SpeechService::SpeechService(QObject *parent, const QString &engineOverride, con
     : QObject(parent), m_engineOverride(engineOverride), m_engineParameters(engineParameters)
 {
     m_status = tr("Speech engine not initialized.");
+    m_stallTimer = new QTimer(this);
+    m_stallTimer->setSingleShot(true);
+    connect(m_stallTimer, &QTimer::timeout, this, &SpeechService::recoverStalledEngine);
 }
 
 SpeechService::~SpeechService()
@@ -35,8 +38,11 @@ void SpeechService::createEngine()
     m_speech = new QTextToSpeech(engine, m_engineParameters, this);
     m_usable = false;
     m_inFlight = false;
+    m_stallTimer->stop();
     connect(m_speech, &QTextToSpeech::stateChanged, this, [this](QTextToSpeech::State state) {
+        qDebug() << "[TTS] Engine state" << state;
         if (state == QTextToSpeech::Error) {
+            m_stallTimer->stop();
             m_usable = false;
             const QString error = m_speech->errorString().isEmpty()
                 ? tr("Install or enable a system speech service.") : m_speech->errorString();
@@ -44,6 +50,7 @@ void SpeechService::createEngine()
         } else if (state == QTextToSpeech::Ready && !m_configuring) {
             const bool wasSpeaking = m_inFlight;
             m_inFlight = false;
+            m_stallTimer->stop();
             if (!m_usable) configure();
             else emit changed();
             if (wasSpeaking) emit utteranceFinished();
@@ -105,8 +112,10 @@ void SpeechService::stop()
     const bool skipStop = m_speech && m_speech->engine() == QStringLiteral("winrt");
     if (m_speech && !skipStop && m_speech->state() != QTextToSpeech::Error)
         m_speech->stop(QTextToSpeech::BoundaryHint::Immediate);
-    if (!skipStop || !m_speech || m_speech->state() != QTextToSpeech::Speaking)
+    if (!skipStop || !m_speech || m_speech->state() != QTextToSpeech::Speaking) {
         m_inFlight = false;
+        m_stallTimer->stop();
+    }
 }
 
 QString SpeechService::activeLocale() const
@@ -329,7 +338,32 @@ bool SpeechService::speak(const QString &text)
 {
     if (text.isEmpty() || !isReady())
         return false;
+    qDebug() << "[TTS] Speaking" << text;
     m_inFlight = true;
+    m_stallTimer->start(m_stallBaseMs + m_stallPerCharacterMs * static_cast<int>(text.size()));
     m_speech->say(text);
     return true;
+}
+
+void SpeechService::setStallTimeout(int baseMs, int perCharacterMs)
+{
+    m_stallBaseMs = qMax(0, baseMs);
+    m_stallPerCharacterMs = qMax(0, perCharacterMs);
+}
+
+// Some backends never report completion; Qt's WinRT engine suspends its audio sink on an
+// underrun and stays in Speaking forever. Replace the engine so coaching can continue.
+void SpeechService::recoverStalledEngine()
+{
+    if (!m_inFlight || !m_speech) return;
+    qWarning() << "[TTS] Utterance did not finish within" << m_stallTimer->interval()
+               << "ms; engine" << m_speech->engine() << "state" << m_speech->state()
+               << "- recreating speech engine";
+    QTextToSpeech *stalled = m_speech;
+    disconnect(stalled, nullptr, this, nullptr);
+    m_speech = nullptr;
+    stalled->deleteLater();
+    m_inFlight = false;
+    emit utteranceFinished();
+    createEngine();
 }

@@ -109,7 +109,8 @@ commands. No physical trainer is required for the automated tests.
 
 When the engine passes the last interval it emits `finished()`: the activity
 is saved, the FINISH banner is shown for 3 seconds, then the engine is stopped
-and the Activity result page opens. The debug console command `/finish`
+and the Activity result page opens. The recording is marked as saved, so a
+Stop or Back request during the FINISH phase does not insert it again. The debug console command `/finish`
 calls `WorkoutEngine::skipToEnd()`, which sets the elapsed time to the planned
 duration, publishes one running snapshot so the recorder fills the skipped
 seconds (with the current telemetry and no interval target), and then finishes

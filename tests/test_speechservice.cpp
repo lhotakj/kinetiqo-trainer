@@ -49,6 +49,22 @@ int main(int argc, char **argv)
     assert(speech.speak(QStringLiteral("One")));
     pump(2000);
     assert(speech.isReady());
+
+    // An engine that never reports completion must be replaced so speech can continue.
+    int finished = 0;
+    QObject::connect(&speech, &SpeechService::utteranceFinished, [&finished] { ++finished; });
+    speech.setStallTimeout(300, 0);
+    assert(speech.speak(QStringLiteral("One two three four five six seven eight nine ten")));
+    speech.findChild<QTextToSpeech *>()->pause(QTextToSpeech::BoundaryHint::Immediate);
+    pump(1000);
+    assert(finished == 1);
+    assert(speech.status().contains(QStringLiteral("Voice coaching ready")));
+    assert(speech.isReady());
+    assert(speech.speak(QStringLiteral("One")));
+    pump(2000);
+    assert(speech.isReady());
+    assert(finished == 2);
+    speech.setStallTimeout(8000, 150);
     speech.setPreferences({}, QStringLiteral("unavailable"));
     assert(!speech.speak());
     assert(speech.status().contains(QStringLiteral("unavailable")));

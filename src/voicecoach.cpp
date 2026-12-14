@@ -278,8 +278,8 @@ void VoiceCoach::countdown(int number, qint64 nowMs)
 {
     if (number < 1 || number > 3) return;
     m_pending.removeIf([](const Message &m) { return m.kind == Kind::Countdown; });
-    const qint64 startAt = nowMs + 3000;
-    enqueue({Kind::Countdown, phrase(QStringLiteral("countdown"), number), startAt + 3000, -1, startAt}, nowMs, true);
+    // Speak the number as it appears; it is stale once the next number is shown.
+    enqueue({Kind::Countdown, phrase(QStringLiteral("countdown"), number), nowMs + 1000, -1, nowMs}, nowMs, true);
 }
 
 bool VoiceCoach::busy() const

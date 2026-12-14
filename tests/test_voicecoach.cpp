@@ -183,14 +183,12 @@ int main(int argc, char **argv)
     Workout w = workout();
     WorkoutSnapshot s = snapshot(w);
     f.coach.countdown(3, 0);
-    f.coach.poll(2999);
-    assert(f.spoken.isEmpty()); // Initial countdown must wait for its scheduled start time.
-    f.coach.poll(3000);
-    assert(f.spoken.last().startsWith("3"));
-    f.coach.countdown(2, 4000); // A new countdown interrupts the active utterance.
-    assert(f.stops == 1 && f.spoken.last().startsWith("3"));
-    f.coach.poll(7000);
-    assert(f.spoken.last().startsWith("2"));
+    assert(f.spoken.last() == "3"); // Each number is spoken as soon as it appears.
+    f.coach.countdown(2, 1000); // A new countdown interrupts the active utterance.
+    assert(f.stops == 1 && f.spoken.last() == "2");
+    f.complete(1500);
+    f.coach.countdown(1, 2000);
+    assert(f.spoken == QStringList({"3", "2", "1"}));
     f.coach.cancel();
     f.coach.observe(s, w, 200, true, 2000);
     assert(f.spoken.last().startsWith("start "));
@@ -205,7 +203,7 @@ int main(int argc, char **argv)
     assert(f.spoken.last().startsWith("harder 10 120"));
     f.coach.observe(s, w, 200, true, 5100);
     f.coach.poll(5200);
-    assert(f.spoken.count() == 5);
+    assert(f.spoken.count() == 6);
     s.intervalRemainingSeconds = 3;
     f.coach.observe(s, w, 200, true, 17000);
     f.coach.poll(17900);
@@ -373,10 +371,10 @@ int main(int argc, char **argv)
     Fake expired;
     expired.available = false;
     expired.coach.countdown(3, 0);
-    expired.coach.poll(3000); // The countdown becomes eligible, but speech is still unavailable.
+    expired.coach.poll(500); // The countdown is eligible immediately, but speech is still unavailable.
     assert(expired.spoken.isEmpty());
     expired.available = true;
-    expired.coach.poll(6000); // It must be discarded once its expiry time is reached.
+    expired.coach.poll(1000); // It must be discarded once the next number is due.
     assert(expired.spoken.isEmpty());
 
     Fake disabled;

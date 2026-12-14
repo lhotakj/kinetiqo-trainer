@@ -2648,6 +2648,8 @@ public:
     }
 
     bool hasRecordedData() const { return !m_samples.isEmpty(); }
+    bool hasUnsavedRecording() const { return hasRecordedData() && !m_recordingSaved; }
+    void markRecordingSaved() { m_recordingSaved = true; }
     QWidget *hudContent() const { return m_hudContent; }
     void setAudioCoachEnabled(bool enabled) { m_audioCoachEnabled = enabled; }
     void setCountdownHandler(const std::function<void(int)> &handler) { m_onCountdown = handler; }
@@ -3043,6 +3045,7 @@ private:
         m_currentState = WorkoutSnapshot::State::Idle;
         m_hasStartedOnce = false;
         m_recordingActive = false;
+        m_recordingSaved = false;
         m_startedAtSec = 0;
         m_lastRecordedElapsedSec = -1;
         m_samples.clear();
@@ -3388,6 +3391,7 @@ private:
     int m_lastHighlightedIndex = -2;
 
     bool m_recordingActive = false;
+    bool m_recordingSaved = false;
     qint64 m_startedAtSec = 0;
     QList<double> m_rrHistory;
     double m_hrvSum = 0.0;
@@ -8265,8 +8269,9 @@ void MainWindow::handleDebugCommand(const QString &command)
 
 void MainWindow::finishCurrentActivity(bool returnToLibrary)
 {
-    m_lastFinishedActivityId = 0;
-    if (m_activityPage && m_activityPage->hasRecordedData()) {
+    // Stop/Back during the FINISH phase must not store the already saved recording again.
+    if (m_activityPage && m_activityPage->hasUnsavedRecording()) {
+        m_lastFinishedActivityId = 0;
         m_activityPage->flushPendingRrIntervals(m_engine);
         const RecordedActivity recorded = m_activityPage->buildRecordedActivity();
         qint64 insertedId = 0;
@@ -8274,6 +8279,7 @@ void MainWindow::finishCurrentActivity(bool returnToLibrary)
         if (!m_repository.addActivity(recorded, &insertedId, &err)) {
             showAppError(this, QStringLiteral("Database error"), err);
         } else if (insertedId > 0) {
+            m_activityPage->markRecordingSaved();
             m_lastFinishedActivityId = insertedId;
             const bool autoGarmin = m_garminSync.autoUpload() && m_garminSync.hasCredentials();
             const bool autoStrava = m_stravaSync.autoUpload() && m_stravaSync.hasCredentials();
