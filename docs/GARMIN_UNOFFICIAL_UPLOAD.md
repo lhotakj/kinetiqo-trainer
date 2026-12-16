@@ -123,9 +123,10 @@ in the dedicated `garmin_credentials` SQLite table. Legacy Garmin secrets in
 the encrypted settings entry are retained unless the new record can be read
 back and verified. Windows uses BCrypt CNG; Linux and Android use OpenSSL EVP.
 The v6.1 builder definition compiles pinned OpenSSL 3.5.10 `libcrypto` for
-each Android ABI, and Android CMake selects the matching archive. This builder
-and Android application build still require validation before the library is
-available to CI.
+each Android ABI, and Android CMake selects the matching archive. The builder
+image remains local and unpublished. All four Android phone and TV APK ABIs
+and both multi-ABI AABs compiled, were signed and passed local package checks;
+CI still needs a successful run with the published image.
 
 **Important:** the current application-specific key is embedded in the
 application binary. This deters casual inspection of the SQLite database, but
@@ -137,9 +138,10 @@ as the same user. Keep backups and application data directories private.
 
 - Automated tests use local mocks/fixtures and validate important protocol,
   persistence, error-classification and FIT framing behavior.
-- The Windows build and full CTest suite were validated locally during this
-  change. Linux and Android builds use the existing CI matrix; those targets
-  still require a successful run with the updated builder before release.
+- The Windows build and full CTest suite and the Linux x64 build and CTest suite
+  were validated locally. Android phone/TV APKs for all four ABIs and both
+  multi-ABI AABs passed local package checks. Linux ARM64 and CI runs with the
+  updated builder remain pending.
 - No physical Garmin account is available to CI; a green test suite does not
   prove live SSO, MFA, upload acceptance or Garmin-side import completion.
 - A live acceptance test must be performed by the account owner with their
