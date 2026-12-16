@@ -1047,7 +1047,7 @@ build_android_flavor() {
 
         "$APKSIGNER" verify --verbose --print-certs "$OUT_APK" >/dev/null
         BADGING="$("$AAPT" dump badging "$OUT_APK")"
-        SQUOTE="$(printf '\047')"
+        SQUOTE="$(printf "\\047")"
         grep -F "package: name=${SQUOTE}${EXPECTED_PKG}${SQUOTE}" <<< "$BADGING" >/dev/null
         grep -F "versionCode=${SQUOTE}${ANDROID_VERSION_CODE}${SQUOTE} versionName=${SQUOTE}${APP_VERSION}${SQUOTE}" <<< "$BADGING" >/dev/null
         grep -E "sdkVersion:.28." <<< "$BADGING" >/dev/null
