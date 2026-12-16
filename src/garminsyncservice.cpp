@@ -4,96 +4,82 @@
 #include <QDebug>
 
 GarminSyncService::GarminSyncService(WorkoutRepository &repository, QObject *parent)
-    : QObject(parent), m_repository(repository), m_auth(this), m_uploader(this)
+    : QObject(parent), m_repository(repository), m_credentialStore(repository), m_auth(this),
+      m_client(m_auth, this), m_uploader(m_client, this)
 {
+    m_auth.setCredentialPersister([this](const QJsonObject &tokens, QString *error) {
+        if (!m_credentialStore.save(tokens, error)) {
+            m_tokenPersistenceFailed = true;
+            return false;
+        }
+        m_tokenPersistenceFailed = false;
+        return true;
+    });
+
     connect(&m_auth, &GarminConnectAuth::mfaRequired, this, [this] {
         setAuthState(AuthState::MfaRequired,
                      QStringLiteral("Enter the verification code from Garmin MFA."), false);
         emit mfaRequired();
     });
 
-    connect(&m_auth, &GarminConnectAuth::tokensUpdated, this, [this](const QJsonObject &tokens) {
-        m_tokenPersistenceFailed = !persistTokens(tokens);
-        if (m_tokenPersistenceFailed) {
-            setAuthState(AuthState::ReauthRequired,
-                         QStringLiteral("Garmin credentials could not be saved securely. Reconnect in Integrations before uploading."), true);
-            if (m_waitingForRefreshToUpload && m_activeUploadId > 0) {
-                const qint64 failedId = m_activeUploadId;
-                m_waitingForRefreshToUpload = false;
-                m_activeUploadId = 0;
-                m_retriedRefreshForActiveUpload = false;
-                failQueuedUpload(failedId, QStringLiteral("Updated Garmin credentials could not be saved; upload was stopped to avoid losing the refreshed session."));
-                processNextUpload();
-            }
-            return;
-        }
-        if (m_waitingForRefreshToUpload && m_activeUploadId > 0) {
-            m_waitingForRefreshToUpload = false;
+    connect(&m_auth, &GarminConnectAuth::refreshCompleted, this,
+            [this](bool success, GarminConnectAuth::RefreshFailure failure, const QString &message) {
+        if (success) {
+            m_tokenPersistenceFailed = false;
             setAuthState(AuthState::Connected,
                          m_auth.displayName().isEmpty()
                              ? QStringLiteral("Connected to Garmin Connect")
                              : QStringLiteral("Connected as %1").arg(m_auth.displayName()),
                          false);
-            dispatchUpload(m_activeUploadId);
+            return;
+        }
+
+        m_tokenPersistenceFailed = failure == GarminConnectAuth::RefreshFailure::Storage;
+        if (failure == GarminConnectAuth::RefreshFailure::CredentialsRejected) {
+            setAuthState(AuthState::ReauthRequired,
+                         QStringLiteral("Garmin rejected the saved OAuth1 credentials. Reconnect your Garmin account."), true);
+        } else {
+            setAuthState(m_authState, message, true);
         }
     });
 
     connect(&m_auth, &GarminConnectAuth::authenticated, this, [this](const QString &name, const QString &) {
-        if (!persistTokens(m_auth.tokens())) {
-            m_tokenPersistenceFailed = true;
-            setAuthState(AuthState::ReauthRequired,
-                         QStringLiteral("Garmin credentials could not be saved securely. Reconnect in Integrations before uploading."), true);
-            if (m_waitingForRefreshToUpload && m_activeUploadId > 0) {
-                const qint64 failedId = m_activeUploadId;
-                m_waitingForRefreshToUpload = false;
-                m_activeUploadId = 0;
-                m_retriedRefreshForActiveUpload = false;
-                failQueuedUpload(failedId, QStringLiteral("Garmin credentials could not be saved; upload was stopped."));
-                processNextUpload();
-            }
-            return;
-        }
         m_tokenPersistenceFailed = false;
         const QString msg = name.trimmed().isEmpty()
             ? QStringLiteral("Connected to Garmin Connect.")
             : QStringLiteral("Connected to Garmin Connect as %1.").arg(name.trimmed());
         setAuthState(AuthState::Connected, msg, false);
-        if (m_waitingForRefreshToUpload && m_activeUploadId > 0) {
-            m_waitingForRefreshToUpload = false;
-            dispatchUpload(m_activeUploadId);
-        }
     });
 
-    connect(&m_auth, &GarminConnectAuth::authenticationFailed, this, [this](const QString &message) {
-        const bool wasWaitingForUpload = m_waitingForRefreshToUpload;
-        m_waitingForRefreshToUpload = false;
+    connect(&m_auth, &GarminConnectAuth::authenticationIssue, this,
+            [this](GarminConnectAuth::RefreshFailure failure, const QString &message) {
         const AuthState nextState = m_auth.hasPendingMfa()
             ? AuthState::MfaRequired
-            : (m_auth.hasAnyToken() ? AuthState::ReauthRequired : AuthState::Error);
+            : (failure == GarminConnectAuth::RefreshFailure::CredentialsRejected
+                   ? AuthState::ReauthRequired
+                   : (failure == GarminConnectAuth::RefreshFailure::Storage
+                          ? AuthState::Error
+                          : (m_auth.hasRefreshCredentials() || m_auth.isAuthenticated()
+                                 ? AuthState::Connected : AuthState::Error)));
         setAuthState(nextState, message, true);
-        if (wasWaitingForUpload && m_activeUploadId > 0) {
-            const qint64 failedId = m_activeUploadId;
-            m_activeUploadId = 0;
-            m_retriedRefreshForActiveUpload = false;
-            failQueuedUpload(failedId, QStringLiteral("Garmin session expired — open Integrations to reconnect."));
-            processNextUpload();
-        }
+    });
+
+    connect(&m_client, &GarminConnectClient::authenticationRequired, this, [this] {
+        setAuthState(AuthState::ReauthRequired,
+                     QStringLiteral("Garmin authentication is required. Reconnect your Garmin account."),
+                     true);
+    });
+
+    connect(&m_client, &GarminConnectClient::authenticationError, this,
+            [this](const QString &message) {
+        if (m_authState == AuthState::ReauthRequired || m_authState == AuthState::MfaRequired) return;
+        setAuthState(m_auth.hasAnyToken() ? AuthState::Connected : AuthState::Error, message, true);
     });
 
     connect(&m_uploader, &GarminConnectUploader::uploadFinished, this,
             [this](qint64 localActivityId, bool success, bool isDuplicate,
                    const QString &remoteActivityId, const QString &message) {
-        if (!success && !m_retriedRefreshForActiveUpload && m_auth.hasRefreshCredentials()
-            && (message.contains(QStringLiteral("expired"), Qt::CaseInsensitive)
-                || message.contains(QStringLiteral("denied"), Qt::CaseInsensitive))) {
-            m_retriedRefreshForActiveUpload = true;
-            m_waitingForRefreshToUpload = true;
-            m_auth.refresh();
-            return;
-        }
-
         m_activeUploadId = 0;
-        m_retriedRefreshForActiveUpload = false;
 
         ActivityUploadState state;
         m_repository.garminUploadState(localActivityId, &state);
@@ -143,10 +129,19 @@ void GarminSyncService::loadFromRepository()
     recoverInterruptedUploads();
     QJsonObject secrets;
     QString err;
-    if (!m_repository.loadGarminSecrets(&secrets, &err)) {
-        qWarning() << "[Garmin] Failed to load saved credentials:" << err;
-        setAuthState(AuthState::Error, err, true);
-        return;
+    QString migrationWarning;
+    if (!m_credentialStore.load(&secrets, &err)) {
+        QJsonObject legacySecrets;
+        QString legacyError;
+        if (!m_repository.loadGarminSecrets(&legacySecrets, &legacyError) || legacySecrets.isEmpty()) {
+            const QString message = err.isEmpty() ? legacyError : err;
+            qWarning() << "[Garmin] Failed to load saved credentials:" << message;
+            setAuthState(AuthState::Error, message, true);
+            return;
+        }
+        qWarning() << "[Garmin] Credential migration failed; preserving and using the existing encrypted credentials:" << err;
+        migrationWarning = QStringLiteral("Saved Garmin credentials are still available, but secure storage migration failed: %1").arg(err);
+        secrets = legacySecrets;
     }
     if (secrets.isEmpty()) {
         m_auth.clearSession();
@@ -158,10 +153,12 @@ void GarminSyncService::loadFromRepository()
     if (m_auth.isAuthenticated() || m_auth.hasRefreshCredentials()) {
         const QString name = m_auth.displayName();
         setAuthState(AuthState::Connected,
-                     name.isEmpty()
+                     !migrationWarning.isEmpty()
+                         ? migrationWarning
+                         : (name.isEmpty()
                          ? QStringLiteral("Connected to Garmin Connect")
-                         : QStringLiteral("Connected as %1").arg(name),
-                     false);
+                         : QStringLiteral("Connected as %1").arg(name)),
+                     !migrationWarning.isEmpty());
     } else if (m_auth.hasAnyToken()) {
         setAuthState(AuthState::ReauthRequired,
                      QStringLiteral("Saved token expired. Sign in or paste a new token."), true);
@@ -173,7 +170,7 @@ void GarminSyncService::loadFromRepository()
 GarminSyncService::AuthState GarminSyncService::authState() const { return m_authState; }
 bool GarminSyncService::isConnected() const { return m_authState == AuthState::Connected; }
 bool GarminSyncService::hasCredentials() const { return m_auth.hasAnyToken(); }
-bool GarminSyncService::isBusy() const { return m_auth.isBusy() || m_activeUploadId > 0; }
+bool GarminSyncService::isBusy() const { return m_auth.isBusy() || m_client.isRefreshing() || m_activeUploadId > 0; }
 QString GarminSyncService::displayName() const { return m_auth.displayName(); }
 QString GarminSyncService::userId() const { return m_auth.userId(); }
 QString GarminSyncService::email() const { return m_auth.email(); }
@@ -230,17 +227,20 @@ void GarminSyncService::testConnection()
 
 void GarminSyncService::disconnectAccount()
 {
+    QString err;
+    if (!m_credentialStore.remove(&err)) {
+        qWarning() << "[Garmin] Failed to clear saved credentials:" << err;
+        setAuthState(m_authState,
+                     QStringLiteral("Garmin credentials could not be removed from storage: %1").arg(err),
+                     true);
+        return;
+    }
     m_uploader.cancelAll();
+    m_client.cancelAll();
     m_uploadQueue.clear();
     m_queuedOrActiveIds.clear();
     m_activeUploadId = 0;
-    m_waitingForRefreshToUpload = false;
-    m_retriedRefreshForActiveUpload = false;
     m_auth.clearSession();
-    QString err;
-    if (!m_repository.clearGarminSecrets(&err)) {
-        qWarning() << "[Garmin] Failed to clear saved secrets:" << err;
-    }
     setAuthState(AuthState::Disconnected, QStringLiteral("Disconnected from Garmin Connect."), false);
 }
 
@@ -313,17 +313,6 @@ void GarminSyncService::setAuthState(AuthState state, const QString &statusMsg, 
     }
 }
 
-bool GarminSyncService::persistTokens(const QJsonObject &tokens)
-{
-    QString err;
-    if (!m_repository.saveGarminSecrets(tokens, &err)) {
-        qWarning() << "[Garmin] Failed to persist encrypted tokens:" << err;
-        emit statusMessageChanged(QStringLiteral("Could not persist encrypted Garmin tokens: %1").arg(err), true);
-        return false;
-    }
-    return true;
-}
-
 void GarminSyncService::recoverInterruptedUploads()
 {
     QString err;
@@ -347,21 +336,6 @@ void GarminSyncService::processNextUpload()
     if (m_activeUploadId > 0 || m_uploadQueue.isEmpty()) return;
 
     m_activeUploadId = m_uploadQueue.dequeue();
-    m_retriedRefreshForActiveUpload = false;
-
-    if (!m_auth.isAuthenticated()) {
-        if (m_auth.hasRefreshCredentials()) {
-            m_waitingForRefreshToUpload = true;
-            m_auth.refresh();
-            return;
-        }
-        const qint64 id = m_activeUploadId;
-        m_activeUploadId = 0;
-        failQueuedUpload(id, QStringLiteral("Garmin token expired — open Integrations to sign in or add a fresh token."));
-        processNextUpload();
-        return;
-    }
-
     dispatchUpload(m_activeUploadId);
 }
 
@@ -384,7 +358,7 @@ void GarminSyncService::dispatchUpload(qint64 activityId)
         return;
     }
 
-    m_uploader.uploadFit(activityId, fitPayload, m_auth.accessToken(), uploadPrivate(),
+    m_uploader.uploadFit(activityId, fitPayload, uploadPrivate(),
                          m_auth.domain(), activity.startedAtSec);
 }
 

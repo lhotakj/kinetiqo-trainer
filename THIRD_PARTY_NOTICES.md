@@ -16,3 +16,10 @@ Kinetiqo Trainer bundles the **Inter** font family (`fonts/Inter-*.ttf`,
 version 4.1) from [rsms/inter](https://github.com/rsms/inter) /
 [Google Fonts](https://fonts.google.com/specimen/Inter), licensed under the
 SIL Open Font License, Version 1.1 (`fonts/LICENSE.txt`).
+
+## OpenSSL
+
+The Android builder compiles and statically links OpenSSL 3.5.10's `libcrypto`
+for the supported Android ABIs. OpenSSL 3.5 is licensed under the Apache
+License, Version 2.0. See the [OpenSSL license](https://www.openssl.org/source/license.html)
+and [OpenSSL source releases](https://github.com/openssl/openssl/releases).

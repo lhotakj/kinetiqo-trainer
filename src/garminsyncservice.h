@@ -1,6 +1,8 @@
 #pragma once
 #include "garminconnectauth.h"
+#include "garminconnectclient.h"
 #include "garminconnectuploader.h"
+#include "garmincredentialstore.h"
 #include "workoutrepository.h"
 #include <QObject>
 #include <QQueue>
@@ -61,14 +63,15 @@ signals:
 
 private:
     void setAuthState(AuthState state, const QString &statusMsg = QString(), bool isError = false);
-    bool persistTokens(const QJsonObject &tokens);
     void recoverInterruptedUploads();
     void processNextUpload();
     void dispatchUpload(qint64 activityId);
     void failQueuedUpload(qint64 activityId, const QString &message);
 
     WorkoutRepository &m_repository;
+    GarminCredentialStore m_credentialStore;
     GarminConnectAuth m_auth;
+    GarminConnectClient m_client;
     GarminConnectUploader m_uploader;
 
     AuthState m_authState = AuthState::Disconnected;
@@ -76,7 +79,5 @@ private:
     QQueue<qint64> m_uploadQueue;
     QSet<qint64> m_queuedOrActiveIds;
     qint64 m_activeUploadId = 0;
-    bool m_waitingForRefreshToUpload = false;
-    bool m_retriedRefreshForActiveUpload = false;
     bool m_tokenPersistenceFailed = false;
 };

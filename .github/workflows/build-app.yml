@@ -32,6 +32,7 @@ jobs:
           bash -n scripts/android-artifact-path.sh
           bash -n scripts/ensure-android-ndk.sh
           bash -n scripts/pull-builder-image.sh
+          bash -n scripts/build-android-openssl.sh
           echo "Shell syntax checks passed."
 
   platforms:

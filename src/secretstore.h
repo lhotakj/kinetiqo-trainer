@@ -13,4 +13,12 @@ public:
     static QByteArray decrypt(const QByteArray &envelope, const QByteArray &associatedData,
                               const QByteArray &expectedFormatTag = QByteArrayLiteral("KTS1"),
                               QString *error = nullptr);
+    static QByteArray deriveKey(const QByteArray &salt, const QByteArray &context,
+                                QString *error = nullptr);
+    static QByteArray encryptWithKey(const QByteArray &plaintext, const QByteArray &associatedData,
+                                     const QByteArray &key, const QByteArray &formatTag,
+                                     QString *error = nullptr);
+    static QByteArray decryptWithKey(const QByteArray &envelope, const QByteArray &associatedData,
+                                     const QByteArray &key, const QByteArray &expectedFormatTag,
+                                     QString *error = nullptr);
 };

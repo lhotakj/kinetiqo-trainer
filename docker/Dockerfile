@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-# Kinetiqo Trainer unified builder v5 (Docker Hub: kinetiqo/trainer-builder-qt6).
+# Kinetiqo Trainer unified builder v6.1 (Docker Hub: kinetiqo/trainer-builder-qt6).
 # Multi-architecture Ubuntu 24.04 image with Qt 6.12.1, Rust, and AppImage tooling.
 # On linux/amd64 it also embeds the full Android build environment (OpenJDK 21,
 # Android SDK/NDK, all 4 Qt 6.12.1 Android ABI kits, and a pre-seeded Gradle cache)
@@ -23,13 +23,14 @@ ARG LINUXDEPLOY_QT_ARM64_SHA256=d5b5a9020065cefda8c7af7c9500f686b23640eac50c8820
 ARG LINUXDEPLOY_APPIMAGE_X64_SHA256=31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098
 ARG LINUXDEPLOY_APPIMAGE_ARM64_SHA256=158b3310cc30fbebd934accc0d14a4975125882ad45a52623b7d8bccb0be7d7d
 
-LABEL org.opencontainers.image.title="Kinetiqo Trainer Unified Builder v5" \
+LABEL org.opencontainers.image.title="Kinetiqo Trainer Unified Builder v6.1" \
       org.opencontainers.image.description="Ubuntu 24.04 Qt 6.12.1, Rust, AppImage, and (amd64) Android SDK/NDK/Qt multi-ABI builder" \
-      org.opencontainers.image.version="5"
+      org.opencontainers.image.version="6.1"
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 COPY docker/apt-packages.txt /tmp/apt-packages.txt
+COPY scripts/build-android-openssl.sh /usr/local/bin/build-android-openssl
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update \
@@ -71,10 +72,12 @@ RUN if [[ "${TARGETARCH}" == "amd64" ]]; then \
            "platforms;android-${ANDROID_COMPILE_SDK}" \
            "build-tools;${ANDROID_BUILD_TOOLS}" \
            "ndk;${ANDROID_NDK_VERSION}" \
+      && ANDROID_NDK_ROOT="/opt/Android/Sdk/ndk/${ANDROID_NDK_VERSION}" \
+         bash /usr/local/bin/build-android-openssl /opt/android-openssl \
       && for android_arch in android_arm64_v8a android_armv7 android_x86_64 android_x86; do \
            /opt/aqt-venv/bin/aqt install-qt all_os android "${QT_VERSION}" "${android_arch}" -m qtconnectivity qtspeech qtmultimedia --outputdir /opt/Qt; \
          done \
-      && chmod -R a+rX /opt/Qt/${QT_VERSION} /opt/Android \
+      && chmod -R a+rX /opt/Qt/${QT_VERSION} /opt/Android /opt/android-openssl \
       && find "/opt/Qt/${QT_VERSION}" -maxdepth 2 -type d -name 'bin' -path '*/android_*/bin' -exec chmod 0755 {} + \
       && find "/opt/Qt/${QT_VERSION}" -path '*/android_*/bin/*' -type f -exec chmod 0755 {} + \
       && mkdir -p /tmp/qt-android-seed /opt/gradle-cache \
@@ -150,6 +153,7 @@ ENV CC=gcc \
     QT_ROOT_DIR=/opt/Qt/current \
     QT_HOST_PATH=/opt/Qt/current \
     QT_ANDROID_BASE=/opt/Qt/${QT_VERSION} \
+    KINETIQO_ANDROID_OPENSSL_ROOT=/opt/android-openssl \
     CMAKE_PREFIX_PATH=/opt/Qt/current \
     ANDROID_HOME=/opt/Android/Sdk \
     ANDROID_SDK_ROOT=/opt/Android/Sdk \

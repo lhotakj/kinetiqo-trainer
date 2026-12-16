@@ -24,9 +24,9 @@ upload do not exist, this addendum supersedes those statements.
 | BLE trainer control | FTMS Fitness Machine Control Point: Request Control, Set Target Power, Stop | Port as a distinct control capability; validate Android GATT write/indication semantics and reconnect safety |
 | ANT+ telemetry/control | Rust USB bridge; supported HR, bicycle power and FE-C; FE-C acknowledged Data Page 49 target power | Desktop sidecar is not directly portable; use Android ANT+ Plugins / ANT Radio Service through a Kotlin/Java platform adapter, then normalize events into the shared C++ sensor interface |
 | Coaching | Power ±10%, cadence target/range, visual cues and optional rate-limited sound | Keep coaching logic shared; adapt audio, accessibility and display presentation |
-| Garmin Connect | UI-integrated but unofficial SSO/MFA and private-endpoint FIT upload; optional auto/manual upload | Do not blindly port password-based unofficial auth; security/legal review and OS credential storage required |
+| Garmin Connect | Shared C++ unofficial SSO/MFA and private-endpoint FIT upload; optional auto/manual upload | Private endpoints remain unsupported contracts; perform legal/security/device validation before claiming Android support |
 | Strava | UI-integrated official API v3 OAuth2 and FIT upload; own app credentials and activity:write scope | OAuth browser return must use Android App Links/custom URI handling and secure token storage |
-| Provider state | Separate Garmin/Strava preferences, encrypted credential bundles and per-activity status | Keep provider state independent; migrate to Android Keystore-backed secrets |
+| Provider state | Separate Garmin/Strava preferences, encrypted credential bundles and per-activity status | Keep provider state independent; the shared AES-GCM key is application-embedded, not Android Keystore-backed |
 | Desktop presentation | Qt Widgets `MainWindow` and desktop-specific dialogs/tables | Do not reuse the Widgets UI as a phone or TV layout |
 
 **Important correction to the original proposal:** the desktop product now has
@@ -237,15 +237,17 @@ session while the TV renders a read-only or limited-control display.
   redirect with state verification. Never embed a personal Client Secret in
   the public application package; define the supported user-supplied app
   credential model and review Strava's current developer requirements.
-- Garmin's current desktop implementation uses unofficial private endpoints
-  and a password/MFA session. Do not ship this on Android without a separate
-  legal, policy and security review. Prefer an official Garmin partner route
-  if access is granted; otherwise keep Garmin upload disabled on mobile until
-  a safe, supportable authorization design is approved.
+- The shared C++ application now includes Garmin's unofficial private-endpoint
+  SSO/MFA and upload implementation on Android builds as well as desktop. This
+  does not establish Garmin approval or live Android compatibility; retain the
+  non-affiliation notice and complete legal, policy, security and device
+  validation before claiming provider support. Prefer an official Garmin
+  partner route if access is granted.
 - Migrate local workouts and activity history with a versioned database
-  migration or explicit export/import format. Do not copy desktop secret
-  blobs to Android. Provider credentials must be re-authorized or securely
-  migrated through a user-approved flow.
+  migration or explicit export/import format. The current credential format
+  uses application-level AES-GCM on all supported platforms, but it is not
+  Android Keystore-backed. Do not copy desktop secret blobs to Android without
+  a separately reviewed, user-approved migration flow.
 
 ### Updated delivery sequence
 
@@ -1846,9 +1848,11 @@ build/toolchain milestone, not completion of the Android port.
   android-play-release GitHub environment. It does not publish to Play.
 - The Qt desktop Rust ANT+ USB sidecar is excluded from Android builds. Native
   ANT+ SDK / Plugins integration remains future work.
-- The current credential encryption code fails closed on Android pending an
-  Android Keystore-backed implementation. Garmin/Strava credential persistence
-  is therefore not supported by this initial Android compile target.
+- The shared C++ credential store uses AES-256-GCM on Android, linked against
+  ABI-specific static OpenSSL 3.5.10 `libcrypto` builds. Its embedded
+  application key is recoverable from the APK and is not Android Keystore
+  protection. Treat OS-backed key storage as a possible future hardening step,
+  not as a prerequisite for the current encrypted SQLite implementation.
 - The current desktop Qt Widgets interface is packaged unchanged. Phone touch
   UX, Android runtime Bluetooth permission requests, foreground workout service,
   D-pad focus/TV HUD, Android BLE lifecycle, and physical-device acceptance

@@ -2,6 +2,7 @@
 # Qt is installed from official Qt binary archives using aqtinstall.
 # Keep one package per line so this inventory is auditable and reusable.
 build-essential
+perl
 gcc
 g++
 cmake

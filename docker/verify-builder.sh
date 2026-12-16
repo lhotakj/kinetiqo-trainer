@@ -40,6 +40,10 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
   test -x "${ANDROID_SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS_VERSION:-36.0.0}/apksigner"
   test -x "${ANDROID_SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS_VERSION:-36.0.0}/aapt"
   test -d "${GRADLE_SEED_HOME:-/opt/gradle-cache}/wrapper"
+  for abi in armeabi-v7a arm64-v8a x86_64 x86; do
+    test -s "/opt/android-openssl/${abi}/include/openssl/evp.h"
+    test -s "/opt/android-openssl/${abi}/lib/libcrypto.a"
+  done
 
   for android_arch in android_arm64_v8a android_armv7 android_x86_64 android_x86; do
     kit_dir="${QT_ANDROID_BASE}/${android_arch}"
@@ -70,7 +74,7 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
       exit 1
     }
   done
-  echo "[OK] Verified Android SDK/NDK, JDK 21, Gradle cache, and all 4 Qt Android ABI kits."
+  echo "[OK] Verified Android SDK/NDK, JDK 21, Gradle cache, OpenSSL and all 4 Qt Android ABI kits."
 fi
 
 # When run from the repository root, validate the locked ANT+ dependency graph

@@ -8,18 +8,19 @@ The current application version baseline is maintained separately in `version_ap
 
 Kinetiqo Trainer uses **one unified, multi-architecture Docker Hub builder image**:
 
-`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.0` (resolved from `version_builder.txt`, also tagged `:latest`)
+`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1` (resolved from `version_builder.txt`, also tagged `:latest`)
 
 The image is built from [`docker/Dockerfile`](../docker/Dockerfile) for both
 `linux/amd64` and `linux/arm64` and published to Docker Hub. Docker selects the
 matching image architecture when pulled/run on x64 or ARM64.
 
-The v5 image adds `qtspeech` and `qtmultimedia` to every Qt kit and must be
-built and published before CI can pull this tag. An older v4 image cannot
-build this revision. Windows kits require the same modules.
+The v6.1 image adds pinned static OpenSSL 3.5.10 crypto libraries for all
+Android ABIs, alongside the Qt speech/multimedia modules. It must be built and
+published before CI can pull this tag. Windows kits require the same Qt
+modules.
 
 Both CI workflows and local `./build.sh` consume this same image:
-- **`linux/amd64` (unified fat image):** Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, official desktop Qt `6.12.1` (`linux_gcc_64` + `qtconnectivity`), Rust `1.100.1`/Cargo, checksum-pinned `linuxdeploy` AppImage tooling, **plus** OpenJDK 21, Android SDK (`platform-tools`, `platforms;android-36`, `build-tools;36.0.0`), Android NDK `30.0.16248370`, all four Qt `6.12.1` Android ABI kits (`android_arm64_v8a`, `android_armv7`, `android_x86_64`, `android_x86` + `qtconnectivity`), and a pre-seeded Gradle cache (`/opt/gradle-cache`).
+- **`linux/amd64` (unified fat image):** Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, official desktop Qt `6.12.1` (`linux_gcc_64` + `qtconnectivity`), Rust `1.100.1`/Cargo, checksum-pinned `linuxdeploy` AppImage tooling, **plus** OpenJDK 21, Android SDK (`platform-tools`, `platforms;android-36`, `build-tools;36.0.0`), Android NDK `30.0.16248370`, all four Qt `6.12.1` Android ABI kits, static OpenSSL 3.5.10 `libcrypto` builds for each ABI, and a pre-seeded Gradle cache (`/opt/gradle-cache`).
 - **`linux/arm64`:** Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, official desktop Qt `6.12.1` (`linux_gcc_arm64` + `qtconnectivity`), Rust `1.100.1`/Cargo, and ARM64 `linuxdeploy` AppImage tooling.
 
 See [`docker/README.md`](../docker/README.md) for full image contents, Docker Hub publishing, and rollback instructions.
@@ -52,7 +53,7 @@ Prerequisites:
 - Git and Bash (Linux, macOS, WSL2, or Git Bash)
 - Network access to Docker Hub (`docker.io`) when pulling/pushing `kinetiqo/trainer-builder-qt6` (not needed when all required architecture images are already local and `--no-pull` is used)
 
-A Rust toolchain, Qt SDK, or Android SDK on the host is **not required** by `build.sh`—everything is embedded in `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5`. Cargo caches persist under `.cache/cargo/`, Gradle caches under `.cache/gradle/`, Ccache under `.cache/ccache/`, and reusable local Android dev keystores under `.cache/android/`.
+A Rust toolchain, Qt SDK, or Android SDK on the host is **not required** by `build.sh`—everything is embedded in `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1`. Cargo caches persist under `.cache/cargo/`, Gradle caches under `.cache/gradle/`, Ccache under `.cache/ccache/`, and reusable local Android dev keystores under `.cache/android/`.
 
 Make the script executable on Unix-like systems:
 
@@ -132,7 +133,7 @@ Options:
   -u, --username <user>  Docker Hub username (default: $DOCKER_USERNAME or 'kinetiqo')
   -t, --token <token>    Docker Hub token/password (default: $DOCKER_TOKEN)
   --org <org>            Docker Hub org/namespace (default: 'kinetiqo')
-  --tag <tag>            Builder image tag (default: 'ubuntu24.04-qt6-v5')
+  --tag <tag>            Builder image tag (default: 'ubuntu24.04-qt6-v6.1')
   --image <ref>          Override full builder image reference
   --abi <list>           Android ABIs: 'all' (default), 'none' (with --aab), or comma list
   --aab                  Also build signed multi-ABI Play App Bundle (.aab)
@@ -171,7 +172,7 @@ Examples:
 To use a different published image tag:
 
 ```bash
-KINETIQO_BUILDER_IMAGE=kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5 ./build.sh app
+KINETIQO_BUILDER_IMAGE=kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1 ./build.sh app
 ```
 
 See [`docker/README.md`](../docker/README.md) for Docker Hub credentials and local keystore details.
@@ -240,7 +241,7 @@ The CI workflow `.github/workflows/build-and-publish.yml` verifies
 using `docker/verify-builder.sh` (checking desktop compilers, Qt, locked ANT+
 Rust dependencies, plus Android SDK/NDK, JDK 21, Gradle cache, and all 4 Qt
 Android ABI kits on `x86_64`). When `DOCKERHUB_TOKEN` is configured on `main`,
-CI publishes `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5` and `:latest`
+CI publishes `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1` and `:latest`
 to Docker Hub.
 
 ## Per-branch platform selection
@@ -307,7 +308,7 @@ same pinned Docker Hub builder image:
   GUI, deploy a curated Qt runtime with `windeployqt`, stage the ANT+ sidecar,
   and verify the version metadata and ZIP contents.
 
-Each Linux job uses the Rust/Cargo, Qt 6.12.1 and AppImage tools already embedded in the v5 builder image.
+Each Linux job uses the Rust/Cargo, Qt 6.12.1 and AppImage tools already embedded in the v6.1 builder image.
 Cargo runs with `--locked`; its registry and build outputs are cached by
 architecture. The job configures and compiles the Qt application, runs the C++
 integration/unit suite with CTest, and performs an offscreen startup smoke test

@@ -107,7 +107,7 @@ Enabled APKs are also attached individually to GitHub Releases. A `/release`
 commit on `main` uses the build run number as the version's patch component.
 
 The Android build uses the unified Docker Hub builder image
-(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.0` with OpenJDK 21,
+(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1` with OpenJDK 21,
 Android SDK platform/build tools 36, NDK 30.0.16248370, Qt 6.12.1 for
 `armeabi-v7a`, `arm64-v8a`, `x86_64`, and `x86`, and a pre-seeded Gradle
 cache). CI and `./build.sh` package ARMv7 (`armeabi-v7a`), ARM64 (`arm64-v8a`),
@@ -163,7 +163,7 @@ production-ready.
 - **FIT export** — encode and save recorded activities as FIT files, including
   supported heart-rate variability data; review or delete local activities.
 - **Garmin Connect integration** — Garmin SSO/MFA-based authentication,
-  encrypted local credential storage on supported desktop platforms, FIT
+  encrypted local credential storage, FIT
   upload, manual re-upload and optional automatic upload.
 - **Strava integration** — official Strava API v3 OAuth2 authorization and FIT
   upload, with manual/re-upload and optional automatic upload.
@@ -178,11 +178,12 @@ not Garmin-approved. Strava uploads require the user's own Strava API
 application credentials and `activity:write` authorization. Review the
 integration documentation before enabling either provider.
 
-Workouts, activities and settings are stored locally. Desktop provider
-credentials use application-level AES-256-GCM encryption with a key embedded
-in the application; this is **not OS-backed secret storage**. Keep the
-application data and backups private. On Android, credential encryption fails
-closed pending Android Keystore support. See [local data and privacy](docs/USAGE.md#9-local-data-and-privacy)
+Workouts, activities and settings are stored locally. Provider credentials use
+application-level AES-256-GCM encryption with a key embedded in the
+application; this is **not OS-backed secret storage**. Keep the application
+data and backups private. Android is configured to use the same C++ encryption
+logic with ABI-specific static OpenSSL crypto libraries; that builder and
+Android build path still require validation. See [local data and privacy](docs/USAGE.md#9-local-data-and-privacy)
 and [Android limitations](docs/ANDROID.md#1-deliverables-and-current-limitations).
 
 ## Getting started
@@ -253,9 +254,10 @@ navigation, remote-select activation, accessible workout and activity list
 actions, and Android TV Back-key handling. See
 [TV and keyboard accessibility](accessibility.md) for the control model.
 A dedicated touch-first layout is still pending. Android runtime Bluetooth
-permission handling, foreground-service workout continuity, Android-native
-ANT+ support and Android Keystore-backed credential storage are not yet
-complete. BLE, trainer control, background behavior and the expanded TV
+permission handling, foreground-service workout continuity and Android-native
+ANT+ support are not yet complete. Garmin credentials are encrypted with the
+shared application-level AES-256-GCM implementation, not Android Keystore.
+BLE, trainer control, background behavior and the expanded TV
 controls still require validation on each target device; successful APK
 compilation or installation does not imply full feature parity with desktop.
 
@@ -269,7 +271,7 @@ The application uses **C++20 and Qt 6.12 or newer**. The supported Qt 6.12.1
 kits include Qt Connectivity, TextToSpeech and Multimedia.
 
 Build all Linux and Android artifacts locally using the unified Docker Hub
-builder image (`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.0`):
+builder image (`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1`):
 
 ```bash
 chmod +x build.sh
@@ -287,10 +289,10 @@ the [Docker builder guide](docker/README.md), [Build guide](docs/BUILDING.md),
 and [Android guide](docs/ANDROID.md) for prerequisites, options, and publishing
 details.
 
-This branch requires a **v5 builder image** containing Qt TextToSpeech and
-Multimedia; the older v4 image is insufficient. Run `./build.sh builder` to
+This branch requires the **v6.1 builder image**, which includes Qt TextToSpeech,
+Multimedia and static OpenSSL crypto libraries for Android. Run `./build.sh builder` to
 build the local image for one architecture, or `./build.sh builder --push` to
-publish both architectures for CI and other machines. The v5 image must be
+publish both architectures for CI and other machines. The v6.1 image must be
 published before workflows can pull it. Windows does not use this Docker image:
 `.\build.ps1 -Bootstrap` can install a Qt 6.12.1 MSVC x64 kit with the required
 modules, or supply an existing kit with `-QtRoot`. The default command creates
