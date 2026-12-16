@@ -98,14 +98,16 @@ Current functional gaps:
   libraries for ARMv7, ARM64, x86_64 and x86; the Android CMake configuration
   sets the matching include and static library paths before resolving Qt
   dependencies.
-  This builder change must be built and published before app CI can use it;
-  Android builds have not yet been validated with that image. The key is
-  embedded in the application, so this is application-level encryption, not
-  Android Keystore protection. It deters casual database-only inspection but
-  does not protect against someone who can inspect the APK or execute code as
-  the same user.
+  The v6.1 builder has been built locally, and ARMv7 and ARM64 phone APKs have
+  compiled and been signed with it. The image is not published, so CI cannot
+  use it yet; x86/x86_64, Android TV, AAB and CI validation remain pending.
+  The key is embedded in the application, so this is application-level
+  encryption, not Android Keystore protection. It deters casual database-only
+  inspection but does not protect against someone who can inspect the APK or
+  execute code as the same user.
 - The current CI job compiles and packages the APK and verifies its signature
-  and package metadata. It does not claim a hardware sensor test or an
+  and package metadata, comparing package and version values literally. It does
+  not claim a hardware sensor test or an
   automated emulator UI test.
 
 ## 2. CI build configuration
