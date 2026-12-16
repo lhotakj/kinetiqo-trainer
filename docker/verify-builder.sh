@@ -80,6 +80,7 @@ fi
 # When run from the repository root, validate the locked ANT+ dependency graph
 # and compile/test it using exactly the toolchain embedded in this image.
 if [[ -f antplus-bridge/Cargo.toml && -f antplus-bridge/Cargo.lock ]]; then
+  export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/kinetiqo-antplus-target}"
   cargo metadata --locked --manifest-path antplus-bridge/Cargo.toml --no-deps --format-version 1 >/dev/null
   cargo test --locked --manifest-path antplus-bridge/Cargo.toml
   cargo build --locked --release --manifest-path antplus-bridge/Cargo.toml
