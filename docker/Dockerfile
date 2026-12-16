@@ -31,6 +31,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 COPY docker/apt-packages.txt /tmp/apt-packages.txt
 COPY scripts/build-android-openssl.sh /usr/local/bin/build-android-openssl
+RUN sed -i 's/\r$//' /usr/local/bin/build-android-openssl
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update \
