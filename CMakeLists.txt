@@ -34,8 +34,23 @@ if(NOT WIN32 AND ANDROID)
     else()
         message(FATAL_ERROR "Could not determine Android ABI for the OpenSSL crypto library.")
     endif()
-    set(OPENSSL_ROOT_DIR "${KINETIQO_ANDROID_OPENSSL_ROOT}/${_kinetiqo_android_abi}")
+    set(_kinetiqo_android_openssl "${KINETIQO_ANDROID_OPENSSL_ROOT}/${_kinetiqo_android_abi}")
+    foreach(_openssl_path IN ITEMS
+            "${_kinetiqo_android_openssl}/include/openssl/evp.h"
+            "${_kinetiqo_android_openssl}/lib/libcrypto.a"
+            "${_kinetiqo_android_openssl}/lib/libssl.a")
+        if(NOT EXISTS "${_openssl_path}")
+            message(FATAL_ERROR "Android OpenSSL file is missing: ${_openssl_path}")
+        endif()
+    endforeach()
+    set(OPENSSL_ROOT_DIR "${_kinetiqo_android_openssl}")
     set(OPENSSL_USE_STATIC_LIBS TRUE)
+    set(OPENSSL_INCLUDE_DIR "${_kinetiqo_android_openssl}/include" CACHE PATH
+        "Android OpenSSL include directory" FORCE)
+    set(OPENSSL_CRYPTO_LIBRARY "${_kinetiqo_android_openssl}/lib/libcrypto.a" CACHE FILEPATH
+        "Android OpenSSL crypto library" FORCE)
+    set(OPENSSL_SSL_LIBRARY "${_kinetiqo_android_openssl}/lib/libssl.a" CACHE FILEPATH
+        "Android OpenSSL SSL library" FORCE)
 endif()
 find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network TextToSpeech)
 if(NOT WIN32)
