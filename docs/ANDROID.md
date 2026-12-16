@@ -96,12 +96,13 @@ Current functional gaps:
 - Garmin credentials use the shared C++ AES-256-GCM implementation on Android.
   The v6.1 builder definition compiles static OpenSSL 3.5.10 `libcrypto`
   libraries for ARMv7, ARM64, x86_64 and x86; the Android CMake configuration
-  selects the matching library for each ABI. This builder change must be built
-  and published before app CI can use it; Android builds have not yet been
-  validated with that image. The key is embedded in the application, so this
-  is application-level encryption, not Android Keystore protection. It deters
-  casual database-only inspection but does not protect against someone who can
-  inspect the APK or execute code as the same user.
+  selects the matching library for each ABI before resolving Qt dependencies.
+  This builder change must be built and published before app CI can use it;
+  Android builds have not yet been validated with that image. The key is
+  embedded in the application, so this is application-level encryption, not
+  Android Keystore protection. It deters casual database-only inspection but
+  does not protect against someone who can inspect the APK or execute code as
+  the same user.
 - The current CI job compiles and packages the APK and verifies its signature
   and package metadata. It does not claim a hardware sensor test or an
   automated emulator UI test.
