@@ -1047,8 +1047,9 @@ build_android_flavor() {
 
         "$APKSIGNER" verify --verbose --print-certs "$OUT_APK" >/dev/null
         BADGING="$("$AAPT" dump badging "$OUT_APK")"
-        grep -F "package: name='${EXPECTED_PKG}'" <<< "$BADGING" >/dev/null
-        grep -F "versionCode='${ANDROID_VERSION_CODE}' versionName='${APP_VERSION}'" <<< "$BADGING" >/dev/null
+        SQUOTE="$(printf '\047')"
+        grep -F "package: name=${SQUOTE}${EXPECTED_PKG}${SQUOTE}" <<< "$BADGING" >/dev/null
+        grep -F "versionCode=${SQUOTE}${ANDROID_VERSION_CODE}${SQUOTE} versionName=${SQUOTE}${APP_VERSION}${SQUOTE}" <<< "$BADGING" >/dev/null
         grep -E "sdkVersion:.28." <<< "$BADGING" >/dev/null
         grep -E "targetSdkVersion:.36." <<< "$BADGING" >/dev/null
         grep -E "native-code: .${abi}." <<< "$BADGING" >/dev/null
