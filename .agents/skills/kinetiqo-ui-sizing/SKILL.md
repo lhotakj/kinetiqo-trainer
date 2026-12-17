@@ -83,7 +83,7 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
 
 ## 4. Screen Specifications
 
-### 4.1 Home / Workout Library
+### 4.1 Home / Libraries
 - **Header left:** Kinetiqo logo, application title, and the live
   connected-device status strip: pulsing colored heart + live `bpm`, glowing
   power + live `W`, glowing cadence + live `rpm`, and glowing trainer icon when
@@ -91,9 +91,25 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
 - **Header right (right to left):** Quit (`:/icons/button_quit.png`, also
   triggered by `Esc` on the home screen — opens the blurred semi-transparent
   confirmation overlay `"Are you sure to exit the application?"` with
-  `:/icons/ok.png` and `:/icons/cancel.png`), Device setup
-  (`:/icons/button_settings.png`), and User profile (`:/icons/button_user.png`).
-- **Main content:** Pure transparent, borderless, headerless workout list
+  `:/icons/ok.png` and `:/icons/cancel.png`), Setup
+  (`:/icons/button_settings.png`), Device setup
+  (`:/icons/button_device_setup.png`), Integrations
+  (`:/icons/button_integration.png`), and User profile (`:/icons/button_user.png`).
+  Do not render Workouts / Activities header navigation buttons.
+- **Home content:** Two centered, side-by-side rounded translucent cards using
+  `design/kinetiqo-trainer-workout-icon.png` and
+  `design/kinetiqo-trainer-results-icon.png` as aspect-preserving, clipped,
+  semi-transparent background artwork. Titles **Workouts** / **Activities** sit
+  top-right at the regular `5%` size; local library counts sit bottom-right at
+  `13%` of screen height, like connected sensor values. Scale down to fit compact
+  cards. Keep the text side darkened for contrast. Focus starts on Workouts;
+  both cards are single StrongFocus buttons with the shared rounded cyan ring.
+- **Library navigation:** Each card opens its respective existing library.
+  Retain the shared header and add `:/icons/left-arrow.png` at the far right.
+  Back / Esc / Android Back returns Home and restores the originating card's
+  focus. Home Esc / Back opens exit confirmation. Counts refresh with existing
+  import, deletion and recording refreshes, including empty libraries.
+- **Workout library content:** Pure transparent, borderless, headerless workout list
   directly over the ambient background with comfortable padding around the table
   and vertical spacing between rows (no outer box, no section title, no sensor
   hint, no persistent selected-row highlight, and zero borders/lines between
@@ -107,8 +123,9 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
   opens **Workout detail**. Vertical scrolling activates automatically when
   needed.
 - **Footer right:** `:/icons/button_upload.png` (upload `.fit` or `.zwo`
-  training plans) and `:/icons/button_question.png` (Help & FIT guide). No
-  library workout counter and no bottom window status bar.
+  training plans, Workouts only) and `:/icons/button_question.png` (Help & FIT
+  guide, Home and both libraries). Counts belong on Home cards, not the library
+  footer. No bottom window status bar.
 
 ### 4.2 Workout Detail
 - **Layout sizing:** Expanded horizontally (`30%` tighter left/right margins and

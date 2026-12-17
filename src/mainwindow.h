@@ -19,6 +19,7 @@ class DeviceStatusStrip;
 class ActivitySessionWidget;
 class ConfirmOverlay;
 class QSplashScreen;
+class HomeLibraryCard;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -78,11 +79,12 @@ private:
     QStackedWidget *m_activitiesStack = nullptr;
     QTableWidget *m_workoutTable = nullptr;
     QTableWidget *m_activityTable = nullptr;
-    QPushButton *m_workoutsNavBtn = nullptr;
-    QPushButton *m_activitiesNavBtn = nullptr;
+    HomeLibraryCard *m_workoutsCard = nullptr;
+    HomeLibraryCard *m_activitiesCard = nullptr;
+    QPushButton *m_libraryBackBtn = nullptr;
+    QPushButton *m_uploadWorkoutBtn = nullptr;
     QPushButton *m_integrationsBtn = nullptr;
-    int m_librarySection = 0;
-    int m_libraryNavIconSize = 48;
+    int m_librarySection = -1; // -1 = Home, 0 = Workouts, 1 = Activities.
     QLabel *m_sensorStatus = nullptr;
     DeviceStatusStrip *m_deviceStatusStrip = nullptr;
     ActivitySessionWidget *m_activityPage = nullptr;
