@@ -4,6 +4,7 @@
 #include "zwoimporter.h"
 #include "workoutcoaching.h"
 #include "tvnavigation.h"
+#include "uimetrics.h"
 #include "debugconsole.h"
 #include <QLocale>
 #include <QJsonDocument>
@@ -785,7 +786,7 @@ static FullscreenMetrics computeFullscreenMetrics(QWidget *reference)
     m.screenH = qMax(480, m.screenGeom.height());
     m.screenW = qMax(800, m.screenGeom.width());
     m.headerFontPx = qMax(22, qRound(m.screenH * 0.063));
-    m.buttonIconSize = m.headerFontPx;
+    m.buttonIconSize = fullscreenActionIconSize(m.screenH);
     m.regularTextPx = qMax(16, qRound(m.screenH * 0.045));
     m.topSafeHeight = qRound(m.screenH * 0.20);
     m.bottomSafeHeight = qRound(m.screenH * 0.20);
@@ -905,6 +906,8 @@ static QPushButton *makeFullscreenIconButton(const QString &iconPath, int iconSi
     btn->setAttribute(Qt::WA_AlwaysShowToolTips);
     btn->setToolTip(tip);
     if (isButtonIconResource(iconPath)) {
+        // Keep the focus outline circular even if the button style changes.
+        btn->setProperty("tvFocusRadius", box / 2.0);
         btn->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;padding:0;border-radius:50%;} QPushButton:hover{background:transparent;}"));
         new ButtonGlowController(btn, true);
     } else {
@@ -2348,7 +2351,6 @@ public:
                 onPause();
             }
         });
-        m_playBtn->setFixedSize(qRound(m.buttonIconSize * 1.22), qRound(m.buttonIconSize * 1.22));
         m_playBtn->setFocusPolicy(Qt::StrongFocus);
         m_pauseBtn->setFocusPolicy(Qt::StrongFocus);
         m_stopBtn->setFocusPolicy(Qt::StrongFocus);
@@ -3824,7 +3826,7 @@ void MainWindow::buildUi()
     layout->setSpacing(18);
 
     const int activeScreenH = qMax(480, screen() ? screen()->geometry().height() : (QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry().height() : 1080));
-    const int mainButtonIconSize = qMax(24, qRound(activeScreenH * 0.07));
+    const int mainButtonIconSize = fullscreenActionIconSize(activeScreenH);
     const int brandLogoSize = qMax(38, qRound(activeScreenH * 0.052));
     const int brandTitlePx = qMax(24, qRound(activeScreenH * 0.036));
     const int statusIconSize = qMax(26, qRound(activeScreenH * 0.042));

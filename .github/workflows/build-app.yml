@@ -212,9 +212,12 @@ jobs:
       - name: Install Pillow for Windows icon generation
         shell: pwsh
         run: python -m pip install --disable-pip-version-check pillow
+      - name: Test Windows build CLI
+        shell: pwsh
+        run: python -m unittest discover -s tests -p test_windows_build_cli.py -v
       - name: Build, test, package, and verify Windows via build.ps1
         shell: pwsh
-        run: .\build.ps1 -Version '${{ needs.version.outputs.version }}' -Zip -Jobs 2
+        run: .\build.ps1 --version '${{ needs.version.outputs.version }}' --zip --jobs 2
       - uses: actions/upload-artifact@v5
         with:
           name: kinetiqo-trainer-windows-x64
@@ -292,8 +295,7 @@ jobs:
     name: Publish GitHub release
     if: >-
       always() &&
-      ((github.ref_type == 'tag' && startsWith(github.ref_name, 'v')) ||
-       (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '/release'))) &&
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '/release')) &&
       needs.version.result == 'success' &&
       needs.platforms.result == 'success' &&
       (needs.platforms.outputs.linux == 'true' || needs.platforms.outputs.arm64 == 'true' || needs.platforms.outputs.win64 == 'true' || needs.platforms.outputs.android_phone == 'true' || needs.platforms.outputs.android_tv == 'true') &&

@@ -62,6 +62,11 @@ indicators, not a duplicate in-memory copy of every telemetry sample. Sensor
 discovery and provider network activity are not prerequisites for completing
 the loading page.
 
+Fullscreen navigation and bottom action icons use the same screen-relative size
+as the library. Keyboard Tab or remote navigation shows a cyan focus outline;
+mouse or touch interaction hides it. In Device setup, active Bluetooth and
+ANT+ buttons retain their green state glow independently of keyboard focus.
+
 ## 2. Set your FTP
 
 Use the FTP control in the top-right corner of the workout library. Enter your

@@ -1,4 +1,5 @@
 #include "../src/tvnavigation.h"
+#include "../src/uimetrics.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -7,7 +8,9 @@
 #include <QDialog>
 #include <QElapsedTimer>
 #include <QGridLayout>
+#include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
+#include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -112,6 +115,50 @@ int main(int argc, char **argv)
     settle();
     check(QApplication::focusWidget() == rootButton, "main window focuses its first control");
     check(!ringOf(&root) || !ringOf(&root)->isVisible(), "no focus ring before keyboard use on desktop");
+
+    check(fullscreenActionIconSize(320) == 34, "small screens use the library minimum screen height");
+    check(fullscreenActionIconSize(720) == 50, "720p action icons match the library");
+    check(fullscreenActionIconSize(1080) == 76, "1080p action icons match the library");
+    check(fullscreenActionIconSize(2160) == 151, "4K action icons match the library");
+
+    // Circular fullscreen actions retain a circular focus overlay over a state glow.
+    {
+        Page page = makePage(&root);
+        auto *action = new QPushButton(page.content);
+        const int box = fullscreenActionIconSize(720) + 12;
+        action->setFixedSize(box, box);
+        action->setStyleSheet(QStringLiteral("QPushButton{background:transparent;border:0;border-radius:50%;}"));
+        action->setProperty("tvFocusRadius", box / 2.0);
+        auto *glow = new QGraphicsDropShadowEffect(action);
+        glow->setOffset(0, 0);
+        glow->setBlurRadius(28);
+        glow->setColor(QColor(105, 255, 148, 235));
+        action->setGraphicsEffect(glow);
+        page.contentLayout->addWidget(action, 0, Qt::AlignCenter);
+        page.dialog->show();
+        page.dialog->activateWindow();
+        settle();
+        action->setFocus();
+        pressKey(Qt::Key_Tab); // First keyboard input reveals the existing focus.
+        check(QApplication::focusWidget() == action, "keyboard mode retains the circular action focus");
+        check(ringMatches(page.dialog, action), "focus ring matches the glowing action's bounds");
+        check(action->graphicsEffect() == glow && glow->isEnabled(), "focus does not replace the state glow");
+
+        QWidget *ring = ringOf(page.dialog);
+        QImage image(ring->size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        ring->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+        check(qAlpha(image.pixel(box / 2, 1)) > 0, "circular focus ring paints its top edge");
+        check(qAlpha(image.pixel(1, 1)) == 0, "circular focus ring leaves its corner clear");
+
+        QMouseEvent click(QEvent::MouseButtonPress, QPointF(2, 2), QPointF(2, 2), Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(page.content, &click);
+        settle(60);
+        page.dialog->close();
+        delete page.dialog;
+        settle();
+    }
 
     // Profile-style page: text fields must not trap the D-pad.
     {

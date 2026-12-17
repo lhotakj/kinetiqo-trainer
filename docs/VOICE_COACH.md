@@ -185,11 +185,11 @@ excludes Qt's mock speech plugin from the production application.
 
 **Windows x64:** build natively with MSVC 2022, the Rust MSVC toolchain,
 Python/Pillow and the Qt 6.12.1 MSVC x64 kit with the modules above.
-`.\build.ps1 -Bootstrap` can install missing supported dependencies;
-alternatively provide the kit with `-QtRoot`. The default build deploys a
+`.\build.ps1 --bootstrap` can install missing supported dependencies;
+alternatively provide the kit with `--qt-root`. The default build deploys a
 portable application folder and verifies a matching production SAPI/WinRT
-plugin, Qt speech/multimedia DLLs and absence of the mock plugin. Add `-Zip`
-for a portable ZIP; this is not an installer. Do not use `-SkipDeploy` for a
+plugin, Qt speech/multimedia DLLs and absence of the mock plugin. Add `--zip`
+for a portable ZIP; this is not an installer. Do not use `--skip-deploy` for a
 distributable package.
 
 **Linux and Android:** use the unified

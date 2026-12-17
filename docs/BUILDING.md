@@ -193,10 +193,10 @@ Windows x64 is built natively using:
 
 GitHub Actions and local Windows builds both use [`build.ps1`](../build.ps1).
 The script tests and builds `antplus-bridge`, configures and compiles the GUI,
-runs CTest, and deploys and verifies the curated Qt runtime. Pass `-Zip` to
+runs CTest, and deploys and verifies the curated Qt runtime. Pass `--zip` to
 create a versioned portable ZIP; the script does not create an installer.
 Deployment verifies that the package contains a production SAPI or WinRT
-speech plugin matching the build configuration and no mock plugin. `-SkipDeploy`
+speech plugin matching the build configuration and no mock plugin. `--skip-deploy`
 does not prepare a distributable runtime.
 
 The Linux builder image is not used for this target: it is not a Windows
@@ -207,7 +207,44 @@ Pillow, Visual Studio 2022 C++ tools, CMake, and the same Qt 6.12.1
 
 ```powershell
 python -m pip install --disable-pip-version-check pillow
-.\build.ps1 -Zip -Jobs 2
+.\build.ps1 windows-x64 --zip --jobs 2
+```
+
+Run `.\build.ps1 --help` for the full help. Like `build.sh`, the script accepts
+a target followed by GNU-style options; the default target is `windows-x64`
+(`windows`, `win64` and `x64` are aliases). Options may precede the target.
+Options with values accept `--option value` or `--option=value`; quote the
+whole argument when needed in PowerShell. Existing PowerShell-style names such
+as `-Bootstrap` and `-QtRoot` remain supported for compatibility.
+
+| Windows option | Meaning |
+|---|---|
+| `-c`, `--config NAME` | CMake configuration: Release (default), Debug, RelWithDebInfo or MinSizeRel |
+| `-b`, `--build-dir PATH` | Build directory; defaults to `build`, or a local directory for a network workspace |
+| `--package-dir PATH` | Deployment directory (default: `package/kinetiqo-trainer`) |
+| `--qt-root PATH` | Qt MSVC kit; otherwise use `QT_ROOT_DIR` or auto-detection |
+| `-g`, `--generator NAME` | `auto` (default), `ninja` or `vs` |
+| `--jobs N` | Positive parallel compile job count (default: CPU count) |
+| `-v`, `--version VER` | Override the application version |
+| `--clean` | Remove build and deployment directories before building |
+| `--skip-tests` | Skip CTest and bridge tests |
+| `--skip-deploy` | Skip Qt runtime deployment; cannot be combined with `--zip` |
+| `--force-deploy` | Force full Qt runtime deployment |
+| `--zip` | Create the portable Windows ZIP |
+| `--run` | Launch the application after building |
+| `--bootstrap` | Install missing Rust, Qt and Pillow dependencies; MSVC and CMake are still required |
+| `-h`, `--help` | Show help without building |
+
+Bridge cargo tests and its self-test run when the bridge needs rebuilding;
+CTest runs on each build unless `--skip-tests` is specified. The Windows build
+is native and does not support Docker, Linux, Android, or `build.sh`'s
+`--dry-run` option.
+
+Windows CI also checks the command-line interface without building. To run
+those checks locally with Windows PowerShell and Python:
+
+```powershell
+python -m unittest discover -s tests -p test_windows_build_cli.py -v
 ```
 
 The package ZIP contains the GUI executable, the ANT+ bridge sidecar, and a
@@ -308,7 +345,7 @@ same pinned Docker Hub builder image:
 - `linux-arm64`: pulls the same Docker Hub image (`linux/arm64`) on `ubuntu-24.04-arm` and runs `./build.sh linux-arm64`.
 - `android-phone` / `android-tv`: pull the same Docker Hub image (`linux/amd64`) and run `./build.sh android-phone` / `./build.sh android-tv`. The script creates an ephemeral development key in the runner workspace, then compiles, signs, and verifies all four ABI APKs (`armv7`, `arm64`, `x86_64`, `x86`) with no per-run JDK/SDK/Qt bootstrap.
 - `windows-x64`: uses `windows-2022`, native MSVC 2022, Rust MSVC and Qt 6.12.1;
-  it runs `build.ps1 -Version <resolved-version> -Zip -Jobs 2` to build/test the
+  it runs `build.ps1 --version <resolved-version> --zip --jobs 2` to build/test the
   GUI, deploy a curated Qt runtime with `windeployqt`, stage the ANT+ sidecar,
   and verify the version metadata and ZIP contents.
 
@@ -332,7 +369,7 @@ Successful desktop jobs upload:
 - `kinetiqo-trainer-linux-arm64` (AppImage)
 - `kinetiqo-trainer-windows-x64`
 
-The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. The AppImage is built with the official Kinetiqo logo and Qt runtime deployment. The Windows artifact is a ZIP containing the GUI executable, ANT+ bridge sidecar, and curated Qt runtime. These per-run CI artifacts are retained for 90 days; public, versioned releases are published separately when a `vMAJOR.MINOR.PATCH` tag is pushed.
+The Linux artifacts are self-contained AppImages with the Qt runtime and required Qt plugins bundled. The AppImage is built with the official Kinetiqo logo and Qt runtime deployment. The Windows artifact is a ZIP containing the GUI executable, ANT+ bridge sidecar, and curated Qt runtime. These per-run CI artifacts are retained for 90 days; public, versioned releases are published separately when a `main` commit message contains `/release`.
 
 The `android-phone` and `android-tv` jobs in `.github/workflows/build-app.yml` also upload `kinetiqo-trainer-android-phone` (ARMv7, ARM64, x86_64, and x86 APKs) and
 `kinetiqo-trainer-android-tv` (ARMv7, ARM64, x86_64, and x86 APKs) artifacts, each development-signed (and included in tagged releases). See [docs/ANDROID.md](ANDROID.md) for install, ADB, emulator and
@@ -347,9 +384,9 @@ creation directly inside `.github/workflows/build-app.yml`. All enabled
 platforms build once on that commit with version `MAJOR.MINOR.GITHUB_RUN_NUMBER`,
 and when every enabled platform passes, the `release` job creates the matching
 `vMAJOR.MINOR.GITHUB_RUN_NUMBER` tag and publishes the GitHub Release.
-Ordinary main-branch commits run CI without publishing a release. A manually
-pushed `vMAJOR.MINOR.PATCH` tag also triggers the tagged application workflow;
-that build uses the tag's version so its asset versions match the release tag.
+Ordinary main-branch commits run CI without publishing a release. Pushing a
+`vMAJOR.MINOR.PATCH` tag still runs the build workflow, but it no longer
+publishes a GitHub Release; only the `/release` commit message on `main` does.
 
 Example:
 

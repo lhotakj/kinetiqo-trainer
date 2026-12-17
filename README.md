@@ -294,10 +294,10 @@ Multimedia and static OpenSSL crypto libraries for Android. Run `./build.sh buil
 build the local image for one architecture, or `./build.sh builder --push` to
 publish both architectures for CI and other machines. The v6.1 image must be
 published before workflows can pull it. Windows does not use this Docker image:
-`.\build.ps1 -Bootstrap` can install a Qt 6.12.1 MSVC x64 kit with the required
-modules, or supply an existing kit with `-QtRoot`. The default command creates
-a deployed application folder, not an installer; `-Zip` also creates a
-portable ZIP. Do not use `-SkipDeploy` when preparing a distributable package.
+`.\build.ps1 --bootstrap` can install a Qt 6.12.1 MSVC x64 kit with the required
+modules, or supply an existing kit with `--qt-root`. The default command creates
+a deployed application folder, not an installer; `--zip` also creates a
+portable ZIP. Do not use `--skip-deploy` when preparing a distributable package.
 
 ## Project structure
 

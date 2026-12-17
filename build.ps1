@@ -1,91 +1,192 @@
-<#
-.SYNOPSIS
-    Builds Kinetiqo Trainer natively on Windows x64 (MSVC + Qt 6 + Rust).
-
-.DESCRIPTION
-    Mirrors the Windows x64 CI job (.github/workflows/build-app.yml) for local
-    Windows builds: resolves the Cmdiqo-compatible build version, tests and builds
-    the Rust ANT+ bridge, generates the Windows application icon, configures and
-    compiles the C++20 / Qt 6 GUI with MSVC, deploys a curated Qt runtime with
-    windeployqt, and optionally creates a release ZIP or launches the app.
-
-.EXAMPLE
-    .\build.ps1
-
-.EXAMPLE
-    .\build.ps1 -Bootstrap -Run
-
-.EXAMPLE
-    .\build.ps1 -Clean -Config Release -Zip
-#>
-[CmdletBinding()]
-param(
-    [ValidateSet("Release", "Debug", "RelWithDebInfo", "MinSizeRel")]
-    [string]$Config = "Release",
-    [string]$BuildDir = "build",
-    [string]$PackageDir = "package/kinetiqo-trainer",
-    [string]$QtRoot = $env:QT_ROOT_DIR,
-    [ValidateSet("Auto", "Ninja", "VisualStudio")]
-    [string]$Generator = "Auto",
-    [int]$Jobs = [Math]::Max(1, [Environment]::ProcessorCount),
-    [string]$Version = "",
-    [switch]$Clean,
-    [switch]$SkipTests,
-    [switch]$SkipDeploy,
-    [switch]$ForceDeploy,
-    [switch]$Zip,
-    [switch]$Run,
-    [switch]$Bootstrap,
-    [Alias("h")]
-    [switch]$Help
-)
-
+﻿# Builds the Windows x64 GUI natively with MSVC, Qt and Rust.
 $ErrorActionPreference = "Stop"
 
 function Write-Info {
     param([string]$Message)
-    Write-Host "[INFO] $Message" -ForegroundColor Green
+    Write-Host "[INFO] " -ForegroundColor Blue -NoNewline
+    Write-Host $Message
 }
 
 function Write-Warn {
     param([string]$Message)
-    Write-Host "[WARN] $Message" -ForegroundColor Yellow
+    Write-Host "[WARN] " -ForegroundColor Yellow -NoNewline
+    Write-Host $Message
+}
+
+function Write-Err {
+    param([string]$Message)
+    [Console]::Error.WriteLine("[ERROR] $Message")
+}
+
+function Write-Opt {
+    param([string]$Option, [string]$Value, [string]$Description)
+    $label = if ($Value) { "$Option $Value" } else { $Option }
+    Write-Host ("  " + $label.PadRight(25)) -ForegroundColor Cyan -NoNewline
+    Write-Host $Description
 }
 
 function Show-Usage {
-    Write-Host @"
-Kinetiqo Trainer Windows build
+    $h = [string][char]0x2550
+    $v = [string][char]0x2551
+    $inner = 78
+    $title = "KINETIQO TRAINER UNIFIED BUILD"
+    $left = [int][Math]::Floor(($inner - $title.Length) / 2)
+    $right = $inner - $title.Length - $left
+    Write-Host ([string][char]0x2554 + ($h * $inner) + [string][char]0x2557) -ForegroundColor Cyan
+    Write-Host ($v + (" " * $left)) -ForegroundColor Cyan -NoNewline
+    Write-Host $title -ForegroundColor White -NoNewline
+    Write-Host ((" " * $right) + $v) -ForegroundColor Cyan
+    Write-Host ([string][char]0x255A + ($h * $inner) + [string][char]0x255D) -ForegroundColor Cyan
 
-Usage: .\build.ps1 [options]
+    Write-Host ""
+    Write-Host "USAGE:" -ForegroundColor Yellow
+    Write-Host "  " -NoNewline
+    Write-Host ".\build.ps1" -NoNewline
+    Write-Host " [TARGET]" -ForegroundColor Green -NoNewline
+    Write-Host " [OPTIONS]" -ForegroundColor Cyan
 
-Options:
-  -Config <name>       Release (default), Debug, RelWithDebInfo, or MinSizeRel
-  -BuildDir <path>     CMake build directory (default: build)
-  -PackageDir <path>   Runtime deployment directory (default: package/kinetiqo-trainer)
-  -QtRoot <path>       Path to Qt 6 MSVC kit (e.g. C:\Qt\6.12.1\msvc2022_64)
-  -Generator <name>    Auto (default), Ninja, or VisualStudio
-  -Jobs <n>            Parallel compile jobs (default: CPU count)
-  -Version <version>   Explicit version override (Cmdiqo-compatible)
-  -Clean               Remove build and package directories before building
-  -SkipTests           Skip cargo test, CTest, and antplus-bridge --self-test
-  -SkipDeploy          Skip windeployqt runtime deployment
-  -ForceDeploy         Force full windeployqt runtime redeployment
-  -Zip                 Create kinetiqo-trainer-windows-x64-<version>.zip
-  -Run                 Launch kinetiqo-trainer.exe after building
-  -Bootstrap           Install missing Rust, Qt 6.12.1 (into .cache\qt), and Pillow
-  -Help, -h            Show this help
+    Write-Host ""
+    Write-Host "TARGETS: " -ForegroundColor Magenta -NoNewline
+    Write-Host "(defaults to windows-x64 if omitted)" -ForegroundColor DarkGray
+    Write-Opt "windows-x64" "" "Compile, test, and package the Windows x64 GUI -> package/kinetiqo-trainer/"
+    Write-Opt "windows" "" "Alias for windows-x64"
 
-Examples:
-  .\build.ps1
-  .\build.ps1 -Bootstrap -Run
-  .\build.ps1 -QtRoot C:\Qt\6.12.1\msvc2022_64 -Clean -Zip
-"@ -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host "BUILD OPTIONS:" -ForegroundColor Magenta
+    Write-Opt "-c, --config" "NAME" "CMake build type: Release (default), Debug, RelWithDebInfo, MinSizeRel"
+    Write-Opt "-b, --build-dir" "PATH" "CMake build directory (default: build)"
+    Write-Opt "--package-dir" "PATH" "Runtime deployment directory (default: package/kinetiqo-trainer)"
+    Write-Opt "--qt-root" "PATH" "Qt 6 MSVC kit (e.g. C:\Qt\6.12.1\msvc2022_64; default: `$QT_ROOT_DIR)"
+    Write-Opt "-g, --generator" "NAME" "CMake generator: auto (default), ninja, or vs"
+    Write-Opt "--jobs" "N" "Parallel compile jobs (default: CPU count)"
+    Write-Opt "-v, --version" "VER" "Explicit version override (Cmdiqo-compatible)"
+    Write-Opt "--clean" "" "Remove build and package directories before building"
+    Write-Opt "--skip-tests" "" "Skip cargo test, CTest, and antplus-bridge --self-test"
+    Write-Opt "--skip-deploy" "" "Skip windeployqt runtime deployment"
+    Write-Opt "--force-deploy" "" "Force full windeployqt runtime redeployment"
+    Write-Opt "--zip" "" "Create kinetiqo-trainer-windows-x64-<version>.zip"
+    Write-Opt "--run" "" "Launch kinetiqo-trainer.exe after building"
+    Write-Opt "--bootstrap" "" "Install missing Rust, Qt 6.12.1 (into .cache\qt), and Pillow"
+    Write-Opt "-h, --help" "" "Show this help"
+
+    Write-Host ""
+    Write-Host "EXAMPLES:" -ForegroundColor Magenta
+    Write-Host "  # Build, test, and deploy with auto-detected tools:" -ForegroundColor DarkGray
+    Write-Host "  .\build.ps1" -ForegroundColor White
+    Write-Host ""
+    Write-Host "  # First-time setup: install missing tools, then build and launch:" -ForegroundColor DarkGray
+    Write-Host "  .\build.ps1 --bootstrap --run" -ForegroundColor White
+    Write-Host ""
+    Write-Host "  # Clean release build packaged as a ZIP with an explicit Qt kit:" -ForegroundColor DarkGray
+    Write-Host "  .\build.ps1 --qt-root C:\Qt\6.12.1\msvc2022_64 --clean --zip" -ForegroundColor White
+    Write-Host ""
+    Write-Host "  # Linux and Android deliverables use ./build.sh (Docker)." -ForegroundColor DarkGray
 }
 
-if ($Help) {
-    Show-Usage
-    exit 0
+# ---------------------------------------------------------------------------
+# Defaults and GNU-style argument parsing
+# ---------------------------------------------------------------------------
+$Config = "Release"
+$BuildDir = "build"
+$BuildDirSet = $false
+$PackageDir = "package/kinetiqo-trainer"
+$QtRoot = $env:QT_ROOT_DIR
+$Generator = "Auto"
+$Jobs = [Math]::Max(1, [Environment]::ProcessorCount)
+$Version = ""
+$Clean = $false
+$SkipTests = $false
+$SkipDeploy = $false
+$ForceDeploy = $false
+$Zip = $false
+$Run = $false
+$Bootstrap = $false
+
+$cliArgs = @($args)
+$i = 0
+function Get-OptionValue {
+    param([string]$Name, [bool]$HasInline, [string]$Inline)
+    if ($HasInline) {
+        $value = $Inline
+    } elseif (($script:i + 1) -ge $script:cliArgs.Count -or [string]$script:cliArgs[$script:i + 1] -match '^-') {
+        Write-Err "Missing value for $Name"
+        exit 2
+    } else {
+        $script:i++
+        $value = [string]$script:cliArgs[$script:i]
+    }
+    if ([string]::IsNullOrWhiteSpace($value)) {
+        Write-Err "Missing value for $Name"
+        exit 2
+    }
+    return $value
 }
+
+for ($i = 0; $i -lt $cliArgs.Count; $i++) {
+    $arg = [string]$cliArgs[$i]
+    $hasInline = $false
+    $inline = ""
+    if ($arg -match '^(--[^=]+)=(.*)$') {
+        $arg = $Matches[1]
+        $inline = $Matches[2]
+        $hasInline = $true
+    }
+    if ($hasInline -and $arg.ToLowerInvariant() -notin @('--config', '--build-dir', '--package-dir', '--qt-root', '--generator', '--jobs', '--version')) {
+        Write-Err "Option does not accept a value: $arg"
+        exit 2
+    }
+    switch ($arg.ToLowerInvariant()) {
+        { $_ -in @("windows-x64", "windows", "win64", "x64") } { break }
+        { $_ -in @("-c", "--config", "-config") } {
+            $raw = Get-OptionValue $arg $hasInline $inline
+            $valid = @("Release", "Debug", "RelWithDebInfo", "MinSizeRel") | Where-Object { $_ -ieq $raw } | Select-Object -First 1
+            if (-not $valid) { Write-Err "Unsupported --config '$raw' (use Release, Debug, RelWithDebInfo, or MinSizeRel)."; exit 2 }
+            $Config = $valid
+            break
+        }
+        { $_ -in @("-b", "--build-dir", "-builddir") } { $BuildDir = Get-OptionValue $arg $hasInline $inline; $BuildDirSet = $true; break }
+        { $_ -in @("--package-dir", "-packagedir") } { $PackageDir = Get-OptionValue $arg $hasInline $inline; break }
+        { $_ -in @("--qt-root", "-qtroot") } { $QtRoot = Get-OptionValue $arg $hasInline $inline; break }
+        { $_ -in @("-g", "--generator", "-generator") } {
+            $raw = Get-OptionValue $arg $hasInline $inline
+            switch ($raw.ToLowerInvariant()) {
+                "auto" { $Generator = "Auto" }
+                "ninja" { $Generator = "Ninja" }
+                { $_ -in @("vs", "visualstudio", "visual-studio") } { $Generator = "VisualStudio" }
+                default { Write-Err "Unsupported --generator '$raw' (use auto, ninja, or vs)."; exit 2 }
+            }
+            break
+        }
+        { $_ -in @("--jobs", "-jobs") } {
+            $raw = Get-OptionValue $arg $hasInline $inline
+            $parsedJobs = 0
+            if ($raw -notmatch '^[1-9][0-9]*$' -or -not [int]::TryParse($raw, [ref]$parsedJobs)) { Write-Err "--jobs must be a positive integer; got '$raw'."; exit 2 }
+            $Jobs = $parsedJobs
+            break
+        }
+        { $_ -in @("-v", "--version", "-version") } { $Version = Get-OptionValue $arg $hasInline $inline; break }
+        { $_ -in @("--clean", "-clean") } { $Clean = $true; break }
+        { $_ -in @("--skip-tests", "-skiptests") } { $SkipTests = $true; break }
+        { $_ -in @("--skip-deploy", "-skipdeploy") } { $SkipDeploy = $true; break }
+        { $_ -in @("--force-deploy", "-forcedeploy") } { $ForceDeploy = $true; break }
+        { $_ -in @("--zip", "-zip") } { $Zip = $true; break }
+        { $_ -in @("--run", "-run") } { $Run = $true; break }
+        { $_ -in @("--bootstrap", "-bootstrap") } { $Bootstrap = $true; break }
+        { $_ -in @("-h", "--help", "-help", "-?") } { Show-Usage; exit 0 }
+        default {
+            Write-Err "Unknown option or target: $arg"
+            Show-Usage
+            exit 2
+        }
+    }
+}
+
+if ($Zip -and $SkipDeploy) {
+    Write-Err "--zip cannot be combined with --skip-deploy."
+    exit 2
+}
+
+
 
 function Invoke-Checked {
     param(
@@ -362,7 +463,7 @@ function Ensure-RustToolchain {
     }
 
     if (-not $AllowBootstrap) {
-        throw "Rust toolchain (cargo) was not found. Install Rust MSVC (https://rustup.rs) or rerun with .\build.ps1 -Bootstrap."
+        throw "Rust toolchain (cargo) was not found. Install Rust MSVC (https://rustup.rs) or rerun with .\build.ps1 --bootstrap."
     }
 
     Write-Info "Bootstrapping Rust MSVC toolchain..."
@@ -402,7 +503,7 @@ function Ensure-QtRoot {
     }
 
     if (-not $AllowBootstrap) {
-        throw "Qt 6 with qtconnectivity, qtspeech and qtmultimedia for MSVC x64 was not found. Set QT_ROOT_DIR, pass -QtRoot <path>, or rerun with .\build.ps1 -Bootstrap."
+        throw "Qt 6 with qtconnectivity, qtspeech and qtmultimedia for MSVC x64 was not found. Set QT_ROOT_DIR, pass --qt-root <path>, or rerun with .\build.ps1 --bootstrap."
     }
 
     $qtCacheRoot = Join-Path $RepoRoot ".cache\qt"
@@ -487,7 +588,7 @@ function Ensure-WindowsIcon {
         return
     }
 
-    throw "Pillow is required to generate packaging/kinetiqo-trainer.ico. Run 'python -m pip install pillow', install 'uv', or rerun with .\build.ps1 -Bootstrap."
+    throw "Pillow is required to generate packaging/kinetiqo-trainer.ico. Run 'python -m pip install pillow', install 'uv', or rerun with .\build.ps1 --bootstrap."
 }
 
 function Resolve-CmakeGenerator {
@@ -520,7 +621,7 @@ function Resolve-CmakeGenerator {
     }
 
     if (-not $VsInfo) {
-        throw "Could not determine Visual Studio generator via vswhere.exe. Install Visual Studio Build Tools or use -Generator Ninja."
+        throw "Could not determine Visual Studio generator via vswhere.exe. Install Visual Studio Build Tools or use --generator ninja."
     }
 
     $major = [int](($VsInfo.installationVersion -split '\.')[0])
@@ -528,7 +629,7 @@ function Resolve-CmakeGenerator {
         18 { "Visual Studio 18 2026" }
         17 { "Visual Studio 17 2022" }
         16 { "Visual Studio 16 2019" }
-        default { throw "Unsupported Visual Studio major version '$major' for CMake VS generator. Use -Generator Ninja." }
+        default { throw "Unsupported Visual Studio major version '$major' for CMake VS generator. Use --generator ninja." }
     }
     return @{ Name = $vsGen; IsMultiConfig = $true; ArchArgs = @("-A", "x64") }
 }
@@ -724,6 +825,8 @@ function Deploy-WindowsRuntime {
 $rootDir = $PSScriptRoot
 Push-Location $rootDir
 try {
+    Write-Host ""
+    Write-Host (([string][char]0x2501 * 3) + " [TARGET: windows-x64] " + ([string][char]0x2501 * 54)) -ForegroundColor Cyan
     $pythonInfo = $null
     $getPython = {
         if ($null -eq $script:cachedPython) {
@@ -735,7 +838,7 @@ try {
 
     $repoBuildPath = if ([System.IO.Path]::IsPathRooted($BuildDir)) { $BuildDir } else { Join-Path $rootDir $BuildDir }
     $buildPath = $repoBuildPath
-    if (-not $PSBoundParameters.ContainsKey("BuildDir")) {
+    if (-not $BuildDirSet) {
         $isNetworkRoot = $rootDir.StartsWith("\\")
         if (-not $isNetworkRoot) {
             $pathRoot = [System.IO.Path]::GetPathRoot($rootDir)
@@ -955,15 +1058,13 @@ try {
     }
 
     if ($Zip) {
-        if ($SkipDeploy) {
-            throw "-Zip cannot be combined with -SkipDeploy."
-        }
         $zipPath = Join-Path $rootDir "kinetiqo-trainer-windows-x64-$resolvedVersion.zip"
         Write-Info "Creating portable archive: $zipPath"
         Compress-Archive -Path (Join-Path $packagePath "*") -DestinationPath $zipPath -Force
     }
 
-    Write-Info "Build succeeded: $launchExe"
+    Write-Host "[SUCCESS] " -ForegroundColor Green -NoNewline
+    Write-Host "Build succeeded: $launchExe"
     # Robocopy uses exit codes 0-7 for successful copies. Clear its non-zero
     # success code so GitHub Actions does not mark this completed build as failed.
     $global:LASTEXITCODE = 0
