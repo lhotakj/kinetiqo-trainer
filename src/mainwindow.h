@@ -82,6 +82,7 @@ private:
     HomeLibraryCard *m_workoutsCard = nullptr;
     HomeLibraryCard *m_activitiesCard = nullptr;
     QPushButton *m_libraryBackBtn = nullptr;
+    QPushButton *m_quitBtn = nullptr;
     QPushButton *m_uploadWorkoutBtn = nullptr;
     QPushButton *m_integrationsBtn = nullptr;
     int m_librarySection = -1; // -1 = Home, 0 = Workouts, 1 = Activities.

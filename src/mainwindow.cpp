@@ -460,6 +460,7 @@ private:
     static constexpr int kGridH = 54;
     static constexpr int kOutW = 960;
     static constexpr int kOutH = 540;
+    static constexpr float kColorIntensity = 1.15f; // Shared by Home, libraries, activity and dialogs.
 
     void renderFrame()
     {
@@ -486,9 +487,10 @@ private:
             active[k].cy = b.cyBase + b.ay * std::cos(static_cast<float>(m_phase) * b.fy + b.phaseOffset);
             active[k].invRx2 = b.invRx2;
             active[k].invRy2 = b.invRy2;
-            active[k].r = static_cast<float>(c.redF()) * b.intensity;
-            active[k].g = static_cast<float>(c.greenF()) * b.intensity;
-            active[k].b = static_cast<float>(c.blueF()) * b.intensity;
+            const float intensity = b.intensity * kColorIntensity;
+            active[k].r = static_cast<float>(c.redF()) * intensity;
+            active[k].g = static_cast<float>(c.greenF()) * intensity;
+            active[k].b = static_cast<float>(c.blueF()) * intensity;
         }
 
         for (int gy = 0; gy < kGridH; ++gy) {
@@ -3854,6 +3856,7 @@ void MainWindow::buildUi()
     auto *deviceSetupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_device_setup.png"), mainButtonIconSize, QStringLiteral("Device setup"), m_libraryContent);
     auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), mainButtonIconSize, QStringLiteral("Setup"), m_libraryContent);
     auto *quitBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_quit.png"), mainButtonIconSize, QStringLiteral("Quit Kinetiqo Trainer"), m_libraryContent);
+    m_quitBtn = quitBtn;
     m_libraryBackBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), mainButtonIconSize, QStringLiteral("Back to Home"), m_libraryContent);
     connect(m_libraryBackBtn, &QPushButton::clicked, this, [this] { setLibrarySection(-1); });
     connect(userBtn, &QPushButton::clicked, this, [this] { openProfile(); });
@@ -4735,7 +4738,8 @@ private:
 static void showFullscreenGuidePage(QWidget *parent,
                                     const QString &headerIconPath,
                                     const QString &titleText,
-                                    const QList<GuideCardEntry> &entries)
+                                    const QList<GuideCardEntry> &entries,
+                                    bool showVersion = false)
 {
     FullscreenAmbientPage guideDlg(parent, headerIconPath, titleText, [&guideDlg] { guideDlg.accept(); });
     const FullscreenMetrics &hm = guideDlg.metrics();
@@ -4794,6 +4798,14 @@ static void showFullscreenGuidePage(QWidget *parent,
     checkBtn->setFocusPolicy(Qt::StrongFocus);
     checkBtn->setAccessibleName(QStringLiteral("OK — close help"));
     guideDlg.bottomBar()->addStretch(1);
+    if (showVersion) {
+        auto *versionLabel = new QLabel(QStringLiteral("v") + QString::fromLatin1(KINETIQO_TRAINER_VERSION), guideDlg.bottomZone());
+        versionLabel->setObjectName(QStringLiteral("helpVersionLabel"));
+        versionLabel->setStyleSheet(QStringLiteral("font-family:'Inter';font-size:%1px;font-weight:400;color:rgba(210,218,230,150);background:transparent;border:0;")
+                                       .arg(qMax(10, qRound(hm.screenH * 0.0126))));
+        versionLabel->setAccessibleName(QStringLiteral("Application version"));
+        guideDlg.bottomBar()->addWidget(versionLabel, 0, Qt::AlignVCenter);
+    }
     guideDlg.bottomBar()->addWidget(checkBtn);
     QObject::connect(checkBtn, &QPushButton::clicked, &guideDlg, &QDialog::accept);
     guideDlg.execFullscreen();
@@ -6248,7 +6260,7 @@ void MainWindow::openHelp()
         {
             QStringLiteral("#7ee0aa"),
             QStringLiteral("Main screen navigation"),
-            QStringLiteral("Top-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons: Device setup opens sensor and adapter management; Setup opens activity presentation settings, including the data-smoothing interval; Integrations configures Garmin Connect and Strava; User profile opens rider settings and heart-rate zones; Workouts / Activities switch between training plans and recorded rides. Quit exits the application.\n\nBottom-right buttons: Upload imports a .fit or .zwo training plan directly into your workout list, and Help opens this guide. Hover any workout row to highlight it and double-click (or select and press Enter) to start.")
+            QStringLiteral("Home cards: select Workouts to browse training plans or Activities to browse recorded rides. Each card shows its local library count. Back or Esc from either library returns Home. Quit is available only on Home; Esc on Home also opens the exit confirmation.\n\nTop-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons: Device setup opens sensor and adapter management; Setup opens activity presentation settings, including the data-smoothing interval; Integrations configures Garmin Connect and Strava; User profile opens rider settings and heart-rate zones.\n\nBottom-right buttons: Upload in Workouts imports a .fit or .zwo training plan, and Help opens this guide. Click a workout row or press Enter to open its details; the Play action opens the ready-to-start activity screen.")
         },
         {
             QStringLiteral("#007CC3"),
@@ -6268,7 +6280,7 @@ void MainWindow::openHelp()
         {
             QStringLiteral("#b8c5d6"),
             QStringLiteral("Uploading & running .fit or .zwo training plans"),
-            QStringLiteral("Use the Upload button on the main screen to import either a Garmin/ANT+ FIT workout file (.fit) or a Zwift workout file (.zwo). Once uploaded, the plan is saved in your local library and shown immediately at the top of the workout list.\n\nZWO plans support SteadyState, Warmup, Cooldown, Ramp, and IntervalsT blocks. FIT plans support timed workout_step intervals, % FTP or absolute watt targets, cadence targets, and repeat blocks. On the workout screen, target watts are scaled from your FTP; use Start workout, Pause/Resume, and Stop to control the interval timer.")
+            QStringLiteral("Open Workouts from Home and use the Upload button to import either a Garmin/ANT+ FIT workout file (.fit) or a Zwift workout file (.zwo). Once uploaded, the plan is saved in your local library and shown immediately at the top of the workout list.\n\nZWO plans support SteadyState, Warmup, Cooldown, Ramp, and IntervalsT blocks. FIT plans support timed workout_step intervals, % FTP or absolute watt targets, cadence targets, and repeat blocks. On the workout screen, target watts are scaled from your FTP; use Start workout, Pause/Resume, and Stop to control the interval timer.")
         },
         {
             QStringLiteral("#e879f9"),
@@ -6281,7 +6293,7 @@ void MainWindow::openHelp()
             QStringLiteral("Your workouts and FTP are stored in a local SQLite database; profile and sensor settings stay on your computer. Launch 'kinetiqo-trainer --info' from a terminal to print exact database and log file paths, or '--log-level INFO|WARN|DEBUG' to adjust log detail.")
         }
     };
-    showFullscreenGuidePage(this, QStringLiteral(":/icons/button_question.png"), QStringLiteral("Kinetiqo Trainer Help"), entries);
+    showFullscreenGuidePage(this, QStringLiteral(":/icons/button_question.png"), QStringLiteral("Kinetiqo Trainer Help"), entries, true);
 }
 
 // Custom C++ HSV color picker matching Kinetiqo's translucent dark UI.
@@ -7898,6 +7910,7 @@ void MainWindow::setLibrarySection(int section)
             m_librarySection == 0 ? QStringLiteral("Workouts") : QStringLiteral("Activities"));
     }
     if (m_libraryBackBtn) m_libraryBackBtn->setVisible(!home);
+    if (m_quitBtn) m_quitBtn->setVisible(home);
     if (m_uploadWorkoutBtn) m_uploadWorkoutBtn->setVisible(m_librarySection == 0);
 
     QWidget *focus = home ? static_cast<QWidget *>(previousSection == 1 ? m_activitiesCard : m_workoutsCard)

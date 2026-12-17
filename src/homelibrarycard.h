@@ -50,19 +50,19 @@ protected:
         clip.addRoundedRect(bounds, radius, radius);
         painter.setClipPath(clip);
         painter.fillPath(clip, isDown() ? QColor(12, 12, 12, 220)
-                                     : underMouse() ? QColor(24, 24, 24, 215) : QColor(16, 16, 16, 195));
+                                     : QColor(16, 16, 16, 195));
 
         if (!m_artwork.isNull()) {
             // Preserve the PNG's alpha and aspect ratio; leave the text side quieter.
             const QSizeF imageSize = QSizeF(m_artwork.size()).scaled(bounds.size(), Qt::KeepAspectRatioByExpanding);
             const QRectF imageRect(QPointF(bounds.left(), bounds.center().y() - imageSize.height() / 2), imageSize);
-            painter.setOpacity(isDown() ? 0.30 : underMouse() ? 0.58 : 0.46);
+            painter.setOpacity(isDown() ? 0.20 : underMouse() ? 0.42 : 0.28);
             painter.drawPixmap(imageRect, m_artwork, QRectF(m_artwork.rect()));
             painter.setOpacity(1.0);
             QLinearGradient scrim(bounds.topLeft(), bounds.topRight());
-            scrim.setColorAt(0.0, QColor(16, 16, 16, 0));
-            scrim.setColorAt(0.55, QColor(16, 16, 16, 35));
-            scrim.setColorAt(1.0, QColor(16, 16, 16, 200));
+            scrim.setColorAt(0.0, QColor(0, 0, 0, 20));
+            scrim.setColorAt(0.55, QColor(0, 0, 0, 45));
+            scrim.setColorAt(1.0, QColor(0, 0, 0, 200));
             painter.fillPath(clip, scrim);
         }
 
@@ -75,7 +75,8 @@ protected:
             titleFont.setPixelSize(titleFont.pixelSize() - 1);
         painter.setFont(titleFont);
         painter.setPen(Qt::white);
-        painter.drawText(content, Qt::AlignTop | Qt::AlignRight, m_title);
+        const QRectF titleBounds = content.adjusted(0, -pad * 0.35, 0, 0);
+        painter.drawText(titleBounds, Qt::AlignTop | Qt::AlignRight, m_title);
 
         QFont valueFont(QStringLiteral("Inter"));
         valueFont.setWeight(QFont::Bold);

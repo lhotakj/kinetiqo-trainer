@@ -38,6 +38,8 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
 - **Background:** Reuse `AmbientDialog` (`#000000` base with slow, ultra-dark,
   Bayer-dithered multi-color ambient clouds). Never replace it with a static
   gradient or competing background animation.
+  Apply the shared `1.15` cloud RGB intensity multiplier on all ambient pages;
+  retain the black base, drift speed and hue-cycle timing.
 - **Surfaces:** `rgba(16, 16, 16, 195)` translucent cards with
   `border: 1px solid rgba(255, 255, 255, 38)` and `20%` rounded corners
   (`qRound(boxHeight * 0.20)`). Content must stay legible across every phase of
@@ -105,7 +107,8 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
   cards. Keep the text side darkened for contrast. Focus starts on Workouts;
   both cards are single StrongFocus buttons with the shared rounded cyan ring.
 - **Library navigation:** Each card opens its respective existing library.
-  Retain the shared header and add `:/icons/left-arrow.png` at the far right.
+  Retain the shared header, hide Quit (Home only), and add
+  `:/icons/left-arrow.png` at the far right.
   Back / Esc / Android Back returns Home and restores the originating card's
   focus. Home Esc / Back opens exit confirmation. Counts refresh with existing
   import, deletion and recording refreshes, including empty libraries.
@@ -201,6 +204,9 @@ screens, widgets, dialogs, fonts, icons, and interactions must conform to it.
   it), then the engine stops and the Activity result page opens.
 
 ### 4.4 Device Setup, Sensor Picker, Adapters, User Profile & Help
+- **Training Help:** Show the application version as small, muted Inter `v…`
+  text immediately left of the bottom-right OK action. Match the splash's
+  `1.26%` screen-height size (minimum `10px`) and `rgba(210,218,230,150)` color.
 - **Device setup:** 2x2 role cards (`Heart rate`, `Cadence`, `Power meter`,
   `Trainer`) with live values and pulsing HR icon; bottom-right
   `button_bluetooth.png`, `button_ant.png`, `button_settings.png` (Adapters),
