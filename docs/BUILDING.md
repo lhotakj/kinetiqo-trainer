@@ -403,6 +403,17 @@ The application CI instead uses a native ARM64 runner, so QEMU is not involved
 in the application compile or smoke test. QEMU is used separately by the
 builder-image workflow to verify the ARM64 Dockerfile build on its x64 runner.
 
+### Docker resources after a failed build
+`build.sh` runs build containers with `--rm`. If a local builder-image build
+fails, its exit trap removes `kinetiqo-builder` only when this invocation
+created it, which also removes that Buildx instance's container and cache
+volume. A pre-existing `kinetiqo-builder` is retained. The trap also removes
+new local builder image tags from the failed build or restores their previous
+image IDs, while leaving tags that were already present intact. Host bind-mounted
+Cargo, Gradle and Ccache directories are preserved. A failed `--push` can leave
+an image already uploaded to Docker Hub; remote tags are not deleted
+automatically.
+
 ### Permission errors in build output
 On Linux, `build.sh` runs the container with the current UID/GID. If an old
 build directory was created by root, remove it or correct its ownership.

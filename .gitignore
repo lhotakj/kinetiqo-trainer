@@ -19,3 +19,9 @@ antplus-bridge/target/
 *.p12
 *.pfx
 local.properties
+
+.env.*
+.secrets.*
+.envrc
+secrets/*.gpg
+.idea/copilotDiffState.xml

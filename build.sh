@@ -14,12 +14,57 @@
 set -Eeuo pipefail
 
 CURRENT_STAGE="startup"
+BUILDX_BUILDER_CREATED=false
+FAILURE_CLEANUP_DONE=false
+CLEANUP_IMAGE_REFS=()
+CLEANUP_IMAGE_IDS=()
+
+snapshot_builder_image_refs() {
+  local ref
+  for ref in "$@"; do
+    CLEANUP_IMAGE_REFS+=("$ref")
+    CLEANUP_IMAGE_IDS+=("$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)")
+  done
+}
+
+cleanup_failure_resources() {
+  [[ "$FAILURE_CLEANUP_DONE" == false ]] || return 0
+  FAILURE_CLEANUP_DONE=true
+  [[ "${DRY_RUN:-false}" == false ]] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+
+  if [[ "$BUILDX_BUILDER_CREATED" == true ]]; then
+    warn "Removing Buildx builder 'kinetiqo-builder' and its associated container/cache volume..."
+    docker buildx rm --force kinetiqo-builder >/dev/null 2>&1 || warn "Could not remove the failed Buildx builder; inspect it with 'docker buildx ls'."
+  fi
+
+  local i ref previous_id current_id
+  for i in "${!CLEANUP_IMAGE_REFS[@]}"; do
+    ref="${CLEANUP_IMAGE_REFS[$i]}"
+    previous_id="${CLEANUP_IMAGE_IDS[$i]}"
+    current_id="$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)"
+    [[ -n "$current_id" && "$current_id" != "$previous_id" ]] || continue
+    if [[ -n "$previous_id" ]]; then
+      docker image tag "$previous_id" "$ref" >/dev/null 2>&1 || warn "Could not restore pre-build image tag '$ref'."
+    else
+      docker image rm "$ref" >/dev/null 2>&1 || warn "Could not remove failed-build image '$ref'."
+    fi
+  done
+}
+
 on_error() {
   local status="$1" line="$2"
   error "${CURRENT_STAGE} failed near build.sh:${line} (exit ${status}). Scroll up for the command output."
   exit "$status"
 }
 trap 'on_error "$?" "$LINENO"' ERR
+on_exit() {
+  local status=$?
+  if ((status != 0)); then
+    cleanup_failure_resources
+  fi
+}
+trap on_exit EXIT
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
@@ -475,6 +520,7 @@ ensure_multiarch_builder() {
   if ! docker buildx inspect kinetiqo-builder >/dev/null 2>&1; then
     info "Creating buildx builder 'kinetiqo-builder' (docker-container) for multi-arch builds..."
     docker buildx create --name kinetiqo-builder --driver docker-container >/dev/null
+    BUILDX_BUILDER_CREATED=true
   fi
   docker buildx inspect kinetiqo-builder --bootstrap >/dev/null
 }
@@ -560,6 +606,11 @@ build_builder() {
   local local_tags=(-t "$IMAGE")
   local_tags+=(-t "$LOCAL_BUILDER_IMAGE")
   [[ -z "$IMAGE_LATEST" ]] || local_tags+=(-t "$IMAGE_LATEST")
+  local image_refs=("$IMAGE" "$LOCAL_BUILDER_IMAGE")
+  [[ -z "$IMAGE_LATEST" ]] || image_refs+=("$IMAGE_LATEST")
+  if [[ "$DRY_RUN" == false ]]; then
+    snapshot_builder_image_refs "${image_refs[@]}"
+  fi
   run_docker buildx build \
     --platform "$local_platform" \
     "${cache_args[@]}" \
