@@ -13,6 +13,7 @@
 #include <QByteArray>
 #include <QDebug>
 #include <algorithm>
+#include <limits>
 
 namespace {
 const QByteArray kUserAgent("GCM-iOS-5.7.2.1");
@@ -114,9 +115,33 @@ QString safeUrlForLog(const QUrl &url)
 }
 } // namespace
 
-GarminConnectAuth::GarminConnectAuth(QObject *parent) : QObject(parent), m_network()
+GarminConnectAuth::GarminConnectAuth(QObject *parent)
+    : GarminConnectAuth(Endpoints{}, parent)
+{
+}
+
+GarminConnectAuth::GarminConnectAuth(const Endpoints &endpoints, QObject *parent)
+    : QObject(parent), m_network(), m_endpoints(endpoints)
 {
     m_network.setRedirectPolicy(QNetworkRequest::NoLessSafeRedirectPolicy);
+}
+
+QUrl GarminConnectAuth::connectApiUrl(const QString &path) const
+{
+    if (!m_endpoints.connectApiBase.isValid() || m_endpoints.connectApiBase.isEmpty()) {
+        return QUrl(QStringLiteral("https://connectapi.") + m_domain + path);
+    }
+
+    QUrl url = m_endpoints.connectApiBase;
+    QString basePath = url.path();
+    if (!basePath.endsWith(QLatin1Char('/'))) basePath.append(QLatin1Char('/'));
+    url.setPath(basePath + path.mid(1));
+    return url;
+}
+
+void GarminConnectAuth::setCredentialPersister(CredentialPersister persister)
+{
+    m_credentialPersister = std::move(persister);
 }
 
 QString GarminConnectAuth::sanitizeDomain(const QString &domain)
@@ -176,11 +201,19 @@ void GarminConnectAuth::ensureConsumerCredentials(const std::function<void()> &o
         return;
     }
     qInfo() << "[GarminAuth] Fetching OAuth consumer credentials";
-    QNetworkRequest req{QUrl(QString::fromLatin1(kConsumerUrl))};
+    const QUrl consumerUrl = m_endpoints.oauthConsumerCredentials.isValid()
+        && !m_endpoints.oauthConsumerCredentials.isEmpty()
+        ? m_endpoints.oauthConsumerCredentials : QUrl(QString::fromLatin1(kConsumerUrl));
+    QNetworkRequest req{consumerUrl};
     req.setTransferTimeout(10000);
     req.setRawHeader("User-Agent", kUserAgent);
     auto *r = m_network.get(req);
-    connect(r, &QNetworkReply::finished, this, [this, r, onReady] {
+    const quint64 generation = m_generation;
+    connect(r, &QNetworkReply::finished, this, [this, r, onReady, generation] {
+        if (generation != m_generation) {
+            r->deleteLater();
+            return;
+        }
         const auto body = r->readAll();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QString errStr = r->errorString();
@@ -233,7 +266,12 @@ void GarminConnectAuth::fetchSignInPage()
     req.setTransferTimeout(15000);
     req.setRawHeader("User-Agent", kUserAgent);
     auto *r = m_network.get(req);
-    connect(r, &QNetworkReply::finished, this, [this, r] {
+    const quint64 generation = m_generation;
+    connect(r, &QNetworkReply::finished, this, [this, r, generation] {
+        if (generation != m_generation) {
+            r->deleteLater();
+            return;
+        }
         const QByteArray body = r->readAll();
         const QUrl finalUrl = r->url();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -386,7 +424,12 @@ void GarminConnectAuth::postCredentials()
     req.setRawHeader("Origin", (QStringLiteral("https://sso.") + m_domain).toUtf8());
     req.setRawHeader("Referer", referer.toUtf8());
     auto *r = m_network.post(req, form.query(QUrl::FullyEncoded).toUtf8());
-    connect(r, &QNetworkReply::finished, this, [this, r] {
+    const quint64 generation = m_generation;
+    connect(r, &QNetworkReply::finished, this, [this, r, generation] {
+        if (generation != m_generation) {
+            r->deleteLater();
+            return;
+        }
         const QByteArray body = r->readAll();
         const QUrl finalUrl = r->url();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -485,7 +528,12 @@ void GarminConnectAuth::submitMfa(const QString &code)
     req.setRawHeader("Origin", (QStringLiteral("https://sso.") + m_domain).toUtf8());
     req.setRawHeader("Referer", m_referer.toUtf8());
     auto *r = m_network.post(req, form.query(QUrl::FullyEncoded).toUtf8());
-    connect(r, &QNetworkReply::finished, this, [this, r] {
+    const quint64 generation = m_generation;
+    connect(r, &QNetworkReply::finished, this, [this, r, generation] {
+        if (generation != m_generation) {
+            r->deleteLater();
+            return;
+        }
         const QByteArray body = r->readAll();
         const QUrl finalUrl = r->url();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -566,7 +614,7 @@ QString GarminConnectAuth::extractTicket(const QUrl &url, const QByteArray &body
 
 void GarminConnectAuth::completeTicket(const QString &ticket)
 {
-    QUrl url(QStringLiteral("https://connectapi.") + m_domain + QStringLiteral("/oauth-service/oauth/preauthorized"));
+    QUrl url = connectApiUrl(QStringLiteral("/oauth-service/oauth/preauthorized"));
     QUrlQuery q;
     q.addQueryItem(QStringLiteral("ticket"), ticket);
     q.addQueryItem(QStringLiteral("login-url"), QStringLiteral("https://sso.") + m_domain + QStringLiteral("/sso/embed"));
@@ -582,7 +630,12 @@ void GarminConnectAuth::completeTicket(const QString &ticket)
          {QStringLiteral("accepts-mfa-tokens"), QStringLiteral("true")}});
     if (!auth.isEmpty()) req.setRawHeader("Authorization", auth.toUtf8());
     auto *r = m_network.get(req);
-    connect(r, &QNetworkReply::finished, this, [this, r] {
+    const quint64 generation = m_generation;
+    connect(r, &QNetworkReply::finished, this, [this, r, generation] {
+        if (generation != m_generation) {
+            r->deleteLater();
+            return;
+        }
         const QByteArray body = r->readAll();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray ct = r->header(QNetworkRequest::ContentTypeHeader).toByteArray();
@@ -624,7 +677,7 @@ void GarminConnectAuth::completeTicket(const QString &ticket)
 void GarminConnectAuth::exchangeOAuth2()
 {
     ensureConsumerCredentials([this] {
-        QUrl url(QStringLiteral("https://connectapi.") + m_domain + QStringLiteral("/oauth-service/oauth/exchange/user/2.0"));
+        QUrl url = connectApiUrl(QStringLiteral("/oauth-service/oauth/exchange/user/2.0"));
         QUrlQuery form;
         const QString mfa = m_oauth1.value(QStringLiteral("mfa_token")).toString();
         if (!mfa.isEmpty()) form.addQueryItem(QStringLiteral("mfa_token"), mfa);
@@ -645,7 +698,12 @@ void GarminConnectAuth::exchangeOAuth2()
         } else {
             r = m_network.sendCustomRequest(req, "POST");
         }
-        connect(r, &QNetworkReply::finished, this, [this, r] {
+        const quint64 generation = m_generation;
+        connect(r, &QNetworkReply::finished, this, [this, r, generation] {
+            if (generation != m_generation) {
+                r->deleteLater();
+                return;
+            }
             const QByteArray body = r->readAll();
             const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
             const auto netErr = r->error();
@@ -655,32 +713,82 @@ void GarminConnectAuth::exchangeOAuth2()
                     << "usedMfa=" << !m_oauth1.value(QStringLiteral("mfa_token")).toString().isEmpty()
                     << "bytes=" << body.size();
             if (status == 429) {
-                fail(QStringLiteral("Garmin rate limited the token exchange."));
+                fail(QStringLiteral("Garmin rate limited the token exchange."), RefreshFailure::Temporary);
                 return;
             }
             if (status == 401 || status == 403) {
-                fail(QStringLiteral("Garmin OAuth1 -> OAuth2 exchange unauthorized. Reconnect your Garmin account."));
+                fail(QStringLiteral("Garmin OAuth1 -> OAuth2 exchange unauthorized. Reconnect your Garmin account."),
+                     RefreshFailure::CredentialsRejected);
                 return;
             }
             if (status < 200 || status >= 300) {
                 if (status <= 0 && netErr != QNetworkReply::NoError) {
-                    fail(QStringLiteral("Garmin OAuth1-to-OAuth2 exchange network error: %1").arg(errStr));
+                    fail(QStringLiteral("Garmin OAuth1-to-OAuth2 exchange network error: %1").arg(errStr),
+                         RefreshFailure::Temporary);
                 } else {
-                    fail(QStringLiteral("Garmin OAuth1-to-OAuth2 exchange failed (HTTP %1).").arg(status));
+                    fail(QStringLiteral("Garmin OAuth1-to-OAuth2 exchange failed (HTTP %1).").arg(status),
+                         RefreshFailure::Temporary);
                 }
                 return;
             }
-            m_oauth2 = QJsonDocument::fromJson(body).object();
-            if (m_oauth2.value(QStringLiteral("expires_at")).isUndefined()
-                && !m_oauth2.value(QStringLiteral("expires_in")).isUndefined()) {
-                m_oauth2.insert(QStringLiteral("expires_at"),
-                                QDateTime::currentSecsSinceEpoch() + m_oauth2.value(QStringLiteral("expires_in")).toInt());
+
+            QJsonParseError parseError;
+            const QJsonDocument document = QJsonDocument::fromJson(body, &parseError);
+            if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
+                fail(QStringLiteral("Garmin returned an invalid OAuth2 token response."),
+                     RefreshFailure::InvalidResponse);
+                return;
             }
-            emit tokensUpdated(tokens());
+            QJsonObject refreshedOAuth2 = document.object();
+            if (refreshedOAuth2.value(QStringLiteral("access_token")).toString().trimmed().isEmpty()) {
+                fail(QStringLiteral("Garmin returned an OAuth2 response without an access token."),
+                     RefreshFailure::InvalidResponse);
+                return;
+            }
+            QJsonValue expiryValue = refreshedOAuth2.value(QStringLiteral("expires_at"));
+            if (expiryValue.isUndefined() || expiryValue.isNull()) {
+                bool expiresInValid = false;
+                const qint64 expiresIn = refreshedOAuth2.value(QStringLiteral("expires_in"))
+                                             .toVariant().toLongLong(&expiresInValid);
+                if (!expiresInValid || expiresIn <= 0
+                    || expiresIn > std::numeric_limits<qint64>::max() - QDateTime::currentSecsSinceEpoch()) {
+                    fail(QStringLiteral("Garmin returned an OAuth2 token without valid expiration information."),
+                         RefreshFailure::InvalidResponse);
+                    return;
+                }
+                refreshedOAuth2.insert(QStringLiteral("expires_at"),
+                                       QDateTime::currentSecsSinceEpoch() + expiresIn);
+                expiryValue = refreshedOAuth2.value(QStringLiteral("expires_at"));
+            }
+            bool expiryValid = false;
+            const qint64 expiration = expiryValue.toVariant().toLongLong(&expiryValid);
+            if (!expiryValid || expiration <= QDateTime::currentSecsSinceEpoch()) {
+                fail(QStringLiteral("Garmin returned an OAuth2 token with invalid expiration information."),
+                     RefreshFailure::InvalidResponse);
+                return;
+            }
+
+            const QJsonObject previousOAuth2 = m_oauth2;
+            m_oauth2 = refreshedOAuth2;
+            if (m_isRefreshOperation) {
+                QString persistenceError;
+                if (!persistCredentials(tokens(), &persistenceError)) {
+                    m_oauth2 = previousOAuth2;
+                    fail(QStringLiteral("Could not save refreshed Garmin credentials: %1").arg(persistenceError),
+                         RefreshFailure::Storage);
+                    return;
+                }
+                m_busy = false;
+                m_isRefreshOperation = false;
+                emit tokensUpdated(tokens());
+                emit refreshCompleted(true, RefreshFailure::None, QString());
+                return;
+            }
             if (m_verifyAfterExchange) {
                 verifySession();
             } else {
                 m_busy = false;
+                emit tokensUpdated(tokens());
             }
         });
     });
@@ -688,12 +796,17 @@ void GarminConnectAuth::exchangeOAuth2()
 
 void GarminConnectAuth::verifySession()
 {
-    QNetworkRequest req(QUrl(QStringLiteral("https://connectapi.") + m_domain + QStringLiteral("/userprofile-service/socialProfile")));
+    QNetworkRequest req(connectApiUrl(QStringLiteral("/userprofile-service/socialProfile")));
     req.setTransferTimeout(15000);
     req.setRawHeader("Authorization", (QStringLiteral("Bearer ") + accessToken()).toUtf8());
     req.setRawHeader("User-Agent", kUserAgent);
     auto *r = m_network.get(req);
-    connect(r, &QNetworkReply::finished, this, [this, r] {
+    const quint64 generation = m_generation;
+    connect(r, &QNetworkReply::finished, this, [this, r, generation] {
+        if (generation != m_generation) {
+            r->deleteLater();
+            return;
+        }
         const QByteArray body = r->readAll();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto netErr = r->error();
@@ -711,7 +824,8 @@ void GarminConnectAuth::verifySession()
             if (status <= 0 && netErr != QNetworkReply::NoError) {
                 fail(QStringLiteral("Garmin session verification network error: %1").arg(errStr));
             } else if (status == 401 || status == 403) {
-                fail(QStringLiteral("Garmin token was rejected or expired (HTTP %1). Sign in or paste a fresh token.").arg(status));
+                fail(QStringLiteral("Garmin session verification was denied (HTTP %1).").arg(status),
+                     status == 401 ? RefreshFailure::CredentialsRejected : RefreshFailure::Temporary);
             } else {
                 fail(QStringLiteral("Garmin session verification failed (HTTP %1).").arg(status));
             }
@@ -722,6 +836,11 @@ void GarminConnectAuth::verifySession()
             o.value(QStringLiteral("fullName")).toString(
                 o.value(QStringLiteral("userName")).toString()));
         m_userId = o.value(QStringLiteral("profileId")).toVariant().toString();
+        QString persistenceError;
+        if (!persistCredentials(tokens(), &persistenceError)) {
+            fail(QStringLiteral("Could not save Garmin credentials: %1").arg(persistenceError));
+            return;
+        }
         m_busy = false;
         m_mfaUrl.clear();
         m_mfaHiddenFields.clear();
@@ -878,6 +997,11 @@ void GarminConnectAuth::restoreTokens(const QJsonObject &t)
 
 void GarminConnectAuth::clearSession()
 {
+    ++m_generation;
+    const auto replies = m_network.findChildren<QNetworkReply *>();
+    for (QNetworkReply *reply : replies) {
+        if (reply && reply->isRunning()) reply->abort();
+    }
     m_email.clear();
     m_password.clear();
     m_csrf.clear();
@@ -891,6 +1015,7 @@ void GarminConnectAuth::clearSession()
     m_busy = false;
     m_verifyAfterExchange = true;
     m_retryRefreshOnVerify401 = false;
+    m_isRefreshOperation = false;
     m_network.setCookieJar(new QNetworkCookieJar(&m_network));
 }
 
@@ -924,7 +1049,7 @@ bool GarminConnectAuth::isAuthenticated() const
     if (accessToken().isEmpty()) return false;
     const QJsonValue expiry = m_oauth2.value(QStringLiteral("expires_at"));
     return expiry.isUndefined() || expiry.isNull()
-        || expiry.toVariant().toLongLong() > QDateTime::currentSecsSinceEpoch() + 30;
+        || expiry.toVariant().toLongLong() > QDateTime::currentSecsSinceEpoch() + 60;
 }
 
 bool GarminConnectAuth::hasRefreshCredentials() const
@@ -943,21 +1068,41 @@ bool GarminConnectAuth::hasPendingMfa() const { return !m_mfaUrl.isEmpty(); }
 
 void GarminConnectAuth::refresh()
 {
-    if (m_busy) return;
+    if (m_busy) {
+        if (!m_isRefreshOperation) {
+            emit refreshCompleted(false, RefreshFailure::Temporary,
+                                  QStringLiteral("Another Garmin authentication operation is in progress."));
+        }
+        return;
+    }
     if (!hasRefreshCredentials()) {
-        fail(QStringLiteral("Garmin refresh credentials are missing. Please reconnect or paste a new token."));
+        emit refreshCompleted(false, RefreshFailure::CredentialsRejected,
+                              QStringLiteral("Garmin refresh credentials are missing. Please reconnect or paste a new token."));
         return;
     }
     m_busy = true;
+    m_isRefreshOperation = true;
     m_verifyAfterExchange = false;
     exchangeOAuth2();
 }
 
-void GarminConnectAuth::fail(const QString &message)
+bool GarminConnectAuth::persistCredentials(const QJsonObject &credentials, QString *error) const
+{
+    return !m_credentialPersister || m_credentialPersister(credentials, error);
+}
+
+void GarminConnectAuth::fail(const QString &message, RefreshFailure refreshFailure)
 {
     qWarning() << "[GarminAuth] Authentication failed:" << message;
+    const bool wasRefresh = m_isRefreshOperation;
     m_busy = false;
     m_password.clear();
     m_retryRefreshOnVerify401 = false;
+    m_isRefreshOperation = false;
+    if (wasRefresh) {
+        emit refreshCompleted(false, refreshFailure, message);
+        return;
+    }
+    emit authenticationIssue(refreshFailure, message);
     emit authenticationFailed(message);
 }

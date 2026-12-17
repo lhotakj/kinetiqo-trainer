@@ -4,6 +4,7 @@
 #include <QNetworkAccessManager>
 #include <QJsonObject>
 #include <QString>
+#include <QUrl>
 #include <functional>
 
 class QNetworkReply;
@@ -14,8 +15,26 @@ class QNetworkReply;
 class GarminConnectAuth final : public QObject {
     Q_OBJECT
 public:
-    explicit GarminConnectAuth(QObject *parent = nullptr);
+    struct Endpoints {
+        QUrl oauthConsumerCredentials;
+        QUrl connectApiBase;
+    };
 
+    enum class RefreshFailure {
+        None,
+        Temporary,
+        CredentialsRejected,
+        InvalidResponse,
+        Storage
+    };
+    Q_ENUM(RefreshFailure)
+
+    using CredentialPersister = std::function<bool(const QJsonObject &, QString *)>;
+
+    explicit GarminConnectAuth(QObject *parent = nullptr);
+    GarminConnectAuth(const Endpoints &endpoints, QObject *parent = nullptr);
+
+    void setCredentialPersister(CredentialPersister persister);
     void setDomain(const QString &domain);
     QString domain() const;
 
@@ -50,16 +69,21 @@ signals:
     void mfaRequired();
     void authenticated(const QString &displayName, const QString &userId);
     void authenticationFailed(const QString &message);
+    void authenticationIssue(GarminConnectAuth::RefreshFailure failure, const QString &message);
     void tokensUpdated(const QJsonObject &tokens);
+    void refreshCompleted(bool success, GarminConnectAuth::RefreshFailure failure,
+                          const QString &message);
 
 private:
     void ensureConsumerCredentials(const std::function<void()> &onReady);
+    QUrl connectApiUrl(const QString &path) const;
     void fetchSignInPage();
     void postCredentials();
     void completeTicket(const QString &ticket);
     void exchangeOAuth2();
     void verifySession();
-    void fail(const QString &message);
+    void fail(const QString &message, RefreshFailure refreshFailure = RefreshFailure::Temporary);
+    bool persistCredentials(const QJsonObject &credentials, QString *error) const;
     QString oauth1Header(const QByteArray &method, const QUrl &url,
                          const QString &token = {}, const QString &tokenSecret = {},
                          const QMap<QString, QString> &extra = {}) const;
@@ -68,6 +92,8 @@ private:
     static QString sanitizeDomain(const QString &domain);
 
     QNetworkAccessManager m_network;
+    Endpoints m_endpoints;
+    CredentialPersister m_credentialPersister;
     QString m_domain = QStringLiteral("garmin.com");
     QString m_email, m_password, m_csrf, m_mfaUrl, m_referer;
     QMap<QString, QString> m_mfaHiddenFields;
@@ -77,4 +103,6 @@ private:
     bool m_busy = false;
     bool m_verifyAfterExchange = true;
     bool m_retryRefreshOnVerify401 = false;
+    bool m_isRefreshOperation = false;
+    quint64 m_generation = 0;
 };

@@ -10,17 +10,17 @@ standalone transport primitives. The integration is wired through
 | Capability | Current implementation |
 |---|---|
 | Entry point | Integrations page in the desktop application |
-| Authentication | Garmin SSO session, CSRF handling, OAuth1-to-OAuth2 exchange, session verification and refresh |
+| Authentication | Garmin SSO session, CSRF handling, OAuth1-to-OAuth2 exchange, session verification, proactive renewal and one-time HTTP 401 recovery through a centralized asynchronous client |
 | MFA | In-app continuation using the active authentication session and cookies |
 | Password handling | Password is used in memory for sign-in and is not persisted |
-| Credentials | Encrypted local SQLite settings envelope |
+| Credentials | Versioned AES-256-GCM encrypted credential bundle in a dedicated SQLite table; legacy encrypted settings are migrated only after read-back verification |
 | Activity payload | FIT generated from the locally recorded activity |
 | Upload | Multipart FIT upload to Garmin Connect's private import endpoint |
 | Workflow | Manual upload/re-upload and optional auto-upload after activity recording |
 | State | Per-activity status, remote ID, privacy, attempts, timestamps and last error |
 | UI | Garmin-specific activity indicator, busy/error/success states and retry action |
 | Privacy | Requests Private visibility when selected; best-effort endpoint behavior |
-| Tests | Local mock/fixture tests for FIT validation, secret storage, auth and upload paths; no live account proof |
+| Tests | Local mock/fixture tests for FIT validation, AES-GCM, encrypted SQLite, legacy migration, refresh/retry concurrency and upload ambiguity; no live account proof |
 
 The implementation status above describes source-code capability. It does not
 mean that Garmin has approved the integration or that every Garmin account,
@@ -53,7 +53,15 @@ The Qt authentication client performs the following sequence:
    supplies the code in the Integrations UI.
 5. Completes the SSO service-ticket exchange and OAuth1-to-OAuth2 exchange.
 6. Verifies the resulting session against the Garmin profile endpoint.
-7. Refreshes tokens when needed and persists updated credentials.
+7. Stores the complete credential bundle in SQLite only after validation and
+   successful encryption/transaction commit.
+
+`GarminConnectClient` is the authority for authenticated Garmin API requests.
+It refreshes OAuth2 tokens when expiration is within 60 seconds, serializes
+concurrent refreshes, and retries an explicit HTTP 401 once. A temporary
+network or server failure preserves the previous credential bundle and does
+not by itself request MFA. Confirmed rejection of the OAuth1 token/secret
+requires the user to reconnect.
 
 The same live authentication object retains the session cookies during MFA.
 An interrupted MFA challenge cannot be resumed after application restart.
@@ -79,7 +87,10 @@ rather than marking an unconfirmed upload as successful.
 When Garmin's upload response omits the activity ID, the uploader matches the
 recent activity by its GMT start time. It accepts Garmin's space-separated
 timestamp and ISO 8601 timestamps with or without milliseconds, and only
-accepts a match within 120 seconds of the local activity start.
+accepts a match within 120 seconds of the local activity start. If an upload
+connection fails without an HTTP response, the uploader queries recent
+activities before reporting the result. It never automatically repeats an
+ambiguous upload.
 
 The Activities list has a dedicated Garmin indicator. The indicator distinguishes
 disabled, not uploaded, uploading, uploaded and failed/retry states. The upload
@@ -104,23 +115,33 @@ visibility is best-effort; do not describe it as a guaranteed privacy boundary.
 
 ## Credential storage and security limitations
 
-The current secret-store implementation encrypts serialized provider secrets
-with AES-256-GCM and stores the authenticated envelope in the local SQLite
-settings table. Windows uses BCrypt CNG; other supported desktop platforms use
-OpenSSL EVP.
+The Garmin credential store serializes the complete OAuth1/OAuth2 bundle,
+derives a 256-bit key using HKDF-SHA256 with a random per-installation salt,
+and encrypts it with AES-256-GCM using a fresh 96-bit nonce and 128-bit tag.
+The authenticated, versioned ciphertext and salt are persisted transactionally
+in the dedicated `garmin_credentials` SQLite table. Legacy Garmin secrets in
+the encrypted settings entry are retained unless the new record can be read
+back and verified. Windows uses BCrypt CNG; Linux and Android use OpenSSL EVP.
+The v6.1 builder definition compiles pinned OpenSSL 3.5.10 `libcrypto` for
+each Android ABI, and Android CMake selects the matching archive. The builder
+image remains local and unpublished. All four Android phone and TV APK ABIs
+and both multi-ABI AABs compiled, were signed and passed local package checks;
+CI still needs a successful run with the published image.
 
-**Important:** the current encryption key is embedded in the application
-binary. This deters casual inspection of the SQLite database, but it is not
-equivalent to DPAPI, Keychain or libsecret and does not protect against an
-attacker who can inspect the executable or run code as the same user. Keep
-backups and application data directories private. Moving to OS-backed secret
-storage is a future security improvement.
+**Important:** the current application-specific key is embedded in the
+application binary. This deters casual inspection of the SQLite database, but
+it is not equivalent to DPAPI, Keychain, libsecret or Android Keystore and does
+not protect against an attacker who can inspect the executable/APK or run code
+as the same user. Keep backups and application data directories private.
 
 ## Validation and release checklist
 
 - Automated tests use local mocks/fixtures and validate important protocol,
   persistence, error-classification and FIT framing behavior.
-- CI builds and runs C++ tests on Windows x64, Linux x64 and Linux ARM64.
+- The Windows build and full CTest suite and the Linux x64 build and CTest suite
+  were validated locally. Android phone/TV APKs for all four ABIs and both
+  multi-ABI AABs passed local package checks. Linux ARM64 and CI runs with the
+  updated builder remain pending.
 - No physical Garmin account is available to CI; a green test suite does not
   prove live SSO, MFA, upload acceptance or Garmin-side import completion.
 - A live acceptance test must be performed by the account owner with their

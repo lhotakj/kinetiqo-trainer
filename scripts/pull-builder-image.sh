@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PLATFORM="${1:?Usage: pull-builder-image.sh <platform>}"
-IMAGE="kinetiqo/trainer-builder-qt6:latest"
+PLATFORM="${1:?Usage: pull-builder-image.sh <platform> <image>}"
+IMAGE="${2:?Usage: pull-builder-image.sh <platform> <image>}"
 
 for attempt in $(seq 1 40); do
   if docker pull --platform "$PLATFORM" "$IMAGE" >&2; then

@@ -19,13 +19,48 @@ project(KinetiqoTrainer VERSION ${_cmake_project_version} LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT WIN32 AND ANDROID)
+    if(NOT KINETIQO_ANDROID_OPENSSL_ROOT AND DEFINED ENV{KINETIQO_ANDROID_OPENSSL_ROOT})
+        set(KINETIQO_ANDROID_OPENSSL_ROOT "$ENV{KINETIQO_ANDROID_OPENSSL_ROOT}")
+    endif()
+    if(NOT KINETIQO_ANDROID_OPENSSL_ROOT)
+        message(FATAL_ERROR
+            "Android builds require KINETIQO_ANDROID_OPENSSL_ROOT to point to the ABI-specific OpenSSL builds.")
+    endif()
+    if(CMAKE_ANDROID_ARCH_ABI)
+        set(_kinetiqo_android_abi "${CMAKE_ANDROID_ARCH_ABI}")
+    elseif(ANDROID_ABI)
+        set(_kinetiqo_android_abi "${ANDROID_ABI}")
+    else()
+        message(FATAL_ERROR "Could not determine Android ABI for the OpenSSL crypto library.")
+    endif()
+    set(_kinetiqo_android_openssl "${KINETIQO_ANDROID_OPENSSL_ROOT}/${_kinetiqo_android_abi}")
+    foreach(_openssl_path IN ITEMS
+            "${_kinetiqo_android_openssl}/include/openssl/evp.h"
+            "${_kinetiqo_android_openssl}/lib/libcrypto.a"
+            "${_kinetiqo_android_openssl}/lib/libssl.a")
+        if(NOT EXISTS "${_openssl_path}")
+            message(FATAL_ERROR "Android OpenSSL file is missing: ${_openssl_path}")
+        endif()
+    endforeach()
+    set(OPENSSL_ROOT_DIR "${_kinetiqo_android_openssl}")
+    set(OPENSSL_USE_STATIC_LIBS TRUE)
+    set(OPENSSL_INCLUDE_DIR "${_kinetiqo_android_openssl}/include" CACHE PATH
+        "Android OpenSSL include directory" FORCE)
+    set(OPENSSL_CRYPTO_LIBRARY "${_kinetiqo_android_openssl}/lib/libcrypto.a" CACHE FILEPATH
+        "Android OpenSSL crypto library" FORCE)
+    set(OPENSSL_SSL_LIBRARY "${_kinetiqo_android_openssl}/lib/libssl.a" CACHE FILEPATH
+        "Android OpenSSL SSL library" FORCE)
+endif()
 find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network TextToSpeech)
-if(NOT WIN32 AND NOT ANDROID)
+if(NOT WIN32)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
 qt_standard_project_setup()
 if(ANDROID)
     qt_policy(SET QTP0002 NEW)
+    list(APPEND QT_ANDROID_MULTI_ABI_FORWARD_VARS KINETIQO_ANDROID_OPENSSL_ROOT)
+    list(REMOVE_DUPLICATES QT_ANDROID_MULTI_ABI_FORWARD_VARS)
 endif()
 set(CMAKE_AUTORCC ON)
 qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
@@ -40,8 +75,10 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/fitexporter.cpp src/fitexporter.h
     src/garminconnectuploader.cpp src/garminconnectuploader.h
     src/garminconnectauth.cpp src/garminconnectauth.h
+    src/garminconnectclient.cpp src/garminconnectclient.h
     src/secretstore.cpp src/secretstore.h
     src/garminsecretstore.cpp src/garminsecretstore.h
+    src/garmincredentialstore.cpp src/garmincredentialstore.h
     src/garminsyncservice.cpp src/garminsyncservice.h
     src/stravaconnectuploader.cpp src/stravaconnectuploader.h
     src/stravaconnectauth.cpp src/stravaconnectauth.h
@@ -60,7 +97,7 @@ target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt
 qt_import_plugins(kinetiqo-trainer EXCLUDE Qt6::QTextToSpeechMockPlugin)
 if(WIN32)
     target_link_libraries(kinetiqo-trainer PRIVATE bcrypt)
-elseif(NOT ANDROID)
+else()
     target_link_libraries(kinetiqo-trainer PRIVATE OpenSSL::Crypto)
 endif()
 if(WIN32)
@@ -306,12 +343,16 @@ if(BUILD_TESTING AND NOT ANDROID)
         tests/test_garminintegration.cpp
         src/garminconnectauth.cpp
         src/garminconnectauth.h
+        src/garminconnectclient.cpp
+        src/garminconnectclient.h
         src/garminconnectuploader.cpp
         src/garminconnectuploader.h
         src/secretstore.cpp
         src/secretstore.h
         src/garminsecretstore.cpp
         src/garminsecretstore.h
+        src/garmincredentialstore.cpp
+        src/garmincredentialstore.h
         src/garminsyncservice.cpp
         src/garminsyncservice.h
         src/fitexporter.cpp
@@ -330,6 +371,10 @@ if(BUILD_TESTING AND NOT ANDROID)
 
     add_executable(test-strava-integration
         tests/test_stravaintegration.cpp
+        src/garminconnectauth.cpp
+        src/garminconnectauth.h
+        src/garminconnectclient.cpp
+        src/garminconnectclient.h
         src/garminconnectuploader.cpp
         src/garminconnectuploader.h
         src/stravaconnectauth.cpp

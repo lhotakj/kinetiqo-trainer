@@ -28,7 +28,7 @@ packaged application.
 
 The same multi-architecture image is used for both Linux targets:
 
-`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v5`
+`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1`
 
 It is built from `docker/Dockerfile`, verified for amd64 and arm64, then
 published as one OCI image index to Docker Hub. Linux application builds pull

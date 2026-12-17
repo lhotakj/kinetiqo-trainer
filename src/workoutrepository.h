@@ -49,6 +49,11 @@ public:
     bool saveGarminSecrets(const QJsonObject &secrets, QString *error = nullptr);
     bool loadGarminSecrets(QJsonObject *secrets, QString *error = nullptr) const;
     bool clearGarminSecrets(QString *error = nullptr);
+    bool saveGarminCredentialRecord(const QByteArray &encryptedData, const QByteArray &salt,
+                                    int encryptionVersion, QString *error = nullptr);
+    bool loadGarminCredentialRecord(QByteArray *encryptedData, QByteArray *salt, int *encryptionVersion,
+                                   bool *found, QString *error = nullptr) const;
+    bool clearGarminCredentialData(QString *error = nullptr);
     bool saveGarminUploadState(qint64 activityId, const ActivityUploadState &state, QString *error = nullptr);
     bool garminUploadState(qint64 activityId, ActivityUploadState *state, QString *error = nullptr) const;
     QHash<qint64, ActivityUploadState> garminUploadStatesByActivity(QString *error = nullptr) const;

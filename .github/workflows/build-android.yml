@@ -92,9 +92,7 @@ jobs:
       - name: Pull unified builder image
         id: pull
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.platforms.outputs.builder_tag }}" "${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.platforms.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
 
       - name: Ensure builder image has pinned Android NDK
         id: ndk
@@ -156,9 +154,7 @@ jobs:
       - name: Pull unified builder image
         id: pull
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.platforms.outputs.builder_tag }}" "${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.platforms.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
 
       - name: Ensure builder image has pinned Android NDK
         id: ndk

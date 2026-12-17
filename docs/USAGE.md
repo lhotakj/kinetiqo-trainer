@@ -224,7 +224,12 @@ integration. It uses Garmin SSO and may request an MFA code during sign-in.
 The application does not persist the account password. After connecting, you
 can enable automatic upload after a ride or upload/re-upload an activity
 manually from its activity row/result view. Private visibility is requested
-where supported by the endpoint.
+where supported by the endpoint. After sign-in, OAuth1 credentials are stored
+encrypted in the application's SQLite database and used to renew OAuth2 access
+tokens automatically. The client refreshes tokens within 60 seconds of expiry,
+shares concurrent refreshes, and retries an explicit HTTP 401 once. A network
+timeout is not treated as an authentication failure; an ambiguous upload is
+checked against recent Garmin activities rather than uploaded a second time.
 
 Garmin's authentication and upload endpoints are undocumented and may change,
 be rate-limited or stop working. This is not a Garmin-approved Partner API.

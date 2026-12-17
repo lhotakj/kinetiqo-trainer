@@ -1,4 +1,4 @@
-name: Build and publish unified Qt 6.12.1 builder v5
+name: Build and publish unified Qt 6.12.1 builder v6.1
 
 on:
   push:

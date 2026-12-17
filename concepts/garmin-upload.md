@@ -6,7 +6,7 @@
 
 ---
 
-> **Implementation note (2026-12-06):** This document distinguishes the original target design from the implementation actually present on `feature/garmin-connect-upload`. The current implementation is an **unofficial Garmin Connect web/mobile-session integration**, not the official Garmin Developer Program OAuth/partner API described in parts of the original proposal. Do not describe it as Garmin-approved or production-validated.
+> **Implementation note (2026-12-06):** This document distinguishes the original target design from the current `garmin` branch implementation. The current implementation is an **unofficial Garmin Connect web/mobile-session integration**, not the official Garmin Developer Program OAuth/partner API described in parts of the original proposal. Do not describe it as Garmin-approved or production-validated.
 
 ## Current implementation update — 2026-12-07
 
@@ -19,14 +19,14 @@
 |---|---|---|
 | FIT activity export | Implemented | `FitExporter::encodeActivity()` and `writeFile()`; file/device, record, lap, session and activity messages with CRCs |
 | Recorded activity lifecycle | Implemented | Workout telemetry is persisted as `RecordedActivity`; activity list, result view and FIT export are wired in `MainWindow` |
-| Garmin sign-in | Implemented in UI | SSO/CSRF, OAuth1-to-OAuth2, session verification, token refresh and MFA continuation |
-| Garmin credential persistence | Implemented | AES-256-GCM encrypted envelope in local SQLite; embedded-key limitation applies |
+| Garmin sign-in | Implemented in UI | SSO/CSRF, OAuth1-to-OAuth2, session verification, MFA continuation, proactive refresh and one-time HTTP 401 recovery |
+| Garmin credential persistence | Implemented | Versioned AES-256-GCM bundle in a dedicated SQLite table; legacy settings are migrated only after read-back verification |
 | Garmin upload | Implemented in UI | Manual upload/re-upload and optional auto-upload after recording through `GarminSyncService` |
 | Garmin status | Implemented | Independent per-activity state and provider indicator in Activities list |
 | Strava sign-in/upload | Implemented in UI | Official API v3 OAuth2, browser loopback callback, refresh-token rotation, FIT multipart upload and asynchronous processing |
 | Strava status | Implemented | Independent preferences, credentials, per-activity state, retry and activity indicator |
 | Consent and privacy | Implemented | Provider-specific legal acceptance gate; Private requested/verified where supported |
-| Automated tests | Implemented | Local mock HTTP servers and unit tests; CI matrix targets Windows x64, Linux x64 and Linux ARM64 |
+| Automated tests | Implemented | Local mock HTTP servers and unit tests; Android ABIs are build targets, while runtime validation remains device-dependent |
 | Live provider acceptance | Outstanding | Requires owner-authorized Garmin and Strava accounts; CI cannot prove provider-side acceptance |
 
 ### Current architecture
@@ -34,8 +34,10 @@
 - `MainWindow` owns the independent sync services and connects them to the
   Integrations screen, Activities list, activity result and activity-completion
   hooks.
-- `GarminSyncService` and `StravaSyncService` serialize upload queues,
-  persist provider state and handle token refresh/retry boundaries.
+- `GarminSyncService` and `StravaSyncService` serialize upload queues and
+  persist provider state. `GarminConnectClient` exclusively manages
+  authenticated Garmin API requests, token expiry, single-flight refresh and
+  one-time 401 retry; Strava retains its separate refresh lifecycle.
 - `WorkoutRepository` stores separate provider preferences, encrypted
   credential bundles and upload states. Disconnecting one provider does not
   disconnect the other.
@@ -69,8 +71,8 @@
 |---|---|---|
 | FIT activity encoder | Implemented | Shared FitExporter encodes in-memory FIT activity payloads and writes files; independent SDK validation remains useful. |
 | Activity recording | Implemented | Workout completion persists telemetry, summary and laps in SQLite. |
-| Garmin authentication | Implemented in UI | SSO/CSRF, MFA continuation, OAuth1-to-OAuth2 exchange, profile verification and token refresh; live Garmin behavior remains unverified. |
-| Garmin secret persistence | Implemented | Encrypted provider bundle in SQLite; embedded-key limitation remains. |
+| Garmin authentication | Implemented in UI | SSO/CSRF, MFA continuation, OAuth1-to-OAuth2 exchange, profile verification, 60-second proactive renewal, single-flight refresh and one-time 401 retry; live Garmin behavior remains unverified. |
+| Garmin secret persistence | Implemented | Versioned AES-256-GCM credential bundle in a dedicated SQLite table with verified migration from the old encrypted settings row; embedded-key limitation remains. |
 | Garmin upload | Implemented in UI | Manual/re-upload and optional auto-upload through GarminSyncService; private endpoint may change without notice. |
 | Garmin activity status | Implemented | Separate provider indicator and persisted per-activity state in Activities list. |
 | Strava integration | Implemented in UI | Official API v3 OAuth2, loopback browser callback, scope validation, refresh-token rotation, FIT upload and processing poll. |
@@ -86,6 +88,14 @@
 4. **No OS browser/loopback OAuth redirect is needed in this flow.** Login and MFA are handled by the Qt network session. The same in-memory cookie session must survive the MFA challenge.
 5. **The service classes are integrated with the UI and activity lifecycle.** MainWindow connects Integrations, activity completion, Activities list indicators, manual/re-upload actions and result feedback to the two independent sync services.
 6. **Upload acceptance and import completion are distinct.** The client must handle Garmin's asynchronous import processing where applicable; an HTTP success alone must not be presented as a completed activity import.
+7. **Garmin API lifecycle is centralized.** `GarminConnectClient` adds bearer
+   authorization, refreshes before expiry, coalesces concurrent refreshes,
+   handles one explicit-401 retry and does not retry ambiguous network failures.
+   Ambiguous upload responses are reconciled against recent activities before
+   reporting failure; they are never automatically uploaded a second time.
+8. **Credential migration is non-destructive.** The new encrypted SQLite
+   record is read back and verified before the legacy encrypted settings entry
+   is removed. A failed migration leaves the legacy record available.
 
 
 ## 1. Executive Summary
@@ -256,9 +266,9 @@ CREATE TABLE IF NOT EXISTS activity_uploads (
 );
 ```
 
-### 4.3 Credential Security — implemented approach and limitations
+### 4.3 Credential Security — current implementation and limitations
 
-- **Implemented:** serialize the Garmin secret/token bundle as compact JSON, encrypt it with AES-256-GCM, then Base64-store the authenticated envelope in the SQLite settings table (`garmin/credentials_v1`). Windows uses BCrypt CNG; Linux uses OpenSSL EVP.
+- **Implemented:** serialize the complete credential bundle as compact JSON; derive a 256-bit key using HKDF-SHA256 with a random per-installation salt; encrypt with AES-256-GCM using a fresh 96-bit nonce and 128-bit tag. Store the versioned authenticated envelope and salt transactionally in `garmin_credentials`. Windows uses BCrypt CNG; Linux and Android use OpenSSL EVP. The v6.1 builder definition compiles Android OpenSSL 3.5.10 for each supported ABI, but those Android builds remain unvalidated. The old encrypted `settings` record is deleted only after the new data is decrypted and verified.
 - **Key limitation:** the current 256-bit application key is embedded in the binary. It is not equivalent to DPAPI, libsecret, KWallet or a hardware-backed key. Anyone who can reverse-engineer the executable can recover the key and decrypt the database. Do not claim strong protection against a local attacker.
 - Never log `api_secret`, `access_token`, `refresh_token`, or authorization `code` values via `qDebug()` / `qInfo()` / `qWarning()` (important since Kinetiqo supports `--log-level DEBUG` file logging).
 
@@ -290,19 +300,16 @@ User (Integrations UI)        Kinetiqo Trainer (Qt6)        System Browser      
         |<-- Show "Connected" ---------|                           |                       |
 ```
 
-1. **Pre-flight validation (target UI):** require account credentials and `legal_accepted_at > 0` before login. The current class accepts email/password directly and does not yet enforce a completed UI consent flow.
-2. **Current unofficial login:** `GarminConnectAuth` obtains the public OAuth consumer document, fetches SSO sign-in/CSRF state, posts credentials in a Qt network session and retains cookies for MFA continuation.
-3. **MFA:** the UI must collect the challenge code and call `submitMfa()` on the same live auth object. MFA is not resumable after application restart.
-4. **OAuth exchange:** the class exchanges the service ticket for OAuth1 credentials, then OAuth2 bearer credentials, verifies the profile and can refresh using the stored OAuth1 token. This is not the official PKCE redirect flow.
+1. **Current unofficial login:** `GarminConnectAuth` obtains the public OAuth consumer document, fetches SSO sign-in/CSRF state, posts credentials in a Qt network session and retains cookies for MFA continuation.
+2. **MFA:** the Integrations UI collects a challenge code and continues authentication on the same live auth object. MFA is not resumable after application restart.
+3. **OAuth exchange:** the class exchanges the service ticket for OAuth1 credentials, then OAuth2 bearer credentials and verifies the profile. This is not the official PKCE redirect flow.
+4. **Credential lifecycle:** `GarminConnectClient` centrally checks expiration, refreshes OAuth2 tokens through the stored OAuth1 credentials, serializes concurrent refreshes and retries one explicit HTTP 401 once. Refresh results are persisted before they become active; temporary network/server failures preserve the previous bundle, while confirmed OAuth1 rejection requires interactive authentication.
 
 ### 5.2 Token Refresh, Expiration & Disconnect
 
-- **Proactive refresh (required integration):** before any upload, check token expiry and call `GarminConnectAuth::refresh()` using the persisted OAuth1 credentials. The caller must persist updated tokens on `tokensUpdated` and handle refresh failure before retrying.
-- **Expired / Revoked Refresh Token (`HTTP 401` / `invalid_grant`):**
-  - Clear invalid tokens, set status to `Re-authorization required`, mark the upload attempt as `failed` with `"Garmin session expired — open Integrations to reconnect"`, and preserve the local activity so the user can retry after reconnecting.
+- **Refresh failure:** temporary network/server errors preserve existing credentials and are reported without requiring MFA. Only a confirmed OAuth1 credential rejection moves the account to interactive reauthentication; failed refresh does not erase the local activity.
 - **Disconnect button:**
-  - Prompts with `ConfirmOverlay` (`"Disconnect your Garmin Connect account? Saved local activities will remain on this device."`).
-  - Calls Garmin's token revocation endpoint (if supported by the API tier) and wipes `access_token_enc`, `refresh_token_enc`, `token_expires_at`, `remote_user_id`, and `remote_user_name` from SQLite.
+  - Removes the Garmin credential record from the shared SQLite database and clears the in-memory session. Local activities remain on this device; remote activities are not deleted.
 
 ---
 

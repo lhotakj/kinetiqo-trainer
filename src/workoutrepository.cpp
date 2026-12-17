@@ -109,6 +109,13 @@ bool WorkoutRepository::initialize(QString *error)
     const QStringList statements = {
         "CREATE TABLE IF NOT EXISTS workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '', description TEXT DEFAULT '', source_path TEXT DEFAULT '', duration_seconds INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS garmin_credentials ("
+        "id INTEGER PRIMARY KEY CHECK(id=1), "
+        "encrypted_data BLOB NOT NULL, "
+        "kdf_salt BLOB NOT NULL, "
+        "encryption_version INTEGER NOT NULL DEFAULT 1, "
+        "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "
+        "updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS activity_uploads (id INTEGER PRIMARY KEY AUTOINCREMENT, activity_id INTEGER NOT NULL, provider TEXT NOT NULL DEFAULT 'garmin', status TEXT NOT NULL DEFAULT 'none', remote_activity_id TEXT NOT NULL DEFAULT '', is_private INTEGER NOT NULL DEFAULT 1, attempt_count INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', last_attempt_at INTEGER NOT NULL DEFAULT 0, uploaded_at INTEGER NOT NULL DEFAULT 0, UNIQUE(activity_id, provider), FOREIGN KEY(activity_id) REFERENCES activities(id) ON DELETE CASCADE)",
         "CREATE TABLE IF NOT EXISTS workout_intervals (workout_id INTEGER PRIMARY KEY, intervals_json TEXT NOT NULL DEFAULT '[]', FOREIGN KEY(workout_id) REFERENCES workouts(id) ON DELETE CASCADE)",
         "CREATE TABLE IF NOT EXISTS activities ("
@@ -863,6 +870,82 @@ bool WorkoutRepository::loadGarminSecrets(QJsonObject *secrets, QString *error) 
 bool WorkoutRepository::clearGarminSecrets(QString *error)
 {
     return clearProviderSecrets(QStringLiteral("garmin/credentials_v1"), error);
+}
+
+bool WorkoutRepository::saveGarminCredentialRecord(const QByteArray &encryptedData, const QByteArray &salt,
+                                                    int encryptionVersion, QString *error)
+{
+    if (!m_db.isOpen() || encryptedData.isEmpty() || salt.size() < 16 || encryptionVersion != 1) {
+        if (error) *error = QStringLiteral("Invalid Garmin credential record or database is not open.");
+        return false;
+    }
+    if (!m_db.transaction()) {
+        if (error) *error = m_db.lastError().text();
+        return false;
+    }
+    QSqlQuery query(m_db);
+    query.prepare(
+        "INSERT INTO garmin_credentials(id,encrypted_data,kdf_salt,encryption_version) VALUES(1,?,?,?) "
+        "ON CONFLICT(id) DO UPDATE SET encrypted_data=excluded.encrypted_data, "
+        "kdf_salt=excluded.kdf_salt,encryption_version=excluded.encryption_version,updated_at=CURRENT_TIMESTAMP");
+    query.addBindValue(encryptedData);
+    query.addBindValue(salt);
+    query.addBindValue(encryptionVersion);
+    if (!query.exec() || !m_db.commit()) {
+        if (error) *error = query.lastError().text().isEmpty() ? m_db.lastError().text() : query.lastError().text();
+        m_db.rollback();
+        return false;
+    }
+    return true;
+}
+
+bool WorkoutRepository::loadGarminCredentialRecord(QByteArray *encryptedData, QByteArray *salt,
+                                                    int *encryptionVersion, bool *found, QString *error) const
+{
+    if (!encryptedData || !salt || !encryptionVersion || !found || !m_db.isOpen()) {
+        if (error) *error = QStringLiteral("Invalid Garmin credential output or database is not open.");
+        return false;
+    }
+    QSqlQuery query(m_db);
+    if (!query.exec("SELECT encrypted_data,kdf_salt,encryption_version FROM garmin_credentials WHERE id=1")) {
+        if (error) *error = query.lastError().text();
+        return false;
+    }
+    if (!query.next()) {
+        *encryptedData = {};
+        *salt = {};
+        *encryptionVersion = 0;
+        *found = false;
+        return true;
+    }
+    *encryptedData = query.value(0).toByteArray();
+    *salt = query.value(1).toByteArray();
+    *encryptionVersion = query.value(2).toInt();
+    *found = true;
+    return true;
+}
+
+bool WorkoutRepository::clearGarminCredentialData(QString *error)
+{
+    if (!m_db.isOpen()) {
+        if (error) *error = m_db.lastError().text();
+        return false;
+    }
+    if (!m_db.transaction()) {
+        if (error) *error = m_db.lastError().text();
+        return false;
+    }
+    QSqlQuery credentials(m_db);
+    QSqlQuery legacy(m_db);
+    legacy.prepare("DELETE FROM settings WHERE key='garmin/credentials_v1'");
+    if (!credentials.exec("DELETE FROM garmin_credentials") || !legacy.exec() || !m_db.commit()) {
+        const QString queryError = !credentials.lastError().text().isEmpty()
+            ? credentials.lastError().text() : legacy.lastError().text();
+        if (error) *error = queryError.isEmpty() ? m_db.lastError().text() : queryError;
+        m_db.rollback();
+        return false;
+    }
+    return true;
 }
 
 bool WorkoutRepository::saveStravaSecrets(const QJsonObject &secrets, QString *error)

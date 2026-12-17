@@ -14,12 +14,57 @@
 set -Eeuo pipefail
 
 CURRENT_STAGE="startup"
+BUILDX_BUILDER_CREATED=false
+FAILURE_CLEANUP_DONE=false
+CLEANUP_IMAGE_REFS=()
+CLEANUP_IMAGE_IDS=()
+
+snapshot_builder_image_refs() {
+  local ref
+  for ref in "$@"; do
+    CLEANUP_IMAGE_REFS+=("$ref")
+    CLEANUP_IMAGE_IDS+=("$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)")
+  done
+}
+
+cleanup_failure_resources() {
+  [[ "$FAILURE_CLEANUP_DONE" == false ]] || return 0
+  FAILURE_CLEANUP_DONE=true
+  [[ "${DRY_RUN:-false}" == false ]] || return 0
+  command -v docker >/dev/null 2>&1 || return 0
+
+  if [[ "$BUILDX_BUILDER_CREATED" == true ]]; then
+    warn "Removing Buildx builder 'kinetiqo-builder' and its associated container/cache volume..."
+    docker buildx rm --force kinetiqo-builder >/dev/null 2>&1 || warn "Could not remove the failed Buildx builder; inspect it with 'docker buildx ls'."
+  fi
+
+  local i ref previous_id current_id
+  for i in "${!CLEANUP_IMAGE_REFS[@]}"; do
+    ref="${CLEANUP_IMAGE_REFS[$i]}"
+    previous_id="${CLEANUP_IMAGE_IDS[$i]}"
+    current_id="$(docker image inspect --format '{{.Id}}' "$ref" 2>/dev/null || true)"
+    [[ -n "$current_id" && "$current_id" != "$previous_id" ]] || continue
+    if [[ -n "$previous_id" ]]; then
+      docker image tag "$previous_id" "$ref" >/dev/null 2>&1 || warn "Could not restore pre-build image tag '$ref'."
+    else
+      docker image rm "$ref" >/dev/null 2>&1 || warn "Could not remove failed-build image '$ref'."
+    fi
+  done
+}
+
 on_error() {
   local status="$1" line="$2"
   error "${CURRENT_STAGE} failed near build.sh:${line} (exit ${status}). Scroll up for the command output."
   exit "$status"
 }
 trap 'on_error "$?" "$LINENO"' ERR
+on_exit() {
+  local status=$?
+  if ((status != 0)); then
+    cleanup_failure_resources
+  fi
+}
+trap on_exit EXIT
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT_DIR"
@@ -475,6 +520,7 @@ ensure_multiarch_builder() {
   if ! docker buildx inspect kinetiqo-builder >/dev/null 2>&1; then
     info "Creating buildx builder 'kinetiqo-builder' (docker-container) for multi-arch builds..."
     docker buildx create --name kinetiqo-builder --driver docker-container >/dev/null
+    BUILDX_BUILDER_CREATED=true
   fi
   docker buildx inspect kinetiqo-builder --bootstrap >/dev/null
 }
@@ -560,6 +606,11 @@ build_builder() {
   local local_tags=(-t "$IMAGE")
   local_tags+=(-t "$LOCAL_BUILDER_IMAGE")
   [[ -z "$IMAGE_LATEST" ]] || local_tags+=(-t "$IMAGE_LATEST")
+  local image_refs=("$IMAGE" "$LOCAL_BUILDER_IMAGE")
+  [[ -z "$IMAGE_LATEST" ]] || image_refs+=("$IMAGE_LATEST")
+  if [[ "$DRY_RUN" == false ]]; then
+    snapshot_builder_image_refs "${image_refs[@]}"
+  fi
   run_docker buildx build \
     --platform "$local_platform" \
     "${cache_args[@]}" \
@@ -1035,6 +1086,7 @@ build_android_flavor() {
           -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
           -DKINETIQO_ANDROID_FLAVOR="$ANDROID_FLAVOR" \
           -DKINETIQO_ANDROID_ABI="$abi" \
+          -DKINETIQO_ANDROID_OPENSSL_ROOT="${KINETIQO_ANDROID_OPENSSL_ROOT:-/opt/android-openssl}" \
           -DKINETIQO_ANDROID_VERSION_CODE="$ANDROID_VERSION_CODE" \
           -DBUILD_TESTING=OFF \
           -DQT_ANDROID_SIGN_APK=ON
@@ -1046,8 +1098,9 @@ build_android_flavor() {
 
         "$APKSIGNER" verify --verbose --print-certs "$OUT_APK" >/dev/null
         BADGING="$("$AAPT" dump badging "$OUT_APK")"
-        grep -E "package: name=.${EXPECTED_PKG}." <<< "$BADGING" >/dev/null
-        grep -E "versionCode=.${ANDROID_VERSION_CODE}. versionName=.${APP_VERSION}." <<< "$BADGING" >/dev/null
+        SQUOTE="$(printf "\\047")"
+        grep -F "package: name=${SQUOTE}${EXPECTED_PKG}${SQUOTE}" <<< "$BADGING" >/dev/null
+        grep -F "versionCode=${SQUOTE}${ANDROID_VERSION_CODE}${SQUOTE} versionName=${SQUOTE}${APP_VERSION}${SQUOTE}" <<< "$BADGING" >/dev/null
         grep -E "sdkVersion:.28." <<< "$BADGING" >/dev/null
         grep -E "targetSdkVersion:.36." <<< "$BADGING" >/dev/null
         grep -E "native-code: .${abi}." <<< "$BADGING" >/dev/null
@@ -1106,6 +1159,8 @@ PY
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
           -DKINETIQO_TRAINER_VERSION="$APP_VERSION" \
           -DKINETIQO_ANDROID_FLAVOR="$ANDROID_FLAVOR" \
+          -DKINETIQO_ANDROID_OPENSSL_ROOT="${KINETIQO_ANDROID_OPENSSL_ROOT:-/opt/android-openssl}" \
+          -DQT_ANDROID_MULTI_ABI_FORWARD_VARS=KINETIQO_ANDROID_OPENSSL_ROOT \
           "-DKINETIQO_ANDROID_ABIS=armeabi-v7a;arm64-v8a;x86_64;x86" \
           "-DQT_PATH_ANDROID_ABI_armeabi-v7a=${QT_ANDROID_BASE}/android_armv7" \
           "-DQT_PATH_ANDROID_ABI_arm64-v8a=${QT_ANDROID_BASE}/android_arm64_v8a" \

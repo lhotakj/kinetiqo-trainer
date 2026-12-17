@@ -93,13 +93,22 @@ Current functional gaps:
 - `SensorManager` requests Android `QBluetoothPermission` (`Access`) at runtime
   on Android 12+ before BLE scanning; a foreground service for long-running
   background/screen-off workouts is not yet implemented.
-- The existing desktop AES-GCM credential store is not used on Android.
-  Android builds fail closed for credential encryption until an Android
-  Keystore-backed implementation is added. Do not expect Garmin/Strava
-  credentials to persist securely in this first Android build.
-- The current CI job compiles and packages the APK and verifies its signature
-  and package metadata. It does not claim a hardware sensor test or an
-  automated emulator UI test.
+- Garmin credentials use the shared C++ AES-256-GCM implementation on Android.
+  The v6.1 builder definition compiles static OpenSSL 3.5.10 `libcrypto`
+  libraries for ARMv7, ARM64, x86_64 and x86; the Android CMake configuration
+  sets the matching include and static library paths before resolving Qt
+  dependencies.
+  The v6.1 builder has been built locally. All four phone and TV APK ABIs and
+  both multi-ABI AABs compiled, were signed, and passed the local package
+  checks. The image is not published, so CI cannot use it yet; physical-device
+  and emulator validation have not been performed.
+  The key is embedded in the application, so this is application-level
+  encryption, not Android Keystore protection. It deters casual database-only
+  inspection but does not protect against someone who can inspect the APK or
+  execute code as the same user.
+- CI compiles and packages the APK and verifies its signature and package
+  metadata, comparing package and version values literally. A successful build
+  does not claim a hardware sensor test or an automated emulator UI test.
 
 ## 2. CI build configuration
 
@@ -117,7 +126,7 @@ keys default to enabled. The workflow currently uses:
 
 Both workflows call the same [`../build.sh`](../build.sh) commands and use the
 unified Docker Hub builder image
-(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.0` on `linux/amd64`):
+(`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1` on `linux/amd64`):
 
 - Ubuntu 24.04 container with OpenJDK 21 pre-installed.
 - Qt 6.12.1 for Android (`arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86` ABIs) with Qt Connectivity, executable wrappers verified at image-build time, and `QT_ROOT_DIR` / `Qt6_DIR` / `CMAKE_PREFIX_PATH` isolated per ABI.

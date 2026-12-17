@@ -1,23 +1,28 @@
 #include "../src/fitexporter.h"
 #include "../src/garminconnectauth.h"
 #include "../src/garminconnectuploader.h"
+#include "../src/garmincredentialstore.h"
 #include "../src/garminsyncservice.h"
 #include "../src/workoutrepository.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
 #include <QEventLoop>
+#include <QHash>
 #include <QHostAddress>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
 #include <QTimeZone>
 #include <QUrlQuery>
+#include <functional>
 
 #define CHECK(cond, msg)                                                                           \
     do {                                                                                           \
@@ -101,6 +106,84 @@ private:
     QTcpServer m_server;
     QByteArray m_request;
     bool m_responded = false;
+};
+
+class ScriptedGarminServer final : public QObject
+{
+public:
+    struct Response {
+        int status = 200;
+        QByteArray body;
+        int delayMs = 0;
+        bool closeWithoutResponse = false;
+    };
+    using Handler = std::function<Response(const QByteArray &)>;
+
+    explicit ScriptedGarminServer(Handler handler, QObject *parent = nullptr)
+        : QObject(parent), m_handler(std::move(handler))
+    {
+        QObject::connect(&m_server, &QTcpServer::newConnection, this, [this] {
+            while (m_server.hasPendingConnections()) {
+                QTcpSocket *socket = m_server.nextPendingConnection();
+                QObject::connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
+                    readRequest(socket);
+                });
+                QObject::connect(socket, &QTcpSocket::disconnected, this, [this, socket] {
+                    m_buffers.remove(socket);
+                    socket->deleteLater();
+                });
+            }
+        });
+    }
+
+    bool listen() { return m_server.listen(QHostAddress::LocalHost, 0); }
+    QUrl baseUrl() const
+    {
+        return QUrl(QStringLiteral("http://127.0.0.1:%1").arg(m_server.serverPort()));
+    }
+    const QList<QByteArray> &requests() const { return m_requests; }
+
+private:
+    void readRequest(QTcpSocket *socket)
+    {
+        QByteArray &buffer = m_buffers[socket];
+        buffer += socket->readAll();
+        const qsizetype headerEnd = buffer.indexOf("\r\n\r\n");
+        if (headerEnd < 0) return;
+        static const QRegularExpression contentLengthRe(QStringLiteral("Content-Length\\s*:\\s*(\\d+)"),
+                                                        QRegularExpression::CaseInsensitiveOption);
+        const auto match = contentLengthRe.match(QString::fromLatin1(buffer.left(headerEnd)));
+        const qsizetype expectedBody = match.hasMatch() ? match.captured(1).toLongLong() : 0;
+        if (buffer.size() - headerEnd - 4 < expectedBody) return;
+
+        const QByteArray request = buffer;
+        m_buffers.remove(socket);
+        m_requests.append(request);
+        const Response result = m_handler ? m_handler(request) : Response{};
+        QTimer::singleShot(result.delayMs, socket, [socket, result] {
+            if (!socket->isOpen()) return;
+            if (result.closeWithoutResponse) {
+                socket->abort();
+                return;
+            }
+            const QByteArray statusText = result.status == 200 ? "OK"
+                : result.status == 401 ? "Unauthorized"
+                : result.status == 403 ? "Forbidden"
+                : result.status == 429 ? "Too Many Requests" : "Error";
+            QByteArray response = "HTTP/1.1 " + QByteArray::number(result.status) + " "
+                + statusText + "\r\nContent-Type: application/json\r\nContent-Length: "
+                + QByteArray::number(result.body.size())
+                + "\r\nConnection: close\r\n\r\n" + result.body;
+            socket->write(response);
+            socket->flush();
+            socket->disconnectFromHost();
+        });
+    }
+
+    QTcpServer m_server;
+    Handler m_handler;
+    QHash<QTcpSocket *, QByteArray> m_buffers;
+    QList<QByteArray> m_requests;
 };
 
 int main(int argc, char **argv)
@@ -248,7 +331,14 @@ int main(int argc, char **argv)
         // Exercise the real multipart uploader against a local mock endpoint.
         MockGarminServer mockServer;
         CHECK(mockServer.listen(), "mock Garmin HTTP server starts");
-        GarminConnectUploader uploader(mockServer.baseUrl());
+        GarminConnectAuth mockAuth;
+        mockAuth.restoreTokens(QJsonObject{
+            {QStringLiteral("oauth2_token"),
+             QJsonObject{{QStringLiteral("access_token"), QStringLiteral("mock-access-token")},
+                         {QStringLiteral("expires_at"), QDateTime::currentSecsSinceEpoch() + 3600}}}
+        });
+        GarminConnectClient mockClient(mockAuth);
+        GarminConnectUploader uploader(mockClient, mockServer.baseUrl());
         bool uploadFinished = false;
         bool uploadSucceeded = false;
         QString uploadedRemoteId;
@@ -264,7 +354,7 @@ int main(int argc, char **argv)
             uploadLoop.quit();
         });
         QTimer::singleShot(5000, &uploadLoop, &QEventLoop::quit);
-        uploader.uploadFit(4242, fit, QStringLiteral("mock-access-token"), false,
+        uploader.uploadFit(4242, fit, false,
                            QStringLiteral("garmin.com"), act.startedAtSec);
         uploadLoop.exec();
         CHECK(uploadFinished, "mock Garmin upload completes before timeout");
@@ -274,6 +364,316 @@ int main(int argc, char **argv)
         CHECK(mockServer.request().contains("Bearer mock-access-token"),
               "uploader sends bearer authorization header");
         CHECK(mockServer.request().contains(fit), "multipart body contains the exact FIT payload");
+
+        // Concurrent 401 responses share one OAuth1-based refresh and retry with
+        // the refreshed token without blocking the caller's event loop.
+        {
+            int consumerRequests = 0;
+            int exchangeRequests = 0;
+            int protectedRequests = 0;
+            ScriptedGarminServer server([&](const QByteArray &request) {
+                if (request.startsWith("GET /consumer ")) {
+                    ++consumerRequests;
+                    return ScriptedGarminServer::Response{
+                        200, R"({"consumer_key":"consumer-test","consumer_secret":"secret-test"})", 10};
+                }
+                if (request.startsWith("POST /oauth-service/oauth/exchange/user/2.0 ")) {
+                    ++exchangeRequests;
+                    return ScriptedGarminServer::Response{
+                        200, R"({"access_token":"new-access-token","expires_in":3600})", 100};
+                }
+                if (request.startsWith("GET /protected ")) {
+                    ++protectedRequests;
+                    const bool oldToken = request.contains("Authorization: Bearer old-access-token");
+                    return ScriptedGarminServer::Response{
+                        oldToken ? 401 : 200, oldToken ? QByteArray() : QByteArrayLiteral(R"({"ok":true})"), 30};
+                }
+                return ScriptedGarminServer::Response{404, QByteArray(), 0};
+            });
+            CHECK(server.listen(), "scripted Garmin auth server starts");
+            GarminConnectAuth::Endpoints endpoints{
+                server.baseUrl().resolved(QUrl(QStringLiteral("/consumer"))), server.baseUrl()};
+            GarminConnectAuth auth(endpoints);
+            auth.restoreTokens(QJsonObject{
+                {QStringLiteral("oauth1_token"),
+                 QJsonObject{{QStringLiteral("oauth_token"), QStringLiteral("oauth1-test")},
+                             {QStringLiteral("oauth_token_secret"), QStringLiteral("oauth1-secret")}}},
+                {QStringLiteral("oauth2_token"),
+                 QJsonObject{{QStringLiteral("access_token"), QStringLiteral("old-access-token")},
+                             {QStringLiteral("expires_at"), QDateTime::currentSecsSinceEpoch() + 3600}}}
+            });
+            int persistedRefreshes = 0;
+            auth.setCredentialPersister([&](const QJsonObject &, QString *) {
+                ++persistedRefreshes;
+                return true;
+            });
+            GarminConnectClient client(auth);
+            QNetworkRequest request(server.baseUrl().resolved(QUrl(QStringLiteral("/protected"))));
+            QEventLoop loop;
+            int completed = 0;
+            bool allSucceeded = true;
+            for (int i = 0; i < 3; ++i) {
+                client.send(request, "GET", {}, [&](const GarminConnectClient::Response &response) {
+                    allSucceeded = allSucceeded && response.status == 200
+                        && response.networkError == QNetworkReply::NoError;
+                    if (++completed == 3) loop.quit();
+                });
+            }
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            loop.exec();
+            CHECK(completed == 3 && allSucceeded, "all requests resume successfully after 401 refresh");
+            CHECK(consumerRequests == 1 && exchangeRequests == 1,
+                  "concurrent 401 requests perform exactly one OAuth2 refresh");
+            CHECK(protectedRequests == 6, "each concurrent GET is retried once with the new token");
+            CHECK(persistedRefreshes == 1 && auth.accessToken() == QStringLiteral("new-access-token"),
+                  "refreshed credentials persist before requests resume");
+        }
+
+        // A token within the safety window is refreshed before it is sent.
+        {
+            int oldTokenRequests = 0;
+            int protectedRequests = 0;
+            ScriptedGarminServer server([&](const QByteArray &request) {
+                if (request.startsWith("GET /consumer ")) {
+                    return ScriptedGarminServer::Response{
+                        200, R"({"consumer_key":"consumer-test","consumer_secret":"secret-test"})", 0};
+                }
+                if (request.startsWith("POST /oauth-service/oauth/exchange/user/2.0 ")) {
+                    return ScriptedGarminServer::Response{
+                        200, R"({"access_token":"proactive-token","expires_in":3600})", 0};
+                }
+                if (request.startsWith("GET /protected ")) {
+                    ++protectedRequests;
+                    if (request.contains("Authorization: Bearer old-access-token")) ++oldTokenRequests;
+                    return ScriptedGarminServer::Response{200, R"({"ok":true})", 0};
+                }
+                return ScriptedGarminServer::Response{404, QByteArray(), 0};
+            });
+            CHECK(server.listen(), "proactive-refresh mock server starts");
+            GarminConnectAuth auth({server.baseUrl().resolved(QUrl(QStringLiteral("/consumer"))),
+                                    server.baseUrl()});
+            auth.restoreTokens(QJsonObject{
+                {QStringLiteral("oauth1_token"),
+                 QJsonObject{{QStringLiteral("oauth_token"), QStringLiteral("oauth1-test")},
+                             {QStringLiteral("oauth_token_secret"), QStringLiteral("oauth1-secret")}}},
+                {QStringLiteral("oauth2_token"),
+                 QJsonObject{{QStringLiteral("access_token"), QStringLiteral("old-access-token")},
+                             {QStringLiteral("expires_at"), QDateTime::currentSecsSinceEpoch() + 30}}}
+            });
+            GarminConnectClient client(auth);
+            QEventLoop loop;
+            bool succeeded = false;
+            client.send(QNetworkRequest(server.baseUrl().resolved(QUrl(QStringLiteral("/protected")))),
+                        "GET", {}, [&](const GarminConnectClient::Response &response) {
+                succeeded = response.status == 200;
+                loop.quit();
+            });
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            loop.exec();
+            CHECK(succeeded && protectedRequests == 1 && oldTokenRequests == 0,
+                  "near-expiry access token is renewed before the protected request");
+        }
+
+        // Invalid refresh responses do not replace the previously usable token.
+        {
+            ScriptedGarminServer server([](const QByteArray &request) {
+                if (request.startsWith("GET /consumer ")) {
+                    return ScriptedGarminServer::Response{
+                        200, R"({"consumer_key":"consumer-test","consumer_secret":"secret-test"})", 0};
+                }
+                if (request.startsWith("POST /oauth-service/oauth/exchange/user/2.0 ")) {
+                    return ScriptedGarminServer::Response{200, R"({"access_token":"incomplete"})", 0};
+                }
+                return ScriptedGarminServer::Response{404, QByteArray(), 0};
+            });
+            CHECK(server.listen(), "invalid-refresh mock server starts");
+            GarminConnectAuth auth({server.baseUrl().resolved(QUrl(QStringLiteral("/consumer"))),
+                                    server.baseUrl()});
+            auth.restoreTokens(QJsonObject{
+                {QStringLiteral("oauth1_token"),
+                 QJsonObject{{QStringLiteral("oauth_token"), QStringLiteral("oauth1-test")},
+                             {QStringLiteral("oauth_token_secret"), QStringLiteral("oauth1-secret")}}},
+                {QStringLiteral("oauth2_token"),
+                 QJsonObject{{QStringLiteral("access_token"), QStringLiteral("preserved-token")},
+                             {QStringLiteral("expires_at"), QDateTime::currentSecsSinceEpoch() + 3600}}}
+            });
+            bool completed = false;
+            bool succeeded = true;
+            GarminConnectAuth::RefreshFailure failure = GarminConnectAuth::RefreshFailure::None;
+            QObject::connect(&auth, &GarminConnectAuth::refreshCompleted, &app,
+                             [&](bool ok, GarminConnectAuth::RefreshFailure reason, const QString &) {
+                completed = true;
+                succeeded = ok;
+                failure = reason;
+            });
+            auth.refresh();
+            QEventLoop loop;
+            QObject::connect(&auth, &GarminConnectAuth::refreshCompleted, &loop,
+                             [&loop] { loop.quit(); });
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            loop.exec();
+            CHECK(completed && !succeeded
+                      && failure == GarminConnectAuth::RefreshFailure::InvalidResponse,
+                  "missing token expiration is classified as an invalid response");
+            CHECK(auth.accessToken() == QStringLiteral("preserved-token"),
+                  "invalid refresh response preserves the previous access token");
+        }
+
+        // A confirmed OAuth1 rejection releases every queued request and asks
+        // for interactive authentication without discarding the old bundle.
+        {
+            int exchangeRequests = 0;
+            int protectedRequests = 0;
+            ScriptedGarminServer server([&](const QByteArray &request) {
+                if (request.startsWith("GET /consumer ")) {
+                    return ScriptedGarminServer::Response{
+                        200, R"({"consumer_key":"consumer-test","consumer_secret":"secret-test"})", 0};
+                }
+                if (request.startsWith("POST /oauth-service/oauth/exchange/user/2.0 ")) {
+                    ++exchangeRequests;
+                    return ScriptedGarminServer::Response{401, QByteArray(), 50};
+                }
+                if (request.startsWith("GET /protected ")) {
+                    ++protectedRequests;
+                    return ScriptedGarminServer::Response{401, QByteArray(), 0};
+                }
+                return ScriptedGarminServer::Response{404, QByteArray(), 0};
+            });
+            CHECK(server.listen(), "rejected-credentials mock server starts");
+            GarminConnectAuth auth({server.baseUrl().resolved(QUrl(QStringLiteral("/consumer"))),
+                                    server.baseUrl()});
+            auth.restoreTokens(QJsonObject{
+                {QStringLiteral("oauth1_token"),
+                 QJsonObject{{QStringLiteral("oauth_token"), QStringLiteral("rejected-oauth1")},
+                             {QStringLiteral("oauth_token_secret"), QStringLiteral("rejected-secret")}}},
+                {QStringLiteral("oauth2_token"),
+                 QJsonObject{{QStringLiteral("access_token"), QStringLiteral("preserved-access")},
+                             {QStringLiteral("expires_at"), QDateTime::currentSecsSinceEpoch() + 3600}}}
+            });
+            GarminConnectClient client(auth);
+            int authenticationRequiredCount = 0;
+            QObject::connect(&client, &GarminConnectClient::authenticationRequired, &app,
+                             [&] { ++authenticationRequiredCount; });
+            int completed = 0;
+            bool allFailedAsUnauthorized = true;
+            QEventLoop loop;
+            const QNetworkRequest request(server.baseUrl().resolved(QUrl(QStringLiteral("/protected"))));
+            for (int i = 0; i < 2; ++i) {
+                client.send(request, "GET", {}, [&](const GarminConnectClient::Response &response) {
+                    allFailedAsUnauthorized = allFailedAsUnauthorized
+                        && response.networkError == QNetworkReply::AuthenticationRequiredError;
+                    if (++completed == 2) loop.quit();
+                });
+            }
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            loop.exec();
+            CHECK(completed == 2 && allFailedAsUnauthorized,
+                  "all waiting requests receive the same rejected-credentials result");
+            CHECK(exchangeRequests == 1 && protectedRequests == 2,
+                  "rejected OAuth1 credentials do not trigger duplicate refresh or request retries");
+            CHECK(authenticationRequiredCount == 1
+                      && auth.accessToken() == QStringLiteral("preserved-access"),
+                  "only confirmed OAuth1 rejection requires reauthentication and preserves old credentials");
+        }
+
+        // A second 401 after refresh is returned once and never retried again.
+        {
+            int exchangeRequests = 0;
+            int protectedRequests = 0;
+            ScriptedGarminServer server([&](const QByteArray &request) {
+                if (request.startsWith("GET /consumer ")) {
+                    return ScriptedGarminServer::Response{
+                        200, R"({"consumer_key":"consumer-test","consumer_secret":"secret-test"})", 0};
+                }
+                if (request.startsWith("POST /oauth-service/oauth/exchange/user/2.0 ")) {
+                    ++exchangeRequests;
+                    return ScriptedGarminServer::Response{
+                        200, R"({"access_token":"refreshed-once","expires_in":3600})", 0};
+                }
+                if (request.startsWith("GET /protected ")) {
+                    ++protectedRequests;
+                    return ScriptedGarminServer::Response{401, QByteArray(), 0};
+                }
+                return ScriptedGarminServer::Response{404, QByteArray(), 0};
+            });
+            CHECK(server.listen(), "retry-limit mock server starts");
+            GarminConnectAuth auth({server.baseUrl().resolved(QUrl(QStringLiteral("/consumer"))),
+                                    server.baseUrl()});
+            auth.restoreTokens(QJsonObject{
+                {QStringLiteral("oauth1_token"),
+                 QJsonObject{{QStringLiteral("oauth_token"), QStringLiteral("oauth1-test")},
+                             {QStringLiteral("oauth_token_secret"), QStringLiteral("oauth1-secret")}}},
+                {QStringLiteral("oauth2_token"),
+                 QJsonObject{{QStringLiteral("access_token"), QStringLiteral("initial-token")},
+                             {QStringLiteral("expires_at"), QDateTime::currentSecsSinceEpoch() + 3600}}}
+            });
+            GarminConnectClient client(auth);
+            bool completed = false;
+            int finalStatus = 0;
+            QEventLoop loop;
+            client.send(QNetworkRequest(server.baseUrl().resolved(QUrl(QStringLiteral("/protected")))),
+                        "GET", {}, [&](const GarminConnectClient::Response &response) {
+                completed = true;
+                finalStatus = response.status;
+                loop.quit();
+            });
+            QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+            loop.exec();
+            CHECK(completed && finalStatus == 401, "second unauthorized response reaches the caller");
+            CHECK(exchangeRequests == 1 && protectedRequests == 2,
+                  "unauthorized retry occurs once without a refresh loop");
+        }
+
+        // An upload whose connection closes without a response is reconciled
+        // against recent Garmin activities and is never automatically repeated.
+        {
+            const qint64 startedAt = QDateTime::currentSecsSinceEpoch() - 10;
+            const QString garminTimestamp = QDateTime::fromSecsSinceEpoch(startedAt, Qt::UTC)
+                                                .toString(QStringLiteral("yyyy-MM-dd hh:mm:ss"));
+            ScriptedGarminServer server([&](const QByteArray &request) {
+                if (request.startsWith("POST /upload-service/upload/.fit ")) {
+                    return ScriptedGarminServer::Response{0, QByteArray(), 0, true};
+                }
+                if (request.startsWith("GET /activitylist-service/activities/search/activities?")) {
+                    return ScriptedGarminServer::Response{
+                        200,
+                        QByteArrayLiteral("[{\"activityId\":98765,\"startTimeGMT\":\"")
+                            + garminTimestamp.toUtf8() + QByteArrayLiteral("\"}]"),
+                        0};
+                }
+                return ScriptedGarminServer::Response{404, QByteArray(), 0};
+            });
+            CHECK(server.listen(), "ambiguous-upload mock server starts");
+            GarminConnectAuth auth;
+            auth.restoreTokens(QJsonObject{
+                {QStringLiteral("oauth2_token"),
+                 QJsonObject{{QStringLiteral("access_token"), QStringLiteral("upload-token")},
+                             {QStringLiteral("expires_at"), QDateTime::currentSecsSinceEpoch() + 3600}}}
+            });
+            GarminConnectClient client(auth);
+            GarminConnectUploader uploader(client, server.baseUrl());
+            bool completed = false;
+            bool succeeded = false;
+            QString remoteId;
+            QEventLoop loop;
+            QObject::connect(&uploader, &GarminConnectUploader::uploadFinished, &loop,
+                             [&](qint64, bool success, bool, const QString &id, const QString &) {
+                completed = true;
+                succeeded = success;
+                remoteId = id;
+                loop.quit();
+            });
+            QTimer::singleShot(8000, &loop, &QEventLoop::quit);
+            uploader.uploadFit(4243, fit, false, QStringLiteral("garmin.com"), startedAt);
+            loop.exec();
+            CHECK(completed && succeeded && remoteId == QStringLiteral("98765"),
+                  "ambiguous upload is reconciled from Garmin recent activities");
+            int uploadPosts = 0;
+            for (const QByteArray &request : server.requests()) {
+                if (request.startsWith("POST /upload-service/upload/.fit ")) ++uploadPosts;
+            }
+            CHECK(uploadPosts == 1, "ambiguous upload is never automatically duplicated");
+        }
 
         const QByteArray isoSearchJson = R"([
             {"activityId": 333333, "startTimeGMT": "2026-12-06T20:24:10.000Z"}
@@ -290,6 +690,85 @@ int main(int argc, char **argv)
 
     // 4. Repository preferences, encrypted secrets & upload states
     {
+        QString credentialDbPath;
+        const QJsonObject credentialBundle{
+            {QStringLiteral("oauth1_token"), QJsonObject{
+                 {QStringLiteral("oauth_token"), QStringLiteral("oauth1-token-test")},
+                 {QStringLiteral("oauth_token_secret"), QStringLiteral("oauth1-secret-test")}}},
+            {QStringLiteral("oauth2_token"), QJsonObject{
+                 {QStringLiteral("access_token"), QStringLiteral("oauth2-access-test")},
+                 {QStringLiteral("expires_at"), QDateTime::currentSecsSinceEpoch() + 3600}}},
+            {QStringLiteral("domain"), QStringLiteral("garmin.com")}
+        };
+        {
+            WorkoutRepository repo;
+            CHECK(repo.isOpen(), repo.errorString());
+            credentialDbPath = repo.databasePath();
+            GarminCredentialStore store(repo);
+            QString err;
+            CHECK(store.save(credentialBundle, &err), err);
+            QJsonObject loaded;
+            CHECK(store.load(&loaded, &err), err);
+            CHECK(loaded == credentialBundle, "AES-GCM credential record round-trips");
+
+            QByteArray encryptedBefore;
+            QByteArray salt;
+            int encryptionVersion = 0;
+            bool found = false;
+            CHECK(repo.loadGarminCredentialRecord(
+                      &encryptedBefore, &salt, &encryptionVersion, &found, &err),
+                  err);
+            CHECK(found && salt.size() == 32 && encryptionVersion == 1, "credential record stores KDF salt and version");
+            CHECK(!encryptedBefore.contains("oauth2-access-test"), "SQLite credential payload contains ciphertext only");
+            CHECK(!store.save(QJsonObject{
+                                 {QStringLiteral("oauth2_token"), QJsonObject{}}}, &err),
+                  "invalid replacement credentials rejected");
+            CHECK(store.load(&loaded, &err) && loaded == credentialBundle,
+                  "invalid replacement preserves previous credentials");
+
+            CHECK(store.remove(&err), err);
+            CHECK(repo.saveGarminSecrets(credentialBundle, &err), err);
+            CHECK(store.load(&loaded, &err) && loaded == credentialBundle, "legacy encrypted credentials migrate");
+            QJsonObject legacy;
+            CHECK(repo.loadGarminSecrets(&legacy, &err) && legacy.isEmpty(),
+                  "legacy credential row removed only after verified migration");
+
+            const QString inspectionConnection = QStringLiteral("garmin-credential-inspection");
+            QSqlDatabase inspection = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), inspectionConnection);
+            inspection.setDatabaseName(credentialDbPath);
+            CHECK(inspection.open(), "credential database can be inspected");
+            {
+                QSqlQuery query(inspection);
+                CHECK(query.exec(QStringLiteral("SELECT encrypted_data FROM garmin_credentials WHERE id=1"))
+                          && query.next(),
+                      "encrypted credential row exists in SQLite");
+                const QByteArray stored = query.value(0).toByteArray();
+                CHECK(!stored.contains("oauth1-token-test") && !stored.contains("oauth2-access-test"),
+                      "neither OAuth token appears in stored credential bytes");
+            }
+            inspection.close();
+            inspection = QSqlDatabase();
+            QSqlDatabase::removeDatabase(inspectionConnection);
+
+            CHECK(store.remove(&err), err);
+            CHECK(!store.exists(&err), err);
+        }
+        {
+            WorkoutRepository repo;
+            GarminCredentialStore store(repo);
+            QString err;
+            CHECK(store.save(credentialBundle, &err), err);
+        }
+        {
+            WorkoutRepository repo;
+            GarminCredentialStore store(repo);
+            QString err;
+            QJsonObject loaded;
+            CHECK(store.load(&loaded, &err) && loaded == credentialBundle,
+                  "credentials recover after repository reopen");
+            CHECK(store.remove(&err), err);
+        }
+
         QString dbPath;
         {
             WorkoutRepository repo;
