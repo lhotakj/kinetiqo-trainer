@@ -8,19 +8,20 @@ The current application version baseline is maintained separately in `version_ap
 
 Kinetiqo Trainer uses **one unified, multi-architecture Docker Hub builder image**:
 
-`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1` (resolved from `version_builder.txt`, also tagged `:latest`)
+`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1` (resolved from `version_builder.txt`; `:latest` is also published)
 
 The image is built from [`docker/Dockerfile`](../docker/Dockerfile) for both
 `linux/amd64` and `linux/arm64` and published to Docker Hub. Docker selects the
 matching image architecture when pulled/run on x64 or ARM64.
 
 The v6.1 image adds pinned static OpenSSL 3.5.10 crypto libraries for all
-Android ABIs, alongside the Qt speech/multimedia modules. It must be built and
-published before CI can pull this tag. Docker normalizes the Android OpenSSL
-build script before execution to support Windows and Linux checkouts. Windows
-kits require the same Qt modules. Builder verification compiles the ANT+ bridge
-under `/tmp` so it does not leave root-owned Cargo outputs in the mounted
-checkout.
+Android ABIs, alongside the Qt speech/multimedia modules. CI pulls the
+versioned tag resolved from `version_builder.txt`, not the mutable `:latest`
+tag, so the matching builder must be published before app CI can use it. Docker
+normalizes the Android OpenSSL build script before execution to support Windows
+and Linux checkouts. Windows kits require the same Qt modules. Builder
+verification compiles the ANT+ bridge under `/tmp` so it does not leave
+root-owned Cargo outputs in the mounted checkout.
 
 Both CI workflows and local `./build.sh` consume this same image:
 - **`linux/amd64` (unified fat image):** Ubuntu 24.04, GCC/G++, CMake, Ninja, `ccache`, official desktop Qt `6.12.1` (`linux_gcc_64` + `qtconnectivity`), Rust `1.100.1`/Cargo, checksum-pinned `linuxdeploy` AppImage tooling, **plus** OpenJDK 21, Android SDK (`platform-tools`, `platforms;android-36`, `build-tools;36.0.0`), Android NDK `30.0.16248370`, all four Qt `6.12.1` Android ABI kits, static OpenSSL 3.5.10 `libcrypto` builds for each ABI, and a pre-seeded Gradle cache (`/opt/gradle-cache`).

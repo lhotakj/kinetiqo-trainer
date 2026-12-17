@@ -140,9 +140,7 @@ jobs:
       - name: Pull unified builder image
         id: pull
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.version.outputs.builder_tag }}" "${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
       - name: Build, test, and package Linux x64 via build.sh
         run: ./build.sh linux-x64 --no-pull --image "${{ steps.pull.outputs.BUILDER_IMAGE }}" --version "${{ needs.version.outputs.version }}" --jobs 2
       - uses: actions/upload-artifact@v5
@@ -173,9 +171,7 @@ jobs:
       - name: Pull unified builder image
         id: pull
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/pull-builder-image.sh linux/arm64 "${{ needs.version.outputs.builder_tag }}" "${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
+        run: bash scripts/pull-builder-image.sh linux/arm64 "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
       - name: Build, test, and package Linux ARM64 via build.sh
         run: ./build.sh linux-arm64 --no-pull --image "${{ steps.pull.outputs.BUILDER_IMAGE }}" --version "${{ needs.version.outputs.version }}" --jobs 2
       - uses: actions/upload-artifact@v5
@@ -245,9 +241,7 @@ jobs:
       - name: Pull unified builder image
         id: pull
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.version.outputs.builder_tag }}" "${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
       - name: Ensure builder image has pinned Android NDK
         id: ndk
         shell: bash
@@ -280,9 +274,7 @@ jobs:
       - name: Pull unified builder image
         id: pull
         shell: bash
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.version.outputs.builder_tag }}" "${{ github.repository_owner }}" >> "$GITHUB_OUTPUT"
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
       - name: Ensure builder image has pinned Android NDK
         id: ndk
         shell: bash
