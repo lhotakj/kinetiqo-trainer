@@ -96,7 +96,7 @@ jobs:
         with:
           python-version: "3.12"
       - id: version
-        name: Resolve Cmdiqo-style version
+        name: Resolve application version
         shell: bash
         run: |
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
