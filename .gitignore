@@ -25,3 +25,5 @@ local.properties
 .envrc
 secrets/*.gpg
 .idea/copilotDiffState.xml
+__pycache__/
+*.pyc
