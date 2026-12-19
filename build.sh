@@ -121,6 +121,12 @@ if [[ -z "${BUILDER_TAG:-}" ]]; then
   fi
   BUILDER_TAG="ubuntu24.04-qt6-v${BUILDER_VERSION}"
 fi
+WINDOWS_BUILDER_REPO="${WINDOWS_BUILDER_REPO:-trainer-windows-cross-builder}"
+WINDOWS_BUILDER_TAG="${WINDOWS_BUILDER_TAG:-ubuntu24.04-qt6.12.1-xwin-v1.0.0}"
+WINDOWS_IMAGE_OVERRIDE="${KINETIQO_WINDOWS_BUILDER_IMAGE:-}"
+WINDOWS_TESTS_MODE="compile"
+ACCEPT_MICROSOFT_SDK_LICENSE=false
+TAG_SET=false
 IMAGE_OVERRIDE="${KINETIQO_BUILDER_IMAGE:-}"
 DOCKER_USERNAME="${DOCKER_USERNAME:-${DOCKERHUB_USERNAME:-}}"
 DOCKER_TOKEN="${DOCKER_TOKEN:-${DOCKERHUB_TOKEN:-${DOCKER_PASSWORD:-}}}"
@@ -164,6 +170,8 @@ ${C_BOLD}${C_MAGENTA}TARGETS:${C_RESET} ${C_DIM}(defaults to linux-x64 if omitte
   ${C_BOLD}${C_GREEN}android-phone${C_RESET}    Compile, sign, and verify Android phone APKs     -> dist/phone/
   ${C_BOLD}${C_GREEN}android-tv${C_RESET}       Compile, sign, and verify Android TV APKs        -> dist/tv/
   ${C_BOLD}${C_GREEN}android${C_RESET}          Build both Android targets (android-phone + android-tv)
+  ${C_BOLD}${C_GREEN}windows-builder${C_RESET}  Build the experimental Linux/amd64 Windows x64 cross-builder image
+  ${C_BOLD}${C_GREEN}windows-x64-cross${C_RESET} Cross-compile & package Windows x64 GUI/bridge/tests in Docker
   ${C_BOLD}${C_GREEN}app${C_RESET}              Build all local deliverables (linux-x64, linux-arm64, android)
   ${C_BOLD}${C_GREEN}all${C_RESET}              Build builder (pushing if --push), then build all deliverables
 
@@ -191,6 +199,8 @@ ${C_BOLD}${C_MAGENTA}BUILD OPTIONS:${C_RESET}
   ${C_BOLD}${C_CYAN}--clean${C_RESET}                Remove target build/dist directories before building
   ${C_BOLD}${C_CYAN}--skip-tests${C_RESET}           Skip ctest and startup smoke tests on Linux targets
   ${C_BOLD}${C_CYAN}--skip-package${C_RESET}         Skip AppImage packaging on Linux targets
+  ${C_BOLD}${C_CYAN}--windows-tests${C_RESET} ${C_YELLOW}MODE${C_RESET}   Windows cross tests: 'compile' (default) or 'wine'
+  ${C_BOLD}${C_CYAN}--accept-microsoft-sdk-license${C_RESET} Explicitly accept Microsoft CRT/SDK terms for windows-builder
   ${C_BOLD}${C_CYAN}--dry-run${C_RESET}              Print planned operations without Docker or filesystem changes
   ${C_BOLD}${C_CYAN}-h, --help${C_RESET}             Show this help
 
@@ -216,7 +226,7 @@ EOF
 
 while (($#)); do
   case "$1" in
-    builder|linux-x64|linux-arm64|android-phone|android-tv|android|app|all)
+    builder|linux-x64|linux-arm64|android-phone|android-tv|android|app|all|windows-builder|windows-x64-cross)
       TARGETS+=("$1"); shift ;;
     linux|linux64|amd64|x86_64)
       TARGETS+=(linux-x64); shift ;;
@@ -242,7 +252,7 @@ while (($#)); do
       DOCKER_ORG="$2"; shift 2 ;;
     --tag)
       [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
-      BUILDER_TAG="$2"; shift 2 ;;
+      BUILDER_TAG="$2"; WINDOWS_BUILDER_TAG="$2"; TAG_SET=true; shift 2 ;;
     --image)
       [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
       IMAGE_OVERRIDE="$2"; shift 2 ;;
@@ -272,6 +282,10 @@ while (($#)); do
     --clean) CLEAN=true; shift ;;
     --skip-tests) SKIP_TESTS=true; shift ;;
     --skip-package) SKIP_PACKAGE=true; shift ;;
+    --windows-tests)
+      [[ $# -ge 2 ]] || { error "Missing value for $1"; exit 2; }
+      WINDOWS_TESTS_MODE="$2"; shift 2 ;;
+    --accept-microsoft-sdk-license) ACCEPT_MICROSOFT_SDK_LICENSE=true; shift ;;
     --dry-run) DRY_RUN=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) error "Unknown option or target: $1"; echo ""; usage >&2; exit 2 ;;
@@ -321,8 +335,15 @@ done
 
 if [[ "$HAD_EXPLICIT_TARGETS" == true && -n "$PLATFORM_OVERRIDE" ]]; then
   if ((${#EXPANDED_TARGETS[@]} != 1)) || { [[ "${EXPANDED_TARGETS[0]}" != "builder" && "${EXPANDED_TARGETS[0]}" != "$PLATFORM_OVERRIDE" ]]; }; then
-    error "--platform can only be used with a matching single Linux target or builder. Use the explicit target name for multi-target builds."
-    exit 2
+    if [[ "${EXPANDED_TARGETS[0]}" == "windows-builder" || "${EXPANDED_TARGETS[0]}" == "windows-x64-cross" ]]; then
+      if [[ "$PLATFORM_OVERRIDE" != "linux-x64" ]]; then
+        error "--platform ${PLATFORM_OVERRIDE} is unsupported for ${EXPANDED_TARGETS[0]} (requires linux/amd64)."
+        exit 2
+      fi
+    else
+      error "--platform can only be used with a matching single Linux target or builder. Use the explicit target name for multi-target builds."
+      exit 2
+    fi
   fi
 fi
 
@@ -341,6 +362,10 @@ if { contains_target android-phone || contains_target android-tv; } && { [[ ! "$
   error "Android versionCode must be an integer from 1 to 2147483647; got '${ANDROID_VERSION_CODE}'."
   exit 2
 fi
+if contains_target windows-builder && [[ "$PUSH_IMAGE" == true ]]; then
+  error "Pushing the Windows cross-builder image is disabled by default (local-only-pending-microsoft-sdk-redistribution-review)."
+  exit 2
+fi
 if [[ "$PUSH_IMAGE" == true ]] && ! contains_target builder; then
   error "--push requires the builder or all target; it only publishes the Docker builder image."
   exit 2
@@ -357,8 +382,34 @@ if [[ "$ANDROID_ABIS_SET" == true || "$ANDROID_VERSION_CODE_SET" == true ]] && !
   error "--abi and --version-code require an Android target."
   exit 2
 fi
-if [[ -n "$BUILD_DIR_OVERRIDE" ]] && { ((${#EXPANDED_TARGETS[@]} != 1)) || { [[ "${EXPANDED_TARGETS[0]}" != "linux-x64" && "${EXPANDED_TARGETS[0]}" != "linux-arm64" ]]; }; }; then
-  error "--build-dir can only be used with one Linux desktop target."
+if [[ -n "$BUILD_DIR_OVERRIDE" ]] && { ((${#EXPANDED_TARGETS[@]} != 1)) || { [[ "${EXPANDED_TARGETS[0]}" != "linux-x64" && "${EXPANDED_TARGETS[0]}" != "linux-arm64" && "${EXPANDED_TARGETS[0]}" != "windows-x64-cross" ]]; }; }; then
+  error "--build-dir can only be used with one desktop target (linux-x64, linux-arm64, or windows-x64-cross)."
+  exit 2
+fi
+if contains_target windows-builder || contains_target windows-x64-cross; then
+  if { contains_target builder || contains_target linux-x64 || contains_target linux-arm64 || contains_target android-phone || contains_target android-tv; } && { [[ -n "$IMAGE_OVERRIDE" || "$TAG_SET" == true ]]; }; then
+    error "Cannot combine Windows cross targets with Linux/Android targets when overriding --image or --tag."
+    exit 2
+  fi
+  if [[ "$WINDOWS_TESTS_MODE" != "compile" && "$WINDOWS_TESTS_MODE" != "wine" ]]; then
+    error "--windows-tests must be 'compile' or 'wine' (got '${WINDOWS_TESTS_MODE}')."
+    exit 2
+  fi
+  if [[ "$SKIP_TESTS" == true && "$WINDOWS_TESTS_MODE" == "wine" ]]; then
+    error "--skip-tests cannot be combined with --windows-tests wine."
+    exit 2
+  fi
+fi
+if contains_target windows-x64-cross && [[ "$CONFIG" != "Release" ]]; then
+  error "windows-x64-cross currently supports --config Release only (got '${CONFIG}')."
+  exit 2
+fi
+if contains_target windows-builder && [[ "$ACCEPT_MICROSOFT_SDK_LICENSE" != true ]]; then
+  error "windows-builder requires --accept-microsoft-sdk-license to explicitly accept Microsoft CRT/SDK license terms."
+  exit 2
+fi
+if contains_target windows-builder && [[ "$PUSH_IMAGE" == true ]]; then
+  error "Pushing the Windows cross-builder image is disabled by default (local-only-pending-microsoft-sdk-redistribution-review)."
   exit 2
 fi
 if [[ "$ANDROID_ABIS_ARG" == "none" && "$BUILD_AAB" != true ]] && { contains_target android-phone || contains_target android-tv; }; then
@@ -1189,6 +1240,89 @@ PY
   success "Android ${flavor} packages ready in dist/${flavor}/"
 }
 
+build_windows_builder() {
+  CURRENT_STAGE="windows-builder"
+  target_header "windows-builder"
+  local win_image="${IMAGE_OVERRIDE:-${WINDOWS_IMAGE_OVERRIDE:-${DOCKER_ORG}/${WINDOWS_BUILDER_REPO}:${WINDOWS_BUILDER_TAG}}}"
+  local target_stage="builder"
+  [[ "$WINDOWS_TESTS_MODE" == "wine" ]] && target_stage="builder-wine"
+
+  local -a build_args=(
+    build
+    --platform linux/amd64
+    --target "$target_stage"
+    --build-arg "ACCEPT_MICROSOFT_SDK_LICENSE=true"
+    -f docker/Dockerfile.windows-cross
+    -t "$win_image"
+  )
+  [[ "$NO_CACHE" == true ]] && build_args+=(--no-cache)
+  build_args+=(.)
+
+  info "Building Windows x64 cross-builder image (${target_stage}): ${win_image}"
+  run_docker "${build_args[@]}"
+  if [[ "$NO_VERIFY" == false ]]; then
+    info "Running /usr/local/bin/verify-windows-builder in ${win_image}..."
+    run_docker run --rm --platform linux/amd64 "$win_image" /usr/local/bin/verify-windows-builder
+  fi
+  success "Windows cross-builder image ready: ${win_image}"
+}
+
+build_windows_cross() {
+  CURRENT_STAGE="windows-x64-cross"
+  target_header "windows-x64-cross"
+  local win_image="${IMAGE_OVERRIDE:-${WINDOWS_IMAGE_OVERRIDE:-${DOCKER_ORG}/${WINDOWS_BUILDER_REPO}:${WINDOWS_BUILDER_TAG}}}"
+  local cross_build_dir="${BUILD_DIR_OVERRIDE:-${ROOT_DIR}/build-windows-cross}"
+  case "$cross_build_dir" in
+    ""|"/"|"$ROOT_DIR")
+      error "Refusing unsafe --build-dir for windows-x64-cross: '${cross_build_dir}'"
+      exit 2 ;;
+  esac
+  local cross_output_dir="${ROOT_DIR}/dist"
+  local cross_cargo_cache="${ROOT_DIR}/.cache/cargo-windows-cross"
+
+  if [[ "$DRY_RUN" == false ]]; then
+    if ! docker image inspect "$win_image" >/dev/null 2>&1; then
+      if [[ "$NO_PULL" == true ]]; then
+        error "Local Windows cross-builder image not found and --no-pull is set: ${win_image}"
+        exit 1
+      fi
+      run_docker pull --platform linux/amd64 "$win_image"
+    fi
+    local target_label
+    target_label="$(docker image inspect --format '{{ index .Config.Labels "org.kinetiqo.target" }}' "$win_image" 2>/dev/null || true)"
+    if [[ "$target_label" != "x86_64-pc-windows-msvc" ]]; then
+      error "Image '${win_image}' is not a verified Windows cross-builder (org.kinetiqo.target='${target_label}')."
+      exit 1
+    fi
+    mkdir -p "$cross_build_dir" "$cross_output_dir" "$cross_cargo_cache"
+  fi
+
+  local -a inner_args=(
+    /workspace/scripts/build-windows-cross.sh
+    --config "$CONFIG"
+    --jobs "$JOBS"
+    --windows-tests "$WINDOWS_TESTS_MODE"
+  )
+  [[ -n "$VERSION_OVERRIDE" ]] && inner_args+=(--version "$VERSION_OVERRIDE")
+  [[ "$CLEAN" == true ]] && inner_args+=(--clean)
+  [[ "$SKIP_TESTS" == true ]] && inner_args+=(--skip-tests)
+  [[ "$SKIP_PACKAGE" == true ]] && inner_args+=(--skip-package)
+
+  local -a run_args=(
+    run --rm --platform linux/amd64
+    -v "${HOST_PATH}:/workspace:ro"
+    -v "$(to_docker_path "$cross_build_dir"):/build"
+    -v "$(to_docker_path "$cross_output_dir"):/output"
+    -v "$(to_docker_path "$cross_cargo_cache"):/cache/cargo"
+    -w /workspace
+    "$win_image"
+    "${inner_args[@]}"
+  )
+  info "Running Windows x64 cross-build via ${win_image}..."
+  run_docker "${run_args[@]}"
+  success "Windows x64 cross-build outputs ready in dist/windows-cross/"
+}
+
 # ---------------------------------------------------------------------------
 # Execution
 # ---------------------------------------------------------------------------
@@ -1196,11 +1330,13 @@ ensure_docker
 
 for target in "${EXPANDED_TARGETS[@]}"; do
   case "$target" in
-    builder)       build_builder ;;
-    linux-x64)     build_linux_target "linux-x64" "linux/amd64" "build" "linux-x64" ;;
-    linux-arm64)   build_linux_target "linux-arm64" "linux/arm64" "build-arm64" "linux-arm64" ;;
-    android-phone) build_android_flavor "phone" ;;
-    android-tv)    build_android_flavor "tv" ;;
+    builder)           build_builder ;;
+    linux-x64)         build_linux_target "linux-x64" "linux/amd64" "build" "linux-x64" ;;
+    linux-arm64)       build_linux_target "linux-arm64" "linux/arm64" "build-arm64" "linux-arm64" ;;
+    android-phone)     build_android_flavor "phone" ;;
+    android-tv)        build_android_flavor "tv" ;;
+    windows-builder)   build_windows_builder ;;
+    windows-x64-cross) build_windows_cross ;;
   esac
 done
 

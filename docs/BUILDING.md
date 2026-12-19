@@ -285,6 +285,19 @@ Android ABI kits on `x86_64`). When `DOCKERHUB_TOKEN` is configured on `main`,
 CI publishes `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1` and `:latest`
 to Docker Hub.
 
+## Experimental Windows x64 cross-build (Linux Docker)
+
+An independent experimental Linux/amd64 Docker cross-builder (`kinetiqo/trainer-windows-cross-builder:ubuntu24.04-qt6.12.1-xwin-v1.0.0`, defined in [`docker/Dockerfile.windows-cross`](../docker/Dockerfile.windows-cross) and pinned in [`docker/windows-builder.lock.json`](../docker/windows-builder.lock.json)) targets `x86_64-pc-windows-msvc` using LLVM `clang-cl`/`lld-link`, an `xwin`-provisioned Microsoft CRT/Windows SDK sysroot, Qt 6.12.1 (`win64_msvc2022_64` + `linux_gcc_64` host tools), and `cargo-xwin`.
+
+- **Native release authority unchanged:** [`build.ps1`](../build.ps1) and `.github/workflows/build-app.yml` remain the official Windows x64 release path until end-to-end Windows VM and hardware validation passes.
+- **Explicit license consent & local-only default:** Building `windows-builder` requires `--accept-microsoft-sdk-license`; `--push` is disabled by default pending Microsoft SDK/CRT redistribution review.
+- **Commands:**
+  - `./build.sh windows-builder --accept-microsoft-sdk-license`
+  - `./build.sh windows-x64-cross` (outputs to `dist/windows-cross/<version>/` and `dist/windows-cross/kinetiqo-trainer-windows-x64-cross-<version>.zip`)
+  - On Windows without MSVC/Qt/Rust installed: `.\scripts\test-windows-cross.ps1 -CrossOutputRoot dist/windows-cross -Version <version>`
+- **Manual CI workflow:** [`.github/workflows/build-windows-cross.yml`](../.github/workflows/build-windows-cross.yml) (`workflow_dispatch`).
+- **Host unit tests:** `python -m unittest tests/test_windows_cross_build.py -v`
+
 ## Per-branch platform selection
 
 The root `platforms.yaml` file controls which application targets GitHub

@@ -124,3 +124,7 @@ To temporarily use a different published builder image, set its full reference:
 ```bash
 KINETIQO_BUILDER_IMAGE="$KNOWN_GOOD_BUILDER_IMAGE" ./build.sh linux-x64
 ```
+
+## Independent Windows x64 cross-builder (Experimental)
+
+Windows x64 cross-builds use a separate `linux/amd64` image (`kinetiqo/trainer-windows-cross-builder:ubuntu24.04-qt6.12.1-xwin-v1.0.0`, [`docker/Dockerfile.windows-cross`](Dockerfile.windows-cross), [`docker/windows-builder.lock.json`](windows-builder.lock.json)) rather than extending `trainer-builder-qt6` or bumping `version_builder.txt`. Building it locally requires explicit `--accept-microsoft-sdk-license`, and `--push` is blocked by default under the lock's distribution policy.

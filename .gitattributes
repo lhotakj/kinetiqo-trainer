@@ -1,1 +1,4 @@
 scripts/build-android-openssl.sh text eol=lf
+scripts/windows-cross-env.sh text eol=lf
+scripts/build-windows-cross.sh text eol=lf
+docker/verify-windows-builder.sh text eol=lf

@@ -192,7 +192,7 @@ if(WIN32)
     endif()
     # The CI workflow generates this multi-resolution ICO from the canonical
     # Kinetiqo PNG logo before configuring the Windows build.
-    set(KINETIQO_ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/packaging/kinetiqo-trainer.ico")
+    set(KINETIQO_ICON_PATH "${CMAKE_CURRENT_SOURCE_DIR}/packaging/kinetiqo-trainer.ico" CACHE FILEPATH "Path to Windows application ICO file")
     configure_file(
         packaging/windows/kinetiqo-trainer.rc.in
         "${CMAKE_CURRENT_BINARY_DIR}/kinetiqo-trainer.rc"
@@ -210,12 +210,18 @@ qt_finalize_target(kinetiqo-trainer)
 if(NOT ANDROID)
     # The ANT+ protocol implementation is a small Rust sidecar. CI builds it
     # natively for each target; CMake stages it beside the Qt application.
+    set(KINETIQO_ANTPLUS_BRIDGE_EXECUTABLE "" CACHE FILEPATH "Optional explicit path to prebuilt antplus-bridge executable")
     if(WIN32)
-        set(_antplus_bridge_source "${CMAKE_CURRENT_SOURCE_DIR}/antplus-bridge/target/release/antplus-bridge.exe")
+        set(_antplus_bridge_default "${CMAKE_CURRENT_SOURCE_DIR}/antplus-bridge/target/release/antplus-bridge.exe")
         set(_antplus_bridge_output "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge.exe")
     else()
-        set(_antplus_bridge_source "${CMAKE_CURRENT_SOURCE_DIR}/antplus-bridge/target/release/antplus-bridge")
+        set(_antplus_bridge_default "${CMAKE_CURRENT_SOURCE_DIR}/antplus-bridge/target/release/antplus-bridge")
         set(_antplus_bridge_output "${CMAKE_CURRENT_BINARY_DIR}/antplus-bridge")
+    endif()
+    if(KINETIQO_ANTPLUS_BRIDGE_EXECUTABLE)
+        set(_antplus_bridge_source "${KINETIQO_ANTPLUS_BRIDGE_EXECUTABLE}")
+    else()
+        set(_antplus_bridge_source "${_antplus_bridge_default}")
     endif()
     if(NOT EXISTS "${_antplus_bridge_source}")
         message(FATAL_ERROR "ANT+ bridge is not built. Run cargo build --release --manifest-path antplus-bridge/Cargo.toml first.")
@@ -433,5 +439,22 @@ if(BUILD_TESTING AND NOT ANDROID)
             ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_PLUGIN_PATH=set:$<TARGET_FILE_DIR:Qt6::Core>/../plugins"
         )
+        if(CMAKE_CROSSCOMPILING)
+            set(_cross_test_entries "")
+            foreach(_test_name IN LISTS _windows_qt_tests)
+                set(_test_target "test-${_test_name}")
+                set(_test_env "{}")
+                if(_test_name STREQUAL "tv-navigation")
+                    set(_test_env "{\"QT_QPA_PLATFORM\": \"offscreen\"}")
+                endif()
+                list(APPEND _cross_test_entries
+                    "    {\"name\": \"${_test_name}\", \"executable\": \"$<TARGET_FILE_NAME:${_test_target}>\", \"env\": ${_test_env}}")
+            endforeach()
+            string(JOIN ",\n" _cross_test_json_items ${_cross_test_entries})
+            file(GENERATE
+                OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/kinetiqo-windows-tests.json"
+                CONTENT "{\n  \"schema_version\": 1,\n  \"tests\": [\n${_cross_test_json_items}\n  ]\n}\n"
+            )
+        endif()
     endif()
 endif()

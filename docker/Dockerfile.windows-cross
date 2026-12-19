@@ -1,0 +1,137 @@
+# syntax=docker/dockerfile:1.7
+# Independent Linux/amd64 builder image for Kinetiqo Trainer Windows x64 cross-builds.
+# Uses LLVM clang-cl/lld-link, xwin Microsoft CRT/SDK sysroot, Qt 6.12.1 MSVC x64
+# target kit + matching Linux host tools, and Rust x86_64-pc-windows-msvc via cargo-xwin.
+
+ARG UBUNTU_BASE=ubuntu@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
+
+FROM --platform=linux/amd64 ${UBUNTU_BASE} AS base-tools
+
+ARG DEBIAN_FRONTEND=noninteractive
+ARG LLVM_VERSION=19
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        git \
+        tar \
+        xz-utils \
+        unzip \
+        zip \
+        file \
+        cmake \
+        ninja-build \
+        python3 \
+        python3-venv \
+        "clang-${LLVM_VERSION}" \
+        "lld-${LLVM_VERSION}" \
+        "llvm-${LLVM_VERSION}" \
+        libglib2.0-0 \
+        libdbus-1-3 \
+        libfontconfig1 \
+        libfreetype6 \
+        libxkbcommon0 \
+        libgl1 \
+    && mkdir -p /opt/llvm/bin \
+    && for tool in clang clang++ clang-cl lld-link llvm-lib llvm-rc llvm-cvtres llvm-readobj llvm-objdump llvm-mt llvm-ar llvm-ranlib; do \
+         ln -sf "/usr/lib/llvm-${LLVM_VERSION}/bin/${tool}" "/opt/llvm/bin/${tool}"; \
+       done
+
+FROM base-tools AS acquire
+
+ARG ACCEPT_MICROSOFT_SDK_LICENSE=false
+ARG RUST_TOOLCHAIN=1.100.1
+ARG QT_VERSION=6.12.1
+ARG XWIN_VERSION=0.10.0
+ARG XWIN_SHA256=d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
+ARG CARGO_XWIN_VERSION=0.25.0
+ARG CARGO_XWIN_SHA256=0f09f9df77889309550cf868f38172b3adc103f6509078c1130c145fc3016a85
+
+COPY docker/windows-python-requirements.lock /tmp/windows-python-requirements.lock
+
+# Python venv for aqtinstall, Pillow (ICO generation), and pefile (PE inspection/packaging).
+RUN python3 -m venv /opt/aqt-venv \
+    && /opt/aqt-venv/bin/pip install --no-cache-dir -r /tmp/windows-python-requirements.lock \
+    && rm -f /tmp/windows-python-requirements.lock
+
+# Install xwin and cargo-xwin with checksum verification.
+RUN mkdir -p /opt/cargo-tools/bin /tmp/xwin-dl \
+    && curl -fsSL --retry 3 "https://github.com/Jake-Shadle/xwin/releases/download/${XWIN_VERSION}/xwin-${XWIN_VERSION}-x86_64-unknown-linux-musl.tar.gz" -o /tmp/xwin-dl/xwin.tar.gz \
+    && echo "${XWIN_SHA256}  /tmp/xwin-dl/xwin.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/xwin-dl/xwin.tar.gz -C /tmp/xwin-dl \
+    && install -m 0755 "/tmp/xwin-dl/xwin-${XWIN_VERSION}-x86_64-unknown-linux-musl/xwin" /usr/local/bin/xwin \
+    && curl -fsSL --retry 3 "https://github.com/rust-cross/cargo-xwin/releases/download/v${CARGO_XWIN_VERSION}/cargo-xwin-v${CARGO_XWIN_VERSION}.x86_64-unknown-linux-musl.tar.gz" -o /tmp/xwin-dl/cargo-xwin.tar.gz \
+    && echo "${CARGO_XWIN_SHA256}  /tmp/xwin-dl/cargo-xwin.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/xwin-dl/cargo-xwin.tar.gz -C /tmp/xwin-dl \
+    && install -m 0755 /tmp/xwin-dl/cargo-xwin /opt/cargo-tools/bin/cargo-xwin \
+    && rm -rf /tmp/xwin-dl
+
+# Provision Microsoft CRT/SDK sysroot via xwin (requires explicit license consent).
+RUN if [[ "${ACCEPT_MICROSOFT_SDK_LICENSE}" != "true" ]]; then \
+      echo "ERROR: Building the Windows sysroot requires --build-arg ACCEPT_MICROSOFT_SDK_LICENSE=true" >&2; \
+      exit 1; \
+    fi \
+    && xwin --accept-license --arch x86_64 --variant desktop splat --output /opt/windows-sysroot --copy \
+    && rm -rf /root/.xwin-cache
+
+# Install exact-version Qt 6.12.1 host tools (linux_gcc_64) and Windows target kit (win64_msvc2022_64).
+RUN /opt/aqt-venv/bin/aqt install-qt linux desktop "${QT_VERSION}" linux_gcc_64 -m qtconnectivity qtspeech qtmultimedia --outputdir /tmp/qt-host-dl \
+    && mv "/tmp/qt-host-dl/${QT_VERSION}/gcc_64" /opt/qt-host \
+    && rm -rf /tmp/qt-host-dl \
+    && /opt/aqt-venv/bin/aqt install-qt windows desktop "${QT_VERSION}" win64_msvc2022_64 -m qtconnectivity qtspeech qtmultimedia --outputdir /tmp/qt-target-dl \
+    && mv "/tmp/qt-target-dl/${QT_VERSION}/msvc2022_64" /opt/qt-target \
+    && rm -rf /tmp/qt-target-dl
+
+# Install pinned Rust toolchain + x86_64-pc-windows-msvc target.
+ENV RUSTUP_HOME=/opt/rustup \
+    CARGO_HOME=/tmp/rust-acquire-cargo
+RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh \
+    && sh /tmp/rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain "${RUST_TOOLCHAIN}" \
+    && rm -f /tmp/rustup-init.sh \
+    && /tmp/rust-acquire-cargo/bin/rustup target add x86_64-pc-windows-msvc \
+    && rm -rf /tmp/rust-acquire-cargo
+
+FROM base-tools AS builder
+
+COPY --from=acquire /opt/aqt-venv /opt/aqt-venv
+COPY --from=acquire /usr/local/bin/xwin /usr/local/bin/xwin
+COPY --from=acquire /opt/cargo-tools /opt/cargo-tools
+COPY --from=acquire /opt/windows-sysroot /opt/windows-sysroot
+COPY --from=acquire /opt/qt-host /opt/qt-host
+COPY --from=acquire /opt/qt-target /opt/qt-target
+COPY --from=acquire /opt/rustup /opt/rustup
+
+COPY docker/windows-builder.lock.json /opt/windows-cross/windows-builder.lock.json
+COPY scripts/windows-cross-env.sh /opt/windows-cross/windows-cross-env.sh
+COPY cmake/toolchains/windows-x64-clang-cl.cmake /opt/windows-cross/windows-x64-clang-cl.cmake
+COPY docker/windows-toolchain-probe /opt/windows-cross/probe
+COPY docker/verify-windows-builder.sh /usr/local/bin/verify-windows-builder
+
+RUN sed -i 's/\r$//' /opt/windows-cross/windows-cross-env.sh /usr/local/bin/verify-windows-builder \
+    && chmod 0755 /opt/windows-cross/windows-cross-env.sh /usr/local/bin/verify-windows-builder \
+    && chmod -R a+rX /opt/llvm /opt/aqt-venv /opt/cargo-tools /opt/windows-sysroot /opt/qt-host /opt/qt-target /opt/rustup /opt/windows-cross \
+    && /usr/local/bin/verify-windows-builder
+
+LABEL org.opencontainers.image.title="Kinetiqo Trainer Windows x64 Cross Builder" \
+      org.opencontainers.image.version="1.0.0" \
+      org.kinetiqo.target="x86_64-pc-windows-msvc" \
+      org.kinetiqo.toolchain="clang-cl-xwin" \
+      org.kinetiqo.qt.version="6.12.1" \
+      org.kinetiqo.license-policy="local-only-pending-microsoft-sdk-redistribution-review"
+
+WORKDIR /workspace
+CMD ["bash"]
+
+FROM builder AS builder-wine
+
+ARG DEBIAN_FRONTEND=noninteractive
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update \
+    && apt-get install -y --no-install-recommends wine64 xvfb \
+    && /usr/local/bin/verify-windows-builder

@@ -2,10 +2,7 @@
 
 ## 1. Status, purpose, and decision
 
-**Status: detailed implementation proposal; no cross-builder has been implemented
-or proven by this document.** Research baseline: December 18, 2026. Recheck the
-repository and upstream tools before implementation; line numbers and mutable
-upstream branches are not permanent specifications.
+**Status: initial implementation on branch `win-build` (experimental); full in-container Docker build and Windows hardware validation pending.** Research baseline: December 18, 2026. Implementation started December 19, 2026 with `docker/Dockerfile.windows-cross`, `docker/windows-builder.lock.json`, `cmake/toolchains/windows-x64-clang-cl.cmake`, `scripts/windows-cross-env.sh`, `scripts/build-windows-cross.sh`, `scripts/package-windows-cross.py`, `scripts/verify-windows-package.py`, `scripts/test-windows-cross.ps1`, `build.sh` targets (`windows-builder`, `windows-x64-cross`), `docker/buildx-bake.hcl`, `.github/workflows/build-windows-cross.yml`, and `tests/test_windows_cross_build.py`. Local WSL2 Docker build reached `COPY --from=acquire /opt/qt-target` (after `xwin splat`, Qt host/target `aqtinstall`, and `rustup` succeeded) before host `C:` ran out of disk space; end-to-end M1–M6 container and Windows validation remain to be executed in an environment with sufficient disk space.
 
 Build a **separate Linux/amd64 Docker image producing Windows x64 binaries**.
 Start with LLVM Clang in MSVC-compatible mode, a Microsoft CRT/Windows SDK sysroot
