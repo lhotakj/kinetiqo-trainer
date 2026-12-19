@@ -329,12 +329,17 @@ def stage_and_package(
                     shutil.copy2(exe_path, tests_stage / exe_path.name)
                     exported_cpp_tests.append(item)
 
-        # Export test-only Qt mock speech plugin into tests/plugins/ (never into runtime/).
-        mock_speech = qt_plugins / "texttospeech" / "qtexttospeech_mock.dll"
-        if mock_speech.is_file():
-            test_tts_dir = tests_stage / "plugins" / "texttospeech"
-            test_tts_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(mock_speech, test_tts_dir / mock_speech.name)
+        # Export test-only Qt plugins into tests/plugins/ (never into runtime/).
+        test_only_plugins = [
+            ("texttospeech", "qtexttospeech_mock.dll"),
+            ("platforms", "qoffscreen.dll"),
+        ]
+        for category, filename in test_only_plugins:
+            src_plugin = qt_plugins / category / filename
+            if src_plugin.is_file():
+                dest_dir = tests_stage / "plugins" / category
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_plugin, dest_dir / filename)
 
         exported_rust_tests: list[dict[str, str]] = []
         if rust_tests_json and rust_tests_json.is_file():

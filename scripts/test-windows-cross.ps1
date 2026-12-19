@@ -59,12 +59,43 @@ try {
     Remove-Item Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
     Remove-Item Env:QML2_IMPORT_PATH -ErrorAction SilentlyContinue
 
+    function Invoke-BoundedExe {
+        param(
+            [string]$ExePath,
+            [string[]]$Arguments = @(),
+            [int]$TimeoutMs = 60000
+        )
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $ExePath
+        if ($Arguments.Count -gt 0) {
+            $psi.Arguments = ($Arguments -join " ")
+        }
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardInput = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $proc.StandardInput.Close()
+        $stdoutTask = $proc.StandardOutput.ReadToEndAsync()
+        $stderrTask = $proc.StandardError.ReadToEndAsync()
+        if (-not $proc.WaitForExit($TimeoutMs)) {
+            try { $proc.Kill() } catch {}
+            throw "Timed out after ${TimeoutMs}ms running $ExePath"
+        }
+        $proc.WaitForExit()
+        $out = $stdoutTask.Result
+        $err = $stderrTask.Result
+        if ($out) { Write-Host $out.TrimEnd() }
+        if ($err) { Write-Host $err.TrimEnd() }
+        return $proc.ExitCode
+    }
+
     if (-not $SkipSelfTest) {
         $bridgeBin = Join-Path $extractDir "antplus-bridge.bin"
         Write-Host "[INFO] Running antplus-bridge.bin --self-test..."
-        & $bridgeBin --self-test
-        if ($LASTEXITCODE -ne 0) {
-            throw "antplus-bridge.bin --self-test failed with exit code $LASTEXITCODE"
+        $rc = Invoke-BoundedExe -ExePath $bridgeBin -Arguments @("--self-test") -TimeoutMs 15000
+        if ($rc -ne 0) {
+            throw "antplus-bridge.bin --self-test failed with exit code $rc"
         }
     }
 
@@ -83,9 +114,9 @@ try {
             }
         }
         try {
-            & $exePath
-            if ($LASTEXITCODE -ne 0) {
-                throw "C++ test '$($test.name)' failed with exit code $LASTEXITCODE"
+            $rc = Invoke-BoundedExe -ExePath $exePath -TimeoutMs 60000
+            if ($rc -ne 0) {
+                throw "C++ test '$($test.name)' failed with exit code $rc"
             }
         } finally {
             foreach ($kv in $prevTestEnv.GetEnumerator()) {
@@ -100,9 +131,9 @@ try {
             throw "Missing exported Rust test executable: $exePath"
         }
         Write-Host "[INFO] Running Rust test: $($rtest.name)..."
-        & $exePath
-        if ($LASTEXITCODE -ne 0) {
-            throw "Rust test '$($rtest.name)' failed with exit code $LASTEXITCODE"
+        $rc = Invoke-BoundedExe -ExePath $exePath -TimeoutMs 60000
+        if ($rc -ne 0) {
+            throw "Rust test '$($rtest.name)' failed with exit code $rc"
         }
     }
 
