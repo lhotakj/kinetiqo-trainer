@@ -36,6 +36,12 @@ export KINETIQO_WINDOWS_LIB_DIRS="${KINETIQO_WINDOWS_SYSROOT}/crt/lib/x86_64;${K
 export INCLUDE="${KINETIQO_WINDOWS_INCLUDE_DIRS}"
 export LIB="${KINETIQO_WINDOWS_LIB_DIRS}"
 
-# Direct cargo-xwin to the pre-splatted sysroot so it never downloads a second SDK.
-export XWIN_CROSS_COMPILER="clang"
-export XWIN_MSVC_SYSROOT="${KINETIQO_WINDOWS_SYSROOT}"
+# Configure Cargo and cc-rs to use the exact same clang-cl, lld-link, llvm-lib,
+# and /opt/windows-sysroot as CMake, so Cargo never downloads a second SDK.
+export CC_x86_64_pc_windows_msvc="${KINETIQO_LLVM_BIN_DIR}/clang-cl"
+export CXX_x86_64_pc_windows_msvc="${KINETIQO_LLVM_BIN_DIR}/clang-cl"
+export AR_x86_64_pc_windows_msvc="${KINETIQO_LLVM_BIN_DIR}/llvm-lib"
+export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER="${KINETIQO_LLVM_BIN_DIR}/lld-link"
+export CFLAGS_x86_64_pc_windows_msvc="--target=x86_64-pc-windows-msvc /imsvc ${KINETIQO_WINDOWS_SYSROOT}/crt/include /imsvc ${KINETIQO_WINDOWS_SYSROOT}/sdk/include/ucrt /imsvc ${KINETIQO_WINDOWS_SYSROOT}/sdk/include/um /imsvc ${KINETIQO_WINDOWS_SYSROOT}/sdk/include/shared -Wno-unused-command-line-argument"
+export CXXFLAGS_x86_64_pc_windows_msvc="${CFLAGS_x86_64_pc_windows_msvc}"
+export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-L native=${KINETIQO_WINDOWS_SYSROOT}/crt/lib/x86_64 -L native=${KINETIQO_WINDOWS_SYSROOT}/sdk/lib/ucrt/x86_64 -L native=${KINETIQO_WINDOWS_SYSROOT}/sdk/lib/um/x86_64"

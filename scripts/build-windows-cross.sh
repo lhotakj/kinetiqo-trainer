@@ -168,7 +168,7 @@ PY
 CARGO_TARGET_DIR="${BUILD_DIR}/cargo-target"
 export CARGO_TARGET_DIR
 echo "[INFO] Cross-building antplus-bridge for x86_64-pc-windows-msvc..."
-cargo xwin build \
+cargo build \
   --manifest-path "${WORKSPACE_DIR}/antplus-bridge/Cargo.toml" \
   --target x86_64-pc-windows-msvc \
   --release \
@@ -184,7 +184,7 @@ fi
 RUST_TEST_INVENTORY="${BUILD_DIR}/rust-tests.json"
 if [[ "${SKIP_TESTS}" == false ]]; then
   echo "[INFO] Compiling Windows-target Rust bridge tests (--no-run)..."
-  cargo xwin test \
+  cargo test \
     --manifest-path "${WORKSPACE_DIR}/antplus-bridge/Cargo.toml" \
     --target x86_64-pc-windows-msvc \
     --locked \

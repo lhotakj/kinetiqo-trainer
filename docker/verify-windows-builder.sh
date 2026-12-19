@@ -66,7 +66,7 @@ if sys.argv[1].endswith("qt-probe.exe"):
 PY
 done
 
-echo "[5/6] Checking Rust cargo-xwin probe with pre-splatted sysroot..."
+echo "[5/6] Checking Rust x86_64-pc-windows-msvc probe with pinned sysroot..."
 RUST_PROBE="/tmp/kinetiqo-rust-probe"
 rm -rf "${RUST_PROBE}"
 mkdir -p "${RUST_PROBE}/src"
@@ -82,8 +82,14 @@ fn main() {
 }
 EOF
 CARGO_HOME="/tmp/kinetiqo-probe-cargo" \
-  cargo xwin build --manifest-path "${RUST_PROBE}/Cargo.toml" --target x86_64-pc-windows-msvc --release
+  cargo build --manifest-path "${RUST_PROBE}/Cargo.toml" --target x86_64-pc-windows-msvc --release
 test -f "${RUST_PROBE}/target/x86_64-pc-windows-msvc/release/kinetiqo-win-rust-probe.exe"
+/opt/aqt-venv/bin/python - "${RUST_PROBE}/target/x86_64-pc-windows-msvc/release/kinetiqo-win-rust-probe.exe" <<'PY'
+import sys, pefile
+pe = pefile.PE(sys.argv[1])
+assert pe.FILE_HEADER.Machine == 0x8664, f"Expected AMD64 PE, got 0x{pe.FILE_HEADER.Machine:x}"
+print(f"{sys.argv[1]}: AMD64 PE verified")
+PY
 rm -rf "${PROBE_BUILD}" "${RUST_PROBE}" /tmp/kinetiqo-probe-cargo
 
 echo "[6/6] Checking optional Wine availability..."
