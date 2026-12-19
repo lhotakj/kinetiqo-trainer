@@ -1,4 +1,4 @@
-name: Build and publish unified Qt 6.12.1 builder v6.1
+name: Build and publish unified multiplatform builder v1.0
 
 on:
   push:
@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: trainer-builder-qt6-${{ github.event.pull_request.number || github.ref }}
+  group: trainer-builder-multiplatform-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -29,7 +29,7 @@ permissions:
   packages: write
 
 env:
-  DOCKER_REPO: kinetiqo/trainer-builder-qt6
+  DOCKER_REPO: kinetiqo/trainer-builder-multiplatform
 
 jobs:
   builder_version:
@@ -72,13 +72,15 @@ jobs:
           set -euo pipefail
           bash -n build.sh
           bash -n docker/verify-builder.sh
-          ./build.sh all --dry-run >/dev/null
+          ./build.sh all --accept-microsoft-sdk-license --dry-run >/dev/null
       - name: Build architecture-specific unified image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
           platforms: ${{ matrix.platform }}
+          build-args: |
+            ACCEPT_MICROSOFT_SDK_LICENSE=true
           load: true
           tags: ${{ env.DOCKER_REPO }}:${{ needs.builder_version.outputs.tag }}-${{ matrix.arch }}
           cache-from: type=gha,scope=verify-v4-${{ matrix.arch }}
@@ -128,8 +130,8 @@ jobs:
           TAG="${{ needs.builder_version.outputs.tag }}"
           {
             echo "tags<<EOF"
-            echo "ghcr.io/${OWNER_LC}/trainer-builder-qt6:${TAG}"
-            echo "ghcr.io/${OWNER_LC}/trainer-builder-qt6:latest"
+            echo "ghcr.io/${OWNER_LC}/trainer-builder-multiplatform:${TAG}"
+            echo "ghcr.io/${OWNER_LC}/trainer-builder-multiplatform:latest"
             if [[ "${{ needs.publish_credentials.outputs.configured }}" == "true" ]]; then
               echo "${{ env.DOCKER_REPO }}:${TAG}"
               echo "${{ env.DOCKER_REPO }}:latest"
@@ -155,6 +157,8 @@ jobs:
           file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            ACCEPT_MICROSOFT_SDK_LICENSE=true
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: |
             type=gha,scope=verify-v4-amd64

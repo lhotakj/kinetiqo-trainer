@@ -26,7 +26,7 @@ for tool in linuxdeploy linuxdeploy-plugin-qt linuxdeploy-plugin-appimage; do
   test -x "$(command -v "$tool")"
 done
 
-# On x86_64, verify the embedded Android toolchain and all 4 Qt Android kits.
+# On x86_64, verify the embedded Android toolchain and Windows x64 cross-toolchain.
 if [[ "$(uname -m)" == "x86_64" ]]; then
   for tool in java keytool jarsigner adb; do
     command -v "$tool" >/dev/null 2>&1 || {
@@ -75,6 +75,60 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
     }
   done
   echo "[OK] Verified Android SDK/NDK, JDK 21, Gradle cache, OpenSSL and all 4 Qt Android ABI kits."
+
+  # Verify Windows x64 cross-toolchain (clang-cl, xwin sysroot, Qt win64_msvc2022_64, Rust MSVC target).
+  (
+    source /opt/windows-cross/windows-cross-env.sh
+    for tool in clang-cl lld-link llvm-lib llvm-rc llvm-cvtres llvm-readobj llvm-objdump xwin; do
+      command -v "$tool" >/dev/null 2>&1 || {
+        echo "::error::Missing Windows cross tool: $tool"
+        exit 1
+      }
+    done
+    test -f "${QT_TARGET_ROOT}/lib/cmake/Qt6/Qt6Config.cmake"
+    test -f "${QT_TARGET_ROOT}/lib/cmake/Qt6Widgets/Qt6WidgetsConfig.cmake"
+    test -f "${QT_TARGET_ROOT}/lib/cmake/Qt6Bluetooth/Qt6BluetoothConfig.cmake"
+    test -f "${QT_TARGET_ROOT}/lib/cmake/Qt6TextToSpeech/Qt6TextToSpeechConfig.cmake"
+    test -f "${QT_TARGET_ROOT}/lib/cmake/Qt6Multimedia/Qt6MultimediaConfig.cmake"
+    test -f "${QT_TARGET_ROOT}/plugins/platforms/qwindows.dll"
+    test -f "${QT_TARGET_ROOT}/plugins/sqldrivers/qsqlite.dll"
+    compgen -G "${QT_TARGET_ROOT}/plugins/texttospeech/*sapi*.dll" >/dev/null || \
+      compgen -G "${QT_TARGET_ROOT}/plugins/texttospeech/*winrt*.dll" >/dev/null || {
+        echo "::error::Missing production SAPI/WinRT speech plugin in ${QT_TARGET_ROOT}/plugins/texttospeech"
+        exit 1
+      }
+    rustup target list --installed | grep -Fx "x86_64-pc-windows-msvc" >/dev/null || {
+      echo "::error::Missing Rust target x86_64-pc-windows-msvc"
+      exit 1
+    }
+
+    PROBE_BUILD="/tmp/kinetiqo-win-probe-build"
+    rm -rf "${PROBE_BUILD}"
+    cmake -S /opt/windows-cross/probe -B "${PROBE_BUILD}" -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE=/opt/windows-cross/windows-x64-clang-cl.cmake \
+      -DCMAKE_BUILD_TYPE=Release
+    cmake --build "${PROBE_BUILD}" --parallel 2
+    for exe in raw-probe.exe qt-probe.exe; do
+      test -f "${PROBE_BUILD}/${exe}"
+      /opt/aqt-venv/bin/python - "${PROBE_BUILD}/${exe}" <<'PY'
+import sys, pefile
+pe = pefile.PE(sys.argv[1])
+assert pe.FILE_HEADER.Machine == 0x8664, f"Expected AMD64 PE, got 0x{pe.FILE_HEADER.Machine:x}"
+assert pe.OPTIONAL_HEADER.Subsystem == 2, f"Expected WINDOWS_GUI subsystem (2), got {pe.OPTIONAL_HEADER.Subsystem}"
+PY
+    done
+
+    RUST_PROBE="/tmp/kinetiqo-rust-probe"
+    rm -rf "${RUST_PROBE}"
+    mkdir -p "${RUST_PROBE}/src"
+    printf '[package]\nname = "kinetiqo-win-rust-probe"\nversion = "0.1.0"\nedition = "2021"\n' > "${RUST_PROBE}/Cargo.toml"
+    printf 'fn main() { println!("ok"); }\n' > "${RUST_PROBE}/src/main.rs"
+    CARGO_HOME="/tmp/kinetiqo-probe-cargo" \
+      cargo build --manifest-path "${RUST_PROBE}/Cargo.toml" --target x86_64-pc-windows-msvc --release
+    test -f "${RUST_PROBE}/target/x86_64-pc-windows-msvc/release/kinetiqo-win-rust-probe.exe"
+    rm -rf "${PROBE_BUILD}" "${RUST_PROBE}" /tmp/kinetiqo-probe-cargo
+    echo "[OK] Verified Windows x64 cross-toolchain (clang-cl, xwin, Qt win64_msvc2022_64, Rust MSVC)."
+  )
 fi
 
 # When run from the repository root, validate the locked ANT+ dependency graph

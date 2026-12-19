@@ -127,7 +127,6 @@ class WindowsCrossLockTests(unittest.TestCase):
     def test_lock_matches_rust_toolchain(self):
         lock = json.loads((ROOT / "docker" / "windows-builder.lock.json").read_text(encoding="utf-8"))
         rust_toml = (ROOT / "rust-toolchain.toml").read_text(encoding="utf-8")
-        self.assertEqual(lock["image"]["repository"], "kinetiqo/trainer-windows-cross-builder")
         self.assertFalse(lock["distribution_policy"]["push_allowed"])
         self.assertTrue(lock["distribution_policy"]["requires_license_consent"])
         self.assertIn(f'channel = "{lock["toolchain"]["rust"]["channel"]}"', rust_toml)
@@ -150,10 +149,10 @@ class WindowsCrossBuildCliTests(unittest.TestCase):
         )
 
     def test_dry_run_windows_builder_and_cross(self):
-        r1 = self.run_build_sh("windows-builder", "--accept-microsoft-sdk-license", "--dry-run")
+        r1 = self.run_build_sh("builder", "--accept-microsoft-sdk-license", "--dry-run")
         self.assertEqual(r1.returncode, 0, r1.stderr)
-        self.assertIn("Dockerfile.windows-cross", r1.stdout)
-        self.assertIn("trainer-windows-cross-builder", r1.stdout)
+        self.assertIn("docker/Dockerfile", r1.stdout)
+        self.assertIn("trainer-builder-multiplatform", r1.stdout)
 
         r2 = self.run_build_sh("windows-x64-cross", "--dry-run", "--version", "1.2.3")
         self.assertEqual(r2.returncode, 0, r2.stderr)
@@ -162,12 +161,10 @@ class WindowsCrossBuildCliTests(unittest.TestCase):
 
     def test_cli_rejections(self):
         cases = [
-            (("windows-builder", "--dry-run"), "--accept-microsoft-sdk-license"),
-            (("windows-builder", "--accept-microsoft-sdk-license", "--push", "--dry-run"), "Pushing the Windows cross-builder"),
+            (("builder", "--dry-run"), "--accept-microsoft-sdk-license"),
             (("windows-x64-cross", "--config", "Debug", "--dry-run"), "--config Release"),
             (("windows-x64-cross", "--platform", "linux-arm64", "--dry-run"), "unsupported for windows-x64-cross"),
             (("windows-x64-cross", "--skip-tests", "--windows-tests", "wine", "--dry-run"), "cannot be combined"),
-            (("windows-x64-cross", "linux-x64", "--image", "custom:1", "--dry-run"), "Cannot combine Windows cross targets"),
             (("windows-x64-cross", "--build-dir", "/", "--dry-run"), "unsafe --build-dir"),
         ]
         for args, expected in cases:

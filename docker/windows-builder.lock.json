@@ -2,9 +2,9 @@
   "schema_version": 1,
   "probe_schema_version": 1,
   "image": {
-    "repository": "kinetiqo/trainer-windows-cross-builder",
-    "revision": "1.0.0",
-    "tag": "ubuntu24.04-qt6.12.1-xwin-v1.0.0",
+    "repository": "kinetiqo/trainer-builder-multiplatform",
+    "revision": "1.0",
+    "tag": "ubuntu24.04-qt6-v1.0",
     "platform": "linux/amd64",
     "target_triple": "x86_64-pc-windows-msvc",
     "toolchain_family": "clang-cl-xwin"

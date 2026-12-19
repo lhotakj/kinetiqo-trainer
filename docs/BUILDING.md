@@ -8,7 +8,7 @@ The current application version baseline is maintained separately in `version_ap
 
 Kinetiqo Trainer uses **one unified, multi-architecture Docker Hub builder image**:
 
-`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1` (resolved from `version_builder.txt`; `:latest` is also published)
+`kinetiqo/trainer-builder-multiplatform:ubuntu24.04-qt6-v1.0` (resolved from `version_builder.txt`; `:latest` is also published)
 
 The image is built from [`docker/Dockerfile`](../docker/Dockerfile) for both
 `linux/amd64` and `linux/arm64` and published to Docker Hub. Docker selects the
@@ -57,7 +57,7 @@ Prerequisites:
 - Git and Bash (Linux, macOS, WSL2, or Git Bash)
 - Network access to Docker Hub (`docker.io`) when pulling/pushing `kinetiqo/trainer-builder-qt6` (not needed when all required architecture images are already local and `--no-pull` is used)
 
-A Rust toolchain, Qt SDK, or Android SDK on the host is **not required** by `build.sh`—everything is embedded in `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1`. Cargo caches persist under `.cache/cargo/`, Gradle caches under `.cache/gradle/`, Ccache under `.cache/ccache/`, and reusable local Android dev keystores under `.cache/android/`.
+A Rust toolchain, Qt SDK, or Android SDK on the host is **not required** by `build.sh`—everything is embedded in `kinetiqo/trainer-builder-multiplatform:ubuntu24.04-qt6-v1.0`. Cargo caches persist under `.cache/cargo/`, Gradle caches under `.cache/gradle/`, Ccache under `.cache/ccache/`, and reusable local Android dev keystores under `.cache/android/`.
 
 Make the script executable on Unix-like systems:
 
@@ -176,7 +176,7 @@ Examples:
 To use a different published image tag:
 
 ```bash
-KINETIQO_BUILDER_IMAGE=kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1 ./build.sh app
+KINETIQO_BUILDER_IMAGE=kinetiqo/trainer-builder-multiplatform:ubuntu24.04-qt6-v1.0 ./build.sh app
 ```
 
 See [`docker/README.md`](../docker/README.md) for Docker Hub credentials and local keystore details.
@@ -282,20 +282,18 @@ The CI workflow `.github/workflows/build-and-publish.yml` verifies
 using `docker/verify-builder.sh` (checking desktop compilers, Qt, locked ANT+
 Rust dependencies, plus Android SDK/NDK, JDK 21, Gradle cache, and all 4 Qt
 Android ABI kits on `x86_64`). When `DOCKERHUB_TOKEN` is configured on `main`,
-CI publishes `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1` and `:latest`
+CI publishes `kinetiqo/trainer-builder-multiplatform:ubuntu24.04-qt6-v1.0` and `:latest`
 to Docker Hub.
 
-## Experimental Windows x64 cross-build (Linux Docker)
+## Experimental Windows x64 cross-build (Unified Multiplatform Docker)
 
-An independent experimental Linux/amd64 Docker cross-builder (`kinetiqo/trainer-windows-cross-builder:ubuntu24.04-qt6.12.1-xwin-v1.0.0`, defined in [`docker/Dockerfile.windows-cross`](../docker/Dockerfile.windows-cross) and pinned in [`docker/windows-builder.lock.json`](../docker/windows-builder.lock.json)) targets `x86_64-pc-windows-msvc` using LLVM `clang-cl`/`lld-link`, an `xwin`-provisioned Microsoft CRT/Windows SDK sysroot, Qt 6.12.1 (`win64_msvc2022_64` + `linux_gcc_64` host tools), and `cargo-xwin`.
+Windows x64 cross-builds are integrated into the unified `linux/amd64` builder image (`kinetiqo/trainer-builder-multiplatform:ubuntu24.04-qt6-v1.0`, [`docker/Dockerfile`](../docker/Dockerfile), [`docker/windows-builder.lock.json`](../docker/windows-builder.lock.json)) using LLVM `clang-cl`/`lld-link`, an `xwin`-provisioned Microsoft CRT/Windows SDK sysroot, Qt 6.12.1 (`win64_msvc2022_64` + shared `/opt/Qt/current` host tools), and Rust `x86_64-pc-windows-msvc`.
 
-- **Native release authority unchanged:** [`build.ps1`](../build.ps1) and `.github/workflows/build-app.yml` remain the official Windows x64 release path until end-to-end Windows VM and hardware validation passes.
-- **Explicit license consent & local-only default:** Building `windows-builder` requires `--accept-microsoft-sdk-license`; `--push` is disabled by default pending Microsoft SDK/CRT redistribution review.
+- **Native release authority unchanged:** [`build.ps1`](../build.ps1) and `.github/workflows/build-app.yml` remain the official Windows x64 release path until end-to-end clean-VM and hardware validation passes.
 - **Commands:**
-  - `./build.sh windows-builder --accept-microsoft-sdk-license`
+  - `./build.sh builder --accept-microsoft-sdk-license` (builds the unified `linux/amd64` image; add `--platform linux-arm64` for ARM64)
   - `./build.sh windows-x64-cross` (outputs to `dist/windows-cross/<version>/` and `dist/windows-cross/kinetiqo-trainer-windows-x64-cross-<version>.zip`)
   - On Windows without MSVC/Qt/Rust installed: `.\scripts\test-windows-cross.ps1 -CrossOutputRoot dist/windows-cross -Version <version>`
-- **Manual CI workflow:** [`.github/workflows/build-windows-cross.yml`](../.github/workflows/build-windows-cross.yml) (`workflow_dispatch`).
 - **Host unit tests:** `python -m unittest tests/test_windows_cross_build.py -v`
 
 ## Per-branch platform selection

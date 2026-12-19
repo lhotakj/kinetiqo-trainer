@@ -69,7 +69,7 @@ jobs:
             exit 1
           fi
           echo "builder_tag=ubuntu24.04-qt6-v${BUILDER_VER}" >> "$GITHUB_OUTPUT"
-          echo "builder_image=kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v${BUILDER_VER}" >> "$GITHUB_OUTPUT"
+          echo "builder_image=kinetiqo/trainer-builder-multiplatform:ubuntu24.04-qt6-v${BUILDER_VER}" >> "$GITHUB_OUTPUT"
 
   android:
     name: Android packages (phone + TV)

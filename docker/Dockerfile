@@ -1,9 +1,11 @@
 # syntax=docker/dockerfile:1.7
-# Kinetiqo Trainer unified builder v6.1 (Docker Hub: kinetiqo/trainer-builder-qt6).
+# Kinetiqo Trainer unified multiplatform builder (Docker Hub: kinetiqo/trainer-builder-multiplatform).
 # Multi-architecture Ubuntu 24.04 image with Qt 6.12.1, Rust, and AppImage tooling.
-# On linux/amd64 it also embeds the full Android build environment (OpenJDK 21,
-# Android SDK/NDK, all 4 Qt 6.12.1 Android ABI kits, and a pre-seeded Gradle cache)
-# so desktop and all Android builds share one immutable builder image.
+# On linux/amd64 it also embeds:
+#   - Android SDK/NDK, OpenJDK 21, OpenSSL, all 4 Qt 6.12.1 Android ABI kits, and Gradle seed cache
+#   - Windows x64 cross-toolchain (LLVM 19 clang-cl/lld-link/llvm-rc, xwin CRT/SDK sysroot,
+#     Qt 6.12.1 win64_msvc2022_64 kit, and Rust x86_64-pc-windows-msvc target)
+# so Linux x64, Linux ARM64, Android Phone/TV/Play, and Windows x64 share one builder image.
 ARG UBUNTU_VERSION=24.04
 FROM ubuntu:${UBUNTU_VERSION}
 
@@ -12,6 +14,10 @@ ARG TARGETARCH
 ARG RUST_TOOLCHAIN=1.100.1
 ARG QT_VERSION=6.12.1
 ARG AQTINSTALL_REF=4c759852b1108cc801d8e24979136b895b5155d4
+ARG LLVM_VERSION=19
+ARG XWIN_VERSION=0.10.0
+ARG XWIN_SHA256=d870eb4b2f390878af6da1ccd3cf321d22fcb72720984853b4be732ae597fc88
+ARG ACCEPT_MICROSOFT_SDK_LICENSE=false
 ARG ANDROID_COMPILE_SDK=36
 ARG ANDROID_BUILD_TOOLS=36.0.0
 ARG ANDROID_NDK_VERSION=30.0.16248370
@@ -23,9 +29,10 @@ ARG LINUXDEPLOY_QT_ARM64_SHA256=d5b5a9020065cefda8c7af7c9500f686b23640eac50c8820
 ARG LINUXDEPLOY_APPIMAGE_X64_SHA256=31e9f25d8f6169cd27cf443facf36232f95a47dd890b007adcda375cacc1b098
 ARG LINUXDEPLOY_APPIMAGE_ARM64_SHA256=158b3310cc30fbebd934accc0d14a4975125882ad45a52623b7d8bccb0be7d7d
 
-LABEL org.opencontainers.image.title="Kinetiqo Trainer Unified Builder v6.1" \
-      org.opencontainers.image.description="Ubuntu 24.04 Qt 6.12.1, Rust, AppImage, and (amd64) Android SDK/NDK/Qt multi-ABI builder" \
-      org.opencontainers.image.version="6.1"
+LABEL org.opencontainers.image.title="Kinetiqo Trainer Multiplatform Builder v1.0" \
+      org.opencontainers.image.description="Ubuntu 24.04 Qt 6.12.1, Rust, AppImage, and (amd64) Android + Windows x64 cross-builder" \
+      org.opencontainers.image.version="1.0" \
+      org.kinetiqo.qt.version="${QT_VERSION}"
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -37,15 +44,25 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get update \
     && grep -Ev '^[[:space:]]*(#|$)' /tmp/apt-packages.txt | xargs -r apt-get install -y --no-install-recommends \
     && if [[ "${TARGETARCH}" == "amd64" ]]; then \
-         apt-get install -y --no-install-recommends openjdk-21-jdk-headless; \
+         apt-get install -y --no-install-recommends \
+           openjdk-21-jdk-headless \
+           "clang-${LLVM_VERSION}" \
+           "lld-${LLVM_VERSION}" \
+           "llvm-${LLVM_VERSION}" \
+         && mkdir -p /opt/llvm/bin \
+         && ln -sf "/usr/lib/llvm-${LLVM_VERSION}/bin/clang" /opt/llvm/bin/clang-cl \
+         && for tool in clang clang++ lld-link llvm-lib llvm-rc llvm-cvtres llvm-readobj llvm-objdump llvm-mt llvm-ar llvm-ranlib; do \
+              ln -sf "/usr/lib/llvm-${LLVM_VERSION}/bin/${tool}" "/opt/llvm/bin/${tool}"; \
+            done; \
        fi \
     && rm -f /tmp/apt-packages.txt
 
-# Install the same official Qt release on both native architectures. Qt 6.7+
-# provides Linux ARM64 desktop binaries; aqtinstall selects the matching host
-# and archive architecture so x64 and ARM64 do not fall back to distro Qt.
+# Install Qt 6.12.1 desktop kit on both architectures (also serves as QT_HOST_PATH for Android and Windows cross-builds).
 RUN python3 -m venv /opt/aqt-venv \
-    && /opt/aqt-venv/bin/pip install --no-cache-dir "git+https://github.com/miurahr/aqtinstall.git@${AQTINSTALL_REF}" \
+    && /opt/aqt-venv/bin/pip install --no-cache-dir \
+         "git+https://github.com/miurahr/aqtinstall.git@${AQTINSTALL_REF}" \
+         pillow==13.0.0 \
+         pefile==2024.8.26 \
     && case "${TARGETARCH}" in \
       amd64) qt_host=linux; qt_arch=linux_gcc_64;; \
       arm64) qt_host=linux_arm64; qt_arch=linux_gcc_arm64;; \
@@ -58,9 +75,8 @@ RUN python3 -m venv /opt/aqt-venv \
     && ln -s /opt/Qt/current/bin/qmake /usr/local/bin/qmake6 \
     && /opt/Qt/current/bin/qmake -query QT_VERSION | grep -Fx "${QT_VERSION}"
 
-# On linux/amd64, install the full Android toolchain + all 4 Qt 6.12.1 Android
-# ABI kits and pre-seed the Gradle cache so every Android phone/TV/Play build
-# runs offline from the same pinned environment without CI bootstrap overhead.
+# On linux/amd64, install Android SDK/NDK + Qt Android ABI kits + Gradle cache,
+# plus Windows x64 cross-toolchain (xwin CRT/SDK sysroot + Qt win64_msvc2022_64 kit).
 RUN if [[ "${TARGETARCH}" == "amd64" ]]; then \
       mkdir -p /opt/Android/Sdk/cmdline-tools /tmp/android-tools \
       && curl -fL --retry 3 "${ANDROID_CMDLINETOOLS_URL}" -o /tmp/android-tools/cmdlinetools.zip \
@@ -108,24 +124,41 @@ RUN if [[ "${TARGETARCH}" == "amd64" ]]; then \
          cmake --build /tmp/qt-android-seed-build --target apk --parallel 2 \
       && test -n "$(find /tmp/qt-android-seed-build -type f -name '*.apk' -print -quit)" \
       && rm -rf /tmp/qt-android-seed /tmp/qt-android-seed-build \
-      && chmod -R a+rX /opt/gradle-cache; \
+      && chmod -R a+rX /opt/gradle-cache \
+      && if [[ "${ACCEPT_MICROSOFT_SDK_LICENSE}" != "true" ]]; then \
+           echo "ERROR: Building the amd64 multiplatform image with Windows xwin sysroot requires --build-arg ACCEPT_MICROSOFT_SDK_LICENSE=true" >&2; \
+           exit 1; \
+         fi \
+      && mkdir -p /tmp/xwin-dl \
+      && curl -fsSL --retry 3 "https://github.com/Jake-Shadle/xwin/releases/download/${XWIN_VERSION}/xwin-${XWIN_VERSION}-x86_64-unknown-linux-musl.tar.gz" -o /tmp/xwin-dl/xwin.tar.gz \
+      && echo "${XWIN_SHA256}  /tmp/xwin-dl/xwin.tar.gz" | sha256sum -c - \
+      && tar -xzf /tmp/xwin-dl/xwin.tar.gz -C /tmp/xwin-dl \
+      && install -m 0755 "/tmp/xwin-dl/xwin-${XWIN_VERSION}-x86_64-unknown-linux-musl/xwin" /usr/local/bin/xwin \
+      && rm -rf /tmp/xwin-dl \
+      && xwin --accept-license --arch x86_64 --variant desktop splat --output /opt/windows-sysroot --copy \
+      && rm -rf /root/.xwin-cache \
+      && /opt/aqt-venv/bin/aqt install-qt windows desktop "${QT_VERSION}" win64_msvc2022_64 -m qtconnectivity qtspeech qtmultimedia --outputdir /tmp/qt-win-dl \
+      && mv "/tmp/qt-win-dl/${QT_VERSION}/msvc2022_64" /opt/qt-target \
+      && rm -rf /tmp/qt-win-dl \
+      && chmod -R a+rX /opt/windows-sysroot /opt/qt-target; \
     fi
 
-# Install one Rust toolchain for both native architectures. Cargo's registry
-# and compilation caches remain writable in each container's HOME.
+# Install one Rust toolchain for both native architectures (+ Windows MSVC target on amd64).
 ENV RUSTUP_HOME=/opt/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:/opt/kinetiqo-tools/bin:$PATH
 RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup-init.sh \
     && sh /tmp/rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain "${RUST_TOOLCHAIN}" \
     && rm -f /tmp/rustup-init.sh \
+    && if [[ "${TARGETARCH}" == "amd64" ]]; then \
+         rustup target add x86_64-pc-windows-msvc; \
+       fi \
+    && chmod -R a+rX /opt/rustup /usr/local/cargo \
     && rustup --version \
     && rustc --version \
     && cargo --version
 
 # Download and verify architecture-matched AppImage tools at image-build time.
-# The continuous release assets are checksum-pinned to the versions validated
-# by the existing application packaging workflow.
 RUN mkdir -p /opt/kinetiqo-tools/bin /tmp/linuxdeploy-download \
     && case "${TARGETARCH}" in \
       amd64) suffix=x86_64; linuxdeploy_sha="${LINUXDEPLOY_X64_SHA256}"; qt_sha="${LINUXDEPLOY_QT_X64_SHA256}"; appimage_sha="${LINUXDEPLOY_APPIMAGE_X64_SHA256}";; \
@@ -154,6 +187,7 @@ ENV CC=gcc \
     QT_ROOT_DIR=/opt/Qt/current \
     QT_HOST_PATH=/opt/Qt/current \
     QT_ANDROID_BASE=/opt/Qt/${QT_VERSION} \
+    QT_TARGET_ROOT=/opt/qt-target \
     KINETIQO_ANDROID_OPENSSL_ROOT=/opt/android-openssl \
     CMAKE_PREFIX_PATH=/opt/Qt/current \
     ANDROID_HOME=/opt/Android/Sdk \
@@ -167,32 +201,16 @@ ENV CC=gcc \
     CCACHE_DIR=/workspace/.cache/ccache \
     APPIMAGE_EXTRACT_AND_RUN=1
 
-# Fail the image build if a required compiler, Qt module, Android kit, or
-# packaging binary is missing. Runtime smoke checks are repeated by verify-builder.
+COPY docker/windows-builder.lock.json /opt/windows-cross/windows-builder.lock.json
+COPY scripts/windows-cross-env.sh /opt/windows-cross/windows-cross-env.sh
+COPY cmake/toolchains/windows-x64-clang-cl.cmake /opt/windows-cross/windows-x64-clang-cl.cmake
+COPY docker/windows-toolchain-probe /opt/windows-cross/probe
 COPY docker/verify-builder.sh /usr/local/bin/verify-builder
-RUN chmod 0755 /usr/local/bin/verify-builder \
-    && test -x /opt/kinetiqo-tools/bin/linuxdeploy \
-    && test -x /opt/kinetiqo-tools/bin/linuxdeploy-plugin-qt \
-    && test -x /opt/kinetiqo-tools/bin/linuxdeploy-plugin-appimage \
-    && command -v cargo >/dev/null \
-    && command -v rustc >/dev/null \
-    && command -v cmake >/dev/null \
-    && command -v ninja >/dev/null \
-    && command -v file >/dev/null \
-    && qmake6 -query QT_VERSION | grep -Fx "${QT_VERSION}" \
-    && test -f /opt/Qt/current/lib/cmake/Qt6/Qt6Config.cmake \
-    && cmake --version | head -n1 \
-    && if [[ "${TARGETARCH}" == "amd64" ]]; then \
-         command -v java >/dev/null && command -v keytool >/dev/null && command -v jarsigner >/dev/null \
-         && test -x "${ANDROID_SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner" \
-         && test -x "${ANDROID_SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/aapt" \
-         && test -d "${ANDROID_NDK_ROOT}" \
-         && test -d "${GRADLE_SEED_HOME}/wrapper" \
-         && for android_arch in android_arm64_v8a android_armv7 android_x86_64 android_x86; do \
-              test -x "${QT_ANDROID_BASE}/${android_arch}/bin/qt-cmake" \
-              && test -f "${QT_ANDROID_BASE}/${android_arch}/lib/cmake/Qt6Bluetooth/Qt6BluetoothConfig.cmake"; \
-            done; \
-       fi
+
+RUN sed -i 's/\r$//' /opt/windows-cross/windows-cross-env.sh /usr/local/bin/verify-builder \
+    && chmod 0755 /opt/windows-cross/windows-cross-env.sh /usr/local/bin/verify-builder \
+    && chmod -R a+rX /opt/windows-cross \
+    && /usr/local/bin/verify-builder
 
 WORKDIR /workspace
 CMD ["bash"]

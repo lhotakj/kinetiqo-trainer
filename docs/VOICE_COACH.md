@@ -193,7 +193,7 @@ for a portable ZIP; this is not an installer. Do not use `--skip-deploy` for a
 distributable package.
 
 **Linux and Android:** use the unified
-`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1` image. Older builder images
+`kinetiqo/trainer-builder-multiplatform:ubuntu24.04-qt6-v1.0` image. Older builder images
 lack the required speech modules and Android crypto libraries. Build the v6.1 image locally with
 `./build.sh builder`, or publish both architectures with
 `./build.sh builder --push` before CI and other machines pull it. A local

@@ -2,8 +2,8 @@
 
 Kinetiqo Trainer uses **one unified Docker builder image** hosted on Docker Hub:
 
-- **Repository:** `kinetiqo/trainer-builder-qt6`
-- **Pinned tag:** `kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v<version_builder.txt>` (currently `ubuntu24.04-qt6-v6.1`, and `:latest`)
+- **Repository:** `kinetiqo/trainer-builder-multiplatform`
+- **Pinned tag:** `kinetiqo/trainer-builder-multiplatform:ubuntu24.04-qt6-v<version_builder.txt>` (currently `ubuntu24.04-qt6-v1.0`, and `:latest`)
 - **Dockerfile:** [`docker/Dockerfile`](Dockerfile)
 
 Both GitHub Actions (`.github/workflows/build-app.yml`, `.github/workflows/build-android.yml`) and local developer runs (`./build.sh`) consume this same image so every Linux and Android artifact is compiled against identical, pinned toolchains.
@@ -27,7 +27,7 @@ pulling the new tag.
 | Android cryptography | OpenSSL 3.5.10 static `libcrypto.a` and headers for ARMv7, ARM64, x86_64 and x86 | — |
 | Gradle seed cache | Pre-warmed at `/opt/gradle-cache` during image build | — |
 
-> **Why Android lives in `linux/amd64`:** Google's Android NDK/build-tools and Qt's prebuilt Linux Android host tools target `x86_64`. Embedding them into the `linux/amd64` variant gives one single image reference (`kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1`) that compiles Linux x64, Linux ARM64, Android Phone, Android TV, and Play AABs with zero per-run SDK/Qt bootstrap.
+> **Why Android and Windows x64 live in `linux/amd64`:** Google's Android NDK/build-tools, Qt's prebuilt Linux Android host tools, and the Windows x64 cross-toolchain (`clang-cl-19`, `xwin` sysroot, Qt `win64_msvc2022_64`) target `x86_64`. Embedding them into the `linux/amd64` variant gives one single image reference (`kinetiqo/trainer-builder-multiplatform:ubuntu24.04-qt6-v1.0`) that compiles Linux x64, Linux ARM64, Android Phone/TV/Play, and Windows x64.
 
 ## Managing builds & Docker Hub publishing (`build.sh`)
 
@@ -116,7 +116,7 @@ Run the built-in toolchain smoke test directly:
 
 ```bash
 docker run --rm --platform linux/amd64 -v "$PWD:/workspace" -w /workspace \
-  kinetiqo/trainer-builder-qt6:ubuntu24.04-qt6-v6.1 /usr/local/bin/verify-builder
+  kinetiqo/trainer-builder-multiplatform:ubuntu24.04-qt6-v1.0 /usr/local/bin/verify-builder
 ```
 
 To temporarily use a different published builder image, set its full reference:
@@ -125,6 +125,6 @@ To temporarily use a different published builder image, set its full reference:
 KINETIQO_BUILDER_IMAGE="$KNOWN_GOOD_BUILDER_IMAGE" ./build.sh linux-x64
 ```
 
-## Independent Windows x64 cross-builder (Experimental)
+## Windows x64 cross-builds in the unified image
 
-Windows x64 cross-builds use a separate `linux/amd64` image (`kinetiqo/trainer-windows-cross-builder:ubuntu24.04-qt6.12.1-xwin-v1.0.0`, [`docker/Dockerfile.windows-cross`](Dockerfile.windows-cross), [`docker/windows-builder.lock.json`](windows-builder.lock.json)) rather than extending `trainer-builder-qt6` or bumping `version_builder.txt`. Building it locally requires explicit `--accept-microsoft-sdk-license`, and `--push` is blocked by default under the lock's distribution policy.
+Windows x64 cross-builds run inside the same `linux/amd64` `kinetiqo/trainer-builder-multiplatform` image (`./build.sh windows-x64-cross`). Building the `linux/amd64` image requires explicit `--accept-microsoft-sdk-license` for `xwin` Microsoft CRT/SDK provisioning.

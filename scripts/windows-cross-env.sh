@@ -4,14 +4,13 @@
 
 export KINETIQO_WINDOWS_SYSROOT="${KINETIQO_WINDOWS_SYSROOT:-/opt/windows-sysroot}"
 export KINETIQO_LLVM_BIN_DIR="${KINETIQO_LLVM_BIN_DIR:-/opt/llvm/bin}"
-export QT_HOST_PATH="${QT_HOST_PATH:-/opt/qt-host}"
+export QT_HOST_PATH="${QT_HOST_PATH:-/opt/Qt/current}"
 export QT_TARGET_ROOT="${QT_TARGET_ROOT:-/opt/qt-target}"
 export RUSTUP_HOME="${RUSTUP_HOME:-/opt/rustup}"
-export KINETIQO_CARGO_TOOLS_BIN="${KINETIQO_CARGO_TOOLS_BIN:-/opt/cargo-tools/bin}"
 export CARGO_HOME="${CARGO_HOME:-/cache/cargo}"
 
-# Ensure LLVM, Cargo tools, and Rustup shims are on PATH without leaking host /usr/lib into target search.
-export PATH="${KINETIQO_LLVM_BIN_DIR}:${KINETIQO_CARGO_TOOLS_BIN}:${RUSTUP_HOME}/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin:/usr/local/bin:/usr/bin:/bin"
+# Ensure LLVM, Cargo, and Rustup shims are on PATH without leaking host /usr/lib into target search.
+export PATH="${KINETIQO_LLVM_BIN_DIR}:/usr/local/cargo/bin:${RUSTUP_HOME}/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin:/usr/local/bin:/usr/bin:/bin"
 
 # Verify expected xwin splat layout.
 for _dir in \
