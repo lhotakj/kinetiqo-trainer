@@ -21,6 +21,7 @@ WINDOWS_SYSTEM_DLLS = frozenset({
     "advapi32.dll",
     "avrt.dll",
     "bcrypt.dll",
+    "bcryptprimitives.dll",
     "bluetoothapis.dll",
     "bthprops.cpl",
     "cfgmgr32.dll",
