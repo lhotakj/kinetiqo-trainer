@@ -37,5 +37,5 @@ export INCLUDE="${KINETIQO_WINDOWS_INCLUDE_DIRS}"
 export LIB="${KINETIQO_WINDOWS_LIB_DIRS}"
 
 # Direct cargo-xwin to the pre-splatted sysroot so it never downloads a second SDK.
-export XWIN_CACHE_DIR="${KINETIQO_WINDOWS_SYSROOT}"
-export CARGO_XWIN_CACHE_DIR="${KINETIQO_WINDOWS_SYSROOT}"
+export XWIN_CROSS_COMPILER="clang"
+export XWIN_MSVC_SYSROOT="${KINETIQO_WINDOWS_SYSROOT}"
