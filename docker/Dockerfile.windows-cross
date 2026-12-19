@@ -38,7 +38,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
         libxkbcommon0 \
         libgl1 \
     && mkdir -p /opt/llvm/bin \
-    && for tool in clang clang++ clang-cl lld-link llvm-lib llvm-rc llvm-cvtres llvm-readobj llvm-objdump llvm-mt llvm-ar llvm-ranlib; do \
+    && ln -sf "/usr/lib/llvm-${LLVM_VERSION}/bin/clang" /opt/llvm/bin/clang-cl \
+    && for tool in clang clang++ lld-link llvm-lib llvm-rc llvm-cvtres llvm-readobj llvm-objdump llvm-mt llvm-ar llvm-ranlib; do \
          ln -sf "/usr/lib/llvm-${LLVM_VERSION}/bin/${tool}" "/opt/llvm/bin/${tool}"; \
        done
 
@@ -114,7 +115,7 @@ COPY docker/verify-windows-builder.sh /usr/local/bin/verify-windows-builder
 
 RUN sed -i 's/\r$//' /opt/windows-cross/windows-cross-env.sh /usr/local/bin/verify-windows-builder \
     && chmod 0755 /opt/windows-cross/windows-cross-env.sh /usr/local/bin/verify-windows-builder \
-    && chmod -R a+rX /opt/llvm /opt/aqt-venv /opt/cargo-tools /opt/windows-sysroot /opt/qt-host /opt/qt-target /opt/rustup /opt/windows-cross \
+    && chmod -R a+rX /opt/windows-cross \
     && /usr/local/bin/verify-windows-builder
 
 LABEL org.opencontainers.image.title="Kinetiqo Trainer Windows x64 Cross Builder" \
