@@ -1298,6 +1298,7 @@ build_windows_cross() {
   fi
 
   local -a inner_args=(
+    bash
     /workspace/scripts/build-windows-cross.sh
     --config "$CONFIG"
     --jobs "$JOBS"
