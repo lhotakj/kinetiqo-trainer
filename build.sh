@@ -476,9 +476,11 @@ ensure_arm64_emulation() {
     exit 1
   fi
 
-  if ! docker run --rm --platform linux/arm64 "$IMAGE_FOR_TARGET" bash -lc 'true'; then
-    error "ARM64 container startup still fails after QEMU registration. Check that the Docker daemon supports linux/arm64 emulation."
-    exit 1
+  if [[ "${1:-}" != "--no-probe" ]]; then
+    if ! docker run --rm --platform linux/arm64 "$IMAGE_FOR_TARGET" bash -lc 'true'; then
+      error "ARM64 container startup still fails after QEMU registration. Check that the Docker daemon supports linux/arm64 emulation."
+      exit 1
+    fi
   fi
   success "ARM64 QEMU emulation is ready."
 }
@@ -639,6 +641,7 @@ build_builder() {
   local local_platform="linux/amd64"
   if [[ "$PLATFORM_OVERRIDE" == "linux-arm64" ]]; then
     local_platform="linux/arm64"
+    ensure_arm64_emulation --no-probe
   fi
   LOCAL_BUILDER_PLATFORM="$local_platform"
   LOCAL_BUILDER_IMAGE="${IMAGE}-local-${local_platform##*/}"
