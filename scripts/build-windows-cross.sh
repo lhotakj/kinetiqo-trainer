@@ -118,7 +118,11 @@ if command -v flock >/dev/null 2>&1; then
   flock -n 9 || { echo "[ERROR] Another windows-x64-cross build is already using ${BUILD_DIR}." >&2; exit 1; }
 fi
 
-source /opt/windows-cross/windows-cross-env.sh
+if [[ -f "${WORKSPACE_DIR}/scripts/windows-cross-env.sh" ]]; then
+  source "${WORKSPACE_DIR}/scripts/windows-cross-env.sh"
+else
+  source /opt/windows-cross/windows-cross-env.sh
+fi
 PYTHON_BIN="/opt/aqt-venv/bin/python"
 if [[ ! -x "${PYTHON_BIN}" ]]; then
   PYTHON_BIN="$(command -v python3)"

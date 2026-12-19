@@ -36,6 +36,12 @@ export KINETIQO_WINDOWS_LIB_DIRS="${KINETIQO_WINDOWS_SYSROOT}/crt/lib/x86_64;${K
 export INCLUDE="${KINETIQO_WINDOWS_INCLUDE_DIRS}"
 export LIB="${KINETIQO_WINDOWS_LIB_DIRS}"
 
+# Host linker/C compiler for Cargo build scripts (proc-macro2, libusb1-sys build.rs).
+export CC_x86_64_unknown_linux_gnu="${KINETIQO_LLVM_BIN_DIR}/clang"
+export CXX_x86_64_unknown_linux_gnu="${KINETIQO_LLVM_BIN_DIR}/clang++"
+export AR_x86_64_unknown_linux_gnu="${KINETIQO_LLVM_BIN_DIR}/llvm-ar"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="${KINETIQO_LLVM_BIN_DIR}/clang"
+
 # Configure Cargo and cc-rs to use the exact same clang-cl, lld-link, llvm-lib,
 # and /opt/windows-sysroot as CMake, so Cargo never downloads a second SDK.
 export CC_x86_64_pc_windows_msvc="${KINETIQO_LLVM_BIN_DIR}/clang-cl"
