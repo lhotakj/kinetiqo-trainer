@@ -50,10 +50,12 @@ $savedEnv = @{
 try {
     Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
 
-    # Sanitize Qt/SDK variables and restrict PATH to minimal Windows baseline + extracted runtime.
+    # Sanitize Qt/SDK variables and restrict PATH/QT_PLUGIN_PATH to minimal Windows baseline + extracted runtime
+    # (plus test-only plugins such as qtexttospeech_mock.dll in $testsDir\plugins).
     $sysRoot = $env:SystemRoot
     $env:PATH = "$extractDir;$sysRoot\System32;$sysRoot"
-    Remove-Item Env:QT_PLUGIN_PATH -ErrorAction SilentlyContinue
+    $testsPluginsDir = Join-Path $testsDir "plugins"
+    $env:QT_PLUGIN_PATH = if (Test-Path -LiteralPath $testsPluginsDir) { "$extractDir;$testsPluginsDir" } else { $extractDir }
     Remove-Item Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
     Remove-Item Env:QML2_IMPORT_PATH -ErrorAction SilentlyContinue
 
