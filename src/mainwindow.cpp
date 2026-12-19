@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "homelibrarycard.h"
 #include "fitexporter.h"
 #include "fitimporter.h"
 #include "zwoimporter.h"
@@ -459,6 +460,7 @@ private:
     static constexpr int kGridH = 54;
     static constexpr int kOutW = 960;
     static constexpr int kOutH = 540;
+    static constexpr float kColorIntensity = 1.15f; // Shared by Home, libraries, activity and dialogs.
 
     void renderFrame()
     {
@@ -485,9 +487,10 @@ private:
             active[k].cy = b.cyBase + b.ay * std::cos(static_cast<float>(m_phase) * b.fy + b.phaseOffset);
             active[k].invRx2 = b.invRx2;
             active[k].invRy2 = b.invRy2;
-            active[k].r = static_cast<float>(c.redF()) * b.intensity;
-            active[k].g = static_cast<float>(c.greenF()) * b.intensity;
-            active[k].b = static_cast<float>(c.blueF()) * b.intensity;
+            const float intensity = b.intensity * kColorIntensity;
+            active[k].r = static_cast<float>(c.redF()) * intensity;
+            active[k].g = static_cast<float>(c.greenF()) * intensity;
+            active[k].b = static_cast<float>(c.blueF()) * intensity;
         }
 
         for (int gy = 0; gy < kGridH; ++gy) {
@@ -3600,22 +3603,6 @@ static bool exportActivityToFitFile(QWidget *parent, const RecordedActivity &act
     return true;
 }
 
-static void applyNavIconHighlight(QPushButton *btn, const QString &iconPath, int iconSize, bool active)
-{
-    if (!btn) return;
-    btn->setIcon(QIcon(tintedIconPixmap(iconPath, QSize(iconSize, iconSize),
-                                        active ? QColor("#69ff94") : QColor("#ffffff"))));
-    if (auto *ctrl = static_cast<ButtonGlowController *>(
-            btn->findChild<QObject *>(QStringLiteral("buttonGlowController"), Qt::FindDirectChildrenOnly))) {
-        ctrl->setHoverGlowEnabled(true);
-        if (active) {
-            ctrl->setStateGlow(QColor(105, 255, 148, 235), 28);
-        } else {
-            ctrl->clearStateGlow();
-        }
-    }
-}
-
 MainWindow::MainWindow(QWidget *parent)
     : MainWindow(nullptr, parent)
 {}
@@ -3812,8 +3799,7 @@ void MainWindow::buildUi()
     )");;
 
     m_pages = new QStackedWidget(this);
-    // The library is the application landing page: reuse the same animated ambient
-    // surface as Device setup plus a blurred confirmation overlay layer.
+    // Home and both libraries share Device setup's ambient surface and overlay.
     auto *library = new OverlayHostAmbientPage(nullptr, nullptr, m_pages);
     library->setStyleSheet(QStringLiteral("QWidget { background: transparent; }"));
 
@@ -3864,31 +3850,26 @@ void MainWindow::buildUi()
         });
     };
 
-    // Top-right buttons ordered right-to-left: quit, setup, integrations, device setup, user profile,
-    // preceded by section navigation: workouts, activities.
-    m_libraryNavIconSize = mainButtonIconSize;
-    m_workoutsNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_workouts.png"), mainButtonIconSize, QStringLiteral("Workouts"), m_libraryContent);
-    m_activitiesNavBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_results.png"), mainButtonIconSize, QStringLiteral("Activities"), m_libraryContent);
+    // Library selection lives on Home; retain the shared application actions.
     auto *userBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_user.png"), mainButtonIconSize, QStringLiteral("User profile"), m_libraryContent);
     m_integrationsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_integration.png"), mainButtonIconSize, QStringLiteral("Integrations"), m_libraryContent);
     auto *deviceSetupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_device_setup.png"), mainButtonIconSize, QStringLiteral("Device setup"), m_libraryContent);
     auto *setupBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_settings.png"), mainButtonIconSize, QStringLiteral("Setup"), m_libraryContent);
     auto *quitBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_quit.png"), mainButtonIconSize, QStringLiteral("Quit Kinetiqo Trainer"), m_libraryContent);
-    connect(m_workoutsNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(0); });
-    connect(m_activitiesNavBtn, &QPushButton::clicked, this, [this] { setLibrarySection(1); });
+    m_quitBtn = quitBtn;
+    m_libraryBackBtn = makeFullscreenIconButton(QStringLiteral(":/icons/left-arrow.png"), mainButtonIconSize, QStringLiteral("Back to Home"), m_libraryContent);
+    connect(m_libraryBackBtn, &QPushButton::clicked, this, [this] { setLibrarySection(-1); });
     connect(userBtn, &QPushButton::clicked, this, [this] { openProfile(); });
     connect(m_integrationsBtn, &QPushButton::clicked, this, [this] { openIntegrations(); });
     connect(deviceSetupBtn, &QPushButton::clicked, this, [this] { openDeviceSetup(); });
     connect(setupBtn, &QPushButton::clicked, this, [this] { openSetup(); });
     connect(quitBtn, &QPushButton::clicked, this, requestQuitConfirm);
-    header->addWidget(m_workoutsNavBtn);
-    header->addWidget(m_activitiesNavBtn);
-    header->addSpacing(qMax(12, qRound(activeScreenH * 0.016)));
     header->addWidget(userBtn);
     header->addWidget(m_integrationsBtn);
     header->addWidget(deviceSetupBtn);
     header->addWidget(setupBtn);
     header->addWidget(quitBtn);
+    header->addWidget(m_libraryBackBtn);
     layout->addLayout(header);
 
     // Escape and the Android TV Back key share the main-library back behavior.
@@ -3898,7 +3879,11 @@ void MainWindow::buildUi()
             dismissLibraryConfirmOverlay();
             return;
         }
-        requestQuitConfirm();
+        if (m_librarySection >= 0) {
+            setLibrarySection(-1);
+        } else {
+            requestQuitConfirm();
+        }
     };
     auto *libraryEscShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), library, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
     auto *libraryBackShortcut = new QShortcut(QKeySequence(Qt::Key_Back), library, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
@@ -3999,13 +3984,35 @@ void MainWindow::buildUi()
     m_libraryViews->addWidget(m_workoutsStack);
     m_libraryViews->addWidget(m_activitiesStack);
 
+    auto *home = new QWidget(m_libraryViews);
+    home->setObjectName(QStringLiteral("homePage"));
+    auto *homeRow = new QHBoxLayout(home);
+    homeRow->setContentsMargins(0, 0, 0, 0);
+    homeRow->setSpacing(0);
+    auto *cardsHost = new QWidget(home);
+    cardsHost->setMaximumHeight(qRound(activeScreenH * 0.42));
+    auto *cardsRow = new QHBoxLayout(cardsHost);
+    cardsRow->setContentsMargins(0, 0, 0, 0);
+    cardsRow->setSpacing(qMax(14, qRound(activeScreenH * 0.018)));
+    m_workoutsCard = new HomeLibraryCard(QStringLiteral("Workouts"), QStringLiteral(":/branding/home-workouts.png"), activeScreenH, cardsHost);
+    m_activitiesCard = new HomeLibraryCard(QStringLiteral("Activities"), QStringLiteral(":/branding/home-activities.png"), activeScreenH, cardsHost);
+    m_workoutsCard->setObjectName(QStringLiteral("homeWorkoutsCard"));
+    m_activitiesCard->setObjectName(QStringLiteral("homeActivitiesCard"));
+    cardsRow->addWidget(m_workoutsCard, 1);
+    cardsRow->addWidget(m_activitiesCard, 1);
+    homeRow->addStretch(1);
+    homeRow->addWidget(cardsHost, 8);
+    homeRow->addStretch(1);
+    m_libraryViews->addWidget(home); // Index 2 = Home, leaving library indices intact.
+    connect(m_workoutsCard, &QPushButton::clicked, this, [this] { setLibrarySection(0); });
+    connect(m_activitiesCard, &QPushButton::clicked, this, [this] { setLibrarySection(1); });
+
     const int sectionTitlePx = qMax(24, qRound(activeScreenH * 0.05));
     m_librarySectionTitle = new QLabel(m_libraryContent);
     m_librarySectionTitle->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     m_librarySectionTitle->setStyleSheet(
         QString("font-size:%1px;font-weight:800;color:#9ea9ba;background:transparent;padding:0 24px;")
             .arg(sectionTitlePx));
-    setLibrarySection(0);
 
     auto *libraryColumn = new QVBoxLayout();
     libraryColumn->setContentsMargins(0, 0, 0, 0);
@@ -4026,12 +4033,20 @@ void MainWindow::buildUi()
     footer->setSpacing(18);
     footer->addStretch(1);
     auto *uploadBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_upload.png"), mainButtonIconSize, QStringLiteral("Upload a .fit or .zwo training plan"), m_libraryContent);
+    m_uploadWorkoutBtn = uploadBtn;
     auto *helpBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_question.png"), mainButtonIconSize, QStringLiteral("Help & FIT training plan guide"), m_libraryContent);
     connect(uploadBtn, &QPushButton::clicked, this, [this] { importWorkout(); });
     connect(helpBtn, &QPushButton::clicked, this, [this] { openHelp(); });
     footer->addWidget(uploadBtn);
     footer->addWidget(helpBtn);
     layout->addLayout(footer);
+    // Explicit visual reading order; hidden stacked pages are skipped by Qt.
+    const QList<QWidget *> tabOrder{userBtn, m_integrationsBtn, deviceSetupBtn, setupBtn, quitBtn,
+                                   m_libraryBackBtn, m_workoutsCard, m_activitiesCard,
+                                   m_workoutTable, m_activityTable, uploadBtn, helpBtn};
+    for (qsizetype i = 1; i < tabOrder.size(); ++i)
+        QWidget::setTabOrder(tabOrder.at(i - 1), tabOrder.at(i));
+    setLibrarySection(-1);
     m_pages->addWidget(library);
 
     // Workout activity execution screen (MyWhoosh-inspired ambient HUD).
@@ -4723,7 +4738,8 @@ private:
 static void showFullscreenGuidePage(QWidget *parent,
                                     const QString &headerIconPath,
                                     const QString &titleText,
-                                    const QList<GuideCardEntry> &entries)
+                                    const QList<GuideCardEntry> &entries,
+                                    bool showVersion = false)
 {
     FullscreenAmbientPage guideDlg(parent, headerIconPath, titleText, [&guideDlg] { guideDlg.accept(); });
     const FullscreenMetrics &hm = guideDlg.metrics();
@@ -4782,6 +4798,14 @@ static void showFullscreenGuidePage(QWidget *parent,
     checkBtn->setFocusPolicy(Qt::StrongFocus);
     checkBtn->setAccessibleName(QStringLiteral("OK — close help"));
     guideDlg.bottomBar()->addStretch(1);
+    if (showVersion) {
+        auto *versionLabel = new QLabel(QStringLiteral("v") + QString::fromLatin1(KINETIQO_TRAINER_VERSION), guideDlg.bottomZone());
+        versionLabel->setObjectName(QStringLiteral("helpVersionLabel"));
+        versionLabel->setStyleSheet(QStringLiteral("font-family:'Inter';font-size:%1px;font-weight:400;color:rgba(210,218,230,150);background:transparent;border:0;")
+                                       .arg(qMax(10, qRound(hm.screenH * 0.0126))));
+        versionLabel->setAccessibleName(QStringLiteral("Application version"));
+        guideDlg.bottomBar()->addWidget(versionLabel, 0, Qt::AlignVCenter);
+    }
     guideDlg.bottomBar()->addWidget(checkBtn);
     QObject::connect(checkBtn, &QPushButton::clicked, &guideDlg, &QDialog::accept);
     guideDlg.execFullscreen();
@@ -6236,7 +6260,7 @@ void MainWindow::openHelp()
         {
             QStringLiteral("#7ee0aa"),
             QStringLiteral("Main screen navigation"),
-            QStringLiteral("Top-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons: Device setup opens sensor and adapter management; Setup opens activity presentation settings, including the data-smoothing interval; Integrations configures Garmin Connect and Strava; User profile opens rider settings and heart-rate zones; Workouts / Activities switch between training plans and recorded rides. Quit exits the application.\n\nBottom-right buttons: Upload imports a .fit or .zwo training plan directly into your workout list, and Help opens this guide. Hover any workout row to highlight it and double-click (or select and press Enter) to start.")
+            QStringLiteral("Home cards: select Workouts to browse training plans or Activities to browse recorded rides. Each card shows its local library count. Back or Esc from either library returns Home. Quit is available only on Home; Esc on Home also opens the exit confirmation.\n\nTop-left area: displays your live connected device status — pulsing heart rate (bpm), glowing power (W), glowing cadence (rpm), and trainer connection indicator (grayed out when disconnected).\n\nTop-right buttons: Device setup opens sensor and adapter management; Setup opens activity presentation settings, including the data-smoothing interval; Integrations configures Garmin Connect and Strava; User profile opens rider settings and heart-rate zones.\n\nBottom-right buttons: Upload in Workouts imports a .fit or .zwo training plan, and Help opens this guide. Click a workout row or press Enter to open its details; the Play action opens the ready-to-start activity screen.")
         },
         {
             QStringLiteral("#007CC3"),
@@ -6256,7 +6280,7 @@ void MainWindow::openHelp()
         {
             QStringLiteral("#b8c5d6"),
             QStringLiteral("Uploading & running .fit or .zwo training plans"),
-            QStringLiteral("Use the Upload button on the main screen to import either a Garmin/ANT+ FIT workout file (.fit) or a Zwift workout file (.zwo). Once uploaded, the plan is saved in your local library and shown immediately at the top of the workout list.\n\nZWO plans support SteadyState, Warmup, Cooldown, Ramp, and IntervalsT blocks. FIT plans support timed workout_step intervals, % FTP or absolute watt targets, cadence targets, and repeat blocks. On the workout screen, target watts are scaled from your FTP; use Start workout, Pause/Resume, and Stop to control the interval timer.")
+            QStringLiteral("Open Workouts from Home and use the Upload button to import either a Garmin/ANT+ FIT workout file (.fit) or a Zwift workout file (.zwo). Once uploaded, the plan is saved in your local library and shown immediately at the top of the workout list.\n\nZWO plans support SteadyState, Warmup, Cooldown, Ramp, and IntervalsT blocks. FIT plans support timed workout_step intervals, % FTP or absolute watt targets, cadence targets, and repeat blocks. On the workout screen, target watts are scaled from your FTP; use Start workout, Pause/Resume, and Stop to control the interval timer.")
         },
         {
             QStringLiteral("#e879f9"),
@@ -6269,7 +6293,7 @@ void MainWindow::openHelp()
             QStringLiteral("Your workouts and FTP are stored in a local SQLite database; profile and sensor settings stay on your computer. Launch 'kinetiqo-trainer --info' from a terminal to print exact database and log file paths, or '--log-level INFO|WARN|DEBUG' to adjust log detail.")
         }
     };
-    showFullscreenGuidePage(this, QStringLiteral(":/icons/button_question.png"), QStringLiteral("Kinetiqo Trainer Help"), entries);
+    showFullscreenGuidePage(this, QStringLiteral(":/icons/button_question.png"), QStringLiteral("Kinetiqo Trainer Help"), entries, true);
 }
 
 // Custom C++ HSV color picker matching Kinetiqo's translucent dark UI.
@@ -7822,6 +7846,7 @@ void MainWindow::refreshWorkouts()
     if (m_workoutsStack) {
         m_workoutsStack->setCurrentIndex(items.isEmpty() ? 1 : 0);
     }
+    if (m_workoutsCard) m_workoutsCard->setCount(items.size());
     const QHash<qint64, qint64> activityByWorkout = m_repository.latestActivityIdsByWorkout();
     const int activeScreenH = qMax(480, screen() ? screen()->geometry().height() : (QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry().height() : 1080));
     const int rowBtnIconSize = qMax(30, qRound(activeScreenH * 0.044));
@@ -7872,19 +7897,31 @@ void MainWindow::refreshWorkouts()
 
 void MainWindow::setLibrarySection(int section)
 {
-    m_librarySection = (section == 1) ? 1 : 0;
-    qDebug() << "[UI] Switched library section to" << (m_librarySection == 0 ? "Workouts" : "Activities");
+    const int previousSection = m_librarySection;
+    m_librarySection = (section == 0 || section == 1) ? section : -1;
+    const bool home = m_librarySection < 0;
+    qDebug() << "[UI] Switched library section to" << (home ? "Home" : m_librarySection == 0 ? "Workouts" : "Activities");
     if (m_libraryViews) {
-        m_libraryViews->setCurrentIndex(m_librarySection);
+        m_libraryViews->setCurrentIndex(home ? 2 : m_librarySection);
     }
     if (m_librarySectionTitle) {
+        m_librarySectionTitle->setVisible(!home);
         m_librarySectionTitle->setText(
             m_librarySection == 0 ? QStringLiteral("Workouts") : QStringLiteral("Activities"));
     }
-    applyNavIconHighlight(m_workoutsNavBtn, QStringLiteral(":/icons/button_workouts.png"),
-                          m_libraryNavIconSize, m_librarySection == 0);
-    applyNavIconHighlight(m_activitiesNavBtn, QStringLiteral(":/icons/button_results.png"),
-                          m_libraryNavIconSize, m_librarySection == 1);
+    if (m_libraryBackBtn) m_libraryBackBtn->setVisible(!home);
+    if (m_quitBtn) m_quitBtn->setVisible(home);
+    if (m_uploadWorkoutBtn) m_uploadWorkoutBtn->setVisible(m_librarySection == 0);
+
+    QWidget *focus = home ? static_cast<QWidget *>(previousSection == 1 ? m_activitiesCard : m_workoutsCard)
+                         : static_cast<QWidget *>(m_librarySection == 0 ? m_workoutTable : m_activityTable);
+    if (!home) {
+        auto *table = m_librarySection == 0 ? m_workoutTable : m_activityTable;
+        if (table->rowCount() == 0)
+            focus = m_librarySection == 0 ? m_uploadWorkoutBtn : m_libraryBackBtn;
+    }
+    setProperty("tvInitialFocus", QVariant::fromValue<QObject *>(focus));
+    if (focus && isVisible()) focus->setFocus(Qt::OtherFocusReason);
 }
 
 void MainWindow::refreshActivities()
@@ -7902,6 +7939,7 @@ void MainWindow::refreshActivities()
     if (m_activitiesStack) {
         m_activitiesStack->setCurrentIndex(items.isEmpty() ? 1 : 0);
     }
+    if (m_activitiesCard) m_activitiesCard->setCount(items.size());
 
     const int activeScreenH = qMax(480, screen() ? screen()->geometry().height() : (QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry().height() : 1080));
     const int rowBtnIconSize = qMax(30, qRound(activeScreenH * 0.044));
@@ -9045,7 +9083,12 @@ QWidget *MainWindow::activeOverlayBlurTarget() const
     return m_libraryContent;
 }
 
-void MainWindow::showLibrary(){m_engine.stop();m_pages->setCurrentIndex(0);}
+void MainWindow::showLibrary()
+{
+    m_engine.stop();
+    m_pages->setCurrentIndex(0);
+    setLibrarySection(-1);
+}
 void MainWindow::updateSensorReadouts(const WorkoutTelemetry &telemetry)
 {
     if (!m_deviceStatusStrip) return;

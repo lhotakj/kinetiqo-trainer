@@ -66,10 +66,40 @@ Fullscreen navigation and bottom action icons use the same screen-relative size
 as the library. Keyboard Tab or remote navigation shows a cyan focus outline;
 mouse or touch interaction hides it. In Device setup, active Bluetooth and
 ANT+ buttons retain their green state glow independently of keyboard focus.
+All ambient pages use the same slow morphing background, with color intensity
+increased by 15% without changing the animation speed or the black base.
+
+### Home and library navigation
+
+After loading, **Home** shows two large rounded cards: **Workouts** and
+**Activities**. Each uses dark, semi-transparent artwork blended into the ambient
+background, a title near the top-right edge and a large count of locally available
+items. Artwork is subtle at rest and becomes less transparent on mouse hover;
+titles and counts remain fully legible. Counts update when workouts are
+imported or deleted and when activities are saved or deleted; zero means the
+library is empty, not that the card is disabled.
+
+Select a card to open its library. The former Workouts and Activities header
+buttons are no longer shown. User profile, Integrations, Device setup, Setup
+and the live sensor strip remain available. **Quit** is shown only on Home,
+not in Workouts or Activities. **Back to Home** at the far
+right, Esc or Android Back returns from either library to the cards, restoring
+focus to the corresponding card. Esc / Back on Home opens the exit confirmation.
+Returning Home does not disconnect sensors.
+
+Home initially focuses Workouts. Tab / Shift+Tab or directional navigation moves
+between controls; Enter, Space or remote Select / OK opens a focused card.
+The workout upload action appears only in Workouts; Help remains available on
+Home and in both libraries. Stopping or leaving a workout returns to Home;
+natural completion still opens the saved result, then the Activities library.
+
+The Training Help page shows the current application version at the bottom-right,
+immediately to the left of **OK**, using the same small, muted `v…` text as the
+startup splash.
 
 ## 2. Set your FTP
 
-Use the FTP control in the top-right corner of the workout library. Enter your
+Open **User profile** from the header and edit **FTP**. Enter your
 Functional Threshold Power in watts. Kinetiqo Trainer uses this value to
 calculate the power targets shown for each workout interval.
 
@@ -77,10 +107,10 @@ You can change FTP later; the setting is saved locally.
 
 ## 3. Import a workout
 
-1. Select **Import ZWO**.
-2. Choose a Zwift `.zwo` workout file.
+1. Open **Workouts** from Home, then select the bottom-right upload icon.
+2. Choose a `.fit` training plan or a Zwift `.zwo` workout file.
 3. The workout appears in your local library after a successful import.
-4. Double-click a workout or select it and choose **Open selected workout**.
+4. Click a workout row or use its view action to open the workout detail.
 
 The importer currently supports the basic ZWO workout structure and converts
 supported steps into executable intervals. Complex or unsupported ZWO

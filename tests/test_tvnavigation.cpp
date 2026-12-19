@@ -1,5 +1,6 @@
 #include "../src/tvnavigation.h"
 #include "../src/uimetrics.h"
+#include "../src/homelibrarycard.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -21,6 +22,7 @@
 #include <QSpinBox>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTemporaryDir>
 #include <QVBoxLayout>
 
 namespace {
@@ -155,6 +157,70 @@ int main(int argc, char **argv)
                           Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(page.content, &click);
         settle(60);
+        page.dialog->close();
+        delete page.dialog;
+        settle();
+    }
+
+    // Home: image cards remain single focus/activation targets with live counts.
+    {
+        Page page = makePage(&root);
+        auto *row = new QHBoxLayout();
+        auto *workouts = new HomeLibraryCard(QStringLiteral("Workouts"), QString(), 720, page.content);
+        auto *activities = new HomeLibraryCard(QStringLiteral("Activities"), QString(), 720, page.content);
+        row->addWidget(workouts);
+        row->addWidget(activities);
+        page.contentLayout->addLayout(row);
+        page.dialog->setProperty("tvInitialFocus", QVariant::fromValue<QObject *>(workouts));
+        QWidget::setTabOrder(page.back, workouts);
+        QWidget::setTabOrder(workouts, activities);
+        int openedSection = -1;
+        QObject::connect(workouts, &QPushButton::clicked, [&] { openedSection = 0; });
+        QObject::connect(activities, &QPushButton::clicked, [&] { openedSection = 1; });
+        workouts->setCount(12);
+        activities->setCount(0);
+        check(workouts->accessibleDescription().contains(QStringLiteral("12 available")), "workout count is accessible");
+        check(activities->accessibleDescription().contains(QStringLiteral("0 available")), "empty activity count is accessible");
+        page.dialog->show();
+        page.dialog->activateWindow();
+        settle();
+        check(QApplication::focusWidget() == workouts, "Home starts on Workouts");
+        pressKey(Qt::Key_Tab);
+        check(ringMatches(page.dialog, workouts), "home card uses the shared focus ring");
+        check(workouts->property("tvFocusRadius").toInt() == qRound(workouts->height() * 0.20), "card ring follows rounded corners");
+        pressKey(Qt::Key_Return);
+        check(openedSection == 0, "Enter opens Workouts");
+        pressKey(Qt::Key_Right);
+        check(QApplication::focusWidget() == activities, "Right reaches Activities");
+        pressKey(Qt::Key_Select);
+        check(openedSection == 1, "remote Select opens Activities");
+        pressKey(Qt::Key_Left);
+        pressKey(Qt::Key_Space);
+        check(openedSection == 0, "Space activates a home card");
+        activities->setCount(37);
+        check(activities->accessibleDescription().contains(QStringLiteral("37 available")), "updated count is accessible");
+
+        // Standalone rendering also exercises the alpha artwork path on compact/4K cards.
+        QPixmap artwork(320, 180);
+        artwork.fill(QColor(80, 140, 180, 160));
+        QTemporaryDir images;
+        check(images.isValid(), "temporary artwork directory is available");
+        const QString artworkPath = images.filePath(QStringLiteral("card.png"));
+        check(artwork.save(artworkPath), "temporary translucent artwork is saved");
+        HomeLibraryCard preview(QStringLiteral("Activities"), artworkPath, 2160);
+        preview.setCount(123456);
+        for (const QSize size : {QSize(260, 180), QSize(1400, 900)}) {
+            preview.resize(size);
+            QImage image(size, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::transparent);
+            preview.render(&image);
+            const QColor artworkPixel = image.pixelColor(size.width() / 4, size.height() / 2);
+            check(artworkPixel.blue() > artworkPixel.red(), "translucent artwork renders at compact and 4K sizes");
+        }
+
+        QMouseEvent click(QEvent::MouseButtonPress, QPointF(2, 2), QPointF(2, 2), Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(page.content, &click);
         page.dialog->close();
         delete page.dialog;
         settle();

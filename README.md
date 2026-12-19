@@ -30,6 +30,11 @@ CI. Workout definitions, training sessions, telemetry and provider
 configuration are stored locally; Garmin Connect and Strava uploads are
 optional integrations.
 
+The fullscreen Home screen offers **Workouts** and **Activities** as two large,
+translucent image cards with local library counts. Open a card to browse its
+library; Back returns Home. Profile, integrations and device/application setup
+remain in the shared header alongside live sensor status.
+
 ## Downloads
 
 ### Desktop releases
