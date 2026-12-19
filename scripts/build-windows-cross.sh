@@ -217,6 +217,13 @@ fi
 
 # Configure & build CMake Qt application + C++ tests.
 CMAKE_BUILD_DIR="${BUILD_DIR}/cmake"
+if [[ -f "${CMAKE_BUILD_DIR}/CMakeCache.txt" ]]; then
+  cached_host_path="$(grep -E '^QT_HOST_PATH:PATH=' "${CMAKE_BUILD_DIR}/CMakeCache.txt" | head -n1 | cut -d= -f2- || true)"
+  if [[ -n "${cached_host_path}" && "${cached_host_path}" != "${QT_HOST_PATH}" ]]; then
+    echo "[INFO] Invalidating stale CMake cache (QT_HOST_PATH=${cached_host_path} != ${QT_HOST_PATH})..."
+    rm -rf -- "${CMAKE_BUILD_DIR}"
+  fi
+fi
 BUILD_TESTING_FLAG="ON"
 if [[ "${SKIP_TESTS}" == true ]]; then
   BUILD_TESTING_FLAG="OFF"
