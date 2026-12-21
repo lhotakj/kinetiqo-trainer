@@ -1,0 +1,99 @@
+# YAML 1.2: top-level keys and lists of double-quoted strings. Placeholders
+# are {seconds}, {watts}, {duration}, and {hours}; edit and rebuild to change.
+countdown:
+  - "{seconds}"
+start:
+  - "Go!"
+  - "Start!"
+first_timed:
+  - "Let's start with {duration} at {watts} watts."
+first_distance:
+  - "Let's start at {watts} watts."
+recovery:
+  - "Hold on, you can relax in {seconds} seconds."
+  - "Nice work, an easier segment starts in {seconds} seconds."
+  - "Keep going, recovery is only {seconds} seconds away."
+  - "Almost there, take it easy in {seconds} seconds."
+harder:
+  - "Get ready in {seconds} seconds for {watts} watts."
+  - "A little more effort is coming: {watts} watts in {seconds} seconds."
+  - "Stay focused, {watts} watts starts in {seconds} seconds."
+  - "Prepare to lift the pace to {watts} watts in {seconds} seconds."
+tough:
+  - "Get ready for a tough segment at {watts} watts."
+  - "A strong effort is coming: {watts} watts in {seconds} seconds."
+  - "You can do this. Prepare for {watts} watts."
+  - "Stay strong, the next challenge is {watts} watts."
+steady:
+  - "The next segment starts in {seconds} seconds at {watts} watts."
+  - "Keep your rhythm, {watts} watts is coming in {seconds} seconds."
+  - "Get ready to settle at {watts} watts."
+final:
+  - "Just {seconds} seconds left, keep it up!"
+  - "Almost finished, {seconds} seconds to go!"
+  - "Great work, stay strong for the last {seconds} seconds."
+  - "The finish is close, keep pedalling for {seconds} seconds."
+segment:
+  - "Stay at {watts} watts."
+  - "Settle in at {watts} watts."
+  - "Keep your effort at {watts} watts."
+low:
+  - "Pedal harder to keep {watts} watts."
+  - "Raise your power to {watts} watts."
+  - "A little more effort, aim for {watts} watts."
+high:
+  - "Ease off to keep {watts} watts."
+  - "Bring your power down to {watts} watts."
+  - "Ease your effort and aim for {watts} watts."
+hour_one:
+  - "You're pedalling for one hour, good job!"
+  - "One hour completed, fantastic work!"
+  - "You've been riding for an hour, keep it up!"
+  - "One hour on the bike, well done!"
+hour_two:
+  - "Impressive, already two hours!"
+  - "Two hours completed, brilliant effort!"
+  - "You've reached two hours, keep going strong!"
+  - "Two hours on the bike, excellent work!"
+hour_many:
+  - "You've been riding for {hours}, great job!"
+  - "Amazing work, {hours} completed!"
+  - "{hours} on the bike, keep going strong!"
+  - "Impressive effort, you've reached {hours}!"
+finished:
+  - "Training session complete, great job!"
+  - "That's the finish, well done!"
+  - "Finished! Brilliant work today."
+  - "All done, excellent ride!"
+summary:
+  - "You rode for {duration}, with an average of {avg_watts} watts with a maximum of {max_watts} watts."
+  - "Your total ride time was {duration}. Your average power was {avg_watts} watts, peaking at {max_watts} watts."
+  - "That was {duration} in the saddle, at an average of {avg_watts} watts and a top of {max_watts} watts."
+summary_time:
+  - "You rode for {duration}."
+  - "Your total ride time was {duration}."
+summary_cadence:
+  - "You kept your cadence at {cadence} rpm."
+  - "Your average cadence was {cadence} rpm."
+duration_minute_one:
+  - "{value} minute"
+duration_minute_few:
+  - "{value} minutes"
+duration_minute_many:
+  - "{value} minutes"
+duration_second_one:
+  - "{value} second"
+duration_second_few:
+  - "{value} seconds"
+duration_second_many:
+  - "{value} seconds"
+duration_hour_one:
+  - "{value} hour"
+duration_hour_few:
+  - "{value} hours"
+duration_hour_many:
+  - "{value} hours"
+duration_join:
+  - "and"
+duration_plural_rule:
+  - "standard"

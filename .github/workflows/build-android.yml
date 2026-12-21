@@ -1,0 +1,265 @@
+name: Build Android packages (manual)
+
+# Android builds run automatically as part of .github/workflows/build-app.yml.
+# Keep workflow_dispatch here for standalone Android APK or Play App Bundle runs.
+on:
+  workflow_dispatch:
+    inputs:
+      play_bundles:
+        description: Build signed phone and TV AABs for manual Play Console upload (v* tag only)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trainer-android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  platforms:
+    name: Resolve Android platform selection
+    runs-on: ubuntu-latest
+    outputs:
+      android_phone: ${{ steps.config.outputs.android_phone }}
+      android_tv: ${{ steps.config.outputs.android_tv }}
+      builder_tag: ${{ steps.builder.outputs.builder_tag }}
+      builder_image: ${{ steps.builder.outputs.builder_image }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: config
+        name: Read platforms.yaml
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          from pathlib import Path
+          mapping = {"android-phone": "android_phone", "android-tv": "android_tv"}
+          enabled = {key: True for key in mapping}
+          path = Path("platforms.yaml")
+          if path.exists():
+              for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                  line = raw_line.split("#", 1)[0].strip()
+                  if not line:
+                      continue
+                  key, separator, raw_value = line.partition(":")
+                  key = key.strip()
+                  value = raw_value.strip().strip('"').strip("'").lower()
+                  if not separator:
+                      raise SystemExit(f"Invalid platforms.yaml entry on line {line_number}: {raw_line}")
+                  if key not in mapping:
+                      continue
+                  if value in {"true", "1", "yes", "on"}:
+                      enabled[key] = True
+                  elif value in {"false", "0", "no", "off"}:
+                      enabled[key] = False
+                  else:
+                      raise SystemExit(f"Invalid boolean value for {key} on line {line_number}: {raw_value}")
+          for key, output_name in mapping.items():
+              print(f"{output_name}={str(enabled[key]).lower()}")
+          PY
+      - id: builder
+        name: Resolve builder image from version_builder.txt
+        shell: bash
+        run: |
+          BUILDER_VER="$(tr -d ' \t\r\n' < version_builder.txt)"
+          if [[ -z "$BUILDER_VER" ]]; then
+            echo "::error::version_builder.txt must not be empty."
+            exit 1
+          fi
+          echo "builder_tag=${BUILDER_VER}" >> "$GITHUB_OUTPUT"
+          echo "builder_image=kinetiqo/trainer-builder-multiplatform:${BUILDER_VER}" >> "$GITHUB_OUTPUT"
+
+  android:
+    name: Android packages (phone + TV)
+    needs: platforms
+    if: needs.platforms.outputs.android_phone == 'true' || needs.platforms.outputs.android_tv == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Cache Android Gradle dependencies
+        uses: actions/cache@v5
+        with:
+          path: .cache/gradle
+          key: ${{ runner.os }}-android-gradle-v1-${{ needs.platforms.outputs.builder_tag }}-${{ hashFiles('packaging/android/**', 'CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-android-gradle-v1-${{ needs.platforms.outputs.builder_tag }}-
+
+      - name: Cache Android ccache
+        uses: actions/cache@v5
+        with:
+          path: .cache/ccache
+          key: ${{ runner.os }}-android-ccache-v1-manual-${{ needs.platforms.outputs.builder_tag }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-android-ccache-v1-manual-${{ needs.platforms.outputs.builder_tag }}-
+
+      - name: Cache unified builder image
+        id: cache-image
+        uses: actions/cache@v5
+        with:
+          path: /tmp/builder-image.tar.zst
+          key: builder-image-v1-${{ runner.arch }}-${{ needs.platforms.outputs.builder_tag }}
+
+      - name: Load cached builder image
+        if: steps.cache-image.outputs.cache-hit == 'true'
+        shell: bash
+        run: zstd -d -c /tmp/builder-image.tar.zst | docker load
+
+      - name: Pull unified builder image
+        id: pull
+        shell: bash
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.platforms.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
+
+      - name: Save builder image to cache
+        if: steps.cache-image.outputs.cache-hit != 'true'
+        shell: bash
+        run: docker save "${{ steps.pull.outputs.BUILDER_IMAGE }}" | zstd -T0 -3 -o /tmp/builder-image.tar.zst
+
+      - name: Ensure builder image has pinned Android NDK
+        id: ndk
+        shell: bash
+        run: bash scripts/ensure-android-ndk.sh "${{ steps.pull.outputs.BUILDER_IMAGE }}" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve application version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 development/update_version.py --print-version)"
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Android build version: $VERSION"
+
+      - name: Build Android phone APKs via build.sh
+        if: needs.platforms.outputs.android_phone == 'true'
+        run: ./build.sh android-phone --no-pull --image "${{ steps.ndk.outputs.BUILDER_IMAGE }}" --version "${{ steps.version.outputs.value }}" --version-code "${{ github.run_number }}" --jobs 2
+
+      - uses: actions/upload-artifact@v5
+        if: needs.platforms.outputs.android_phone == 'true'
+        with:
+          name: kinetiqo-trainer-android-phone
+          path: dist/phone/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Build Android TV APKs via build.sh
+        if: needs.platforms.outputs.android_tv == 'true'
+        run: ./build.sh android-tv --no-pull --image "${{ steps.ndk.outputs.BUILDER_IMAGE }}" --version "${{ steps.version.outputs.value }}" --version-code "${{ github.run_number }}" --jobs 2
+
+      - uses: actions/upload-artifact@v5
+        if: needs.platforms.outputs.android_tv == 'true'
+        with:
+          name: kinetiqo-trainer-android-tv
+          path: dist/tv/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  android-play-bundles:
+    name: Signed phone and TV Play bundles
+    if: inputs.play_bundles == true && startsWith(github.ref, 'refs/tags/v')
+    needs: platforms
+    environment: android-play-release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Cache Android Gradle dependencies
+        uses: actions/cache@v5
+        with:
+          path: .cache/gradle
+          key: ${{ runner.os }}-android-gradle-v1-${{ needs.platforms.outputs.builder_tag }}-${{ hashFiles('packaging/android/**', 'CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-android-gradle-v1-${{ needs.platforms.outputs.builder_tag }}-
+
+      - name: Cache Android ccache
+        uses: actions/cache@v5
+        with:
+          path: .cache/ccache
+          key: ${{ runner.os }}-android-ccache-v1-play-${{ needs.platforms.outputs.builder_tag }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-android-ccache-v1-play-${{ needs.platforms.outputs.builder_tag }}-
+
+      - name: Cache unified builder image
+        id: cache-image
+        uses: actions/cache@v5
+        with:
+          path: /tmp/builder-image.tar.zst
+          key: builder-image-v1-${{ runner.arch }}-${{ needs.platforms.outputs.builder_tag }}
+
+      - name: Load cached builder image
+        if: steps.cache-image.outputs.cache-hit == 'true'
+        shell: bash
+        run: zstd -d -c /tmp/builder-image.tar.zst | docker load
+
+      - name: Pull unified builder image
+        id: pull
+        shell: bash
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.platforms.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
+
+      - name: Save builder image to cache
+        if: steps.cache-image.outputs.cache-hit != 'true'
+        shell: bash
+        run: docker save "${{ steps.pull.outputs.BUILDER_IMAGE }}" | zstd -T0 -3 -o /tmp/builder-image.tar.zst
+
+      - name: Ensure builder image has pinned Android NDK
+        id: ndk
+        shell: bash
+        run: bash scripts/ensure-android-ndk.sh "${{ steps.pull.outputs.BUILDER_IMAGE }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build, sign, and verify Play App Bundles
+        shell: bash
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for secret_name in \
+            ANDROID_UPLOAD_KEYSTORE_BASE64 \
+            ANDROID_UPLOAD_KEYSTORE_PASSWORD \
+            ANDROID_UPLOAD_KEY_ALIAS \
+            ANDROID_UPLOAD_KEY_PASSWORD; do
+            if [[ -z "${!secret_name}" ]]; then
+              echo "::error::Configure $secret_name as a secret in the protected android-play-release environment."
+              exit 1
+            fi
+          done
+
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          BASE_VERSION="$(cut -d. -f1-2 version_app.txt)"
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || "${TAG_VERSION%.*}" != "$BASE_VERSION" ]]; then
+            echo "::error::Play bundles require a vMAJOR.MINOR.PATCH tag matching the current major.minor version."
+            exit 1
+          fi
+
+          KEYSTORE="$RUNNER_TEMP/kinetiqo-android-upload.jks"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          chmod 600 "$KEYSTORE"
+
+          export QT_ANDROID_KEYSTORE_PATH="$KEYSTORE"
+          export QT_ANDROID_KEYSTORE_ALIAS="$ANDROID_UPLOAD_KEY_ALIAS"
+          export QT_ANDROID_KEYSTORE_STORE_PASS="$ANDROID_UPLOAD_KEYSTORE_PASSWORD"
+          export QT_ANDROID_KEYSTORE_KEY_PASS="$ANDROID_UPLOAD_KEY_PASSWORD"
+
+          for flavor in phone tv; do
+            ./build.sh "android-${flavor}" --no-pull --image "${{ steps.ndk.outputs.BUILDER_IMAGE }}" \
+              --abi none --aab \
+              --version "$TAG_VERSION" --version-code "${GITHUB_RUN_NUMBER}" --jobs 2
+          done
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: kinetiqo-trainer-play-phone
+          path: dist/play/kinetiqo-trainer-android-phone-multi-abi-*.aab
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: kinetiqo-trainer-play-tv
+          path: dist/play/kinetiqo-trainer-android-tv-multi-abi-*.aab
+          if-no-files-found: error
+          retention-days: 30

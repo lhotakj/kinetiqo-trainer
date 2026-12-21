@@ -1,0 +1,27 @@
+<workout_file>
+  <author>Kinetiqo Trainer</author>
+  <name>Kinetiqo: 20-Minute FTP Test</name>
+  <description>Classic Allen/Coggan 20-minute FTP protocol: warmup, fast-pedal openers, 5-minute blowout, recovery, 20-minute all-out effort, and cooldown.</description>
+  <sportType>bike</sportType>
+  <workout>
+    <Warmup Duration="1200" PowerLow="0.50" PowerHigh="0.65">
+      <textevent timeoffset="10" message="20 min progressive warmup. Keep cadence comfortable." duration="10"/>
+    </Warmup>
+    <IntervalsT Repeat="3" OnDuration="60" OffDuration="60" OnPower="0.95" OffPower="0.55" Cadence="100">
+      <textevent timeoffset="0" message="Fast-pedal opener — 100 rpm" duration="8"/>
+    </IntervalsT>
+    <SteadyState Duration="300" Power="0.55"/>
+    <SteadyState Duration="300" Power="1.10">
+      <textevent timeoffset="0" message="5 min blowout effort to clear the legs" duration="10"/>
+    </SteadyState>
+    <SteadyState Duration="600" Power="0.50">
+      <textevent timeoffset="0" message="10 min easy recovery before the 20 min test" duration="10"/>
+    </SteadyState>
+    <SteadyState Duration="1200" Power="1.05">
+      <textevent timeoffset="0" message="20-Minute FTP Test! Pace evenly and give it everything." duration="12"/>
+      <textevent timeoffset="600" message="Halfway! Hold your rhythm." duration="8"/>
+      <textevent timeoffset="1080" message="2 minutes left — empty the tank!" duration="10"/>
+    </SteadyState>
+    <Cooldown Duration="600" PowerLow="0.55" PowerHigh="0.40"/>
+  </workout>
+</workout_file>

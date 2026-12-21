@@ -1,0 +1,58 @@
+name: Documentation validation
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: documentation-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-documentation:
+    name: Validate documentation coverage and links
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository history
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set comparison range
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT_NAME" == "pull_request" ]]; then
+            DOCS_BASE="$PR_BASE_SHA"
+            DOCS_HEAD="$PR_HEAD_SHA"
+          else
+            DOCS_HEAD="$PUSH_HEAD_SHA"
+            if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
+              DOCS_BASE="$PUSH_BEFORE_SHA"
+              if [[ "$DOCS_BASE" =~ ^0+$ ]] || ! git cat-file -e "${DOCS_BASE}^{commit}" 2>/dev/null; then
+                DOCS_BASE="$(git rev-parse "${DOCS_HEAD}^" 2>/dev/null || true)"
+              fi
+            else
+              # Validate the whole feature branch against main. A push may
+              # contain only a code commit or only its follow-up docs commit;
+              # the PR-level diff is the unit that must satisfy the docs gate.
+              git fetch origin main:refs/remotes/origin/main
+              DOCS_BASE="$(git merge-base origin/main "$DOCS_HEAD")"
+            fi
+          fi
+          echo "DOCS_BASE=$DOCS_BASE" >> "$GITHUB_ENV"
+          echo "DOCS_HEAD=$DOCS_HEAD" >> "$GITHUB_ENV"
+
+      - name: Validate documentation coverage and local links
+        run: python3 scripts/check_documentation.py --base "$DOCS_BASE" --head "$DOCS_HEAD"

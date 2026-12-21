@@ -1,0 +1,148 @@
+name: Build and publish unified multiplatform builder
+
+on:
+  push:
+    branches: [main, win-build]
+    paths:
+      - "docker/**"
+      - "version_builder.txt"
+      - "rust-toolchain.toml"
+      - "antplus-bridge/Cargo.lock"
+      - "build.sh"
+      - ".github/workflows/build-and-publish.yml"
+  pull_request:
+    paths:
+      - "docker/**"
+      - "version_builder.txt"
+      - "rust-toolchain.toml"
+      - "antplus-bridge/Cargo.lock"
+      - "build.sh"
+      - ".github/workflows/build-and-publish.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: trainer-builder-multiplatform-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOCKER_REPO: kinetiqo/trainer-builder-multiplatform
+
+jobs:
+  builder_version:
+    name: Resolve builder tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: tag
+        shell: bash
+        run: |
+          BUILDER_VER="$(tr -d ' \t\r\n' < version_builder.txt)"
+          if [[ -z "$BUILDER_VER" ]]; then
+            echo "::error::version_builder.txt must not be empty."
+            exit 1
+          fi
+          echo "tag=${BUILDER_VER}" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: builder_version
+    name: Verify ${{ matrix.platform }} builder
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - name: Validate build scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n build.sh
+          bash -n docker/verify-builder.sh
+          ./build.sh all --dry-run >/dev/null
+      - name: Build architecture-specific unified image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: ${{ matrix.platform }}
+          load: true
+          tags: ${{ env.DOCKER_REPO }}:${{ needs.builder_version.outputs.tag }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=verify-v4-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=verify-v4-${{ matrix.arch }}
+      - name: Verify embedded desktop, Rust, AppImage, and Android toolchains
+        shell: bash
+        env:
+          IMAGE: ${{ env.DOCKER_REPO }}:${{ needs.builder_version.outputs.tag }}-${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker run --rm --platform "${{ matrix.platform }}" \
+            -v "$PWD:/workspace" -w /workspace \
+            "$IMAGE" /usr/local/bin/verify-builder
+
+  publish_credentials:
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/win-build' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    outputs:
+      configured: ${{ steps.check.outputs.configured }}
+    steps:
+      - id: check
+        name: Check whether Docker Hub publishing is configured
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        shell: bash
+        run: |
+          if [[ -n "$DOCKERHUB_TOKEN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Docker Hub publishing skipped because DOCKERHUB_TOKEN is not configured."
+          fi
+
+  publish:
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/win-build' || github.event_name == 'workflow_dispatch') && needs.publish_credentials.outputs.configured == 'true'
+    needs: [builder_version, verify, publish_credentials]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - id: meta
+        name: Resolve registry tags
+        shell: bash
+        run: |
+          TAG="${{ needs.builder_version.outputs.tag }}"
+          {
+            echo "tags<<EOF"
+            echo "${{ env.DOCKER_REPO }}:${TAG}"
+            echo "${{ env.DOCKER_REPO }}:latest"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME || 'kinetiqo' }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push multi-architecture manifest
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          cache-from: |
+            type=gha,scope=verify-v4-amd64
+            type=gha,scope=verify-v4-arm64

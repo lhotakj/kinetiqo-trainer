@@ -1,0 +1,13 @@
+<workout_file>
+  <author>Kinetiqo Trainer</author>
+  <name>Kinetiqo: Threshold 3x10m</name>
+  <description>Three 10-minute lactate threshold intervals at 98-102% FTP with 5-minute recoveries.</description>
+  <sportType>bike</sportType>
+  <workout>
+    <Warmup Duration="600" PowerLow="0.50" PowerHigh="0.75"/>
+    <IntervalsT Repeat="3" OnDuration="600" OffDuration="300" OnPower="1.00" OffPower="0.55" Cadence="92">
+      <textevent timeoffset="0" message="Threshold interval — hold 100% FTP!" duration="10"/>
+    </IntervalsT>
+    <Cooldown Duration="300" PowerLow="0.55" PowerHigh="0.45"/>
+  </workout>
+</workout_file>

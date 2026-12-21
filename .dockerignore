@@ -1,0 +1,17 @@
+.git
+.cache
+build
+build-*
+dist
+package
+*.zip
+*.AppImage
+*.apk
+*.aab
+antplus-bridge/target
+__pycache__
+*.pyc
+.env
+*.jks
+*.keystore
+keystore.env

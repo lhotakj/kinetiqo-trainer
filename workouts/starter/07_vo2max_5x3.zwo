@@ -1,0 +1,13 @@
+<workout_file>
+  <author>Kinetiqo Trainer</author>
+  <name>Kinetiqo: VO2max 5x3m</name>
+  <description>Five 3-minute VO2max intervals at 115% FTP with 3-minute recoveries to boost aerobic ceiling.</description>
+  <sportType>bike</sportType>
+  <workout>
+    <Warmup Duration="600" PowerLow="0.50" PowerHigh="0.75"/>
+    <IntervalsT Repeat="5" OnDuration="180" OffDuration="180" OnPower="1.15" OffPower="0.50" Cadence="95">
+      <textevent timeoffset="0" message="VO2max interval — high cadence, deep breathing!" duration="10"/>
+    </IntervalsT>
+    <Cooldown Duration="300" PowerLow="0.55" PowerHigh="0.42"/>
+  </workout>
+</workout_file>

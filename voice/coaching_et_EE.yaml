@@ -1,0 +1,61 @@
+# Locale-specific voice coaching phrases.
+countdown:
+  - "{seconds}"
+start:
+  - "Lähme!"
+first_timed:
+  - "Alustame {duration} pikkuse lõiguga võimsusel {watts} vatti."
+first_distance:
+  - "Alustame võimsusel {watts} vatti."
+recovery:
+  - "Pea vastu, taastumine algab {seconds} sekundi pärast."
+harder:
+  - "Valmistu: {seconds} sekundi pärast tõstame võimsuse {watts} vatini."
+tough:
+  - "Ees ootab raske lõik võimsusel {watts} vatti. Sa saad hakkama!"
+steady:
+  - "Järgmine lõik algab {seconds} sekundi pärast võimsusel {watts} vatti."
+final:
+  - "Veel {seconds} sekundit, pea vastu!"
+segment:
+  - "Hoia {watts} vatti."
+low:
+  - "Suurenda pingutust, et saavutada {watts} vatti."
+high:
+  - "Vähenda pingutust ja hoia {watts} vatti."
+hour_one:
+  - "Üks tund tehtud, tubli töö!"
+hour_two:
+  - "Juba kaks tundi, suurepärane!"
+hour_many:
+  - "Oled sõitnud {hours}, jätka samas vaimus!"
+finished:
+  - "Treening on lõpetatud, tubli!"
+summary:
+  - "Sõitsid {duration}, keskmine võimsus oli {avg_watts} vatti ja maksimum {max_watts} vatti."
+summary_time:
+  - "Sõiduaeg kokku: {duration}."
+summary_cadence:
+  - "Keskmine väntamissagedus oli {cadence} pööret minutis."
+duration_minute_one:
+  - "{value} minut"
+duration_minute_few:
+  - "{value} minutit"
+duration_minute_many:
+  - "{value} minutit"
+duration_second_one:
+  - "{value} sekund"
+duration_second_few:
+  - "{value} sekundit"
+duration_second_many:
+  - "{value} sekundit"
+duration_hour_one:
+  - "{value} tund"
+duration_hour_few:
+  - "{value} tundi"
+duration_hour_many:
+  - "{value} tundi"
+duration_join:
+  - "ja"
+duration_plural_rule:
+  - "standard"

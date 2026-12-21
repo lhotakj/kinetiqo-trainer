@@ -1,0 +1,11 @@
+<RCC>
+  <qresource prefix="/workouts">
+    <file alias="01_ramp_test.zwo">starter/01_ramp_test.zwo</file>
+    <file alias="02_ftp_20min_test.zwo">starter/02_ftp_20min_test.zwo</file>
+    <file alias="03_recovery_spin.zwo">starter/03_recovery_spin.zwo</file>
+    <file alias="04_endurance_z2.zwo">starter/04_endurance_z2.zwo</file>
+    <file alias="05_sweet_spot_2x15.zwo">starter/05_sweet_spot_2x15.zwo</file>
+    <file alias="06_threshold_3x10.zwo">starter/06_threshold_3x10.zwo</file>
+    <file alias="07_vo2max_5x3.zwo">starter/07_vo2max_5x3.zwo</file>
+  </qresource>
+</RCC>

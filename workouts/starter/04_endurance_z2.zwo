@@ -1,0 +1,14 @@
+<workout_file>
+  <author>Kinetiqo Trainer</author>
+  <name>Kinetiqo: Zone 2 Aerobic Base (60m)</name>
+  <description>60 minutes of steady Zone 2 endurance riding (65-72% FTP) to build aerobic efficiency.</description>
+  <sportType>bike</sportType>
+  <workout>
+    <Warmup Duration="600" PowerLow="0.50" PowerHigh="0.65"/>
+    <SteadyState Duration="1200" Power="0.68" Cadence="88">
+      <textevent timeoffset="10" message="Settle into Zone 2 — conversational effort." duration="10"/>
+    </SteadyState>
+    <SteadyState Duration="1200" Power="0.72" Cadence="90"/>
+    <Cooldown Duration="600" PowerLow="0.65" PowerHigh="0.45"/>
+  </workout>
+</workout_file>

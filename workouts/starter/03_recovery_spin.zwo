@@ -1,0 +1,13 @@
+<workout_file>
+  <author>Kinetiqo Trainer</author>
+  <name>Kinetiqo: Active Recovery (30m)</name>
+  <description>Gentle 30-minute recovery spin at 50-55% FTP to promote blood flow without adding training fatigue.</description>
+  <sportType>bike</sportType>
+  <workout>
+    <Warmup Duration="300" PowerLow="0.45" PowerHigh="0.52"/>
+    <SteadyState Duration="1200" Power="0.55" Cadence="90">
+      <textevent timeoffset="10" message="Keep it light and smooth around 90 rpm." duration="10"/>
+    </SteadyState>
+    <Cooldown Duration="300" PowerLow="0.52" PowerHigh="0.42"/>
+  </workout>
+</workout_file>

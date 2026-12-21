@@ -1,0 +1,17 @@
+<workout_file>
+  <author>Kinetiqo Trainer</author>
+  <name>Kinetiqo: Sweet Spot 2x15m</name>
+  <description>Two 15-minute Sweet Spot blocks at 88-92% FTP with 5 minutes easy recovery between efforts.</description>
+  <sportType>bike</sportType>
+  <workout>
+    <Warmup Duration="600" PowerLow="0.50" PowerHigh="0.72"/>
+    <SteadyState Duration="900" Power="0.88" Cadence="90">
+      <textevent timeoffset="5" message="Sweet Spot #1 — strong, sustainable pressure." duration="10"/>
+    </SteadyState>
+    <SteadyState Duration="300" Power="0.55"/>
+    <SteadyState Duration="900" Power="0.92" Cadence="90">
+      <textevent timeoffset="5" message="Sweet Spot #2 — stay smooth and relaxed." duration="10"/>
+    </SteadyState>
+    <Cooldown Duration="300" PowerLow="0.60" PowerHigh="0.45"/>
+  </workout>
+</workout_file>

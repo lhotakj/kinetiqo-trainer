@@ -1,0 +1,5 @@
+# Enforce LF line endings for all text files across Linux, macOS, and Windows
+* text=auto eol=lf
+
+# Windows-only scripts
+*.ps1 text eol=crlf

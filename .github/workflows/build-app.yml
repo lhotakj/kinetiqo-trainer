@@ -1,0 +1,561 @@
+name: Build Kinetiqo Trainer
+
+on:
+  push:
+    branches: [main, tts, android-store]
+    tags: ["v*.*.*"]
+  pull_request:
+    # Documentation-only changes are covered by documentation-validation.yml;
+    # avoid spending the full platform build matrix on them.
+    paths: ["platforms.yaml", "CMakeLists.txt", "version_app.txt", "version_builder.txt", "development/**", "src/**", "tests/**", "voice/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "build.sh", "scripts/**", ".github/workflows/**", "docker/**", "rust-toolchain.toml", "antplus-bridge/Cargo.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trainer-app-${{ github.ref }}
+  # Queue commits instead of cancelling builds that are already running.
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Validate shell scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check shell syntax before platform builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n build.sh
+          bash -n scripts/android-artifact-path.sh
+          bash -n scripts/ensure-android-ndk.sh
+          bash -n scripts/pull-builder-image.sh
+          bash -n scripts/build-android-openssl.sh
+          echo "Shell syntax checks passed."
+
+  platforms:
+    name: Resolve platform build selection
+    runs-on: ubuntu-latest
+    outputs:
+      win64: ${{ steps.config.outputs.win64 }}
+      linux: ${{ steps.config.outputs.linux }}
+      arm64: ${{ steps.config.outputs.arm64 }}
+      android_phone: ${{ steps.config.outputs.android_phone }}
+      android_tv: ${{ steps.config.outputs.android_tv }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: config
+        name: Read platforms.yaml
+        shell: bash
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          from pathlib import Path
+
+          # Missing keys default to true to preserve the full build matrix.
+          mapping = {
+              "win64": "win64",
+              "linux": "linux",
+              "arm64": "arm64",
+              "android-phone": "android_phone",
+              "android-tv": "android_tv",
+          }
+          enabled = {key: True for key in mapping}
+          path = Path("platforms.yaml")
+          if path.exists():
+              for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                  line = raw_line.split("#", 1)[0].strip()
+                  if not line:
+                      continue
+                  key, separator, raw_value = line.partition(":")
+                  key = key.strip()
+                  value = raw_value.strip().strip('"').strip("'").lower()
+                  if not separator or key not in mapping:
+                      raise SystemExit(f"Invalid platforms.yaml entry on line {line_number}: {raw_line}")
+                  if value in {"true", "1", "yes", "on"}:
+                      enabled[key] = True
+                  elif value in {"false", "0", "no", "off"}:
+                      enabled[key] = False
+                  else:
+                      raise SystemExit(f"Invalid boolean value for {key} on line {line_number}: {raw_value}")
+          for key, output_name in mapping.items():
+              print(f"{output_name}={str(enabled[key]).lower()}")
+          PY
+
+  version:
+    name: Resolve build version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.value }}
+      builder_tag: ${{ steps.version.outputs.builder_tag }}
+      builder_image: ${{ steps.version.outputs.builder_image }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - id: version
+        name: Resolve application version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [[ ! "$TAG_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Release tags must use vMAJOR.MINOR.PATCH, for example v0.4.0."
+              exit 1
+            fi
+            VERSION="$(python development/update_version.py --version "$TAG_VERSION" --print-version)"
+          else
+            VERSION="$(python development/update_version.py --print-version)"
+          fi
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "KINETIQO_TRAINER_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Build version: $VERSION"
+          BUILDER_VER="$(tr -d ' \t\r\n' < version_builder.txt)"
+          if [[ -z "$BUILDER_VER" ]]; then
+            echo "::error::version_builder.txt must not be empty."
+            exit 1
+          fi
+          echo "builder_tag=${BUILDER_VER}" >> "$GITHUB_OUTPUT"
+          echo "builder_image=kinetiqo/trainer-builder-multiplatform:${BUILDER_VER}" >> "$GITHUB_OUTPUT"
+
+  linux-amd64:
+    if: needs.platforms.outputs.linux == 'true'
+    name: Linux x64
+    needs: [version, platforms, preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cache Rust dependencies and bridge build
+        uses: actions/cache@v5
+        with:
+          path: |
+            .cache/cargo
+            antplus-bridge/target
+          key: ${{ runner.os }}-${{ runner.arch }}-builder-v5-cargo-${{ hashFiles('rust-toolchain.toml', 'antplus-bridge/Cargo.lock', 'docker/Dockerfile', 'docker/apt-packages.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-builder-v5-cargo-
+      - name: Cache C++ ccache
+        uses: actions/cache@v5
+        with:
+          path: .cache/ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-ccache-v1-${{ needs.version.outputs.builder_tag }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-ccache-v1-${{ needs.version.outputs.builder_tag }}-
+      - name: Cache unified builder image
+        id: cache-image
+        uses: actions/cache@v5
+        with:
+          path: /tmp/builder-image.tar.zst
+          key: builder-image-v1-${{ runner.arch }}-${{ needs.version.outputs.builder_tag }}
+      - name: Load cached builder image
+        if: steps.cache-image.outputs.cache-hit == 'true'
+        shell: bash
+        run: zstd -d -c /tmp/builder-image.tar.zst | docker load
+      - name: Pull unified builder image
+        id: pull
+        shell: bash
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
+      - name: Save builder image to cache
+        if: steps.cache-image.outputs.cache-hit != 'true'
+        shell: bash
+        run: docker save "${{ steps.pull.outputs.BUILDER_IMAGE }}" | zstd -T0 -3 -o /tmp/builder-image.tar.zst
+      - name: Build, test, and package Linux x64 via build.sh
+        run: ./build.sh linux-x64 --no-pull --image "${{ steps.pull.outputs.BUILDER_IMAGE }}" --version "${{ needs.version.outputs.version }}" --jobs 2
+      - uses: actions/upload-artifact@v5
+        with:
+          name: kinetiqo-trainer-linux-x64
+          path: dist/linux/kinetiqo-trainer-linux-x64-*.AppImage
+          if-no-files-found: error
+          retention-days: 90
+
+  linux-arm64:
+    if: needs.platforms.outputs.arm64 == 'true'
+    name: Linux ARM64
+    needs: [version, platforms, preflight]
+    # Native ARM64 avoids the QEMU emulation overhead of the previous x64 runner.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cache Rust dependencies and bridge build
+        uses: actions/cache@v5
+        with:
+          path: |
+            .cache/cargo
+            antplus-bridge/target
+          key: ${{ runner.os }}-${{ runner.arch }}-builder-v5-cargo-${{ hashFiles('rust-toolchain.toml', 'antplus-bridge/Cargo.lock', 'docker/Dockerfile', 'docker/apt-packages.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-builder-v5-cargo-
+      - name: Cache C++ ccache
+        uses: actions/cache@v5
+        with:
+          path: .cache/ccache
+          key: ${{ runner.os }}-${{ runner.arch }}-ccache-v1-${{ needs.version.outputs.builder_tag }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-ccache-v1-${{ needs.version.outputs.builder_tag }}-
+      - name: Cache unified builder image
+        id: cache-image
+        uses: actions/cache@v5
+        with:
+          path: /tmp/builder-image.tar.zst
+          key: builder-image-v1-${{ runner.arch }}-${{ needs.version.outputs.builder_tag }}
+      - name: Load cached builder image
+        if: steps.cache-image.outputs.cache-hit == 'true'
+        shell: bash
+        run: zstd -d -c /tmp/builder-image.tar.zst | docker load
+      - name: Pull unified builder image
+        id: pull
+        shell: bash
+        run: bash scripts/pull-builder-image.sh linux/arm64 "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
+      - name: Save builder image to cache
+        if: steps.cache-image.outputs.cache-hit != 'true'
+        shell: bash
+        run: docker save "${{ steps.pull.outputs.BUILDER_IMAGE }}" | zstd -T0 -3 -o /tmp/builder-image.tar.zst
+      - name: Build, test, and package Linux ARM64 via build.sh
+        run: ./build.sh linux-arm64 --no-pull --image "${{ steps.pull.outputs.BUILDER_IMAGE }}" --version "${{ needs.version.outputs.version }}" --jobs 2
+      - uses: actions/upload-artifact@v5
+        with:
+          name: kinetiqo-trainer-linux-arm64
+          path: dist/linux/kinetiqo-trainer-linux-arm64-*.AppImage
+          if-no-files-found: error
+          retention-days: 90
+
+  windows-x64:
+    if: needs.platforms.outputs.win64 == 'true'
+    name: Windows x64 GUI
+    needs: [version, platforms, preflight]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cache Windows Rust dependencies and bridge build
+        uses: actions/cache@v5
+        with:
+          path: |
+            .cache/cargo-windows-x64
+            antplus-bridge/target
+          key: ${{ runner.os }}-${{ runner.arch }}-windows-cargo-v1-${{ hashFiles('rust-toolchain.toml', 'antplus-bridge/Cargo.lock', 'docker/Dockerfile', 'docker/apt-packages.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-windows-cargo-v1-
+      - name: Cache unified builder image
+        id: cache-image
+        uses: actions/cache@v5
+        with:
+          path: /tmp/builder-image.tar.zst
+          key: builder-image-v1-${{ runner.arch }}-${{ needs.version.outputs.builder_tag }}
+      - name: Load cached builder image
+        if: steps.cache-image.outputs.cache-hit == 'true'
+        shell: bash
+        run: zstd -d -c /tmp/builder-image.tar.zst | docker load
+      - name: Pull unified builder image
+        id: pull
+        shell: bash
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
+      - name: Save builder image to cache
+        if: steps.cache-image.outputs.cache-hit != 'true'
+        shell: bash
+        run: docker save "${{ steps.pull.outputs.BUILDER_IMAGE }}" | zstd -T0 -3 -o /tmp/builder-image.tar.zst
+      - name: Build, test-compile, and package Windows x64 via build.sh
+        run: ./build.sh windows-x64 --no-pull --image "${{ steps.pull.outputs.BUILDER_IMAGE }}" --version "${{ needs.version.outputs.version }}" --jobs 2
+      - uses: actions/upload-artifact@v5
+        with:
+          name: kinetiqo-trainer-windows-x64
+          path: dist/windows-x64/kinetiqo-trainer-windows-x64-*.zip
+          if-no-files-found: error
+          retention-days: 90
+
+  android-phone:
+    needs: [version, platforms, preflight]
+    if: needs.platforms.outputs.android_phone == 'true'
+    name: Android phone (ARMv7 + ARM64 + x86_64 + x86)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cache Android Gradle dependencies
+        uses: actions/cache@v5
+        with:
+          path: .cache/gradle
+          key: ${{ runner.os }}-android-gradle-v1-${{ needs.version.outputs.builder_tag }}-${{ hashFiles('packaging/android/**', 'CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-android-gradle-v1-${{ needs.version.outputs.builder_tag }}-
+      - name: Cache Android ccache
+        uses: actions/cache@v5
+        with:
+          path: .cache/ccache
+          key: ${{ runner.os }}-android-ccache-v1-phone-${{ needs.version.outputs.builder_tag }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-android-ccache-v1-phone-${{ needs.version.outputs.builder_tag }}-
+      - name: Cache unified builder image
+        id: cache-image
+        uses: actions/cache@v5
+        with:
+          path: /tmp/builder-image.tar.zst
+          key: builder-image-v1-${{ runner.arch }}-${{ needs.version.outputs.builder_tag }}
+      - name: Load cached builder image
+        if: steps.cache-image.outputs.cache-hit == 'true'
+        shell: bash
+        run: zstd -d -c /tmp/builder-image.tar.zst | docker load
+      - name: Pull unified builder image
+        id: pull
+        shell: bash
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
+      - name: Save builder image to cache
+        if: steps.cache-image.outputs.cache-hit != 'true'
+        shell: bash
+        run: docker save "${{ steps.pull.outputs.BUILDER_IMAGE }}" | zstd -T0 -3 -o /tmp/builder-image.tar.zst
+      - name: Ensure builder image has pinned Android NDK
+        id: ndk
+        shell: bash
+        run: bash scripts/ensure-android-ndk.sh "${{ steps.pull.outputs.BUILDER_IMAGE }}" >> "$GITHUB_OUTPUT"
+      - name: Build, sign, and verify Android phone APKs via build.sh
+        run: ./build.sh android-phone --no-pull --image "${{ steps.ndk.outputs.BUILDER_IMAGE }}" --version "${{ needs.version.outputs.version }}" --version-code "${{ github.run_number }}" --jobs 2
+      - uses: actions/upload-artifact@v5
+        with:
+          name: kinetiqo-trainer-android-phone
+          path: dist/phone/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  android-tv:
+    needs: [version, platforms, preflight]
+    if: needs.platforms.outputs.android_tv == 'true'
+    name: Android TV (ARMv7 + ARM64 + x86_64 + x86)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cache Android Gradle dependencies
+        uses: actions/cache@v5
+        with:
+          path: .cache/gradle
+          key: ${{ runner.os }}-android-gradle-v1-${{ needs.version.outputs.builder_tag }}-${{ hashFiles('packaging/android/**', 'CMakeLists.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-android-gradle-v1-${{ needs.version.outputs.builder_tag }}-
+      - name: Cache Android ccache
+        uses: actions/cache@v5
+        with:
+          path: .cache/ccache
+          key: ${{ runner.os }}-android-ccache-v1-tv-${{ needs.version.outputs.builder_tag }}-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-android-ccache-v1-tv-${{ needs.version.outputs.builder_tag }}-
+      - name: Cache unified builder image
+        id: cache-image
+        uses: actions/cache@v5
+        with:
+          path: /tmp/builder-image.tar.zst
+          key: builder-image-v1-${{ runner.arch }}-${{ needs.version.outputs.builder_tag }}
+      - name: Load cached builder image
+        if: steps.cache-image.outputs.cache-hit == 'true'
+        shell: bash
+        run: zstd -d -c /tmp/builder-image.tar.zst | docker load
+      - name: Pull unified builder image
+        id: pull
+        shell: bash
+        run: bash scripts/pull-builder-image.sh linux/amd64 "${{ needs.version.outputs.builder_image }}" >> "$GITHUB_OUTPUT"
+      - name: Save builder image to cache
+        if: steps.cache-image.outputs.cache-hit != 'true'
+        shell: bash
+        run: docker save "${{ steps.pull.outputs.BUILDER_IMAGE }}" | zstd -T0 -3 -o /tmp/builder-image.tar.zst
+      - name: Ensure builder image has pinned Android NDK
+        id: ndk
+        shell: bash
+        run: bash scripts/ensure-android-ndk.sh "${{ steps.pull.outputs.BUILDER_IMAGE }}" >> "$GITHUB_OUTPUT"
+      - name: Build, sign, and verify Android TV APKs via build.sh
+        run: ./build.sh android-tv --no-pull --image "${{ steps.ndk.outputs.BUILDER_IMAGE }}" --version "${{ needs.version.outputs.version }}" --version-code "${{ github.run_number }}" --jobs 2
+      - uses: actions/upload-artifact@v5
+        with:
+          name: kinetiqo-trainer-android-tv
+          path: dist/tv/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish GitHub release
+    if: >-
+      always() &&
+      (github.event_name == 'push' && github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '/release')) &&
+      needs.version.result == 'success' &&
+      needs.platforms.result == 'success' &&
+      (needs.platforms.outputs.linux == 'true' || needs.platforms.outputs.arm64 == 'true' || needs.platforms.outputs.win64 == 'true' || needs.platforms.outputs.android_phone == 'true' || needs.platforms.outputs.android_tv == 'true') &&
+      (needs.linux-amd64.result == 'success' || (needs.platforms.outputs.linux != 'true' && needs.linux-amd64.result == 'skipped')) &&
+      (needs.linux-arm64.result == 'success' || (needs.platforms.outputs.arm64 != 'true' && needs.linux-arm64.result == 'skipped')) &&
+      (needs.windows-x64.result == 'success' || (needs.platforms.outputs.win64 != 'true' && needs.windows-x64.result == 'skipped')) &&
+      (needs.android-phone.result == 'success' || (needs.platforms.outputs.android_phone != 'true' && needs.android-phone.result == 'skipped')) &&
+      (needs.android-tv.result == 'success' || (needs.platforms.outputs.android_tv != 'true' && needs.android-tv.result == 'skipped'))
+    needs: [version, platforms, linux-amd64, linux-arm64, windows-x64, android-phone, android-tv]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download all platform deliverables
+        uses: actions/download-artifact@v5
+        with:
+          pattern: kinetiqo-trainer-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify enabled release targets and generate checksums
+        env:
+          ENABLE_LINUX_X64: ${{ needs.platforms.outputs.linux }}
+          ENABLE_LINUX_ARM64: ${{ needs.platforms.outputs.arm64 }}
+          ENABLE_WINDOWS_X64: ${{ needs.platforms.outputs.win64 }}
+          ENABLE_ANDROID_PHONE: ${{ needs.platforms.outputs.android_phone }}
+          ENABLE_ANDROID_TV: ${{ needs.platforms.outputs.android_tv }}
+          VERSION: ${{ needs.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$ENABLE_LINUX_X64" == "true" ]]; then
+            test -f "release-assets/kinetiqo-trainer-linux-x64-${VERSION}.AppImage"
+          fi
+          if [[ "$ENABLE_LINUX_ARM64" == "true" ]]; then
+            test -f "release-assets/kinetiqo-trainer-linux-arm64-${VERSION}.AppImage"
+          fi
+          if [[ "$ENABLE_WINDOWS_X64" == "true" ]]; then
+            test -f "release-assets/kinetiqo-trainer-windows-x64-${VERSION}.zip"
+          fi
+          for flavor in phone tv; do
+            if [[ "$flavor" == phone ]]; then enabled="$ENABLE_ANDROID_PHONE"; else enabled="$ENABLE_ANDROID_TV"; fi
+            if [[ "$enabled" == "true" ]]; then
+              for abi in armv7 arm64 x86_64 x86; do
+                file="release-assets/kinetiqo-trainer-android-${flavor}-${abi}-${VERSION}.apk"
+                if [[ ! -f "$file" ]]; then
+                  echo "::error::Missing release asset: $file"
+                  exit 1
+                fi
+              done
+            fi
+          done
+          if ! find release-assets -maxdepth 1 -type f -name 'kinetiqo-trainer-*' -print -quit | grep -q .; then
+            echo "::error::No implemented platform is enabled in platforms.yaml."
+            exit 1
+          fi
+          {
+            echo "## Downloads"
+            [[ "$ENABLE_LINUX_X64" == "true" ]] && echo "- **Linux x64** — self-contained AppImage"
+            [[ "$ENABLE_LINUX_ARM64" == "true" ]] && echo "- **Linux ARM64** — self-contained AppImage"
+            [[ "$ENABLE_WINDOWS_X64" == "true" ]] && echo "- **Windows x64** — ZIP with versioned application EXE and required Qt runtime"
+            for flavor in phone tv; do
+              if [[ "$flavor" == phone ]]; then enabled="$ENABLE_ANDROID_PHONE"; else enabled="$ENABLE_ANDROID_TV"; fi
+              if [[ "$enabled" == "true" ]]; then
+                for abi in armv7 arm64 x86_64 x86; do
+                  echo "- **Android ${flavor} / ${abi}** — \`kinetiqo-trainer-android-${flavor}-${abi}-${VERSION}.apk\` (development-signed)"
+                done
+              fi
+            done
+            echo
+            echo "The platform list is controlled by \`platforms.yaml\` in the tagged commit."
+            echo "SHA256SUMS contains SHA-256 checksums for every downloadable asset."
+          } > "$RUNNER_TEMP/release-notes.md"
+          cd release-assets
+          sha256sum kinetiqo-trainer-* > SHA256SUMS
+          ls -lh
+      - name: Resolve and create release tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+          else
+            RELEASE_TAG="v${VERSION}"
+            if ! gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+              echo "Creating tag ${RELEASE_TAG} at ${GITHUB_SHA}"
+              gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+                -f "ref=refs/tags/${RELEASE_TAG}" \
+                -f "sha=${GITHUB_SHA}"
+            fi
+          fi
+          echo "tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+      - name: Publish release and attach platform downloads
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          name: Kinetiqo Trainer ${{ steps.tag.outputs.tag }}
+          body_path: ${{ runner.temp }}/release-notes.md
+          generate_release_notes: true
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          draft: false
+          prerelease: false
+          make_latest: true
+
+  summary:
+    name: Build deliverables summary
+    if: always()
+    needs: [version, platforms, linux-amd64, linux-arm64, windows-x64, android-phone, android-tv]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Generate download summary
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          LINUX_X64: ${{ needs.linux-amd64.result }}
+          LINUX_ARM64: ${{ needs.linux-arm64.result }}
+          WINDOWS_X64: ${{ needs.windows-x64.result }}
+          ANDROID_PHONE: ${{ needs.android-phone.result }}
+          ANDROID_TV: ${{ needs.android-tv.result }}
+          ENABLE_LINUX_X64: ${{ needs.platforms.outputs.linux }}
+          ENABLE_LINUX_ARM64: ${{ needs.platforms.outputs.arm64 }}
+          ENABLE_WINDOWS_X64: ${{ needs.platforms.outputs.win64 }}
+          ANDROID_PHONE_CONFIGURED: ${{ needs.platforms.outputs.android_phone }}
+          ANDROID_TV_CONFIGURED: ${{ needs.platforms.outputs.android_tv }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUN_URL="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          ARTIFACTS="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts")"
+          {
+            echo "# Kinetiqo Trainer build deliverables"
+            echo
+            echo "**Version:** ${VERSION:-not resolved}  "
+            echo "**Commit:** ${GITHUB_SHA:0:12}  "
+            echo "**Workflow:** [Open run]($RUN_URL)"
+            echo
+            echo "| Deliverable | Build status | Download |"
+            echo "|---|---|---|"
+            for item in "Linux x64|$LINUX_X64|$ENABLE_LINUX_X64|kinetiqo-trainer-linux-x64" "Linux ARM64|$LINUX_ARM64|$ENABLE_LINUX_ARM64|kinetiqo-trainer-linux-arm64" "Windows x64 GUI|$WINDOWS_X64|$ENABLE_WINDOWS_X64|kinetiqo-trainer-windows-x64"; do
+              IFS='|' read -r label status enabled name <<< "$item"
+              if [[ "$enabled" != "true" ]]; then
+                echo "| $label | disabled by platforms.yaml | — |"
+                continue
+              fi
+              artifact_id="$(echo "$ARTIFACTS" | jq -r --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | .id' | head -n1)"
+              if [[ -n "$artifact_id" ]]; then
+                link="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${artifact_id}"
+                echo "| $label | $status | [Download]($link) |"
+              else
+                echo "| $label | $status | Not uploaded yet |"
+              fi
+            done
+            for flavor in phone tv; do
+              if [[ "$flavor" == phone ]]; then
+                status="$ANDROID_PHONE"
+                enabled="$ANDROID_PHONE_CONFIGURED"
+              else
+                status="$ANDROID_TV"
+                enabled="$ANDROID_TV_CONFIGURED"
+              fi
+              name="kinetiqo-trainer-android-${flavor}"
+              artifact_id="$(echo "$ARTIFACTS" | jq -r --arg n "$name" '.artifacts[] | select(.name==$n and .expired==false) | .id' | head -n1)"
+              for abi in armv7 arm64 x86_64 x86; do
+                label="Android ${flavor} / ${abi} (\`kinetiqo-trainer-android-${flavor}-${abi}-${VERSION}.apk\`)"
+                if [[ "$enabled" != "true" ]]; then
+                  echo "| $label | disabled by platforms.yaml | — |"
+                elif [[ -n "$artifact_id" ]]; then
+                  link="https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${artifact_id}"
+                  echo "| $label | $status | [Download ${flavor} APK ZIP]($link) |"
+                else
+                  echo "| $label | $status | Not uploaded yet |"
+                fi
+              done
+            done
+            echo
+            echo "All desktop and Android binary deliverables are listed above."
+            echo "Artifact links require repository access; retention is controlled by each workflow."
+          } >> "$GITHUB_STEP_SUMMARY"
