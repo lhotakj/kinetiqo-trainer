@@ -154,6 +154,8 @@ bool WorkoutRepository::initialize(QString *error)
     
     // Initialize morphing background effect defaults
     const QList<QPair<QString, QString>> morphingDefaults = {
+        {QStringLiteral("ui/morphing/ambientEnabled"), QStringLiteral("1")},
+        {QStringLiteral("ui/morphing/animatedEnabled"), QStringLiteral("1")},
         {QStringLiteral("ui/morphing/blackOpacity"), QStringLiteral("80")},
         {QStringLiteral("ui/morphing/blob0Color"), QStringLiteral("#124DA5")},
         {QStringLiteral("ui/morphing/blob0Intensity"), QStringLiteral("100")},

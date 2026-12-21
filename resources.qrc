@@ -21,7 +21,16 @@
     <file alias="button_appearance.png">design/white/button_appearance.png</file>
     <file alias="button_bluetooth.png">design/white/button_bluetooth.png</file>
     <file alias="button_download.png">design/white/button_download.png</file>
+    <file alias="button_download_fit.png">design/white/button_download_fit.png</file>
+    <file alias="button_garmin.png">design/white/button_garmin.png</file>
+    <file alias="button_garmin_error.png">design/white/button_garmin_error.png</file>
+    <file alias="button_garmin_ok.png">design/white/button_garmin_ok.png</file>
+    <file alias="button_garmin_retry.png">design/white/button_garmin_retry.png</file>
     <file alias="button_integration.png">design/white/button_integration.png</file>
+    <file alias="button_intervals.png">design/white/button_intervals.png</file>
+    <file alias="button_intervals_error.png">design/white/button_intervals_error.png</file>
+    <file alias="button_intervals_ok.png">design/white/button_intervals_ok.png</file>
+    <file alias="button_intervals_retry.png">design/white/button_intervals_retry.png</file>
     <file alias="button_pause.png">design/white/button_pause.png</file>
     <file alias="button_play.png">design/white/button_play.png</file>
     <file alias="button_question.png">design/white/button_question.png</file>
@@ -31,6 +40,10 @@
     <file alias="button_settings.png">design/white/button_settings.png</file>
     <file alias="button_device_setup.png">design/white/button_wireless.png</file>
     <file alias="button_stop.png">design/white/button_stop.png</file>
+    <file alias="button_strava.png">design/white/button_strava.png</file>
+    <file alias="button_strava_error.png">design/white/button_strava_error.png</file>
+    <file alias="button_strava_ok.png">design/white/button_strava_ok.png</file>
+    <file alias="button_strava_retry.png">design/white/button_strava_retry.png</file>
     <file alias="button_upload.png">design/white/button_upload.png</file>
     <file alias="button_user.png">design/white/button_user.png</file>
     <file alias="button_workouts.png">design/white/button_workouts.png</file>

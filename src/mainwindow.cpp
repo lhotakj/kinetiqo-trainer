@@ -34,7 +34,9 @@
 #include <QImage>
 #include <QPainter>
 #include <QPainterPath>
+#include <QRandomGenerator>
 #include <QTextLayout>
+#include <QToolTip>
 #include <QElapsedTimer>
 #include <QPaintEvent>
 #include <QRadialGradient>
@@ -396,7 +398,9 @@ private:
 class AmbientDialog : public QDialog {
 public:
     explicit AmbientDialog(QWidget *parent = nullptr)
-        : QDialog(parent), m_buffer(kOutW, kOutH, QImage::Format_RGB32)
+        : QDialog(parent),
+          m_buffer(kOutW, kOutH, QImage::Format_RGB32),
+          m_phase(static_cast<qreal>(QRandomGenerator::global()->bounded(10000)) * 0.001)
     {
         setAttribute(Qt::WA_OpaquePaintEvent);
         s_instances.append(this);
@@ -413,10 +417,10 @@ public:
             m_fy[y] = v - static_cast<float>(j);
         }
 
-        m_timer.setInterval(75); // ~13 FPS calm drift with negligible CPU load
+        m_timer.setInterval(90); // ~11 FPS calm drift with minimal CPU load
         connect(&m_timer, &QTimer::timeout, this, [this] {
-            if (m_paused) return;
-            m_phase += 0.009;
+            if (m_paused || !shouldAnimate()) return;
+            m_phase += 0.028;
             renderFrame();
             update();
         });
@@ -445,7 +449,7 @@ public:
     {
         if (m_paused == paused) return;
         m_paused = paused;
-        if (paused) {
+        if (paused || !shouldAnimate()) {
             m_timer.stop();
         } else if (isVisible()) {
             renderFrame();
@@ -457,6 +461,11 @@ public:
     {
         renderFrame();
         update();
+        if (isVisible() && !m_paused && shouldAnimate()) {
+            if (!m_timer.isActive()) m_timer.start();
+        } else {
+            m_timer.stop();
+        }
     }
 
 protected:
@@ -464,7 +473,11 @@ protected:
     {
         QDialog::showEvent(event);
         renderFrame();
-        if (!m_paused) m_timer.start();
+        if (!m_paused && shouldAnimate()) {
+            m_timer.start();
+        } else {
+            m_timer.stop();
+        }
     }
 
     void hideEvent(QHideEvent *event) override
@@ -483,12 +496,22 @@ protected:
 private:
     static constexpr int kGridW = 96;
     static constexpr int kGridH = 54;
-    static constexpr int kOutW = 960;
-    static constexpr int kOutH = 540;
+    static constexpr int kOutW = 320;
+    static constexpr int kOutH = 180;
     static constexpr float kColorIntensity = 1.15f; // Shared by Home, libraries, activity and dialogs.
+
+    static bool shouldAnimate()
+    {
+        return s_globalSettings.ambientEnabled && s_globalSettings.animatedEnabled;
+    }
 
     void renderFrame()
     {
+        const AmbientMorphSettings &cfg = s_globalSettings;
+        if (!cfg.ambientEnabled) {
+            m_buffer.fill(Qt::black);
+            return;
+        }
         struct BlobSpec {
             float cxBase, cyBase, ax, ay, fx, fy, phaseOffset, invRx2, invRy2, baseIntensity;
         };
@@ -498,7 +521,6 @@ private:
             {0.52f, 0.72f, 0.26f, 0.18f, 0.42f, 0.62f, 3.1f, 1.35f, 1.75f, 14.0f}
         };
 
-        const AmbientMorphSettings &cfg = s_globalSettings;
         // 80% black opacity matches the default ambient brightness; 100% is total black.
         const float blackScale = static_cast<float>(qBound(0, 100 - cfg.blackOpacityPct, 100)) / 20.0f;
         const AmbientMorphSettings defaults;
@@ -512,8 +534,10 @@ private:
             if (!c.isValid()) c = QColor(defaults.blobs[k].colorHex);
             active[k].cx = b.cxBase + b.ax * std::sin(static_cast<float>(m_phase) * b.fx + b.phaseOffset);
             active[k].cy = b.cyBase + b.ay * std::cos(static_cast<float>(m_phase) * b.fy + b.phaseOffset);
-            active[k].invRx2 = b.invRx2;
-            active[k].invRy2 = b.invRy2;
+            const float morphX = 1.0f + 0.14f * std::sin(static_cast<float>(m_phase) * 0.48f + b.phaseOffset * 1.3f);
+            const float morphY = 1.0f + 0.14f * std::cos(static_cast<float>(m_phase) * 0.41f + b.phaseOffset * 0.9f);
+            active[k].invRx2 = b.invRx2 * morphX;
+            active[k].invRy2 = b.invRy2 * morphY;
             const float blobScale = static_cast<float>(qBound(0, cfg.blobs[k].intensityPct, 100)) / 100.0f;
             const float intensity = b.baseIntensity * kColorIntensity * blackScale * blobScale;
             active[k].r = static_cast<float>(c.redF()) * intensity;
@@ -4023,8 +4047,19 @@ void MainWindow::buildUi()
             font-size:8.1pt; font-weight: 700;
         }
         QStatusBar { background: #151a21; color: #9aa6b5; border-top: 1px solid #2b3340; }
-        QToolTip { background: #252c37; color: #f1f5f9; border: 1px solid #465366; }
+        QToolTip { background: #18202c; color: #f4f7fb; border: 1px solid #65d8ff; }
     )");;
+
+    const int activeScreenH = qMax(480, screen() ? screen()->geometry().height() : (QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry().height() : 1080));
+    QApplication::setEffectEnabled(Qt::UI_AnimateTooltip, false);
+    const int tipFontPx = qMax(15, qRound(activeScreenH * 0.017));
+    QFont tipFont(QStringLiteral("Inter"));
+    tipFont.setPixelSize(tipFontPx);
+    tipFont.setWeight(QFont::DemiBold);
+    QToolTip::setFont(tipFont);
+    qApp->setStyleSheet(qApp->styleSheet() + QStringLiteral(
+        "\nQToolTip{background:#18202c;color:#f4f7fb;border:1px solid #65d8ff;"
+        "border-radius:8px;padding:8px 12px;font-size:%1px;font-weight:600;}").arg(tipFontPx));
 
     m_pages = new QStackedWidget(this);
     // Home and both libraries share Device setup's ambient surface and overlay.
@@ -4039,7 +4074,6 @@ void MainWindow::buildUi()
     layout->setContentsMargins(defaultMarginX, 24, defaultMarginX, 24);
     layout->setSpacing(18);
 
-    const int activeScreenH = qMax(480, screen() ? screen()->geometry().height() : (QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->geometry().height() : 1080));
     const int mainButtonIconSize = fullscreenActionIconSize(activeScreenH);
     const int brandLogoSize = qMax(38, qRound(activeScreenH * 0.052));
     const int brandTitlePx = qMax(24, qRound(activeScreenH * 0.036));
@@ -4381,6 +4415,7 @@ public:
         outerBox->setContentsMargins(0, 0, 0, 0);
         outerBox->setSpacing(0);
         m_contentLayer = new QWidget(this);
+        m_contentLayer->setFixedWidth(m_metrics.screenW);
         m_contentLayer->setAttribute(Qt::WA_TranslucentBackground);
         m_contentLayer->setStyleSheet(QStringLiteral("background:transparent;"));
         outerBox->addWidget(m_contentLayer);
@@ -4491,9 +4526,11 @@ public:
             m_middleLayout->setContentsMargins(horizMargin, 0, horizMargin, 0);
         }
         if (m_bottomZone) {
+            // Keep bottom-right action/help icons anchored consistently with other fullscreen pages.
             m_bottomZone->setFixedHeight(safeHeight);
             if (auto *bl = qobject_cast<QVBoxLayout *>(m_bottomZone->layout())) {
-                bl->setContentsMargins(horizMargin, 0, horizMargin, topBottomPad);
+                const int footerMarginX = qMax(18, qRound(42 * 0.70));
+                bl->setContentsMargins(footerMarginX, 0, footerMarginX, 24);
             }
         }
         m_metrics.topSafeHeight = safeHeight;
@@ -7185,18 +7222,16 @@ void MainWindow::openSetup()
     QSettings settings;
     m_speech.start();
     FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_settings.png"), QStringLiteral("Setup"), [&page] { page.accept(); });
+    {
+        const FullscreenMetrics &pm = page.metrics();
+        const int baseMargin = qMax(12, qRound(((pm.screenW - pm.contentWidth) / 2) * 0.5));
+        page.applyCompactDetailSpacing(baseMargin, qRound(24 * 0.80), qMax(92, qRound(pm.screenH * 0.14)));
+    }
     auto *card = new QWidget(page.middleZone());
     card->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *columns = new QHBoxLayout(card);
     const int screenH = page.metrics().screenH;
-    {
-        const FullscreenMetrics &pm = page.metrics();
-        const int baseMargin = qMax(12, qRound(((pm.screenW - pm.contentWidth) / 2) * 0.5));
-        if (page.middleLayout()) {
-            page.middleLayout()->setContentsMargins(baseMargin, 0, baseMargin, 0);
-        }
-    }
-    const int pad = qMax(8, qRound(screenH * 0.008));
+    const int pad = qMax(6, qRound(screenH * 0.006));
     const int padX = qMax(4, qRound(pad * 0.5));
     columns->setContentsMargins(padX, pad, padX, pad);
     columns->setSpacing(qMax(18, qRound(screenH * 0.028)));
@@ -7224,7 +7259,7 @@ void MainWindow::openSetup()
         return row;
     };
 
-    const int setupControlHeight = qMax(52, qRound(screenH * 0.064));
+    const int setupControlHeight = qBound(42, qRound(screenH * 0.052), 58);
     const int comboItemHeight = qMax(36, qRound(screenH * 0.044));
     const QString comboStyle = QStringLiteral(
         "QComboBox{combobox-popup:0;background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
@@ -7243,7 +7278,7 @@ void MainWindow::openSetup()
     leftCol->setStyleSheet(QStringLiteral("background:transparent;"));
     auto *leftLayout = new QVBoxLayout(leftCol);
     leftLayout->setContentsMargins(0, 0, 0, 0);
-    leftLayout->setSpacing(qMax(10, qRound(screenH * 0.016)));
+    leftLayout->setSpacing(qMax(8, qRound(screenH * 0.011)));
 
     leftLayout->addLayout(makeSectionHeader(QStringLiteral(":/icons/options_data_smoothing.png"),
                                             QStringLiteral("Data Smoothing Interval"), leftCol));
@@ -7267,7 +7302,7 @@ void MainWindow::openSetup()
         settings.setValue(QStringLiteral("presentation/dataSmoothingSeconds"), smoothingCombo->currentData().toInt());
     });
 
-    leftLayout->addSpacing(qMax(24, qRound(screenH * 0.036)));
+    leftLayout->addSpacing(qMax(14, qRound(screenH * 0.022)));
     leftLayout->addLayout(makeSectionHeader(QStringLiteral(":/icons/options_audio.png"),
                                             QStringLiteral("Audio Controls"), leftCol));
 
@@ -7332,14 +7367,14 @@ void MainWindow::openSetup()
         else if (m_audioCoachEnabled) m_speech.start();
     });
 
-    const int voiceComboMaxWidth = qMax(180, qRound(page.metrics().screenW * 0.19));
+    const int voiceComboWidth = qMax(234, qRound(page.metrics().screenW * 0.19 * 1.30));
     auto *languageCombo = new QComboBox(leftCol);
     languageCombo->setAccessibleName(QStringLiteral("Voice language"));
     languageCombo->setToolTip(QStringLiteral("Use the system language when supported, or choose an installed supported European-language voice"));
     languageCombo->setStyleSheet(comboStyle);
     languageCombo->setMaxVisibleItems(6);
     languageCombo->setMinimumHeight(setupControlHeight);
-    languageCombo->setMaximumWidth(voiceComboMaxWidth);
+    languageCombo->setFixedWidth(voiceComboWidth);
     languageCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     languageCombo->setMinimumContentsLength(14);
     languageCombo->setFocusPolicy(Qt::StrongFocus);
@@ -7352,7 +7387,7 @@ void MainWindow::openSetup()
     speechVoiceCombo->setStyleSheet(comboStyle);
     speechVoiceCombo->setMaxVisibleItems(6);
     speechVoiceCombo->setMinimumHeight(setupControlHeight);
-    speechVoiceCombo->setMaximumWidth(voiceComboMaxWidth);
+    speechVoiceCombo->setFixedWidth(voiceComboWidth);
     speechVoiceCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     speechVoiceCombo->setMinimumContentsLength(14);
     speechVoiceCombo->setFocusPolicy(Qt::StrongFocus);
@@ -7552,7 +7587,7 @@ void MainWindow::openSetup()
         auto *tab = new QWidget(tabs);
         tab->setStyleSheet(QStringLiteral("background:transparent;"));
         // Keep identical page geometry across Power, HR and HRV tabs to avoid jumps.
-        tab->setMinimumHeight(qMax(260, qRound(screenH * 0.36)));
+        tab->setMinimumHeight(qMax(220, qRound(screenH * 0.30)));
         auto *tabLayout = new QVBoxLayout(tab);
         tabLayout->setAlignment(Qt::AlignTop);
         tabLayout->setContentsMargins(4, 8, 4, 4);
@@ -7734,13 +7769,8 @@ void MainWindow::openSetup()
     columns->addWidget(rightCol, 1, Qt::AlignTop);
     columns->addWidget(thirdCol, 1, Qt::AlignTop);
     // The shared fullscreen page starts with a stretch spacer; insert before it so
-    // Setup content is top-aligned and the remaining space stays below the card.
-    auto *setupScroll = new QScrollArea(page.middleZone());
-    setupScroll->setWidgetResizable(true);
-    setupScroll->setFocusPolicy(Qt::NoFocus);
-    setupScroll->setFrameShape(QFrame::NoFrame);
-    setupScroll->setWidget(card);
-    page.middleLayout()->insertWidget(0, setupScroll, 1);
+    // Setup content is top-aligned and fits cleanly on one page without scrolling.
+    page.middleLayout()->insertWidget(0, card, 1);
     page.middleLayout()->setStretch(1, 0);
 
     auto *setupHelpBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_question.png"), page.metrics().buttonIconSize,
@@ -7797,6 +7827,11 @@ void MainWindow::openAppearance()
 {
     FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_appearance.png"),
                                QStringLiteral("Appearance"), [&page] { page.accept(); });
+    {
+        const FullscreenMetrics &pm = page.metrics();
+        const int origMargin = qMax(18, (pm.screenW - pm.contentWidth) / 2);
+        page.applyCompactDetailSpacing(qMax(18, qRound(origMargin * 0.85)), 24, qMax(92, qRound(pm.screenH * 0.14)));
+    }
     const FullscreenMetrics &m = page.metrics();
     const int screenH = m.screenH;
 
@@ -7805,13 +7840,13 @@ void MainWindow::openAppearance()
     const int cardWidth = qMin(qRound(m.screenW * 0.82), qMax(820, m.contentWidth));
     const int cardRadius = qBound(24, qRound(m.maxMiddleHeight * 0.065), 40);
     const int cardPadX = qMax(24, qRound(screenH * 0.030));
-    const int cardPadY = qMax(14, qRound(screenH * 0.020));
+    const int cardPadY = qMax(12, qRound(screenH * 0.016));
     const int sectionTitlePx = qMax(20, qRound(m.regularTextPx * 0.54));
     const int controlPx = qMax(16, qRound(screenH * 0.024));
     const int hintPx = qMax(14, qRound(screenH * 0.018));
-    const int blobRowH = qBound(48, qRound((m.maxMiddleHeight - 200) / 3.2), 76);
+    const int blobRowH = qBound(44, qRound((m.maxMiddleHeight - 280) / 3.2), 70);
     const int blobRowRadius = qMax(12, qRound(blobRowH * 0.22));
-    const int controlH = qBound(34, blobRowH - 14, 52);
+    const int controlH = qBound(34, blobRowH - 12, 50);
     const int controlRadius = qMax(10, qRound(controlH * 0.24));
 
     auto *card = new QFrame(page.middleZone());
@@ -7823,7 +7858,60 @@ void MainWindow::openAppearance()
 
     auto *cardLayout = new QVBoxLayout(card);
     cardLayout->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
-    cardLayout->setSpacing(qMax(10, qRound(screenH * 0.014)));
+    cardLayout->setSpacing(qMax(8, qRound(screenH * 0.012)));
+
+    // --- Section 0: Ambient Background Mode Switches ---
+    auto *modeRow = new QHBoxLayout();
+    modeRow->setSpacing(qMax(24, qRound(screenH * 0.032)));
+
+    const int switchSize = qMax(28, qRound(screenH * 0.034));
+    auto *ambientBgRow = new QVBoxLayout();
+    ambientBgRow->setSpacing(2);
+    auto *ambientBgTop = new QHBoxLayout();
+    ambientBgTop->setSpacing(14);
+    auto *ambientBgLbl = new QLabel(QStringLiteral("Ambient background"), card);
+    ambientBgLbl->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:#ffffff;background:transparent;border:0;").arg(controlPx));
+    auto *ambientBgToggle = new ToggleSwitch(switchSize, card);
+    ambientBgToggle->setAccessibleName(QStringLiteral("Ambient background"));
+    ambientBgToggle->setToolTip(QStringLiteral("Enable soft ambient clouds behind pages (disable for a solid black background on low-power devices)"));
+    ambientBgToggle->setChecked(currentSettings.ambientEnabled);
+    ambientBgTop->addWidget(ambientBgLbl);
+    ambientBgTop->addWidget(ambientBgToggle);
+    ambientBgTop->addStretch(1);
+    auto *ambientBgDesc = new QLabel(QStringLiteral("Render soft clouds behind pages; disable for a pure black background on low-power devices."), card);
+    ambientBgDesc->setWordWrap(true);
+    ambientBgDesc->setStyleSheet(QStringLiteral("font-size:%1px;color:#8fa4ba;background:transparent;border:0;").arg(hintPx));
+    ambientBgRow->addLayout(ambientBgTop);
+    ambientBgRow->addWidget(ambientBgDesc);
+
+    auto *animatedBgRow = new QVBoxLayout();
+    animatedBgRow->setSpacing(2);
+    auto *animatedBgTop = new QHBoxLayout();
+    animatedBgTop->setSpacing(14);
+    auto *animatedBgLbl = new QLabel(QStringLiteral("Animated ambient background"), card);
+    animatedBgLbl->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:700;color:#ffffff;background:transparent;border:0;").arg(controlPx));
+    auto *animatedBgToggle = new ToggleSwitch(switchSize, card);
+    animatedBgToggle->setAccessibleName(QStringLiteral("Animated ambient background"));
+    animatedBgToggle->setToolTip(QStringLiteral("Continuously drift and morph ambient clouds; when disabled, clouds remain static per page"));
+    animatedBgToggle->setChecked(currentSettings.animatedEnabled);
+    animatedBgToggle->setEnabled(currentSettings.ambientEnabled);
+    animatedBgTop->addWidget(animatedBgLbl);
+    animatedBgTop->addWidget(animatedBgToggle);
+    animatedBgTop->addStretch(1);
+    auto *animatedBgDesc = new QLabel(QStringLiteral("Continuously drift and morph clouds; when off, static clouds are placed per page."), card);
+    animatedBgDesc->setWordWrap(true);
+    animatedBgDesc->setStyleSheet(QStringLiteral("font-size:%1px;color:#8fa4ba;background:transparent;border:0;").arg(hintPx));
+    animatedBgRow->addLayout(animatedBgTop);
+    animatedBgRow->addWidget(animatedBgDesc);
+
+    modeRow->addLayout(ambientBgRow, 1);
+    modeRow->addLayout(animatedBgRow, 1);
+    cardLayout->addLayout(modeRow);
+
+    auto *modeDivider = new QFrame(card);
+    modeDivider->setFixedHeight(1);
+    modeDivider->setStyleSheet(QStringLiteral("background:rgba(255,255,255,24);border:0;"));
+    cardLayout->addWidget(modeDivider);
 
     // --- Section 1: Background Darkness (Main Black Opacity) ---
     auto *darkHeader = new QVBoxLayout();
@@ -7947,7 +8035,7 @@ void MainWindow::openAppearance()
     };
 
     QList<QWidget *> tabOrder;
-    tabOrder << blackOpacitySlider << blackOpacitySpin;
+    tabOrder << ambientBgToggle << animatedBgToggle << blackOpacitySlider << blackOpacitySpin;
 
     const int paletteIconSize = qMax(24, qRound(controlPx * 1.2));
     const int hexEditWidth = qMax(124, qRound(cardWidth * 0.14));
@@ -8089,8 +8177,27 @@ void MainWindow::openAppearance()
     page.bottomBar()->addWidget(resetBtn);
     page.bottomBar()->addWidget(helpBtn);
 
+    connect(ambientBgToggle, &QPushButton::toggled, &page, [&](bool enabled) {
+        currentSettings.ambientEnabled = enabled;
+        animatedBgToggle->setEnabled(enabled);
+        applyAndSave(enabled ? QStringLiteral("Ambient background enabled.")
+                             : QStringLiteral("Ambient background disabled (solid black)."));
+    });
+    connect(animatedBgToggle, &QPushButton::toggled, &page, [&](bool enabled) {
+        currentSettings.animatedEnabled = enabled;
+        applyAndSave(enabled ? QStringLiteral("Animated ambient background enabled.")
+                             : QStringLiteral("Static ambient clouds enabled."));
+    });
+
     connect(resetBtn, &QPushButton::clicked, &page, [&] {
         currentSettings = AmbientMorphSettings{};
+        {
+            const QSignalBlocker bAmb(ambientBgToggle);
+            const QSignalBlocker bAnim(animatedBgToggle);
+            ambientBgToggle->setChecked(currentSettings.ambientEnabled);
+            animatedBgToggle->setChecked(currentSettings.animatedEnabled);
+            animatedBgToggle->setEnabled(currentSettings.ambientEnabled);
+        }
         {
             const QSignalBlocker b1(blackOpacitySlider);
             const QSignalBlocker b2(blackOpacitySpin);
@@ -8253,7 +8360,38 @@ void MainWindow::openDeviceSetup()
 
     auto *status = new QLabel("Remembered sensors will be reconnected automatically when found.", dialog.bottomZone());
     status->setWordWrap(true);
+    status->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    status->setMaximumHeight(qMax(44, m.bottomSafeHeight - 28));
     status->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#dce5f2;background:transparent;").arg(statusFontPx));
+    auto setStatusText = [status, &m](const QString &rawText) {
+        const QString clean = rawText.simplified();
+        status->setToolTip(clean);
+        QFont f = status->font();
+        f.setPixelSize(qMax(18, qRound(m.screenH * 0.028)));
+        const int fallbackW = qMax(260, m.contentWidth - (m.buttonIconSize * 4 + 18 * 5 + 80));
+        const int availW = qMax(220, status->width() > 100 ? status->width() - 8 : fallbackW);
+        QTextLayout layout(clean, f);
+        layout.beginLayout();
+        QTextLine line1 = layout.createLine();
+        if (!line1.isValid()) {
+            layout.endLayout();
+            status->setText(clean);
+            return;
+        }
+        line1.setLineWidth(availW);
+        const int line1End = line1.textStart() + line1.textLength();
+        if (line1End >= clean.size()) {
+            layout.endLayout();
+            status->setText(clean);
+            return;
+        }
+        QTextLine line2 = layout.createLine();
+        layout.endLayout();
+        const QString rest = clean.mid(line1End).trimmed();
+        const QFontMetrics fm(f);
+        const QString elidedLine2 = fm.elidedText(rest, Qt::ElideRight, availW);
+        status->setText(clean.left(line1End).trimmed() + QLatin1Char('\n') + elidedLine2);
+    };
     auto *cancel = new QPushButton("Cancel connection", dialog.bottomZone());
     cancel->setStyleSheet("QPushButton{background:rgba(28,28,28,210);color:#f3f6fc;border:1px solid rgba(255,255,255,50);border-radius:14px;padding:10px 18px;font-weight:700;} QPushButton:hover{border-color:#ff647c;}");
     cancel->hide();
@@ -8390,20 +8528,20 @@ void MainWindow::openDeviceSetup()
         refreshProtocolButtons();
         refreshValues(m_engine.snapshot().telemetry);
     });
-    connect(&m_sensors, &SensorManager::statusChanged, &dialog, [&](const QString &s) {
-        status->setText(s);
+    connect(&m_sensors, &SensorManager::statusChanged, &dialog, [setStatusText](const QString &s) {
+        setStatusText(s);
     });
-    connect(cancel, &QPushButton::clicked, &dialog, [&] {
+    connect(cancel, &QPushButton::clicked, &dialog, [this, setStatusText] {
         m_sensors.disconnectAll();
-        status->setText("Connection cancelled");
+        setStatusText(QStringLiteral("Connection cancelled"));
     });
-    connect(btBtn, &QPushButton::clicked, &dialog, [&] {
+    connect(btBtn, &QPushButton::clicked, &dialog, [this, setStatusText] {
         ProtocolState state = m_sensors.bluetoothState();
         if (state == ProtocolState::Unsupported) {
             m_sensors.refreshProtocolSupport();
             state = m_sensors.bluetoothState();
             if (state == ProtocolState::Unsupported) {
-                status->setText("Bluetooth is not supported or turned off on this system");
+                setStatusText(QStringLiteral("Bluetooth is not supported or turned off on this system"));
                 return;
             }
         }
@@ -8414,11 +8552,11 @@ void MainWindow::openDeviceSetup()
         }
     });
 
-    connect(antBtn, &QPushButton::clicked, &dialog, [&] {
+    connect(antBtn, &QPushButton::clicked, &dialog, [this, setStatusText] {
         const ProtocolState state = m_sensors.antPlusState();
         if (state == ProtocolState::Unsupported) {
             m_sensors.refreshProtocolSupport();
-            status->setText(m_sensors.antPlusUnsupportedReason().isEmpty()
+            setStatusText(m_sensors.antPlusUnsupportedReason().isEmpty()
                 ? QStringLiteral("ANT+ is not supported (no ANT+ USB receiver detected)")
                 : m_sensors.antPlusUnsupportedReason());
             return;
@@ -9767,61 +9905,29 @@ void MainWindow::openActivityResult(qint64 activityId)
     statusCol->addWidget(stravaStatusLbl);
     statusCol->addWidget(intervalsStatusLbl);
 
-    const int actionBtnH = qMax(52, qRound(m.buttonIconSize * 0.86));
-    const int actionBtnR = qMax(18, qRound(m.buttonIconSize * 0.30));
-    const int actionBtnFontPx = qMax(16, qRound(m.screenH * 0.025));
+    auto *garminBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_garmin.png"), m.buttonIconSize,
+                                               QStringLiteral("Garmin Connect"), resultDlg.bottomZone());
+    auto *stravaBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_strava.png"), m.buttonIconSize,
+                                               QStringLiteral("Strava"), resultDlg.bottomZone());
+    auto *intervalsBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_intervals.png"), m.buttonIconSize,
+                                                  QStringLiteral("Intervals.icu"), resultDlg.bottomZone());
+    auto *downloadBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_download_fit.png"), m.buttonIconSize,
+                                                 QStringLiteral("Download .FIT activity file"), resultDlg.bottomZone());
 
-    auto *garminBtn = new QPushButton(resultDlg.bottomZone());
-    garminBtn->setAutoDefault(false);
-    garminBtn->setDefault(false);
-    garminBtn->setCursor(Qt::PointingHandCursor);
-    garminBtn->setFocusPolicy(Qt::NoFocus);
-    garminBtn->setFixedHeight(actionBtnH);
-
-    auto *stravaBtn = new QPushButton(resultDlg.bottomZone());
-    stravaBtn->setAutoDefault(false);
-    stravaBtn->setDefault(false);
-    stravaBtn->setCursor(Qt::PointingHandCursor);
-    stravaBtn->setFocusPolicy(Qt::NoFocus);
-    stravaBtn->setFixedHeight(actionBtnH);
-
-    auto *intervalsBtn = new QPushButton(resultDlg.bottomZone());
-    intervalsBtn->setAutoDefault(false);
-    intervalsBtn->setDefault(false);
-    intervalsBtn->setCursor(Qt::PointingHandCursor);
-    intervalsBtn->setFocusPolicy(Qt::NoFocus);
-    intervalsBtn->setFixedHeight(actionBtnH);
-
-    auto *downloadBtn = new QPushButton(QStringLiteral("  Download .FIT"), resultDlg.bottomZone());
-    downloadBtn->setAutoDefault(false);
-    downloadBtn->setDefault(false);
-    downloadBtn->setIcon(QIcon(tintedIconPixmap(QStringLiteral(":/icons/activity.png"), QSize(m.buttonIconSize / 2, m.buttonIconSize / 2), QColor("#0d1520"))));
-    downloadBtn->setIconSize(QSize(m.buttonIconSize / 2, m.buttonIconSize / 2));
-    downloadBtn->setCursor(Qt::PointingHandCursor);
-    downloadBtn->setFocusPolicy(Qt::NoFocus);
-    downloadBtn->setFixedHeight(actionBtnH);
-    downloadBtn->setStyleSheet(QString(
-        "QPushButton{background:#69ff94;color:#0d1520;border:0;border-radius:%1px;"
-        "padding:0 26px;font-size:%2px;font-weight:800;}"
-        "QPushButton:hover{background:#8effb0;}")
-        .arg(actionBtnR)
-        .arg(actionBtnFontPx));
-
-    auto refreshProviderResultUi = [&](const QString &providerLabel, const QString &shortName,
-                                       const QString &brandBg, const QString &brandHover,
+    auto refreshProviderResultUi = [&](const QString &providerLabel, const QString &providerKey,
                                        QLabel *lbl, QPushButton *btn,
-                                       const ActivityUploadState &upState, bool inFlight, bool hasCreds) {
+                                       const ActivityUploadState &upState, bool inFlight,
+                                       bool hasCreds, bool authFailed) {
         const int lblPx = qMax(13, qRound(m.screenH * 0.019));
-        if (inFlight) {
-            lbl->setText(QStringLiteral("%1: Uploading…").arg(providerLabel));
-            lbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#65d8ff;background:transparent;").arg(lblPx));
-            btn->setText(QStringLiteral("Uploading…"));
-            btn->setEnabled(false);
-            btn->setStyleSheet(QString(
-                "QPushButton{background:rgba(101,216,255,30);color:#65d8ff;border:1px solid rgba(101,216,255,100);border-radius:%1px;"
-                "padding:0 20px;font-size:%2px;font-weight:800;}")
-                .arg(actionBtnR).arg(actionBtnFontPx));
-        } else if (upState.status == QStringLiteral("uploaded")) {
+        auto *glowCtrl = static_cast<ButtonGlowController *>(
+            btn->findChild<QObject *>(QStringLiteral("buttonGlowController"), Qt::FindDirectChildrenOnly));
+
+        const QString baseIcon = QStringLiteral(":/icons/button_%1.png").arg(providerKey);
+        const QString okIcon = QStringLiteral(":/icons/button_%1_ok.png").arg(providerKey);
+        const QString retryIcon = QStringLiteral(":/icons/button_%1_retry.png").arg(providerKey);
+        const QString errorIcon = QStringLiteral(":/icons/button_%1_error.png").arg(providerKey);
+
+        if (upState.status == QStringLiteral("uploaded")) {
             const QString vis = upState.isPrivate ? QStringLiteral("Private") : QStringLiteral("Default visibility");
             const QString when = upState.uploadedAt > 0
                 ? QDateTime::fromSecsSinceEpoch(upState.uploadedAt).toString(QStringLiteral("yyyy-MM-dd HH:mm"))
@@ -9830,36 +9936,72 @@ void MainWindow::openActivityResult(qint64 activityId)
             if (!upState.lastError.isEmpty()) text += QStringLiteral(" · %1").arg(upState.lastError);
             lbl->setText(text);
             lbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#69ff94;background:transparent;").arg(lblPx));
-            btn->setText(QStringLiteral("Re-upload to %1").arg(shortName));
+
+            btn->setIcon(QIcon(tintedIconPixmap(okIcon, QSize(m.buttonIconSize, m.buttonIconSize), QColor("#69ff94"))));
             btn->setEnabled(true);
-            btn->setStyleSheet(QString(
-                "QPushButton{background:rgba(255,255,255,16);color:#ffffff;border:1px solid rgba(255,255,255,55);border-radius:%1px;"
-                "padding:0 20px;font-size:%2px;font-weight:800;}"
-                "QPushButton:hover{background:rgba(255,255,255,28);}")
-                .arg(actionBtnR).arg(actionBtnFontPx));
-        } else if (upState.status == QStringLiteral("failed")) {
-            lbl->setText(QStringLiteral("%1: Failed — %2")
-                .arg(providerLabel, upState.lastError.isEmpty() ? QStringLiteral("Upload error") : upState.lastError));
+            btn->setCursor(Qt::ArrowCursor);
+            btn->setToolTip(text);
+            if (glowCtrl) {
+                glowCtrl->setHoverGlowEnabled(false);
+                glowCtrl->setStateGlow(QColor(105, 255, 148, 235), 28);
+            }
+        } else if (authFailed) {
+            const QString errMsg = QStringLiteral("%1: Authentication failed — reconnect in Integrations").arg(providerLabel);
+            lbl->setText(errMsg);
             lbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#ff647c;background:transparent;").arg(lblPx));
-            btn->setText(QStringLiteral("Retry %1").arg(shortName));
+
+            btn->setIcon(QIcon(tintedIconPixmap(errorIcon, QSize(m.buttonIconSize, m.buttonIconSize), QColor("#ff647c"))));
             btn->setEnabled(true);
-            btn->setStyleSheet(QString(
-                "QPushButton{background:#ff647c;color:#12080c;border:0;border-radius:%1px;"
-                "padding:0 20px;font-size:%2px;font-weight:800;}"
-                "QPushButton:hover{background:#ff8598;}")
-                .arg(actionBtnR).arg(actionBtnFontPx));
-        } else {
-            lbl->setText(hasCreds
-                ? QStringLiteral("%1: Not uploaded").arg(providerLabel)
-                : QStringLiteral("%1: Not connected (configure in Integrations)").arg(providerLabel));
+            btn->setCursor(Qt::ArrowCursor);
+            btn->setToolTip(errMsg);
+            if (glowCtrl) {
+                glowCtrl->setHoverGlowEnabled(false);
+                glowCtrl->setStateGlow(QColor(255, 100, 124, 220), 24);
+            }
+        } else if (!hasCreds) {
+            const QString msg = QStringLiteral("%1: Not connected (configure in Integrations)").arg(providerLabel);
+            lbl->setText(msg);
             lbl->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#9ea9ba;background:transparent;").arg(lblPx));
-            btn->setText(QStringLiteral("Upload to %1").arg(shortName));
+
+            btn->setIcon(QIcon(tintedIconPixmap(baseIcon, QSize(m.buttonIconSize, m.buttonIconSize), QColor("#5a5a5a"))));
             btn->setEnabled(true);
-            btn->setStyleSheet(QString(
-                "QPushButton{background:%3;color:#ffffff;border:0;border-radius:%1px;"
-                "padding:0 20px;font-size:%2px;font-weight:800;}"
-                "QPushButton:hover{background:%4;}")
-                .arg(actionBtnR).arg(actionBtnFontPx).arg(brandBg, brandHover));
+            btn->setCursor(Qt::ArrowCursor);
+            btn->setToolTip(msg);
+            if (glowCtrl) {
+                glowCtrl->setHoverGlowEnabled(false);
+                glowCtrl->clearStateGlow();
+            }
+        } else if (inFlight) {
+            const QString msg = QStringLiteral("%1: Uploading…").arg(providerLabel);
+            lbl->setText(msg);
+            lbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#65d8ff;background:transparent;").arg(lblPx));
+
+            btn->setIcon(QIcon(tintedIconPixmap(retryIcon, QSize(m.buttonIconSize, m.buttonIconSize), QColor("#65d8ff"))));
+            btn->setEnabled(true);
+            btn->setCursor(Qt::BusyCursor);
+            btn->setToolTip(msg);
+            if (glowCtrl) {
+                glowCtrl->setHoverGlowEnabled(false);
+                glowCtrl->clearStateGlow();
+            }
+        } else {
+            if (upState.status == QStringLiteral("failed")) {
+                lbl->setText(QStringLiteral("%1: Failed — %2")
+                    .arg(providerLabel, upState.lastError.isEmpty() ? QStringLiteral("Upload error") : upState.lastError));
+                lbl->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#ff647c;background:transparent;").arg(lblPx));
+            } else {
+                lbl->setText(QStringLiteral("%1: Not uploaded").arg(providerLabel));
+                lbl->setStyleSheet(QString("font-size:%1px;font-weight:500;color:#9ea9ba;background:transparent;").arg(lblPx));
+            }
+
+            btn->setIcon(QIcon(tintedIconPixmap(retryIcon, QSize(m.buttonIconSize, m.buttonIconSize), QColor("#ffffff"))));
+            btn->setEnabled(true);
+            btn->setCursor(Qt::PointingHandCursor);
+            btn->setToolTip(QStringLiteral("Upload activity to %1").arg(providerLabel));
+            if (glowCtrl) {
+                glowCtrl->setHoverGlowEnabled(true);
+                glowCtrl->clearStateGlow();
+            }
         }
     };
 
@@ -9869,9 +10011,11 @@ void MainWindow::openActivityResult(qint64 activityId)
         const bool inFlight = m_garminSync.isUploadingActivity(activityId)
             || upState.status == QStringLiteral("uploading")
             || upState.status == QStringLiteral("pending");
-        refreshProviderResultUi(QStringLiteral("Garmin Connect"), QStringLiteral("Garmin"),
-                                QStringLiteral("#007CC3"), QStringLiteral("#1291db"),
-                                garminStatusLbl, garminBtn, upState, inFlight, m_garminSync.hasCredentials());
+        const bool authFailed = m_garminSync.authState() == GarminSyncService::AuthState::ReauthRequired
+            || m_garminSync.authState() == GarminSyncService::AuthState::Error;
+        refreshProviderResultUi(QStringLiteral("Garmin Connect"), QStringLiteral("garmin"),
+                                garminStatusLbl, garminBtn, upState, inFlight,
+                                m_garminSync.hasCredentials(), authFailed);
     };
 
     auto refreshStravaResultUi = [&] {
@@ -9880,9 +10024,11 @@ void MainWindow::openActivityResult(qint64 activityId)
         const bool inFlight = m_stravaSync.isUploadingActivity(activityId)
             || upState.status == QStringLiteral("uploading")
             || upState.status == QStringLiteral("pending");
-        refreshProviderResultUi(QStringLiteral("Strava"), QStringLiteral("Strava"),
-                                QStringLiteral("#FC4C02"), QStringLiteral("#ff6422"),
-                                stravaStatusLbl, stravaBtn, upState, inFlight, m_stravaSync.hasCredentials());
+        const bool authFailed = m_stravaSync.authState() == StravaSyncService::AuthState::ReauthRequired
+            || m_stravaSync.authState() == StravaSyncService::AuthState::Error;
+        refreshProviderResultUi(QStringLiteral("Strava"), QStringLiteral("strava"),
+                                stravaStatusLbl, stravaBtn, upState, inFlight,
+                                m_stravaSync.hasCredentials(), authFailed);
     };
 
     auto refreshIntervalsResultUi = [&] {
@@ -9891,68 +10037,47 @@ void MainWindow::openActivityResult(qint64 activityId)
         const bool inFlight = m_intervalsSync.isUploadingActivity(activityId)
             || upState.status == QStringLiteral("uploading")
             || upState.status == QStringLiteral("pending");
-        refreshProviderResultUi(QStringLiteral("Intervals.icu"), QStringLiteral("Intervals.icu"),
-                                QStringLiteral("#28B899"), QStringLiteral("#3ed3b2"),
-                                intervalsStatusLbl, intervalsBtn, upState, inFlight, m_intervalsSync.hasCredentials());
+        const bool authFailed = m_intervalsSync.authState() == IntervalsIcuSyncService::AuthState::ReauthRequired
+            || m_intervalsSync.authState() == IntervalsIcuSyncService::AuthState::Error;
+        refreshProviderResultUi(QStringLiteral("Intervals.icu"), QStringLiteral("intervals"),
+                                intervalsStatusLbl, intervalsBtn, upState, inFlight,
+                                m_intervalsSync.hasCredentials(), authFailed);
     };
 
     connect(garminBtn, &QPushButton::clicked, &resultDlg, [&] {
-        if (!m_garminSync.hasCredentials()) {
-            if (showAppConfirm(&resultDlg, QStringLiteral("Connect your Garmin Connect account in Integrations first?\n\nClick OK to open Integrations."))) {
-                openIntegrations();
-                refreshGarminResultUi();
-                refreshStravaResultUi();
-            }
-            return;
-        }
         ActivityUploadState upState;
         m_repository.garminUploadState(activityId, &upState);
-        if (upState.status == QStringLiteral("uploaded")) {
-            if (!showAppConfirm(&resultDlg, QStringLiteral("This activity was already uploaded to Garmin Connect. Upload again?"))) {
-                return;
-            }
+        const bool authFailed = m_garminSync.authState() == GarminSyncService::AuthState::ReauthRequired
+            || m_garminSync.authState() == GarminSyncService::AuthState::Error;
+        if (!m_garminSync.hasCredentials() || authFailed || upState.status == QStringLiteral("uploaded")
+            || m_garminSync.isUploadingActivity(activityId)) {
+            return;
         }
         m_garminSync.uploadActivity(activityId);
         refreshGarminResultUi();
     });
 
     connect(stravaBtn, &QPushButton::clicked, &resultDlg, [&] {
-        if (!m_stravaSync.hasCredentials()) {
-            if (showAppConfirm(&resultDlg, QStringLiteral("Connect your Strava account in Integrations first?\n\nClick OK to open Integrations."))) {
-                openIntegrations();
-                refreshGarminResultUi();
-                refreshStravaResultUi();
-                refreshIntervalsResultUi();
-            }
-            return;
-        }
         ActivityUploadState upState;
         m_repository.stravaUploadState(activityId, &upState);
-        if (upState.status == QStringLiteral("uploaded")) {
-            if (!showAppConfirm(&resultDlg, QStringLiteral("This activity was already uploaded to Strava. Upload again?"))) {
-                return;
-            }
+        const bool authFailed = m_stravaSync.authState() == StravaSyncService::AuthState::ReauthRequired
+            || m_stravaSync.authState() == StravaSyncService::AuthState::Error;
+        if (!m_stravaSync.hasCredentials() || authFailed || upState.status == QStringLiteral("uploaded")
+            || m_stravaSync.isUploadingActivity(activityId)) {
+            return;
         }
         m_stravaSync.uploadActivity(activityId);
         refreshStravaResultUi();
     });
 
     connect(intervalsBtn, &QPushButton::clicked, &resultDlg, [&] {
-        if (!m_intervalsSync.hasCredentials()) {
-            if (showAppConfirm(&resultDlg, QStringLiteral("Connect your Intervals.icu account in Integrations first?\n\nClick OK to open Integrations."))) {
-                openIntegrations();
-                refreshGarminResultUi();
-                refreshStravaResultUi();
-                refreshIntervalsResultUi();
-            }
-            return;
-        }
         ActivityUploadState upState;
         m_repository.intervalsUploadState(activityId, &upState);
-        if (upState.status == QStringLiteral("uploaded")) {
-            if (!showAppConfirm(&resultDlg, QStringLiteral("This activity was already uploaded to Intervals.icu. Upload again?"))) {
-                return;
-            }
+        const bool authFailed = m_intervalsSync.authState() == IntervalsIcuSyncService::AuthState::ReauthRequired
+            || m_intervalsSync.authState() == IntervalsIcuSyncService::AuthState::Error;
+        if (!m_intervalsSync.hasCredentials() || authFailed || upState.status == QStringLiteral("uploaded")
+            || m_intervalsSync.isUploadingActivity(activityId)) {
+            return;
         }
         m_intervalsSync.uploadActivity(activityId);
         refreshIntervalsResultUi();
@@ -10445,6 +10570,8 @@ void MainWindow::updateSensorReadouts(const WorkoutTelemetry &telemetry)
 AmbientMorphSettings MainWindow::loadMorphingSettings() const
 {
     AmbientMorphSettings settings;
+    settings.ambientEnabled = m_repository.settingValue(QStringLiteral("ui/morphing/ambientEnabled"), QStringLiteral("1")) != QStringLiteral("0");
+    settings.animatedEnabled = m_repository.settingValue(QStringLiteral("ui/morphing/animatedEnabled"), QStringLiteral("1")) != QStringLiteral("0");
     bool ok = false;
     const int blackOpacity = m_repository.settingValue(QStringLiteral("ui/morphing/blackOpacity"), QStringLiteral("80")).toInt(&ok);
     if (ok) settings.blackOpacityPct = qBound(0, blackOpacity, 100);
@@ -10465,6 +10592,14 @@ AmbientMorphSettings MainWindow::loadMorphingSettings() const
 
 bool MainWindow::saveMorphingSettings(const AmbientMorphSettings &settings, QString *error)
 {
+    if (!m_repository.setSettingValue(QStringLiteral("ui/morphing/ambientEnabled"),
+                                      settings.ambientEnabled ? QStringLiteral("1") : QStringLiteral("0"), error)) {
+        return false;
+    }
+    if (!m_repository.setSettingValue(QStringLiteral("ui/morphing/animatedEnabled"),
+                                      settings.animatedEnabled ? QStringLiteral("1") : QStringLiteral("0"), error)) {
+        return false;
+    }
     if (!m_repository.setSettingValue(QStringLiteral("ui/morphing/blackOpacity"),
                                       QString::number(qBound(0, settings.blackOpacityPct, 100)), error)) {
         return false;

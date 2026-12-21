@@ -42,6 +42,61 @@ translucent image cards with local library counts. Open a card to browse its
 library; Back returns Home. Profile, integrations and device/application setup
 remain in the shared header alongside live sensor status.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="screenshots/01_splash.png"><img src="screenshots/01_splash.png" width="280" alt="Splash screen"></a><br>
+      <sub>Splash screen</sub>
+    </td>
+    <td align="center">
+      <a href="screenshots/02_main_screen.png"><img src="screenshots/02_main_screen.png" width="280" alt="Home screen"></a><br>
+      <sub>Home screen</sub>
+    </td>
+    <td align="center">
+      <a href="screenshots/03_user_profile.png"><img src="screenshots/03_user_profile.png" width="280" alt="User profile"></a><br>
+      <sub>User profile</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="screenshots/04_integrations.png"><img src="screenshots/04_integrations.png" width="280" alt="Integrations"></a><br>
+      <sub>Integrations</sub>
+    </td>
+    <td align="center">
+      <a href="screenshots/05_device_setup.png"><img src="screenshots/05_device_setup.png" width="280" alt="Device setup"></a><br>
+      <sub>Device setup</sub>
+    </td>
+    <td align="center">
+      <a href="screenshots/06_appereance.png"><img src="screenshots/06_appereance.png" width="280" alt="Appearance"></a><br>
+      <sub>Appearance</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="screenshots/07_setup.png"><img src="screenshots/07_setup.png" width="280" alt="Setup"></a><br>
+      <sub>Setup</sub>
+    </td>
+    <td align="center">
+      <a href="screenshots/08_list_of_workouts.png"><img src="screenshots/08_list_of_workouts.png" width="280" alt="Workouts library"></a><br>
+      <sub>Workouts library</sub>
+    </td>
+    <td align="center">
+      <a href="screenshots/09_activity_screen_not_started.png"><img src="screenshots/09_activity_screen_not_started.png" width="280" alt="Activity screen"></a><br>
+      <sub>Activity screen</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+      <a href="screenshots/10_activity_results.png"><img src="screenshots/10_activity_results.png" width="280" alt="Activity results"></a><br>
+      <sub>Activity results</sub>
+    </td>
+    <td></td>
+    <td></td>
+  </tr>
+</table>
+
 ## Installation
 
 Prebuilt packages are published on [Latest release](https://github.com/lhotakj/kinetiqo-trainer/releases/latest)

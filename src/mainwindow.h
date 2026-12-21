@@ -32,7 +32,9 @@ struct AmbientBlobSettings {
 };
 
 struct AmbientMorphSettings {
-    int blackOpacityPct = 80; // 0-100% (80% = default, 100% = total dark)
+    bool ambientEnabled = true;   // Show ambient cloud background (false = solid black for low-power devices)
+    bool animatedEnabled = true;  // Animate ambient clouds (false = static clouds with random position)
+    int blackOpacityPct = 80;     // 0-100% (80% = default, 100% = total dark)
     std::array<AmbientBlobSettings, 3> blobs = {{
         {QStringLiteral("#124DA5"), 100},
         {QStringLiteral("#5F1599"), 100},

@@ -97,6 +97,16 @@ public:
             return;
         QProxyStyle::drawPrimitive(element, option, painter, widget);
     }
+
+    int styleHint(StyleHint hint, const QStyleOption *option = nullptr,
+                  const QWidget *widget = nullptr, QStyleHintReturn *returnData = nullptr) const override
+    {
+        if (hint == SH_ToolTip_WakeUpDelay)
+            return 120; // Snappy tooltip wakeup instead of Qt's 700 ms default
+        if (hint == SH_ToolTip_FallAsleepDelay)
+            return 450;
+        return QProxyStyle::styleHint(hint, option, widget, returnData);
+    }
 };
 
 // Transparent overlay that draws the shared rounded cyan focus ring above the
