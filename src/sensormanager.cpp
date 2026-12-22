@@ -1915,6 +1915,7 @@ void SensorManager::setTrainerTargetPower(int watts)
             !peer->ftmsControlPoint.isValid()) continue;
         bleFtmsControlCandidate = true;
         peer->ftmsResistanceMode = false;
+        peer->ftmsSimulationMode = false;
         peer->ftmsTargetPowerWatts = requested;
         if (!peer->ftmsControlGranted) {
             // Do not request trainer control while the app is idle. If a
@@ -1984,6 +1985,7 @@ void SensorManager::setTrainerResistanceLevel(int percent)
             !peer->ftmsControlPoint.isValid()) continue;
         bleFtmsControlCandidate = true;
         peer->ftmsResistanceMode = true;
+        peer->ftmsSimulationMode = false;
         peer->ftmsTargetResistancePercent = requested;
         peer->ftmsTargetPowerWatts = 0;
         if (!peer->ftmsControlGranted) {
@@ -2033,12 +2035,98 @@ void SensorManager::setTrainerResistanceLevel(int percent)
     }
 }
 
+void SensorManager::setTrainerSimulationGrade(double gradePercent)
+{
+    if (!std::isfinite(gradePercent)) return;
+    const double requested = qBound(-20.0, gradePercent, 25.0);
+    const int gradeHundredths = qRound(requested * 100.0);
+    bool bleFtmsControlCandidate = false;
+
+    for (auto *peer : m_peers) {
+        if (!peer || peer->phase != Peer::Phase::Connected || !peer->trainer ||
+            !peer->ftmsControlPoint.isValid()) continue;
+        bleFtmsControlCandidate = true;
+        peer->ftmsSimulationMode = true;
+        peer->ftmsResistanceMode = false;
+        peer->ftmsTargetGradePercent = requested;
+        peer->ftmsTargetPowerWatts = 0;
+        if (!peer->ftmsControlGranted) {
+            if (peer->ftmsControlRequestSent) continue;
+            const auto props = peer->ftmsControlPoint.properties();
+            if (!props.testFlag(QLowEnergyCharacteristic::Write)) {
+                qWarning() << "[FTMS] Simulation Control Point is not writable on" << peer->info.name();
+                setStatus("Trainer cannot accept route simulation commands");
+                continue;
+            }
+            auto *service = peer->services.value(ftmsService).data();
+            if (!service) continue;
+            peer->ftmsControlRequestSent = true;
+            service->writeCharacteristic(peer->ftmsControlPoint, FtmsControl::requestControlCommand(),
+                                         QLowEnergyService::WriteWithResponse);
+            qInfo() << "[FTMS] Requested control for route simulation from" << peer->info.name();
+            continue;
+        }
+        writeFtmsTargetPower(peer);
+    }
+
+    bool antTrainerConnected = false;
+    for (const auto &session : m_antPlusSessions) {
+        if (session.connected &&
+            (session.preferredRole == QStringLiteral("trainer") ||
+             antPlusKeyMatchesRole(session.key, QStringLiteral("trainer")))) {
+            antTrainerConnected = true;
+            break;
+        }
+    }
+
+    m_lastAntPlusTargetPowerWatts = -2;
+    m_lastAntPlusResistancePercent = -2;
+    if (!antTrainerConnected || bleFtmsControlCandidate) {
+        m_lastAntPlusSimulationGradeHundredths = 99999;
+        m_lastAntPlusTargetPowerAtMs = 0;
+    } else if (isAntPlusRunning()) {
+        const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (gradeHundredths != m_lastAntPlusSimulationGradeHundredths &&
+            (m_lastAntPlusTargetPowerAtMs == 0 || nowMs - m_lastAntPlusTargetPowerAtMs >= 1000)) {
+#ifdef Q_OS_ANDROID
+            setStatus("ANT+ route simulation is not available on Android yet");
+#else
+            const QJsonObject command{{QStringLiteral("command"), QStringLiteral("setTrackResistance")},
+                                      {QStringLiteral("gradePercent"), requested}};
+            m_antPlusProcess->write(QJsonDocument(command).toJson(QJsonDocument::Compact) + '\n');
+            m_lastAntPlusSimulationGradeHundredths = gradeHundredths;
+            m_lastAntPlusTargetPowerAtMs = nowMs;
+            qInfo() << "[ANT-FEC] Requested simulated grade" << requested << "%";
+#endif
+        }
+    }
+}
+
 void SensorManager::writeFtmsTargetPower(Peer *peer)
 {
     if (!peer || !peer->ftmsControlGranted || !peer->ftmsControlPoint.isValid()) return;
     auto *service = peer->services.value(ftmsService).data();
     if (!service) return;
     const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+    if (peer->ftmsSimulationMode) {
+        if (peer->ftmsLastWrittenSimulationMode &&
+            qRound(peer->ftmsTargetGradePercent * 100.0) == qRound(peer->ftmsLastWrittenGradePercent * 100.0)) {
+            return;
+        }
+        if (peer->ftmsLastCommandAtMs > 0 && nowMs - peer->ftmsLastCommandAtMs < 1000) return;
+        const QByteArray command = FtmsControl::setIndoorBikeSimulationCommand(peer->ftmsTargetGradePercent);
+        service->writeCharacteristic(peer->ftmsControlPoint, command, QLowEnergyService::WriteWithResponse);
+        peer->ftmsLastWrittenSimulationMode = true;
+        peer->ftmsLastWrittenGradePercent = peer->ftmsTargetGradePercent;
+        peer->ftmsLastWrittenResistanceMode = false;
+        peer->ftmsLastWrittenResistancePercent = -2;
+        peer->ftmsLastWrittenTargetPowerWatts = -2;
+        peer->ftmsLastCommandAtMs = nowMs;
+        qInfo() << "[FTMS] Wrote indoor bike simulation grade" << peer->ftmsTargetGradePercent
+                << "% to" << peer->info.name();
+        return;
+    }
+
     if (peer->ftmsResistanceMode) {
         if (peer->ftmsLastWrittenResistanceMode &&
             peer->ftmsTargetResistancePercent == peer->ftmsLastWrittenResistancePercent) {
@@ -2048,6 +2136,8 @@ void SensorManager::writeFtmsTargetPower(Peer *peer)
         const QByteArray command = FtmsControl::setTargetResistanceLevelCommand(peer->ftmsTargetResistancePercent);
         service->writeCharacteristic(peer->ftmsControlPoint, command, QLowEnergyService::WriteWithResponse);
         peer->ftmsLastWrittenResistanceMode = true;
+        peer->ftmsLastWrittenSimulationMode = false;
+        peer->ftmsLastWrittenGradePercent = 999.0;
         peer->ftmsLastWrittenResistancePercent = peer->ftmsTargetResistancePercent;
         peer->ftmsLastWrittenTargetPowerWatts = -2;
         peer->ftmsLastCommandAtMs = nowMs;
@@ -2068,6 +2158,8 @@ void SensorManager::writeFtmsTargetPower(Peer *peer)
         : FtmsControl::setTargetPowerCommand(peer->ftmsTargetPowerWatts);
     service->writeCharacteristic(peer->ftmsControlPoint, command, QLowEnergyService::WriteWithResponse);
     peer->ftmsLastWrittenResistanceMode = false;
+    peer->ftmsLastWrittenSimulationMode = false;
+    peer->ftmsLastWrittenGradePercent = 999.0;
     peer->ftmsLastWrittenTargetPowerWatts = peer->ftmsTargetPowerWatts;
     peer->ftmsLastWrittenResistancePercent = -2;
     peer->ftmsLastCommandAtMs = nowMs;
@@ -2090,6 +2182,8 @@ void SensorManager::handleFtmsControlPointResponse(Peer *peer, const QByteArray 
             setStatus("Trainer does not allow ERG control");
         }
     } else if (resultCode != 0x01) {
+        if (requestOpcode == 0x11)
+            setStatus("Trainer rejected FTMS route simulation; choose visual-only or another control mode");
         qWarning() << "[FTMS] Trainer rejected ERG command" << peer->info.name()
                    << "opcode=" << requestOpcode << "result=" << resultCode;
         setStatus("Smart trainer rejected an ERG command");
@@ -2328,6 +2422,10 @@ void SensorManager::publishTelemetry()
         telemetry.powerWatts = m_antPlusTelemetry.powerWatts;
         telemetry.powerAvailable = true;
     }
+    if (m_antPlusTelemetry.speedAvailable) {
+        telemetry.speedKmh = m_antPlusTelemetry.speedKmh;
+        telemetry.speedAvailable = true;
+    }
     if (m_antPlusTelemetry.cadenceAvailable) {
         telemetry.cadenceRpm = m_antPlusTelemetry.cadenceRpm;
         telemetry.cadenceAvailable = true;
@@ -2347,6 +2445,10 @@ void SensorManager::reconcileAntPlusTelemetry()
         if (session.powerAvailable) {
             m_antPlusTelemetry.powerWatts = session.powerWatts;
             m_antPlusTelemetry.powerAvailable = true;
+        }
+        if (session.speedAvailable) {
+            m_antPlusTelemetry.speedKmh = session.speedKmh;
+            m_antPlusTelemetry.speedAvailable = true;
         }
         if (session.cadenceAvailable) {
             m_antPlusTelemetry.cadenceRpm = session.cadenceRpm;
@@ -2807,6 +2909,13 @@ void SensorManager::handleAntPlusMessage(const QJsonObject &message)
         if (!data.value("power").isNull()) {
             session.powerWatts = data.value("power").toDouble();
             session.powerAvailable = true;
+        }
+        if (!data.value("speed").isNull()) {
+            const double speed = data.value("speed").toDouble();
+            if (std::isfinite(speed) && speed >= 0.0 && speed <= 100.0) {
+                session.speedKmh = speed;
+                session.speedAvailable = true;
+            }
         }
         if (!data.value("cadence").isNull()) {
             session.cadenceRpm = data.value("cadence").toInt();

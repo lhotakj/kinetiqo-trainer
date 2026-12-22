@@ -73,6 +73,12 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/tvnavigation.cpp src/tvnavigation.h
     src/debugconsole.cpp src/debugconsole.h
     src/workout.h
+    src/route.h src/route.cpp
+    src/gpximporter.h src/gpximporter.cpp
+    src/routeanalyzer.h src/routeanalyzer.cpp
+    src/routerepository.h src/routerepository.cpp
+    src/routerideengine.h src/routerideengine.cpp
+    src/routeprofilewidget.h src/routeprofilewidget.cpp
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h
     src/garminconnectuploader.cpp src/garminconnectuploader.h
@@ -276,6 +282,17 @@ if(BUILD_TESTING AND NOT ANDROID)
         add_test(NAME android-tts-manifest
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_android_tts.py")
     endif()
+    add_executable(test-gpx-route
+        tests/test_gpxroute.cpp
+        src/route.cpp src/route.h
+        src/gpximporter.cpp src/gpximporter.h
+        src/routeanalyzer.cpp src/routeanalyzer.h
+        src/routerideengine.cpp src/routerideengine.h
+        src/workout.h
+    )
+    target_link_libraries(test-gpx-route PRIVATE Qt6::Core Qt6::Xml)
+    add_test(NAME gpx-route COMMAND test-gpx-route)
+
     add_executable(test-fit-importer
         tests/test_fitimporter.cpp
         src/fitimporter.cpp src/fitimporter.h

@@ -104,6 +104,8 @@ public:
     void setTrainerTargetPower(int watts);
     // Set a manual resistance level (0-100%) for connected trainers when ERG is disabled or in FreeRide.
     void setTrainerResistanceLevel(int percent);
+    // Set signed road gradient (-20..+25%) using FTMS simulation or ANT+ FE-C page 51.
+    void setTrainerSimulationGrade(double gradePercent);
 
 signals:
     void devicesChanged(const QStringList &devices);
@@ -152,9 +154,13 @@ private:
         int ftmsTargetPowerWatts = -1;
         int ftmsLastWrittenTargetPowerWatts = -2;
         bool ftmsResistanceMode = false;
+        bool ftmsSimulationMode = false;
         int ftmsTargetResistancePercent = 30;
+        double ftmsTargetGradePercent = 0.0;
         bool ftmsLastWrittenResistanceMode = false;
+        bool ftmsLastWrittenSimulationMode = false;
         int ftmsLastWrittenResistancePercent = -2;
+        double ftmsLastWrittenGradePercent = 999.0;
         qint64 ftmsLastCommandAtMs = 0;
         QString preferredRole;
         QList<QBluetoothUuid> pendingServices;
@@ -185,6 +191,8 @@ private:
         bool connected = false;
         bool powerAvailable = false;
         double powerWatts = 0.0;
+        bool speedAvailable = false;
+        double speedKmh = 0.0;
         bool cadenceAvailable = false;
         int cadenceRpm = 0;
         bool heartRateAvailable = false;
@@ -268,5 +276,6 @@ private:
     bool m_backgroundAntAutoConnectPending = false;
     int m_lastAntPlusTargetPowerWatts = -2;
     int m_lastAntPlusResistancePercent = -2;
+    int m_lastAntPlusSimulationGradeHundredths = 99999;
     qint64 m_lastAntPlusTargetPowerAtMs = 0;
 };

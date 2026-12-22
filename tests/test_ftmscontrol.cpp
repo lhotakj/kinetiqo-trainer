@@ -17,6 +17,8 @@ int main(int argc, char **argv)
     check(FtmsControl::setTargetResistanceLevelCommand(-5) == QByteArray::fromHex("040000"), "lower resistance bound");
     check(FtmsControl::setTargetResistanceLevelCommand(150) == QByteArray::fromHex("04e803"), "upper resistance bound");
     check(FtmsControl::setIndoorBikeSimulationCommand(2.5) == QByteArray::fromHex("110000fa002833"), "2.5% grade simulation");
+    check(FtmsControl::setIndoorBikeSimulationCommand(-5.0) == QByteArray::fromHex("1100000cfe2833"), "negative grade simulation");
+    check(FtmsControl::setIndoorBikeSimulationCommand(50.0) == QByteArray::fromHex("110000a00f2833"), "simulation grade upper clamp");
     check(FtmsControl::stopCommand() == QByteArray::fromHex("0801"), "Stop command");
     check(FtmsControl::isSuccessfulResponse(QByteArray::fromHex("800001"), 0x00), "successful control grant");
     check(!FtmsControl::isSuccessfulResponse(QByteArray::fromHex("800002"), 0x00), "rejected control grant");
