@@ -385,13 +385,16 @@ RoutePosition RouteAnalyzer::positionAtDistance(const GpxRoute &route, double di
     if (result.hasGrade)
         result.gradePercent = a.gradePercent + (b.gradePercent - a.gradePercent) * fraction;
 
-    for (int i = 0; i < route.segments.size(); ++i) {
-        const RouteSegment &segment = route.segments.at(i);
-        if (target >= segment.startDistanceMeters &&
-            (target < segment.endDistanceMeters || i == route.segments.size() - 1)) {
-            result.segmentIndex = i;
-            break;
-        }
+    auto segmentIt = std::upper_bound(
+        route.segments.cbegin(), route.segments.cend(), target,
+        [](double distance, const RouteSegment &segment) {
+            return distance < segment.startDistanceMeters;
+        });
+    if (segmentIt != route.segments.cbegin()) {
+        --segmentIt;
+        const int index = static_cast<int>(std::distance(route.segments.cbegin(), segmentIt));
+        if (target <= segmentIt->endDistanceMeters + 0.01 || index == route.segments.size() - 1)
+            result.segmentIndex = index;
     }
     return result;
 }
