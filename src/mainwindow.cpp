@@ -23,6 +23,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QFile>
+#include <QSaveFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHeaderView>
@@ -1778,7 +1779,7 @@ public:
             painter->restore();
         }
 
-        if (index.column() >= 4) {
+        if (m_table && m_table->cellWidget(index.row(), index.column()) != nullptr) {
             painter->restore();
             return;
         }
@@ -3023,9 +3024,31 @@ public:
         m_segmentsLayout->addStretch(1);
     }
 
+    static QString checkpointFilePath()
+    {
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        QDir().mkpath(dir);
+        return dir + QStringLiteral("/active-ride-checkpoint.json");
+    }
+
+    static void clearCheckpointFile()
+    {
+        QFile::remove(checkpointFilePath());
+    }
+
+    void saveCheckpoint() const
+    {
+        if (m_samples.isEmpty() || m_recordingSaved) return;
+        QSaveFile file(checkpointFilePath());
+        if (file.open(QIODevice::WriteOnly)) {
+            file.write(QJsonDocument(buildRecordedActivity().toJson()).toJson(QJsonDocument::Compact));
+            file.commit();
+        }
+    }
+
     bool hasRecordedData() const { return !m_samples.isEmpty(); }
     bool hasUnsavedRecording() const { return hasRecordedData() && !m_recordingSaved; }
-    void markRecordingSaved() { m_recordingSaved = true; }
+    void markRecordingSaved() { m_recordingSaved = true; clearCheckpointFile(); }
     QWidget *hudContent() const { return m_hudContent; }
     void setAudioCoachEnabled(bool enabled) { m_audioCoachEnabled = enabled; }
     void setCountdownHandler(const std::function<void(int)> &handler) { m_onCountdown = handler; }
@@ -3606,6 +3629,9 @@ private:
         sample.respirationRateBrpm = s.telemetry.respirationRateBrpm;
         sample.hasRespirationRate = s.telemetry.respirationRateAvailable;
         m_samples.append(sample);
+        if (m_samples.size() % 10 == 0) {
+            saveCheckpoint();
+        }
 
         if (sample.hasPower) {
             m_powerSum += watts;
@@ -4231,6 +4257,7 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     }
     refreshActivities();
     refreshRoutes();
+    recoverInterruptedRide();
     updateSensorReadouts(m_engine.snapshot().telemetry);
     playEmbeddedSoundAsync(QStringLiteral(":/sounds/start.wav"));
     QTimer::singleShot(350, this, [this] { m_sensors.startBackgroundAutoConnect(); });
@@ -4470,10 +4497,10 @@ void MainWindow::buildUi()
     for (int col = 2; col < 8; ++col)
         m_routeTable->horizontalHeader()->setSectionResizeMode(col, QHeaderView::Fixed);
     m_routeTable->setColumnWidth(0, rowBtnIconSize + 24);
-    m_routeTable->setColumnWidth(2, qMax(140, qRound(activeScreenH * 0.14)));
-    m_routeTable->setColumnWidth(3, qMax(180, qRound(activeScreenH * 0.18)));
-    m_routeTable->setColumnWidth(4, qMax(140, qRound(activeScreenH * 0.14)));
-    m_routeTable->setColumnWidth(5, qMax(180, qRound(activeScreenH * 0.18)));
+    m_routeTable->setColumnWidth(2, qRound((rowFm.horizontalAdvance(QStringLiteral("999.9 km")) + 64) * 1.2));
+    m_routeTable->setColumnWidth(3, qRound((rowFm.horizontalAdvance(QStringLiteral("9999 m ascent")) + 64) * 1.2));
+    m_routeTable->setColumnWidth(4, qRound((rowFm.horizontalAdvance(QStringLiteral("99 climbs")) + 64) * 1.2));
+    m_routeTable->setColumnWidth(5, qRound((rowFm.horizontalAdvance(QStringLiteral("9999–9999 m")) + 64) * 1.2));
     for (int col = 6; col < 8; ++col)
         m_routeTable->setColumnWidth(col, rowBtnIconSize + 24);
     connect(m_routeTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
@@ -9494,15 +9521,15 @@ void MainWindow::refreshRoutes()
         name->setData(Qt::UserRole, routeId);
         m_routeTable->setItem(row, 1, name);
         m_routeTable->setItem(row, 2, new QTableWidgetItem(
-            QStringLiteral("  %1 km  ").arg(route.distanceMeters / 1000.0, 0, 'f', 1)));
+            QStringLiteral("%1 km").arg(route.distanceMeters / 1000.0, 0, 'f', 1)));
         m_routeTable->setItem(row, 3, new QTableWidgetItem(
-            QStringLiteral("  %1 m ascent  ").arg(qRound(route.ascentMeters))));
+            QStringLiteral("%1 m ascent").arg(qRound(route.ascentMeters))));
         m_routeTable->setItem(row, 4, new QTableWidgetItem(
-            QStringLiteral("  %1 climbs  ").arg(route.climbCount)));
+            QStringLiteral("%1 climbs").arg(route.climbCount)));
         m_routeTable->setItem(row, 5, new QTableWidgetItem(
             route.maxElevationMeters > route.minElevationMeters
-                ? QStringLiteral("  %1–%2 m  ").arg(qRound(route.minElevationMeters)).arg(qRound(route.maxElevationMeters))
-                : QStringLiteral("  —  ")));
+                ? QStringLiteral("%1–%2 m").arg(qRound(route.minElevationMeters)).arg(qRound(route.maxElevationMeters))
+                : QStringLiteral("—")));
         setTableActionCell(m_routeTable, row, 6, QStringLiteral(":/icons/button_play.png"), iconSize,
             QStringLiteral("Configure and ride this route"),
             [this, routeId] { openRoutePreview(routeId); });
@@ -10410,6 +10437,58 @@ void MainWindow::handleDebugCommand(const QString &command)
     } else {
         m_debugConsole->appendError(QStringLiteral("Unknown command: %1 (try /help)").arg(command));
     }
+}
+
+void MainWindow::recoverInterruptedRide()
+{
+    const QString path = ActivitySessionWidget::checkpointFilePath();
+    QFile file(path);
+    if (!file.exists()) return;
+    if (!file.open(QIODevice::ReadOnly)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    file.close();
+    if (!doc.isObject()) {
+        QFile::remove(path);
+        return;
+    }
+    RecordedActivity recovered = RecordedActivity::fromJson(doc.object());
+    if (recovered.samples.isEmpty()) {
+        QFile::remove(path);
+        return;
+    }
+    if (!recovered.workoutName.endsWith(QStringLiteral(" (recovered)"))) {
+        recovered.workoutName += QStringLiteral(" (recovered)");
+    }
+    qint64 insertedId = 0;
+    QString err;
+    if (m_repository.addActivity(recovered, &insertedId, &err) && insertedId > 0) {
+        qInfo() << "[RECOVERY] Saved interrupted ride id=" << insertedId
+                << "name=" << recovered.workoutName
+                << "samples=" << recovered.samples.size();
+        QFile::remove(path);
+        refreshActivities();
+    } else {
+        qWarning() << "[RECOVERY] Failed to save interrupted ride:" << err;
+    }
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    if (m_activityPage && m_activityPage->hasUnsavedRecording()) {
+        m_activityPage->flushPendingRrIntervals(m_engine);
+        RecordedActivity recorded = m_activityPage->buildRecordedActivity();
+        if (!recorded.workoutName.endsWith(QStringLiteral(" (recovered)"))) {
+            recorded.workoutName += QStringLiteral(" (recovered)");
+        }
+        qint64 insertedId = 0;
+        QString err;
+        if (m_repository.addActivity(recorded, &insertedId, &err) && insertedId > 0) {
+            m_activityPage->markRecordingSaved();
+            qInfo() << "[RECOVERY] Saved interrupted ride on close id=" << insertedId
+                    << "name=" << recorded.workoutName;
+        }
+    }
+    QMainWindow::closeEvent(event);
 }
 
 void MainWindow::finishCurrentActivity(bool returnToLibrary)

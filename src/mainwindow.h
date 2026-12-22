@@ -59,7 +59,10 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
     MainWindow(QSplashScreen *startupSplash, QWidget *parent);
     QWidget *activeOverlayBlurTarget() const;
+protected:
+    void closeEvent(QCloseEvent *event) override;
 private:
+    void recoverInterruptedRide();
     void buildUi();
     void refreshWorkouts();
     void refreshActivities();
