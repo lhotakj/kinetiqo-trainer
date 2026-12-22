@@ -103,6 +103,11 @@ struct ActivitySample {
     QList<double> rrIntervalsMs;
     double respirationRateBrpm = 0.0;
     bool hasRespirationRate = false;
+    double latitude = 0.0;
+    double longitude = 0.0;
+    double elevationMeters = 0.0;
+    bool hasPosition = false;
+    bool hasElevation = false;
 
     QJsonObject toJson() const {
         return {{"ts", static_cast<double>(timestampSec)},
@@ -119,7 +124,9 @@ struct ActivitySample {
                 {"hc", hasCadence},
                 {"hh", hasHeartRate},
                 {"rr", [&] { QJsonArray a; for (double v : rrIntervalsMs) a.append(v); return a; }()},
-                {"resp", respirationRateBrpm}, {"hresp", hasRespirationRate}};
+                {"resp", respirationRateBrpm}, {"hresp", hasRespirationRate},
+                {"lat", latitude}, {"lon", longitude}, {"ele", elevationMeters},
+                {"hpos", hasPosition}, {"hele", hasElevation}};
     }
     static ActivitySample fromJson(const QJsonObject &o) {
         ActivitySample s;
@@ -139,6 +146,11 @@ struct ActivitySample {
         for (const auto &v : o.value("rr").toArray()) if (v.isDouble() && v.toDouble() >= 250.0 && v.toDouble() <= 2500.0) s.rrIntervalsMs.append(v.toDouble());
         s.respirationRateBrpm = o.value("resp").toDouble();
         s.hasRespirationRate = o.value("hresp").toBool();
+        s.latitude = o.value("lat").toDouble();
+        s.longitude = o.value("lon").toDouble();
+        s.elevationMeters = o.value("ele").toDouble();
+        s.hasPosition = o.value("hpos").toBool();
+        s.hasElevation = o.value("hele").toBool();
         return s;
     }
 };

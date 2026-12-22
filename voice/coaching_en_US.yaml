@@ -97,3 +97,48 @@ duration_join:
   - "and"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "Let's start with {segment} for {distance}."
+  - "Let's kick it off with {segment} for {distance}."
+  - "Starting with {segment} for {distance}."
+route_start_climb:
+  - "Let's start with {segment} for {distance} with {grade} percent average."
+  - "Let's kick it off with {segment} for {distance} with {grade} percent average."
+  - "Starting with {segment} for {distance} with {grade} percent average."
+route_climb_gentle:
+  - "Gentle climb ahead in {approach} for {distance} at {grade} percent."
+  - "A mild uphill is coming in {approach}, {distance} at {grade} percent."
+route_climb_moderate:
+  - "Climb ahead in {approach} for {distance} at {grade} percent."
+  - "Get ready for a climb in {approach}, {distance} averaging {grade} percent."
+route_climb_hard:
+  - "Hard climb ahead in {approach} for {distance} at {grade} percent."
+  - "A strong climb is coming in {approach}, {distance} averaging {grade} percent."
+route_climb_steep:
+  - "Steep climb ahead in {approach} for {distance} at {grade} percent!"
+  - "Stay strong, a steep {grade} percent climb for {distance} starts in {approach}."
+route_descent:
+  - "Descent for {distance} at {grade} percent."
+  - "Nice work, a {distance} descent at {grade} percent."
+route_flat:
+  - "Flat section for {distance}."
+  - "Road flattens out for {distance}."
+route_summit:
+  - "Summit in {distance}."
+  - "Almost at the top, {distance} to go."
+route_segment_flat:
+  - "a flat section"
+route_segment_gentle_climb:
+  - "a gentle climb"
+route_segment_climb:
+  - "a climb"
+route_segment_hard_climb:
+  - "a hard climb"
+route_segment_steep_climb:
+  - "a steep climb"
+route_segment_descent:
+  - "a descent"
+route_distance_m:
+  - "{value} meters"
+route_distance_km:
+  - "{value} kilometers"

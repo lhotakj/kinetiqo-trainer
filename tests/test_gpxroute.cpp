@@ -1,4 +1,5 @@
 #include "../src/gpximporter.h"
+#include "../src/fitexporter.h"
 #include "../src/routeanalyzer.h"
 #include "../src/routerideengine.h"
 #include "../src/routerepository.h"
@@ -198,6 +199,34 @@ int main(int argc, char **argv)
     check(qAbs(repeated.ascentMeters - route.ascentMeters * 3.0) < 0.01, "repeatRoute triples ascent");
     check(repeated.segments.size() == route.segments.size() * 3, "repeatRoute triples segment count");
     check(repeated.points.size() == route.points.size() * 3, "repeatRoute triples point count");
+
+    // GPS position & elevation interpolation + FIT export
+    check(position.hasPosition && position.latitude > 49.9 && position.longitude > 14.0,
+          "distance interpolation returns GPS coordinates");
+    RecordedActivity gpsAct;
+    gpsAct.workoutName = QStringLiteral("Klinovec");
+    gpsAct.startedAtSec = 1700000000;
+    gpsAct.endedAtSec = 1700000010;
+    gpsAct.durationSeconds = 10;
+    gpsAct.elapsedSeconds = 10;
+    gpsAct.distanceMeters = 100.0;
+    gpsAct.routeAscentMeters = 25.0;
+    gpsAct.routeDescentMeters = 5.0;
+    ActivitySample s;
+    s.timestampSec = 1700000001;
+    s.elapsedSec = 1;
+    s.distanceMeters = 50.0;
+    s.speedKmh = 30.0;
+    s.powerWatts = 250.0;
+    s.hasPower = true;
+    s.latitude = position.latitude;
+    s.longitude = position.longitude;
+    s.elevationMeters = position.elevationMeters;
+    s.hasPosition = position.hasPosition;
+    s.hasElevation = position.hasElevation;
+    gpsAct.samples.append(s);
+    const QByteArray fitBytes = FitExporter::encodeActivity(gpsAct, &error);
+    check(!fitBytes.isEmpty() && fitBytes.size() > 100, "FIT export with GPS & elevation succeeds", error);
 
     return 0;
 }

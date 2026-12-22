@@ -90,10 +90,13 @@ struct GpxRouteSummary {
 
 struct RoutePosition {
     double distanceMeters = 0.0;
+    double latitude = 0.0;
+    double longitude = 0.0;
     double elevationMeters = 0.0;
     double gradePercent = 0.0;
     int pointIndex = -1;
     int segmentIndex = -1;
+    bool hasPosition = false;
     bool hasElevation = false;
     bool hasGrade = false;
     TerrainKind terrainKind = TerrainKind::Unknown;

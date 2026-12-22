@@ -59,3 +59,48 @@ duration_join:
   - "ja"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "Aloitetaan osuudella {segment} matkalla {distance}."
+  - "Lähdetään liikkeelle osuudella {segment} matkalla {distance}."
+  - "Alussa {segment} matkalla {distance}."
+route_start_climb:
+  - "Aloitetaan osuudella {segment} matkalla {distance}, keskijyrkkyys {grade} prosenttia."
+  - "Lähdetään liikkeelle osuudella {segment} matkalla {distance}, {grade} prosenttia."
+  - "Alussa {segment} matkalla {distance}, keskijyrkkyys {grade} prosenttia."
+route_climb_gentle:
+  - "Loiva nousu edessä {approach} päästä, {distance} ja {grade} prosenttia."
+  - "Kevyt ylämäki alkaa {approach} päästä, {distance} ja {grade} prosenttia."
+route_climb_moderate:
+  - "Nousu edessä {approach} päästä, {distance} ja {grade} prosenttia."
+  - "Valmistaudu nousuun {approach} päästä, {distance} ja {grade} prosenttia."
+route_climb_hard:
+  - "Kova nousu edessä {approach} päästä, {distance} ja {grade} prosenttia."
+  - "Rankka ylämäki alkaa {approach} päästä, {distance} ja {grade} prosenttia."
+route_climb_steep:
+  - "Jyrkkä nousu edessä {approach} päästä, {distance} ja {grade} prosenttia!"
+  - "Pysy vahvana, jyrkkä {grade} prosentin nousu matkalla {distance} alkaa {approach} päästä."
+route_descent:
+  - "Lasku {distance} ja {grade} prosenttia."
+  - "Hyvää työtä, lasku {distance} ja {grade} prosenttia."
+route_flat:
+  - "Tasainen osuus {distance}."
+  - "Tie tasoittuu {distance} ajaksi."
+route_summit:
+  - "Huippu {distance} päässä."
+  - "Melkein huipulla, {distance} jäljellä."
+route_segment_flat:
+  - "tasainen osuus"
+route_segment_gentle_climb:
+  - "loiva nousu"
+route_segment_climb:
+  - "nousu"
+route_segment_hard_climb:
+  - "kova nousu"
+route_segment_steep_climb:
+  - "jyrkkä nousu"
+route_segment_descent:
+  - "lasku"
+route_distance_m:
+  - "{value} metriä"
+route_distance_km:
+  - "{value} kilometriä"

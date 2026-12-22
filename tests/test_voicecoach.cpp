@@ -1,4 +1,5 @@
 #include "../src/voicecoach.h"
+#include "../src/routerideengine.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QStringList>
@@ -442,5 +443,42 @@ int main(int argc, char **argv)
     tempOutage.coach.poll(12000);
     assert(tempOutage.spoken.size() == 3);
     assert(tempOutage.spoken.last().startsWith("segment 0 120"));
+
+    // Route coaching: start announcement + approaching climb intensity
+    Fake routeCoach;
+    QFile enFile(QStringLiteral(":/voice/coaching_en_GB.yaml"));
+    if (enFile.open(QIODevice::ReadOnly)) {
+        QString err;
+        assert(routeCoach.coach.loadPhrases(enFile.readAll(), &err));
+    }
+    GpxRoute gpx;
+    gpx.hasElevation = true;
+    gpx.distanceMeters = 2000.0;
+    RouteSegment s0;
+    s0.index = 0;
+    s0.kind = TerrainKind::Flat;
+    s0.startDistanceMeters = 0.0;
+    s0.endDistanceMeters = 800.0;
+    RouteSegment s1;
+    s1.index = 1;
+    s1.kind = TerrainKind::HardClimb;
+    s1.startDistanceMeters = 800.0;
+    s1.endDistanceMeters = 2000.0;
+    s1.averageGradePercent = 7.4;
+    gpx.segments = {s0, s1};
+
+    RouteRideSnapshot rs;
+    rs.state = RouteRideSnapshot::State::Running;
+    rs.currentSegmentIndex = 0;
+    rs.nextSegmentIndex = 1;
+    rs.distanceToNextSegmentMeters = 800.0;
+    routeCoach.coach.observeRoute(rs, gpx, true, 0);
+    assert(routeCoach.spoken.size() == 1);
+    routeCoach.complete(100);
+    rs.routePositionMeters = 600.0;
+    rs.distanceToNextSegmentMeters = 200.0;
+    routeCoach.coach.observeRoute(rs, gpx, true, 1000);
+    assert(routeCoach.spoken.size() == 2);
+    assert(routeCoach.spoken.last().contains("7.4"));
     return 0;
 }

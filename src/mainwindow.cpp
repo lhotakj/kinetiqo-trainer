@@ -3628,6 +3628,14 @@ private:
         updateHrvMetricsFromIntervals(sample.rrIntervalsMs);
         sample.respirationRateBrpm = s.telemetry.respirationRateBrpm;
         sample.hasRespirationRate = s.telemetry.respirationRateAvailable;
+        if (m_routeMode && m_route.isValid()) {
+            const RoutePosition rp = RouteAnalyzer::positionAtDistance(m_route, m_routeProgressMeters);
+            sample.latitude = rp.latitude;
+            sample.longitude = rp.longitude;
+            sample.hasPosition = rp.hasPosition;
+            sample.elevationMeters = rp.elevationMeters;
+            sample.hasElevation = rp.hasElevation;
+        }
         m_samples.append(sample);
         if (m_samples.size() % 10 == 0) {
             saveCheckpoint();

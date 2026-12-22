@@ -59,3 +59,48 @@ duration_join:
   - "un"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "Sāksim ar posmu {segment} garumā {distance}."
+  - "Sākam braucienu ar posmu {segment} {distance} garumā."
+  - "Priekšā {segment} {distance} garumā."
+route_start_climb:
+  - "Sāksim ar posmu {segment} garumā {distance} ar vidējo slīpumu {grade} procenti."
+  - "Sākam ar posmu {segment} {distance} garumā, {grade} procenti."
+  - "Priekšā {segment} {distance} garumā ar {grade} procentiem."
+route_climb_gentle:
+  - "Viegls kāpums pēc {approach}, {distance} ar {grade} procentiem."
+  - "Priekšā pēc {approach} lēzens kāpums {distance} ar {grade} procentiem."
+route_climb_moderate:
+  - "Kāpums pēc {approach}, {distance} ar {grade} procentiem."
+  - "Sagatavojies kāpumam pēc {approach}, {distance} ar {grade} procentiem."
+route_climb_hard:
+  - "Smags kāpums pēc {approach}, {distance} ar {grade} procentiem."
+  - "Spēcīgs kāpums būs pēc {approach}, {distance} ar {grade} procentiem."
+route_climb_steep:
+  - "Stāvs kāpums pēc {approach}, {distance} ar {grade} procentiem!"
+  - "Turies, stāvs {grade} procentu kāpums {distance} garumā sāksies pēc {approach}."
+route_descent:
+  - "Nobrauciens {distance} ar {grade} procentiem."
+  - "Lielisks darbs, nobrauciens {distance} ar {grade} procentiem."
+route_flat:
+  - "Līdzens posms {distance} garumā."
+  - "Ceļš kļūst līdzens {distance} garumā."
+route_summit:
+  - "Virsotne pēc {distance}."
+  - "Gandrīz augšā, atlicis {distance}."
+route_segment_flat:
+  - "līdzens posms"
+route_segment_gentle_climb:
+  - "viegls kāpums"
+route_segment_climb:
+  - "kāpums"
+route_segment_hard_climb:
+  - "smags kāpums"
+route_segment_steep_climb:
+  - "stāvs kāpums"
+route_segment_descent:
+  - "nobrauciens"
+route_distance_m:
+  - "{value} metri"
+route_distance_km:
+  - "{value} kilometri"

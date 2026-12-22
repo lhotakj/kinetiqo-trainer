@@ -59,3 +59,48 @@ duration_join:
   - "και"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "Ας ξεκινήσουμε με {segment} για {distance}."
+  - "Ξεκινάμε με {segment} για {distance}."
+  - "Πάμε με {segment} για {distance}."
+route_start_climb:
+  - "Ας ξεκινήσουμε με {segment} για {distance} με μέση κλίση {grade} τοις εκατό."
+  - "Ξεκινάμε με {segment} για {distance} στο {grade} τοις εκατό."
+  - "Πάμε με {segment} για {distance} με {grade} τοις εκατό μέσο όρο."
+route_climb_gentle:
+  - "Ήπια ανηφόρα σε {approach} για {distance} στο {grade} τοις εκατό."
+  - "Έρχεται ελαφριά ανηφόρα σε {approach}, {distance} στο {grade} τοις εκατό."
+route_climb_moderate:
+  - "Ανηφόρα σε {approach} για {distance} στο {grade} τοις εκατό."
+  - "Ετοιμάσου για ανηφόρα σε {approach}, {distance} με {grade} τοις εκατό."
+route_climb_hard:
+  - "Δύσκολη ανηφόρα σε {approach} για {distance} στο {grade} τοις εκατό."
+  - "Δυνατή ανηφόρα έρχεται σε {approach}, {distance} στο {grade} τοις εκατό."
+route_climb_steep:
+  - "Απότομη ανηφόρα σε {approach} για {distance} στο {grade} τοις εκατό!"
+  - "Κράτα γερά, απότομη κλίση {grade} τοις εκατό για {distance} ξεκινά σε {approach}."
+route_descent:
+  - "Κατηφόρα για {distance} στο {grade} τοις εκατό."
+  - "Μπράβο, κατηφόρα {distance} στο {grade} τοις εκατό."
+route_flat:
+  - "Επίπεδο τμήμα για {distance}."
+  - "Ο δρόμος ισιώνει για {distance}."
+route_summit:
+  - "Κορυφή σε {distance}."
+  - "Σχεδόν στην κορυφή, μένουν {distance}."
+route_segment_flat:
+  - "ένα επίπεδο τμήμα"
+route_segment_gentle_climb:
+  - "μια ήπια ανηφόρα"
+route_segment_climb:
+  - "μια ανηφόρα"
+route_segment_hard_climb:
+  - "μια δύσκολη ανηφόρα"
+route_segment_steep_climb:
+  - "μια απότομη ανηφόρα"
+route_segment_descent:
+  - "μια κατηφόρα"
+route_distance_m:
+  - "{value} μέτρα"
+route_distance_km:
+  - "{value} χιλιόμετρα"

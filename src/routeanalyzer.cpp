@@ -520,6 +520,12 @@ RoutePosition RouteAnalyzer::positionAtDistance(const GpxRoute &route, double di
     result.distanceMeters = target;
     result.pointIndex = fraction < 0.5 ? left : right;
     result.terrainKind = route.points.at(result.pointIndex).terrainKind;
+    result.hasPosition = std::isfinite(a.latitude) && std::isfinite(a.longitude) &&
+                         std::isfinite(b.latitude) && std::isfinite(b.longitude);
+    if (result.hasPosition) {
+        result.latitude = a.latitude + (b.latitude - a.latitude) * fraction;
+        result.longitude = a.longitude + (b.longitude - a.longitude) * fraction;
+    }
     result.hasElevation = a.hasElevation && b.hasElevation;
     result.hasGrade = a.hasGrade || b.hasGrade;
     if (result.hasElevation)

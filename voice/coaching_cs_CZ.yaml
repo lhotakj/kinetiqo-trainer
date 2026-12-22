@@ -79,3 +79,48 @@ duration_join:
   - "a"
 duration_plural_rule:
   - "slavic"
+route_start:
+  - "Začneme úsekem {segment} v délce {distance}."
+  - "Odstartujeme úsekem {segment} na {distance}."
+  - "Vyrážíme, čeká nás {segment} na {distance}."
+route_start_climb:
+  - "Začneme úsekem {segment} v délce {distance} s průměrem {grade} procent."
+  - "Odstartujeme úsekem {segment} na {distance} se sklonem {grade} procent."
+  - "Vyrážíme, čeká nás {segment} na {distance} s průměrem {grade} procent."
+route_climb_gentle:
+  - "Za {approach} přijde mírné stoupání {distance} se sklonem {grade} procent."
+  - "Připrav se, za {approach} mírně stoupáme {distance} na {grade} procentech."
+route_climb_moderate:
+  - "Za {approach} začíná stoupání {distance} se sklonem {grade} procent."
+  - "Připrav se na kopec za {approach}, {distance} s průměrem {grade} procent."
+route_climb_hard:
+  - "Za {approach} tě čeká těžké stoupání {distance} se sklonem {grade} procent."
+  - "Pozor, za {approach} začíná ostré stoupání {distance} na {grade} procentech."
+route_climb_steep:
+  - "Za {approach} přijde prudké stoupání {distance} se sklonem {grade} procent!"
+  - "Zaber, za {approach} tě čeká stěna {distance} s {grade} procenty!"
+route_descent:
+  - "Sjezd {distance} se sklonem {grade} procent."
+  - "Dobrá práce, následuje sjezd {distance} na {grade} procentech."
+route_flat:
+  - "Rovinatý úsek na {distance}."
+  - "Silnice se narovnává na {distance}."
+route_summit:
+  - "Vrchol za {distance}."
+  - "Už jsi skoro nahoře, zbývá {distance}."
+route_segment_flat:
+  - "rovina"
+route_segment_gentle_climb:
+  - "mírné stoupání"
+route_segment_climb:
+  - "stoupání"
+route_segment_hard_climb:
+  - "těžké stoupání"
+route_segment_steep_climb:
+  - "prudké stoupání"
+route_segment_descent:
+  - "sjezd"
+route_distance_m:
+  - "{value} metrů"
+route_distance_km:
+  - "{value} kilometrů"

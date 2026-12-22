@@ -59,3 +59,48 @@ duration_join:
   - "ir"
 duration_plural_rule:
   - "slavic"
+route_start:
+  - "Pradėkime nuo atkarpos {segment}, ilgis {distance}."
+  - "Startuojame su atkarpa {segment} per {distance}."
+  - "Pradedame nuo {segment} per {distance}."
+route_start_climb:
+  - "Pradėkime nuo atkarpos {segment}, ilgis {distance}, vidutinis nuolydis {grade} procentai."
+  - "Startuojame su atkarpa {segment} per {distance}, {grade} procentai."
+  - "Pradedame nuo {segment} per {distance} su {grade} procentų vidurkiu."
+route_climb_gentle:
+  - "Lengvas įkalnės ruožas už {approach}, {distance} su {grade} procentais."
+  - "Už {approach} laukia švelni įkalnė, {distance} su {grade} procentais."
+route_climb_moderate:
+  - "Įkalnė už {approach}, {distance} su {grade} procentais."
+  - "Pasiruošk įkalnei už {approach}, {distance} su {grade} procentais."
+route_climb_hard:
+  - "Sunki įkalnė už {approach}, {distance} su {grade} procentais."
+  - "Stipri įkalnė artėja už {approach}, {distance} su {grade} procentais."
+route_climb_steep:
+  - "Stati įkalnė už {approach}, {distance} su {grade} procentais!"
+  - "Laikykis, stati {grade} procentų įkalnė {distance} prasidės už {approach}."
+route_descent:
+  - "Nuokalnė {distance} su {grade} procentais."
+  - "Puikus darbas, nuokalnė {distance} su {grade} procentais."
+route_flat:
+  - "Lygus ruožas {distance}."
+  - "Kelias išsilygina {distance}."
+route_summit:
+  - "Viršūnė už {distance}."
+  - "Beveik viršuje, liko {distance}."
+route_segment_flat:
+  - "lygus ruožas"
+route_segment_gentle_climb:
+  - "lengva įkalnė"
+route_segment_climb:
+  - "įkalnė"
+route_segment_hard_climb:
+  - "sunki įkalnė"
+route_segment_steep_climb:
+  - "stati įkalnė"
+route_segment_descent:
+  - "nuokalnė"
+route_distance_m:
+  - "{value} metrų"
+route_distance_km:
+  - "{value} kilometrų"

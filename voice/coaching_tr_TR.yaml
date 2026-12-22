@@ -59,3 +59,48 @@ duration_join:
   - "ve"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "{distance} boyunca {segment} ile başlayalım."
+  - "{distance} için {segment} ile start veriyoruz."
+  - "{distance} boyunca {segment} ile başlıyoruz."
+route_start_climb:
+  - "{distance} boyunca ortalama yüzde {grade} ile {segment} ile başlayalım."
+  - "{distance} için yüzde {grade} eğimli {segment} ile başlıyoruz."
+  - "{distance} boyunca yüzde {grade} ortalama ile {segment} ile start veriyoruz."
+route_climb_gentle:
+  - "{approach} sonra {distance} boyunca yüzde {grade} hafif tırmanış."
+  - "{approach} ileride {distance} yüzde {grade} tatlı bir yokuş var."
+route_climb_moderate:
+  - "{approach} sonra {distance} boyunca yüzde {grade} tırmanış."
+  - "{approach} ileride tırmanışa hazırlan, {distance} ortalama yüzde {grade}."
+route_climb_hard:
+  - "{approach} sonra {distance} boyunca yüzde {grade} zorlu tırmanış."
+  - "{approach} ileride güçlü bir yokuş geliyor, {distance} yüzde {grade}."
+route_climb_steep:
+  - "{approach} sonra {distance} boyunca yüzde {grade} dik tırmanış!"
+  - "Güçlü kal, {approach} ileride {distance} boyunca yüzde {grade} dik yokuş başlıyor."
+route_descent:
+  - "{distance} boyunca yüzde {grade} iniş."
+  - "Harika iş, {distance} yüzde {grade} iniş."
+route_flat:
+  - "{distance} boyunca düz bölüm."
+  - "Yol {distance} boyunca düzleşiyor."
+route_summit:
+  - "Zirveye {distance} kaldı."
+  - "Neredeyse zirvedesin, {distance} kaldı."
+route_segment_flat:
+  - "düz bölüm"
+route_segment_gentle_climb:
+  - "hafif tırmanış"
+route_segment_climb:
+  - "tırmanış"
+route_segment_hard_climb:
+  - "zorlu tırmanış"
+route_segment_steep_climb:
+  - "dik tırmanış"
+route_segment_descent:
+  - "iniş"
+route_distance_m:
+  - "{value} metre"
+route_distance_km:
+  - "{value} kilometre"

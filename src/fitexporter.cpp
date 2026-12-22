@@ -104,6 +104,29 @@ quint32 clampDistanceCm(double meters)
     return static_cast<quint32>(qMax<qint64>(0, cm));
 }
 
+qint32 encodeSemicircles(double degrees, bool valid)
+{
+    if (!valid || !std::isfinite(degrees)) return std::numeric_limits<qint32>::max();
+    constexpr double kDegToSemi = 2147483648.0 / 180.0;
+    const qint64 semi = qRound64(qBound(-180.0, degrees, 180.0) * kDegToSemi);
+    return static_cast<qint32>(qBound<qint64>(
+        static_cast<qint64>(std::numeric_limits<qint32>::min()),
+        semi,
+        static_cast<qint64>(std::numeric_limits<qint32>::max() - 1)));
+}
+
+quint32 encodeEnhancedAltitude(double meters, bool valid)
+{
+    if (!valid || !std::isfinite(meters)) return 0xFFFFFFFFu;
+    const qint64 encoded = qRound64((qBound(-500.0, meters, 800000.0) + 500.0) * 5.0);
+    return static_cast<quint32>(qBound<qint64>(0, encoded, 0xFFFFFFFEu));
+}
+
+void appendS32LE(QByteArray &out, qint32 v)
+{
+    appendU32LE(out, static_cast<quint32>(v));
+}
+
 quint8 clampU8Metric(int val, bool valid)
 {
     if (!valid || val < 0) return 0xFF;
@@ -208,7 +231,10 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
     appendU8(payload, 0);
 
     // 4. record (global 20) -> 1 Hz telemetry records
-    appendDefinition(payload, 3, 20, {
+    const bool hasRouteGpsOrElevation = std::any_of(
+        activity.samples.cbegin(), activity.samples.cend(),
+        [](const ActivitySample &s) { return s.hasPosition || s.hasElevation; });
+    QList<FieldSpec> recordFields{
         {253, 4, 0x86}, // timestamp
         {3, 1, 0x02},   // heart_rate (uint8 bpm)
         {4, 1, 0x02},   // cadence (uint8 rpm)
@@ -216,7 +242,13 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
         {6, 2, 0x84},   // speed (mm/s)
         {7, 2, 0x84},   // power (W)
         {73, 4, 0x86}   // enhanced_speed (mm/s)
-    });
+    };
+    if (hasRouteGpsOrElevation) {
+        recordFields.append({0, 4, 0x85});  // position_lat (sint32 semicircles)
+        recordFields.append({1, 4, 0x85});  // position_long (sint32 semicircles)
+        recordFields.append({78, 4, 0x86}); // enhanced_altitude (uint32 5*(m+500))
+    }
+    appendDefinition(payload, 3, 20, recordFields);
     // Activity records and HRV messages are emitted together in timestamp order.
     // Garmin HRV (global message 78) is deliberately NOT timestamped: its field 0
     // is an array of RR intervals in seconds (scale 1000), synchronized by its
@@ -230,6 +262,11 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
         appendU16LE(payload, clampU16Speed(s.speedKmh));
         appendU16LE(payload, clampU16Power(s.powerWatts, s.hasPower));
         appendU32LE(payload, clampU32Speed(s.speedKmh));
+        if (hasRouteGpsOrElevation) {
+            appendS32LE(payload, encodeSemicircles(s.latitude, s.hasPosition));
+            appendS32LE(payload, encodeSemicircles(s.longitude, s.hasPosition));
+            appendU32LE(payload, encodeEnhancedAltitude(s.elevationMeters, s.hasElevation));
+        }
 
         // Only real sensor-provided RR intervals are exported; BPM alone is not HRV.
         QList<quint16> rr;
@@ -344,7 +381,9 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
         {35, 2, 0x84},  // training_stress_score (0.1)
         {36, 2, 0x84},  // intensity_factor (0.001)
         {45, 2, 0x84},  // threshold_power
-        {48, 4, 0x86}   // total_work (J)
+        {48, 4, 0x86},  // total_work (J)
+        {22, 2, 0x84},  // total_ascent (m)
+        {23, 2, 0x84}   // total_descent (m)
     });
     const quint32 timerMs = static_cast<quint32>(qMax(1, activity.durationSeconds)) * 1000u;
     const quint32 elapsedMs = static_cast<quint32>(qMax(qMax(1, activity.durationSeconds), activity.elapsedSeconds)) * 1000u;
@@ -377,6 +416,10 @@ QByteArray FitExporter::encodeActivity(const RecordedActivity &activity, QString
     appendU16LE(payload, static_cast<quint16>(qBound(0, qRound(activity.intensityFactor * 1000.0), 65534)));
     appendU16LE(payload, static_cast<quint16>(qBound(0, activity.ftpWatts, 65534)));
     appendU32LE(payload, static_cast<quint32>(qMax<qint64>(0, qRound64(activity.totalWorkKj * 1000.0))));
+    appendU16LE(payload, activity.routeAscentMeters > 0.0
+        ? static_cast<quint16>(qBound(0, qRound(activity.routeAscentMeters), 65534)) : 0xFFFFu);
+    appendU16LE(payload, activity.routeDescentMeters > 0.0
+        ? static_cast<quint16>(qBound(0, qRound(activity.routeDescentMeters), 65534)) : 0xFFFFu);
 
     // 8. activity (global 34)
     appendDefinition(payload, 6, 34, {

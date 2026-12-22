@@ -59,3 +59,48 @@ duration_join:
   - "ja"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "Alustame lõiguga {segment} pikkusega {distance}."
+  - "Alustame sõitu lõiguga {segment} {distance} peal."
+  - "Ees on {segment} pikkusega {distance}."
+route_start_climb:
+  - "Alustame lõiguga {segment} pikkusega {distance} keskmiselt {grade} protsenti."
+  - "Alustame sõitu lõiguga {segment} {distance} peal, {grade} protsenti."
+  - "Ees on {segment} pikkusega {distance} keskmiselt {grade} protsenti."
+route_climb_gentle:
+  - "Leebe tõus {approach} pärast, {distance} ja {grade} protsenti."
+  - "Ees on kerge tõus {approach} pärast, {distance} ja {grade} protsenti."
+route_climb_moderate:
+  - "Tõus {approach} pärast, {distance} ja {grade} protsenti."
+  - "Valmistu tõusuks {approach} pärast, {distance} ja {grade} protsenti."
+route_climb_hard:
+  - "Raske tõus {approach} pärast, {distance} ja {grade} protsenti."
+  - "Tugev tõus tuleb {approach} pärast, {distance} ja {grade} protsenti."
+route_climb_steep:
+  - "Järsk tõus {approach} pärast, {distance} ja {grade} protsenti!"
+  - "Pinguta, järsk {grade} protsendine tõus {distance} peal algab {approach} pärast."
+route_descent:
+  - "Laskumine {distance} ja {grade} protsenti."
+  - "Hea töö, laskumine {distance} ja {grade} protsenti."
+route_flat:
+  - "Tasane lõik {distance}."
+  - "Tee läheb tasaseks {distance} pikkuselt."
+route_summit:
+  - "Tipp {distance} kaugusel."
+  - "Peaaegu tipus, veel {distance}."
+route_segment_flat:
+  - "tasane lõik"
+route_segment_gentle_climb:
+  - "leebe tõus"
+route_segment_climb:
+  - "tõus"
+route_segment_hard_climb:
+  - "raske tõus"
+route_segment_steep_climb:
+  - "järsk tõus"
+route_segment_descent:
+  - "laskumine"
+route_distance_m:
+  - "{value} meetrit"
+route_distance_km:
+  - "{value} kilomeetrit"

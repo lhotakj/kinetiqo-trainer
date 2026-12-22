@@ -64,6 +64,7 @@ if(ANDROID)
 endif()
 set(CMAKE_AUTORCC ON)
 set_property(SOURCE workouts/starter.qrc PROPERTY AUTORCC_OPTIONS "--no-zstd")
+set_property(SOURCE voice/coaching.qrc PROPERTY AUTORCC_OPTIONS "--no-zstd")
 qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/main.cpp
     resources.qrc
@@ -289,6 +290,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/routeanalyzer.cpp src/routeanalyzer.h
         src/routerepository.cpp src/routerepository.h
         src/routerideengine.cpp src/routerideengine.h
+        src/fitexporter.cpp src/fitexporter.h
         src/workout.h
     )
     target_link_libraries(test-gpx-route PRIVATE Qt6::Core Qt6::Gui Qt6::Xml Qt6::Sql)
