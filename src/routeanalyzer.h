@@ -9,10 +9,10 @@ struct RouteAnalysisOptions {
     double gradeWindowMeters = 50.0;
     double medianWindowMeters = 20.0;
     double smoothingWindowMeters = 40.0;
-    double climbStartGradePercent = 1.5;
-    double climbEndGradePercent = 0.5;
-    double descentStartGradePercent = -1.5;
-    double minimumClimbLengthMeters = 100.0;
+    double climbStartGradePercent = 1.0;
+    double climbEndGradePercent = 0.3;
+    double descentStartGradePercent = -1.2;
+    double minimumClimbLengthMeters = 60.0;
     double mergeGapMeters = 150.0;
     double minimumSegmentLengthMeters = 40.0;
 };

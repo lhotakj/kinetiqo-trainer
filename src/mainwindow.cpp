@@ -9878,7 +9878,7 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
         showAppError(this, QStringLiteral("Route could not be opened"), error);
         return;
     }
-    if (route.processingVersion < 2 && RouteAnalyzer::analyze(&route, RouteAnalysisOptions{})) {
+    if (route.processingVersion < 3 && RouteAnalyzer::analyze(&route, RouteAnalysisOptions{})) {
         m_routeRepository.updateRoute(route);
     }
 
@@ -10293,7 +10293,7 @@ void MainWindow::startRouteRide(qint64 routeId, const RouteRideOptions &options)
             QStringLiteral("This route does not contain enough valid points to start a ride."));
         return;
     }
-    if (route.processingVersion < 2 && RouteAnalyzer::analyze(&route, RouteAnalysisOptions{})) {
+    if (route.processingVersion < 3 && RouteAnalyzer::analyze(&route, RouteAnalysisOptions{})) {
         m_routeRepository.updateRoute(route);
     }
     if (options.reverse) {

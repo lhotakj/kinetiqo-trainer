@@ -138,6 +138,60 @@ void mergeTinySegments(GpxRoute *route, double minimumSegmentLengthMeters,
                        double minimumClimbLengthMeters)
 {
     if (!route || route->segments.size() < 2) return;
+
+    const auto mergePair = [](RouteSegment &target, const RouteSegment &other, bool otherAfter) {
+        const double targetLen = target.lengthMeters();
+        const double otherLen = other.lengthMeters();
+        const double totalLen = targetLen + otherLen;
+        if (totalLen > 0.0) {
+            target.averageGradePercent =
+                (target.averageGradePercent * targetLen + other.averageGradePercent * otherLen) / totalLen;
+        }
+        target.startDistanceMeters = std::min(target.startDistanceMeters, other.startDistanceMeters);
+        target.endDistanceMeters = std::max(target.endDistanceMeters, other.endDistanceMeters);
+        target.ascentMeters += other.ascentMeters;
+        target.descentMeters += other.descentMeters;
+        if (otherAfter) target.endElevationMeters = other.endElevationMeters;
+        else target.startElevationMeters = other.startElevationMeters;
+        target.minGradePercent = std::min(target.minGradePercent, other.minGradePercent);
+        target.maxGradePercent = std::max(target.maxGradePercent, other.maxGradePercent);
+    };
+
+    // Pass 1: Merge any short climb sub-band into an adjacent climb segment first
+    // so a continuous climb whose grade oscillates across 3%/6%/9% is never
+    // swallowed into a preceding Flat segment.
+    int k = 0;
+    while (k < route->segments.size() && route->segments.size() > 1) {
+        const RouteSegment current = route->segments.at(k);
+        if (!isClimbKind(current.kind) || current.lengthMeters() >= minimumClimbLengthMeters) {
+            ++k;
+            continue;
+        }
+        const int previous = k - 1;
+        const int next = k + 1;
+        int climbNeighbor = -1;
+        if (previous >= 0 && isClimbKind(route->segments.at(previous).kind) &&
+            next < route->segments.size() && isClimbKind(route->segments.at(next).kind)) {
+            climbNeighbor = route->segments.at(previous).lengthMeters() >= route->segments.at(next).lengthMeters()
+                ? previous : next;
+        } else if (previous >= 0 && isClimbKind(route->segments.at(previous).kind)) {
+            climbNeighbor = previous;
+        } else if (next < route->segments.size() && isClimbKind(route->segments.at(next).kind)) {
+            climbNeighbor = next;
+        }
+        if (climbNeighbor < 0) {
+            ++k;
+            continue;
+        }
+        const bool mergeBefore = climbNeighbor < k;
+        RouteSegment &target = route->segments[climbNeighbor];
+        mergePair(target, current, mergeBefore);
+        target.kind = RouteAnalyzer::terrainForGrade(std::max(1.0, target.averageGradePercent));
+        route->segments.removeAt(k);
+        if (climbNeighbor < k && k > 0) --k;
+    }
+
+    // Pass 2: Absorb remaining tiny segments (< min length) and unknown gaps.
     int i = 0;
     while (i < route->segments.size() && route->segments.size() > 1) {
         const RouteSegment current = route->segments.at(i);
@@ -170,37 +224,18 @@ void mergeTinySegments(GpxRoute *route, double minimumSegmentLengthMeters,
 
         const bool mergeBefore = neighbor < i;
         RouteSegment &target = route->segments[neighbor];
-        target.startDistanceMeters = std::min(target.startDistanceMeters, current.startDistanceMeters);
-        target.endDistanceMeters = std::max(target.endDistanceMeters, current.endDistanceMeters);
-        target.ascentMeters += current.ascentMeters;
-        target.descentMeters += current.descentMeters;
-        if (mergeBefore) target.endElevationMeters = current.endElevationMeters;
-        else target.startElevationMeters = current.startElevationMeters;
-        target.minGradePercent = std::min(target.minGradePercent, current.minGradePercent);
-        target.maxGradePercent = std::max(target.maxGradePercent, current.maxGradePercent);
+        mergePair(target, current, mergeBefore);
         route->segments.removeAt(i);
         if (neighbor < i && i > 0) --i;
     }
 
-    // Coalesce adjacent segments of the same terrain kind (e.g. Flat + Flat
-    // after absorbing an intermediate unknown or tiny fragment).
+    // Pass 3: Coalesce adjacent segments of the same terrain kind.
     int c = 0;
     while (c + 1 < route->segments.size()) {
         if (route->segments.at(c).kind == route->segments.at(c + 1).kind) {
             RouteSegment &target = route->segments[c];
             const RouteSegment nextSeg = route->segments.at(c + 1);
-            const double totalLen = target.lengthMeters() + nextSeg.lengthMeters();
-            if (totalLen > 0.0) {
-                target.averageGradePercent =
-                    (target.averageGradePercent * target.lengthMeters() +
-                     nextSeg.averageGradePercent * nextSeg.lengthMeters()) / totalLen;
-            }
-            target.endDistanceMeters = std::max(target.endDistanceMeters, nextSeg.endDistanceMeters);
-            target.endElevationMeters = nextSeg.endElevationMeters;
-            target.ascentMeters += nextSeg.ascentMeters;
-            target.descentMeters += nextSeg.descentMeters;
-            target.minGradePercent = std::min(target.minGradePercent, nextSeg.minGradePercent);
-            target.maxGradePercent = std::max(target.maxGradePercent, nextSeg.maxGradePercent);
+            mergePair(target, nextSeg, true);
             route->segments.removeAt(c + 1);
         } else {
             ++c;
@@ -466,7 +501,7 @@ bool RouteAnalyzer::analyze(GpxRoute *route, const RouteAnalysisOptions &options
     }
     appendSegment(route, segmentStart, route->points.size() - 1, currentKind);
     mergeTinySegments(route, options.minimumSegmentLengthMeters, options.minimumClimbLengthMeters);
-    route->processingVersion = 2;
+    route->processingVersion = 3;
     return true;
 }
 
