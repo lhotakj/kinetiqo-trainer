@@ -34,7 +34,6 @@ TerrainKind terrainFromName(const QString &name)
 QJsonObject GpxRoute::toJson() const
 {
     QJsonArray pointArray;
-    pointArray.reserve(points.size());
     for (const RoutePoint &point : points) {
         pointArray.append(QJsonObject{
             {QStringLiteral("lat"), point.latitude},
@@ -54,7 +53,6 @@ QJsonObject GpxRoute::toJson() const
     }
 
     QJsonArray segmentArray;
-    segmentArray.reserve(segments.size());
     for (const RouteSegment &segment : segments) {
         segmentArray.append(QJsonObject{
             {QStringLiteral("index"), segment.index},
