@@ -287,10 +287,11 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/route.cpp src/route.h
         src/gpximporter.cpp src/gpximporter.h
         src/routeanalyzer.cpp src/routeanalyzer.h
+        src/routerepository.cpp src/routerepository.h
         src/routerideengine.cpp src/routerideengine.h
         src/workout.h
     )
-    target_link_libraries(test-gpx-route PRIVATE Qt6::Core Qt6::Xml)
+    target_link_libraries(test-gpx-route PRIVATE Qt6::Core Qt6::Gui Qt6::Xml Qt6::Sql)
     add_test(NAME gpx-route COMMAND test-gpx-route)
 
     add_executable(test-fit-importer

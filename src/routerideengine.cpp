@@ -73,7 +73,12 @@ void RouteRideEngine::stop()
 void RouteRideEngine::setTelemetry(const WorkoutTelemetry &telemetry)
 {
     m_telemetry = telemetry;
-    m_lastTelemetryAtMs = QDateTime::currentMSecsSinceEpoch();
+    // A speed value is only usable when the current sensor publication still
+    // reports it as available. Do not advance on a retained/stale speed value
+    // after a trainer disconnect or role change.
+    m_lastTelemetryAtMs = telemetry.speedAvailable && std::isfinite(telemetry.speedKmh) &&
+                          telemetry.speedKmh >= 0.0 && telemetry.speedKmh <= 100.0
+        ? QDateTime::currentMSecsSinceEpoch() : 0;
     publish();
 }
 

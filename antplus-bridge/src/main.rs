@@ -1204,7 +1204,7 @@ mod tests {
         assert_eq!(fec_track_resistance_payload(0.0, 0.004), [0x33, 0xFF, 0xFF, 0xFF, 0xFF, 0x20, 0x4E, 80]);
         assert_eq!(fec_track_resistance_payload(5.0, 0.004), [0x33, 0xFF, 0xFF, 0xFF, 0xFF, 0x14, 0x50, 80]);
         assert_eq!(fec_track_resistance_payload(-5.0, 0.004), [0x33, 0xFF, 0xFF, 0xFF, 0xFF, 0x2C, 0x4C, 80]);
-        assert_eq!(&fec_track_resistance_payload(999.0, 0.004)[5..7], &[0x9C, 0x40]);
+        assert_eq!(&fec_track_resistance_payload(999.0, 0.004)[5..7], &[0x40, 0x9C]);
     }
 
     #[test]

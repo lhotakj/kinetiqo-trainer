@@ -1955,6 +1955,17 @@ void SensorManager::setTrainerTargetPower(int watts)
         m_lastAntPlusTargetPowerWatts = -2;
         m_lastAntPlusTargetPowerAtMs = 0;
     } else if (isAntPlusRunning()) {
+        // FE-C has no generic pause command: flatten slope mode before leaving
+        // route riding so a paused session does not hold its last gradient.
+        if (m_lastAntPlusSimulationGradeHundredths != 99999) {
+#ifndef Q_OS_ANDROID
+            const QJsonObject flatCommand{{QStringLiteral("command"), QStringLiteral("setTrackResistance")},
+                                          {QStringLiteral("gradePercent"), 0.0}};
+            m_antPlusProcess->write(QJsonDocument(flatCommand).toJson(QJsonDocument::Compact) + '\n');
+            qInfo() << "[ANT-FEC] Reset route simulation to 0% grade";
+#endif
+            m_lastAntPlusSimulationGradeHundredths = 99999;
+        }
         // Do not switch a connected FE-C trainer into 0 W ERG merely because
         // the application is idle before a workout has ever started.
         if (requested < 0 && m_lastAntPlusTargetPowerWatts == -2) return;
@@ -2021,6 +2032,14 @@ void SensorManager::setTrainerResistanceLevel(int percent)
         m_lastAntPlusTargetPowerAtMs = 0;
     } else if (isAntPlusRunning()) {
         const qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
+        if (m_lastAntPlusSimulationGradeHundredths != 99999) {
+#ifndef Q_OS_ANDROID
+            const QJsonObject flatCommand{{QStringLiteral("command"), QStringLiteral("setTrackResistance")},
+                                          {QStringLiteral("gradePercent"), 0.0}};
+            m_antPlusProcess->write(QJsonDocument(flatCommand).toJson(QJsonDocument::Compact) + '\n');
+#endif
+            m_lastAntPlusSimulationGradeHundredths = 99999;
+        }
         if (requested != m_lastAntPlusResistancePercent &&
             (m_lastAntPlusTargetPowerAtMs == 0 || nowMs - m_lastAntPlusTargetPowerAtMs >= 1000)) {
 #ifndef Q_OS_ANDROID

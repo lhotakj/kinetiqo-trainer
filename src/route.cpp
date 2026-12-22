@@ -48,6 +48,7 @@ QJsonObject GpxRoute::toJson() const
             {QStringLiteral("hasElevation"), point.hasElevation},
             {QStringLiteral("interpolated"), point.elevationInterpolated},
             {QStringLiteral("hasGrade"), point.hasGrade},
+            {QStringLiteral("terrainKind"), terrainName(point.terrainKind)},
             {QStringLiteral("break"), point.segmentBreak}
         });
     }
@@ -117,6 +118,7 @@ GpxRoute GpxRoute::fromJson(const QJsonObject &object)
         point.hasElevation = pointObject.value(QStringLiteral("hasElevation")).toBool();
         point.elevationInterpolated = pointObject.value(QStringLiteral("interpolated")).toBool();
         point.hasGrade = pointObject.value(QStringLiteral("hasGrade")).toBool();
+        point.terrainKind = terrainFromName(pointObject.value(QStringLiteral("terrainKind")).toString());
         point.segmentBreak = pointObject.value(QStringLiteral("break")).toBool();
         route.points.append(point);
     }

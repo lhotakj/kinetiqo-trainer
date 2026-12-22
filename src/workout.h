@@ -217,6 +217,14 @@ struct RecordedActivity {
     double avgSpeedKmh = 0.0;
     double maxSpeedKmh = 0.0;
     double distanceMeters = 0.0;
+    // Route metadata is stored as a snapshot so historical activities remain
+    // understandable even after the source route is renamed or deleted.
+    qint64 routeId = 0;
+    QString routeName;
+    double routeDistanceMeters = 0.0;
+    double routeCompletedDistanceMeters = 0.0;
+    double routeAscentMeters = 0.0;
+    double routeDescentMeters = 0.0;
     QList<ActivitySample> samples;
     QList<ActivityLap> laps;
 

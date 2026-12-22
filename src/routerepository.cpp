@@ -15,10 +15,16 @@ RouteRepository::RouteRepository()
     m_databasePath = dataDirectory + QStringLiteral("/kinetiqo-routes.sqlite");
     m_db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
     m_db.setDatabaseName(m_databasePath);
-    if (!m_db.open()) return;
+    if (!m_db.open()) {
+        m_initializationError = m_db.lastError().text();
+        qCritical() << "[ROUTES-DB] Cannot open route database:" << m_initializationError;
+        return;
+    }
     QSqlQuery pragma(m_db);
     pragma.exec(QStringLiteral("PRAGMA foreign_keys=ON"));
-    initialize(nullptr);
+    if (!initialize(&m_initializationError)) {
+        qCritical() << "[ROUTES-DB] Cannot initialize route database:" << m_initializationError;
+    }
 }
 
 RouteRepository::~RouteRepository()
@@ -29,14 +35,16 @@ RouteRepository::~RouteRepository()
     QSqlDatabase::removeDatabase(connection);
 }
 
-bool RouteRepository::isOpen() const { return m_db.isOpen(); }
-QString RouteRepository::errorString() const { return m_db.lastError().text(); }
+bool RouteRepository::isOpen() const { return m_db.isOpen() && m_initializationError.isEmpty(); }
+QString RouteRepository::errorString() const {
+    return m_initializationError.isEmpty() ? m_db.lastError().text() : m_initializationError;
+}
 QString RouteRepository::databasePath() const { return m_databasePath; }
 
 bool RouteRepository::initialize(QString *error)
 {
-    if (!m_db.isOpen()) {
-        if (error) *error = m_db.lastError().text();
+    if (!isOpen()) {
+        if (error) *error = errorString();
         return false;
     }
     QSqlQuery query(m_db);
@@ -54,7 +62,7 @@ bool RouteRepository::initialize(QString *error)
         "point_count INTEGER NOT NULL DEFAULT 0,"
         "climb_count INTEGER NOT NULL DEFAULT 0,"
         "elevation_quality INTEGER NOT NULL DEFAULT 0,"
-        "imported_at INTEGER NOT NULL DEFAULT (unixepoch()))"))) {
+        "imported_at INTEGER NOT NULL DEFAULT (CAST(strftime('%s','now') AS INTEGER)))"))) {
         if (error) *error = query.lastError().text();
         return false;
     }
@@ -67,8 +75,8 @@ bool RouteRepository::initialize(QString *error)
 
 int RouteRepository::routeCount(QString *error) const
 {
-    if (!m_db.isOpen()) {
-        if (error) *error = m_db.lastError().text();
+    if (!isOpen()) {
+        if (error) *error = errorString();
         return 0;
     }
     QSqlQuery query(m_db);
@@ -82,8 +90,8 @@ int RouteRepository::routeCount(QString *error) const
 QList<GpxRouteSummary> RouteRepository::routes(QString *error) const
 {
     QList<GpxRouteSummary> result;
-    if (!m_db.isOpen()) {
-        if (error) *error = m_db.lastError().text();
+    if (!isOpen()) {
+        if (error) *error = errorString();
         return result;
     }
     QSqlQuery query(m_db);
@@ -117,8 +125,8 @@ bool RouteRepository::routeById(qint64 routeId, GpxRoute *route, QString *error)
         if (error) *error = QStringLiteral("No route output was supplied.");
         return false;
     }
-    if (!m_db.isOpen()) {
-        if (error) *error = m_db.lastError().text();
+    if (!isOpen()) {
+        if (error) *error = errorString();
         return false;
     }
     QSqlQuery query(m_db);
@@ -147,8 +155,8 @@ bool RouteRepository::routeById(qint64 routeId, GpxRoute *route, QString *error)
 
 bool RouteRepository::addRoute(const GpxRoute &route, qint64 *insertedId, QString *error)
 {
-    if (!m_db.isOpen()) {
-        if (error) *error = m_db.lastError().text();
+    if (!isOpen()) {
+        if (error) *error = errorString();
         return false;
     }
     if (!route.isValid()) {
@@ -196,8 +204,10 @@ bool RouteRepository::addRoute(const GpxRoute &route, qint64 *insertedId, QStrin
 
 bool RouteRepository::updateRoute(const GpxRoute &route, QString *error)
 {
-    if (!m_db.isOpen() || route.id <= 0 || !route.isValid()) {
-        if (error) *error = QStringLiteral("Route cannot be updated because it is invalid or the database is unavailable.");
+    if (!isOpen() || route.id <= 0 || !route.isValid()) {
+        if (error) *error = isOpen()
+            ? QStringLiteral("Route cannot be updated because it is invalid.")
+            : errorString();
         return false;
     }
     QSqlQuery query(m_db);
@@ -233,8 +243,8 @@ bool RouteRepository::updateRoute(const GpxRoute &route, QString *error)
 
 bool RouteRepository::deleteRoute(qint64 routeId, QString *error)
 {
-    if (!m_db.isOpen()) {
-        if (error) *error = m_db.lastError().text();
+    if (!isOpen()) {
+        if (error) *error = errorString();
         return false;
     }
     QSqlQuery query(m_db);

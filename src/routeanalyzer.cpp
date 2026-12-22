@@ -128,34 +128,52 @@ void appendSegment(GpxRoute *route, int firstPoint, int lastPoint, TerrainKind k
 }
 
 // Remove short classification flicker, but never merge across a GPX track break.
-void mergeTinySegments(GpxRoute *route, double minimumLengthMeters)
+bool isClimbKind(TerrainKind kind)
+{
+    return kind == TerrainKind::GentleClimb || kind == TerrainKind::Climb ||
+           kind == TerrainKind::HardClimb || kind == TerrainKind::SteepClimb;
+}
+
+void mergeTinySegments(GpxRoute *route, double minimumSegmentLengthMeters,
+                       double minimumClimbLengthMeters)
 {
     if (!route || route->segments.size() < 2) return;
     int i = 0;
     while (i < route->segments.size() && route->segments.size() > 1) {
-        if (route->segments.at(i).lengthMeters() >= minimumLengthMeters) {
+        const RouteSegment current = route->segments.at(i);
+        const double minimumLength = isClimbKind(current.kind)
+            ? minimumClimbLengthMeters : minimumSegmentLengthMeters;
+        if (current.lengthMeters() >= minimumLength) {
             ++i;
             continue;
         }
-        const int neighbor = (i == 0) ? 1 : i - 1;
-        RouteSegment &target = route->segments[neighbor];
-        const RouteSegment tiny = route->segments.at(i);
-        const bool mergeBefore = i > 0 && neighbor == i - 1;
-        target.startDistanceMeters = std::min(target.startDistanceMeters, tiny.startDistanceMeters);
-        target.endDistanceMeters = std::max(target.endDistanceMeters, tiny.endDistanceMeters);
-        target.ascentMeters += tiny.ascentMeters;
-        target.descentMeters += tiny.descentMeters;
-        if (mergeBefore) {
-            target.endElevationMeters = tiny.endElevationMeters;
-        } else {
-            target.startElevationMeters = tiny.startElevationMeters;
+
+        const int previous = i - 1;
+        const int next = i + 1;
+        int neighbor = (i == 0) ? next : previous;
+        if (previous >= 0 && next < route->segments.size()) {
+            const RouteSegment &before = route->segments.at(previous);
+            const RouteSegment &after = route->segments.at(next);
+            // Prefer joining an adjacent segment of the same terrain class.
+            // Otherwise choose the longer neighbor to avoid erasing a meaningful
+            // long climb/descend phase because of a short transition fragment.
+            if (before.kind == current.kind && after.kind != current.kind) neighbor = previous;
+            else if (after.kind == current.kind && before.kind != current.kind) neighbor = next;
+            else neighbor = before.lengthMeters() >= after.lengthMeters() ? previous : next;
         }
-        target.minGradePercent = std::min(target.minGradePercent, tiny.minGradePercent);
-        target.maxGradePercent = std::max(target.maxGradePercent, tiny.maxGradePercent);
-        const double leftLength = target.lengthMeters();
-        Q_UNUSED(leftLength);
+
+        const bool mergeBefore = neighbor < i;
+        RouteSegment &target = route->segments[neighbor];
+        target.startDistanceMeters = std::min(target.startDistanceMeters, current.startDistanceMeters);
+        target.endDistanceMeters = std::max(target.endDistanceMeters, current.endDistanceMeters);
+        target.ascentMeters += current.ascentMeters;
+        target.descentMeters += current.descentMeters;
+        if (mergeBefore) target.endElevationMeters = current.endElevationMeters;
+        else target.startElevationMeters = current.startElevationMeters;
+        target.minGradePercent = std::min(target.minGradePercent, current.minGradePercent);
+        target.maxGradePercent = std::max(target.maxGradePercent, current.maxGradePercent);
         route->segments.removeAt(i);
-        if (i > 0) --i;
+        if (neighbor < i && i > 0) --i;
     }
     for (int index = 0; index < route->segments.size(); ++index)
         route->segments[index].index = index;
@@ -169,7 +187,10 @@ bool RouteAnalyzer::analyze(GpxRoute *route, const RouteAnalysisOptions &options
         return false;
     }
     if (options.gradeWindowMeters < 10.0 || options.medianWindowMeters < 0.0 ||
-        options.smoothingWindowMeters < 0.0 || options.minimumClimbLengthMeters < 0.0) {
+        options.smoothingWindowMeters < 0.0 || options.minimumClimbLengthMeters < 0.0 ||
+        options.minimumSegmentLengthMeters < 0.0 || options.mergeGapMeters < 0.0 ||
+        options.climbStartGradePercent <= options.climbEndGradePercent ||
+        options.descentStartGradePercent >= -0.5) {
         if (error) *error = QStringLiteral("Route analysis settings contain an invalid distance window.");
         return false;
     }
@@ -311,12 +332,100 @@ bool RouteAnalyzer::analyze(GpxRoute *route, const RouteAnalysisOptions &options
         }
     }
 
+    // Apply climb/descent hysteresis independently of the color thresholds.
+    // This prevents noisy gradients around 0%, 3%, 6% and 9% from producing
+    // dozens of short terrain rows while keeping each profile sample colored.
+    enum class TerrainPhase { Flat, Climb, Descent };
+    TerrainPhase phase = TerrainPhase::Flat;
+    TerrainKind climbSeverity = TerrainKind::GentleClimb;
+    for (int i = 0; i < route->points.size(); ++i) {
+        RoutePoint &point = route->points[i];
+        if (point.segmentBreak) {
+            phase = TerrainPhase::Flat;
+            climbSeverity = TerrainKind::GentleClimb;
+        }
+        if (!point.hasGrade) {
+            point.terrainKind = TerrainKind::Unknown;
+            phase = TerrainPhase::Flat;
+            climbSeverity = TerrainKind::GentleClimb;
+            continue;
+        }
+
+        const double grade = point.gradePercent;
+        if (phase == TerrainPhase::Flat) {
+            if (grade >= options.climbStartGradePercent) phase = TerrainPhase::Climb;
+            else if (grade <= options.descentStartGradePercent) phase = TerrainPhase::Descent;
+        } else if (phase == TerrainPhase::Climb && grade <= options.climbEndGradePercent) {
+            phase = TerrainPhase::Flat;
+            climbSeverity = TerrainKind::GentleClimb;
+        } else if (phase == TerrainPhase::Descent && grade >= -0.5) {
+            phase = TerrainPhase::Flat;
+            climbSeverity = TerrainKind::GentleClimb;
+        }
+
+        if (phase == TerrainPhase::Descent) {
+            point.terrainKind = TerrainKind::Descent;
+        } else if (phase == TerrainPhase::Climb) {
+            if (grade >= 9.0 || (climbSeverity == TerrainKind::SteepClimb && grade >= 8.5)) {
+                climbSeverity = TerrainKind::SteepClimb;
+            } else if (grade >= 6.0 || (climbSeverity == TerrainKind::HardClimb && grade >= 5.5)) {
+                climbSeverity = TerrainKind::HardClimb;
+            } else if (grade >= 3.0 || (climbSeverity == TerrainKind::Climb && grade >= 2.7)) {
+                climbSeverity = TerrainKind::Climb;
+            } else {
+                climbSeverity = TerrainKind::GentleClimb;
+            }
+            point.terrainKind = climbSeverity;
+        } else if (grade >= 1.0) {
+            // A mild rolling rise can be shown as green/amber without promoting
+            // it to a sustained climb event in the left-side terrain phases.
+            point.terrainKind = TerrainKind::GentleClimb;
+        } else {
+            point.terrainKind = TerrainKind::Flat;
+        }
+    }
+
+    // Merge small flat saddles between two climbs. The elevation trace still
+    // retains each sample's real color, while the left-side route phases present
+    // a single continuous climb when the interruption is only a brief dip.
+    if (options.mergeGapMeters > 0.0 && route->points.size() > 2) {
+        int i = 0;
+        while (i < route->points.size()) {
+            if (route->points.at(i).terrainKind != TerrainKind::Flat ||
+                route->points.at(i).segmentBreak) {
+                ++i;
+                continue;
+            }
+            const int gapStart = i;
+            while (i < route->points.size() &&
+                   route->points.at(i).terrainKind == TerrainKind::Flat &&
+                   !route->points.at(i).segmentBreak) ++i;
+            const int gapEnd = i;
+            const int before = gapStart - 1;
+            const int after = gapEnd;
+            if (before < 0 || after >= route->points.size() ||
+                route->points.at(gapStart).trackSegment != route->points.at(before).trackSegment ||
+                route->points.at(gapEnd - 1).trackSegment != route->points.at(after).trackSegment)
+                continue;
+            const double gapDistance = route->points.at(gapEnd - 1).distanceMeters -
+                                       route->points.at(gapStart).distanceMeters;
+            const TerrainKind beforeKind = route->points.at(before).terrainKind;
+            const TerrainKind afterKind = route->points.at(after).terrainKind;
+            if (gapDistance <= options.mergeGapMeters &&
+                isClimbKind(beforeKind) && isClimbKind(afterKind)) {
+                const TerrainKind mergedKind =
+                    static_cast<int>(beforeKind) >= static_cast<int>(afterKind) ? beforeKind : afterKind;
+                for (int pointIndex = gapStart; pointIndex < gapEnd; ++pointIndex)
+                    route->points[pointIndex].terrainKind = mergedKind;
+            }
+        }
+    }
+
     int segmentStart = 0;
-    TerrainKind currentKind = route->points.first().hasGrade
-        ? terrainForGrade(route->points.first().gradePercent) : TerrainKind::Unknown;
+    TerrainKind currentKind = route->points.first().terrainKind;
     for (int i = 1; i < route->points.size(); ++i) {
         const RoutePoint &point = route->points.at(i);
-        const TerrainKind kind = point.hasGrade ? terrainForGrade(point.gradePercent) : TerrainKind::Unknown;
+        const TerrainKind kind = point.terrainKind;
         if (point.segmentBreak || kind != currentKind) {
             appendSegment(route, segmentStart, i - 1, currentKind);
             segmentStart = i;
@@ -324,7 +433,7 @@ bool RouteAnalyzer::analyze(GpxRoute *route, const RouteAnalysisOptions &options
         }
     }
     appendSegment(route, segmentStart, route->points.size() - 1, currentKind);
-    mergeTinySegments(route, options.minimumSegmentLengthMeters);
+    mergeTinySegments(route, options.minimumSegmentLengthMeters, options.minimumClimbLengthMeters);
     route->processingVersion = 1;
     return true;
 }
@@ -378,6 +487,7 @@ RoutePosition RouteAnalyzer::positionAtDistance(const GpxRoute &route, double di
         fraction = qBound(0.0, (target - a.distanceMeters) / (b.distanceMeters - a.distanceMeters), 1.0);
     result.distanceMeters = target;
     result.pointIndex = fraction < 0.5 ? left : right;
+    result.terrainKind = route.points.at(result.pointIndex).terrainKind;
     result.hasElevation = a.hasElevation && b.hasElevation;
     result.hasGrade = a.hasGrade || b.hasGrade;
     if (result.hasElevation)

@@ -1,9 +1,11 @@
 #include "../src/gpximporter.h"
 #include "../src/routeanalyzer.h"
 #include "../src/routerideengine.h"
+#include "../src/routerepository.h"
 
 #include <QCoreApplication>
 #include <QDebug>
+#include <QStandardPaths>
 #include <cmath>
 
 namespace {
@@ -33,6 +35,7 @@ QByteArray sampleGpx()
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    QStandardPaths::setTestModeEnabled(true);
     GpxRoute route;
     QString error;
     check(GpxImporter::parseData(sampleGpx(), QStringLiteral("fallback"), &route, &error), "valid GPX parses");
@@ -57,6 +60,40 @@ int main(int argc, char **argv)
     const GpxRoute restored = GpxRoute::fromJson(route.toJson());
     check(restored.points.size() == route.points.size(), "route JSON round-trip preserves points");
     check(qAbs(restored.distanceMeters - route.distanceMeters) < 0.01, "route JSON round-trip preserves distance");
+    for (int i = 0; i < route.points.size(); ++i)
+        check(restored.points.at(i).terrainKind == route.points.at(i).terrainKind,
+              "route JSON round-trip preserves terrain classification");
+
+    RouteRepository routeRepository;
+    check(routeRepository.isOpen(), "route repository database opens");
+    const int routeCountBefore = routeRepository.routeCount(&error);
+    check(error.isEmpty(), "route count query succeeds");
+    GpxRoute storedRoute = route;
+    storedRoute.name = QStringLiteral("Repository round-trip route");
+    storedRoute.sourceFilename = QStringLiteral("round-trip.gpx");
+    storedRoute.originalGpx = sampleGpx();
+    qint64 storedRouteId = 0;
+    check(routeRepository.addRoute(storedRoute, &storedRouteId, &error),
+          "route repository inserts route");
+    check(storedRouteId > 0, "route repository returns inserted ID");
+    check(routeRepository.routeCount(&error) == routeCountBefore + 1,
+          "route repository updates route count");
+    GpxRoute loadedRoute;
+    check(routeRepository.routeById(storedRouteId, &loadedRoute, &error),
+          "route repository loads route");
+    check(loadedRoute.name == storedRoute.name &&
+          loadedRoute.points.size() == storedRoute.points.size() &&
+          loadedRoute.originalGpx == storedRoute.originalGpx,
+          "route repository preserves route details and original GPX");
+    loadedRoute.name = QStringLiteral("Renamed repository test route");
+    check(routeRepository.updateRoute(loadedRoute, &error),
+          "route repository updates route");
+    GpxRoute renamedRoute;
+    check(routeRepository.routeById(storedRouteId, &renamedRoute, &error) &&
+          renamedRoute.name == loadedRoute.name,
+          "route repository persists route rename");
+    check(routeRepository.deleteRoute(storedRouteId, &error),
+          "route repository deletes route");
 
     check(qAbs(RouteRideEngine::distanceDeltaMeters(36.0, 1000) - 10.0) < 0.001,
           "route distance uses speed in m/s");

@@ -2829,6 +2829,7 @@ public:
     {
         m_routeMode = true;
         m_route = route;
+        m_routeProgressMeters = 0.0;
         m_workoutTitle->setText(route.name);
         if (m_segmentsTitle) m_segmentsTitle->setText(QStringLiteral("Route segments"));
         if (m_chart) m_chart->hide();
@@ -2859,6 +2860,7 @@ public:
     void applyRouteSnapshot(const RouteRideSnapshot &snapshot)
     {
         if (!m_routeMode) return;
+        m_routeProgressMeters = snapshot.routePositionMeters;
         if (m_routeProfile) m_routeProfile->setProgress(snapshot.routePositionMeters);
         const QString gradeText = m_route.hasElevation
             ? QStringLiteral("Grade %1%2%")
@@ -2894,6 +2896,12 @@ public:
             .arg(m_route.distanceMeters / 1000.0, 0, 'f', 1));
 
         const int segmentCount = m_route.segments.size();
+        constexpr int maximumVisibleRouteSegments = 12;
+        if (segmentCount > maximumVisibleRouteSegments && snapshot.currentSegmentIndex >= 0 &&
+            (snapshot.currentSegmentIndex < m_routeVisibleSegmentStart ||
+             snapshot.currentSegmentIndex >= m_routeVisibleSegmentStart + maximumVisibleRouteSegments)) {
+            rebuildRouteSegmentsList(snapshot.currentSegmentIndex);
+        }
         if (snapshot.currentSegmentIndex >= 0) {
             m_stepCounterLabel->setText(QStringLiteral("%1 / %2")
                 .arg(snapshot.currentSegmentIndex + 1).arg(segmentCount));
@@ -2901,15 +2909,16 @@ public:
             m_stepCounterLabel->setText(QStringLiteral("%1 segments").arg(segmentCount));
         }
         for (int i = 0; i < m_routeSegmentFrames.size(); ++i) {
+            const int routeSegmentIndex = m_routeVisibleSegmentStart + i;
             QFrame *frame = m_routeSegmentFrames.at(i);
             QLabel *label = m_routeSegmentLabels.at(i);
             const QColor color = m_routeSegmentColors.at(i);
             const int radius = qRound(m_segHeight * 0.28);
-            if (i == snapshot.currentSegmentIndex) {
+            if (routeSegmentIndex == snapshot.currentSegmentIndex) {
                 frame->setStyleSheet(QString("QFrame{background:rgba(%1,%2,%3,55);border:2px solid %4;border-radius:%5px;}")
                     .arg(color.red()).arg(color.green()).arg(color.blue()).arg(color.name()).arg(radius));
                 label->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(m_segFontPx));
-            } else if (i < snapshot.currentSegmentIndex) {
+            } else if (routeSegmentIndex < snapshot.currentSegmentIndex) {
                 frame->setStyleSheet(QString("QFrame{background:rgba(255,255,255,8);border:1px solid rgba(255,255,255,18);border-radius:%1px;}").arg(radius));
                 label->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#758195;background:transparent;border:0;").arg(m_segFontPx));
             } else {
@@ -2920,8 +2929,14 @@ public:
         }
     }
 
-    void rebuildRouteSegmentsList()
+    void rebuildRouteSegmentsList(int currentIndex = 0)
     {
+        constexpr int maximumVisibleRouteSegments = 12;
+        const int segmentCount = m_route.segments.size();
+        m_routeVisibleSegmentStart = segmentCount > maximumVisibleRouteSegments
+            ? qBound(0, currentIndex - 2, segmentCount - maximumVisibleRouteSegments)
+            : 0;
+        const int visibleEnd = qMin(segmentCount, m_routeVisibleSegmentStart + maximumVisibleRouteSegments);
         m_segments.clear();
         m_routeSegmentFrames.clear();
         m_routeSegmentLabels.clear();
@@ -2935,7 +2950,7 @@ public:
             delete item;
         }
         const int rowHeight = qMax(42, m_segHeight);
-        for (int i = 0; i < m_route.segments.size(); ++i) {
+        for (int i = m_routeVisibleSegmentStart; i < visibleEnd; ++i) {
             const RouteSegment &segment = m_route.segments.at(i);
             const QColor color = RouteAnalyzer::colorForTerrain(segment.kind);
             QString kind;
@@ -2948,10 +2963,11 @@ public:
             case TerrainKind::Descent: kind = QStringLiteral("DESCENT"); break;
             case TerrainKind::Unknown: kind = QStringLiteral("ELEVATION UNKNOWN"); break;
             }
-            const QString summary = QString("%1 · %2 m · %3% avg")
+            const QString summary = QString("%1 · %2 m · %3% avg · %4 km")
                 .arg(kind)
                 .arg(qRound(segment.lengthMeters()))
-                .arg(segment.averageGradePercent, 0, 'f', 1);
+                .arg(segment.averageGradePercent, 0, 'f', 1)
+                .arg(segment.startDistanceMeters / 1000.0, 0, 'f', 1);
             auto *frame = new QFrame(m_segmentsHost);
             frame->setFixedHeight(rowHeight);
             auto *layout = new QHBoxLayout(frame);
@@ -3330,6 +3346,14 @@ public:
         RecordedActivity a;
         a.workoutId = m_workout.id;
         a.workoutName = m_workout.name;
+        if (m_routeMode) {
+            a.routeId = m_route.id;
+            a.routeName = m_route.name;
+            a.routeDistanceMeters = m_route.distanceMeters;
+            a.routeCompletedDistanceMeters = qBound(0.0, m_routeProgressMeters, m_route.distanceMeters);
+            a.routeAscentMeters = m_route.ascentMeters;
+            a.routeDescentMeters = m_route.descentMeters;
+        }
         a.startedAtSec = m_startedAtSec > 0 ? m_startedAtSec : QDateTime::currentDateTimeUtc().toSecsSinceEpoch();
         a.endedAtSec = m_samples.isEmpty() ? a.startedAtSec : m_samples.last().timestampSec;
         a.durationSeconds = m_samples.size();
@@ -3790,6 +3814,8 @@ private:
     Workout m_workout;
     GpxRoute m_route;
     bool m_routeMode = false;
+    double m_routeProgressMeters = 0.0;
+    int m_routeVisibleSegmentStart = 0;
     WorkoutPowerMetrics m_planMetrics;
     int m_ftp = 200;
     int m_maxHr = 180;
@@ -9776,12 +9802,12 @@ void MainWindow::openRoutePreview(qint64 routeId)
     auto *ride = new QPushButton(QStringLiteral("Ride Route"), &dialog);
     ride->setObjectName(QStringLiteral("primaryButton"));
     ride->setMinimumHeight(46);
-    auto *export = new QPushButton(QStringLiteral("Export GPX"), &dialog);
+    auto *exportButton = new QPushButton(QStringLiteral("Export GPX"), &dialog);
     auto *rename = new QPushButton(QStringLiteral("Rename"), &dialog);
     auto *deleteRoute = new QPushButton(QStringLiteral("Delete"), &dialog);
     auto *close = new QPushButton(QStringLiteral("Back to Routes"), &dialog);
     actions->addWidget(ride);
-    actions->addWidget(export);
+    actions->addWidget(exportButton);
     actions->addWidget(rename);
     actions->addWidget(deleteRoute);
     actions->addStretch(1);
@@ -9794,7 +9820,7 @@ void MainWindow::openRoutePreview(qint64 routeId)
         dialog.accept();
     });
     connect(close, &QPushButton::clicked, &dialog, &QDialog::reject);
-    connect(export, &QPushButton::clicked, &dialog, [this, &route, &dialog] {
+    connect(exportButton, &QPushButton::clicked, &dialog, [this, &route, &dialog] {
         const QString path = QFileDialog::getSaveFileName(
             &dialog, QStringLiteral("Export GPX route"),
             route.name + QStringLiteral(".gpx"), QStringLiteral("GPX files (*.gpx)"));
@@ -10211,6 +10237,21 @@ void MainWindow::openActivityResult(qint64 activityId)
                                  host);
     headerLbl->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;").arg(titlePx));
     vl->addWidget(headerLbl);
+    if (activity.routeId > 0 || !activity.routeName.trimmed().isEmpty()) {
+        auto *routeInfo = new QLabel(
+            QStringLiteral("ROUTE · %1 · %2 / %3 km · +%4 m ascent · -%5 m descent")
+                .arg(activity.routeName)
+                .arg(activity.routeCompletedDistanceMeters / 1000.0, 0, 'f', 1)
+                .arg(activity.routeDistanceMeters / 1000.0, 0, 'f', 1)
+                .arg(qRound(activity.routeAscentMeters))
+                .arg(qRound(activity.routeDescentMeters)),
+            host);
+        routeInfo->setWordWrap(true);
+        routeInfo->setStyleSheet(QStringLiteral(
+            "font-size:14px;font-weight:700;color:#65d8ff;background:rgba(101,216,255,18);"
+            "border:1px solid rgba(101,216,255,70);border-radius:8px;padding:8px 12px;"));
+        vl->addWidget(routeInfo);
+    }
 
     // Priority 2: Auto-FTP detection banner.
     const FtpDetectionResult ftpRes = FtpDetection::analyze(workout, activity.samples, m_repository.ftp());

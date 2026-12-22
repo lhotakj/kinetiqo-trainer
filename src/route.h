@@ -29,6 +29,7 @@ struct RoutePoint {
     bool hasElevation = false;
     bool elevationInterpolated = false;
     bool hasGrade = false;
+    TerrainKind terrainKind = TerrainKind::Unknown;
     bool segmentBreak = false;
 };
 
@@ -91,4 +92,5 @@ struct RoutePosition {
     int segmentIndex = -1;
     bool hasElevation = false;
     bool hasGrade = false;
+    TerrainKind terrainKind = TerrainKind::Unknown;
 };

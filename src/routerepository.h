@@ -22,6 +22,7 @@ public:
 
 private:
     bool initialize(QString *error);
+    QString m_initializationError;
     QSqlDatabase m_db;
     QString m_connectionName;
     QString m_databasePath;

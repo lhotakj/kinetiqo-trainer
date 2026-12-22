@@ -89,8 +89,10 @@ void RouteProfileWidget::paintEvent(QPaintEvent *event)
         if (!position.hasElevation) continue;
         const QPointF current(plot.left() + plot.width() * static_cast<double>(x) / (columns - 1),
                               toY(position.elevationMeters));
-        const double grade = position.hasGrade ? position.gradePercent : 0.0;
-        QPen pen(RouteAnalyzer::colorForGrade(grade), m_compact ? 2.0 : 3.0, Qt::SolidLine, Qt::RoundCap);
+        const QColor terrainColor = position.terrainKind == TerrainKind::Unknown
+            ? RouteAnalyzer::colorForGrade(position.hasGrade ? position.gradePercent : 0.0)
+            : RouteAnalyzer::colorForTerrain(position.terrainKind);
+        QPen pen(terrainColor, m_compact ? 2.0 : 3.0, Qt::SolidLine, Qt::RoundCap);
         painter.setPen(pen);
         painter.drawLine(previous, current);
         QPainterPath area;
@@ -99,7 +101,7 @@ void RouteProfileWidget::paintEvent(QPaintEvent *event)
         area.lineTo(current.x(), plot.bottom());
         area.lineTo(previous.x(), plot.bottom());
         area.closeSubpath();
-        QColor fill = RouteAnalyzer::colorForGrade(grade);
+        QColor fill = terrainColor;
         fill.setAlpha(m_compact ? 65 : 75);
         painter.fillPath(area, fill);
         previous = current;
