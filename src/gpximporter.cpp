@@ -73,8 +73,95 @@ bool GpxImporter::readFile(const QString &path, GpxRoute *route, QString *error)
     return true;
 }
 
+QList<GpxTrackInfo> GpxImporter::inspectTracks(const QByteArray &data, QString *error)
+{
+    QList<GpxTrackInfo> tracks;
+    if (data.isEmpty() || data.size() > MaximumFileBytes) {
+        if (error) *error = QStringLiteral("GPX content is empty or exceeds the 50 MB import limit.");
+        return tracks;
+    }
+
+    QXmlStreamReader xml(data);
+    bool inTrack = false;
+    bool inRoute = false;
+    bool inTrackSegment = false;
+    int currentIndex = -1;
+    GpxTrackInfo current;
+    bool hasCurrent = false;
+
+    const auto flushCurrent = [&] {
+        if (hasCurrent && current.pointCount >= 2) {
+            tracks.append(current);
+        }
+        hasCurrent = false;
+    };
+
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.tokenType() == QXmlStreamReader::DTD) {
+            if (error) *error = QStringLiteral("GPX files containing a document type declaration are not accepted.");
+            return {};
+        }
+        if (xml.isEndElement()) {
+            const QString element = xml.name().toString();
+            if (element == QLatin1String("trk") && inTrack) {
+                inTrack = false;
+                inTrackSegment = false;
+                flushCurrent();
+            } else if (element == QLatin1String("rte") && inRoute) {
+                inRoute = false;
+                flushCurrent();
+            } else if (element == QLatin1String("trkseg") && inTrack) {
+                inTrackSegment = false;
+            }
+            continue;
+        }
+        if (!xml.isStartElement()) continue;
+
+        const QString element = xml.name().toString();
+        if (element == QLatin1String("trk")) {
+            flushCurrent();
+            inTrack = true;
+            inRoute = false;
+            inTrackSegment = false;
+            current = GpxTrackInfo{++currentIndex, QString(), false, 0};
+            hasCurrent = true;
+        } else if (element == QLatin1String("rte")) {
+            flushCurrent();
+            inTrack = false;
+            inRoute = true;
+            inTrackSegment = false;
+            current = GpxTrackInfo{++currentIndex, QString(), true, 0};
+            hasCurrent = true;
+        } else if (element == QLatin1String("trkseg") && inTrack) {
+            inTrackSegment = true;
+        } else if (element == QLatin1String("name") && hasCurrent && current.name.isEmpty()) {
+            current.name = xml.readElementText(QXmlStreamReader::SkipChildElements).trimmed();
+        } else if (hasCurrent && ((element == QLatin1String("trkpt") && inTrack && inTrackSegment) ||
+                                  (element == QLatin1String("rtept") && inRoute))) {
+            RoutePoint point;
+            if (readTrackPoint(xml, &point)) {
+                ++current.pointCount;
+            }
+        }
+    }
+    flushCurrent();
+
+    if (xml.hasError()) {
+        if (error) *error = QStringLiteral("Invalid GPX XML: %1").arg(xml.errorString());
+        return {};
+    }
+    return tracks;
+}
+
 bool GpxImporter::parseData(const QByteArray &data, const QString &fallbackName,
                             GpxRoute *route, QString *error)
+{
+    return parseData(data, fallbackName, -1, route, error);
+}
+
+bool GpxImporter::parseData(const QByteArray &data, const QString &fallbackName,
+                            int selectedTrackIndex, GpxRoute *route, QString *error)
 {
     if (!route) {
         if (error) *error = QStringLiteral("No GPX route output was supplied.");
@@ -98,8 +185,13 @@ bool GpxImporter::parseData(const QByteArray &data, const QString &fallbackName,
     bool inRoute = false;
     bool inTrackSegment = false;
     bool nextPointStartsSegment = false;
+    int trackOrRouteIndex = -1;
     int segmentIndex = -1;
     int pointCount = 0;
+
+    const auto trackMatches = [&] {
+        return selectedTrackIndex < 0 || trackOrRouteIndex == selectedTrackIndex;
+    };
 
     while (!xml.atEnd()) {
         xml.readNext();
@@ -107,28 +199,51 @@ bool GpxImporter::parseData(const QByteArray &data, const QString &fallbackName,
             if (error) *error = QStringLiteral("GPX files containing a document type declaration are not accepted.");
             return false;
         }
+        if (xml.isEndElement()) {
+            const QString element = xml.name().toString();
+            if (element == QLatin1String("trkseg") && inTrack) {
+                inTrackSegment = false;
+            } else if (element == QLatin1String("trk") && inTrack) {
+                inTrack = false;
+                inTrackSegment = false;
+            } else if (element == QLatin1String("rte") && inRoute) {
+                inRoute = false;
+            }
+            continue;
+        }
         if (!xml.isStartElement()) continue;
 
         const QString element = xml.name().toString();
         if (element == QLatin1String("trk")) {
             inTrack = true;
             inRoute = false;
+            ++trackOrRouteIndex;
             currentTrackName.clear();
             nextPointStartsSegment = true;
         } else if (element == QLatin1String("rte")) {
             inTrack = false;
             inRoute = true;
+            ++trackOrRouteIndex;
             currentTrackName.clear();
             nextPointStartsSegment = true;
         } else if (element == QLatin1String("trkseg") && inTrack) {
             inTrackSegment = true;
-            ++segmentIndex;
-            nextPointStartsSegment = true;
+            if (trackMatches()) {
+                ++segmentIndex;
+                nextPointStartsSegment = true;
+            }
         } else if (element == QLatin1String("name") && (inTrack || inRoute) && currentTrackName.isEmpty()) {
             currentTrackName = xml.readElementText(QXmlStreamReader::SkipChildElements).trimmed();
-            if (!currentTrackName.isEmpty() && parsed.name == fallbackName) parsed.name = currentTrackName;
+            if (trackMatches() && !currentTrackName.isEmpty() &&
+                (selectedTrackIndex >= 0 || parsed.name == fallbackName)) {
+                parsed.name = currentTrackName;
+            }
         } else if ((element == QLatin1String("trkpt") && inTrack && inTrackSegment) ||
                    (element == QLatin1String("rtept") && inRoute)) {
+            if (!trackMatches()) {
+                xml.skipCurrentElement();
+                continue;
+            }
             RoutePoint point;
             if (readTrackPoint(xml, &point)) {
                 if (++pointCount > MaximumTrackPoints) {
@@ -140,8 +255,6 @@ bool GpxImporter::parseData(const QByteArray &data, const QString &fallbackName,
                 nextPointStartsSegment = false;
                 (inTrack ? trackPoints : routePoints).append(point);
             }
-        } else if (element == QLatin1String("trkseg") && inTrack) {
-            inTrackSegment = false;
         }
     }
 

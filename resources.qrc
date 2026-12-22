@@ -4,6 +4,7 @@
     <file alias="kinetiqo-logo.png">packaging/kinetiqo-trainer.png</file>
     <file alias="home-workouts.png">design/kinetiqo-trainer-workout-icon.png</file>
     <file alias="home-activities.png">design/kinetiqo-trainer-results-icon.png</file>
+    <file alias="home-routes.png">design/kinetiqo-trainer-routes-icon.png</file>
   </qresource>
   <qresource prefix="/fonts">
     <file alias="Inter-Regular.ttf">fonts/Inter-Regular.ttf</file>

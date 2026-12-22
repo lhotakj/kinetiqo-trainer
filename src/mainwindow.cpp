@@ -2825,6 +2825,26 @@ public:
         updateControlButtons(WorkoutSnapshot::State::Idle);
     }
 
+    static QString formatSegmentDistance(double meters)
+    {
+        if (meters >= 1000.0) {
+            return QStringLiteral("%1 km").arg(meters / 1000.0, 0, 'f', 1);
+        }
+        return QStringLiteral("%1 m").arg(qRound(meters));
+    }
+
+    static QString formatEtaText(int seconds)
+    {
+        if (seconds <= 0) return QStringLiteral("ETA —");
+        const int mins = qMax(1, qRound(seconds / 60.0));
+        const int hours = mins / 60;
+        const int remMins = mins % 60;
+        if (hours > 0) {
+            return QStringLiteral("ETA ~%1h %2m").arg(hours).arg(remMins, 2, 10, QLatin1Char('0'));
+        }
+        return QStringLiteral("ETA ~%1m").arg(mins);
+    }
+
     void setRouteMode(const GpxRoute &route)
     {
         m_routeMode = true;
@@ -2890,10 +2910,13 @@ public:
             }
         }
         m_expectedSubLabel->setText(detail);
-        m_clockLabel->setText(QStringLiteral("%1 · %2 / %3 km")
+        m_clockLabel->setText(QStringLiteral("%1 · %2 / %3 km · %4 / %5 m · %6")
             .arg(clockText(snapshot.elapsedSeconds))
             .arg(snapshot.routePositionMeters / 1000.0, 0, 'f', 1)
-            .arg(m_route.distanceMeters / 1000.0, 0, 'f', 1));
+            .arg(m_route.distanceMeters / 1000.0, 0, 'f', 1)
+            .arg(qRound(snapshot.completedAscentMeters))
+            .arg(qRound(m_route.ascentMeters))
+            .arg(formatEtaText(snapshot.estimatedRemainingSeconds)));
 
         const int segmentCount = m_route.segments.size();
         constexpr int maximumVisibleRouteSegments = 12;
@@ -2955,19 +2978,30 @@ public:
             const QColor color = RouteAnalyzer::colorForTerrain(segment.kind);
             QString kind;
             switch (segment.kind) {
-            case TerrainKind::Flat: kind = QStringLiteral("FLAT"); break;
-            case TerrainKind::GentleClimb: kind = QStringLiteral("GENTLE CLIMB"); break;
-            case TerrainKind::Climb: kind = QStringLiteral("CLIMB"); break;
-            case TerrainKind::HardClimb: kind = QStringLiteral("HARD CLIMB"); break;
-            case TerrainKind::SteepClimb: kind = QStringLiteral("STEEP CLIMB"); break;
-            case TerrainKind::Descent: kind = QStringLiteral("DESCENT"); break;
-            case TerrainKind::Unknown: kind = QStringLiteral("ELEVATION UNKNOWN"); break;
+            case TerrainKind::Flat: kind = QStringLiteral("Flat"); break;
+            case TerrainKind::GentleClimb: kind = QStringLiteral("Gentle climb"); break;
+            case TerrainKind::Climb: kind = QStringLiteral("Climb"); break;
+            case TerrainKind::HardClimb: kind = QStringLiteral("Hard climb"); break;
+            case TerrainKind::SteepClimb: kind = QStringLiteral("Steep climb"); break;
+            case TerrainKind::Descent: kind = QStringLiteral("Descent"); break;
+            case TerrainKind::Unknown: kind = QStringLiteral("Flat"); break;
             }
-            const QString summary = QString("%1 · %2 m · %3% avg · %4 km")
-                .arg(kind)
-                .arg(qRound(segment.lengthMeters()))
-                .arg(segment.averageGradePercent, 0, 'f', 1)
-                .arg(segment.startDistanceMeters / 1000.0, 0, 'f', 1);
+            QString summary;
+            if (segment.kind == TerrainKind::Flat || segment.kind == TerrainKind::Unknown) {
+                summary = QStringLiteral("%1 · %2 · %3% avg")
+                    .arg(kind, formatSegmentDistance(segment.lengthMeters()))
+                    .arg(segment.averageGradePercent, 0, 'f', 1);
+            } else if (segment.kind == TerrainKind::Descent) {
+                summary = QStringLiteral("%1 · %2 · %3% avg · -%4 m")
+                    .arg(kind, formatSegmentDistance(segment.lengthMeters()))
+                    .arg(segment.averageGradePercent, 0, 'f', 1)
+                    .arg(qRound(segment.descentMeters));
+            } else {
+                summary = QStringLiteral("%1 · %2 · %3% avg · +%4 m")
+                    .arg(kind, formatSegmentDistance(segment.lengthMeters()))
+                    .arg(segment.averageGradePercent, 0, 'f', 1)
+                    .arg(qRound(segment.ascentMeters));
+            }
             auto *frame = new QFrame(m_segmentsHost);
             frame->setFixedHeight(rowHeight);
             auto *layout = new QHBoxLayout(frame);
@@ -4429,20 +4463,21 @@ void MainWindow::buildUi()
         if (auto *item = m_activityTable->item(row, 1))
             openActivityResult(item->data(Qt::UserRole).toLongLong());
     });
-    m_routeTable = new QTableWidget(0, 7, m_libraryContent);
+    m_routeTable = new QTableWidget(0, 8, m_libraryContent);
     configureLibraryTable(m_routeTable, rowFontPx, rowHeight);
     m_routeTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     m_routeTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    for (int col = 2; col < 7; ++col)
+    for (int col = 2; col < 8; ++col)
         m_routeTable->horizontalHeader()->setSectionResizeMode(col, QHeaderView::Fixed);
     m_routeTable->setColumnWidth(0, rowBtnIconSize + 24);
-    m_routeTable->setColumnWidth(2, durationColW);
-    m_routeTable->setColumnWidth(3, durationColW);
-    m_routeTable->setColumnWidth(4, metaColW);
-    for (int col = 5; col < 7; ++col)
+    m_routeTable->setColumnWidth(2, qMax(140, qRound(activeScreenH * 0.14)));
+    m_routeTable->setColumnWidth(3, qMax(180, qRound(activeScreenH * 0.18)));
+    m_routeTable->setColumnWidth(4, qMax(140, qRound(activeScreenH * 0.14)));
+    m_routeTable->setColumnWidth(5, qMax(180, qRound(activeScreenH * 0.18)));
+    for (int col = 6; col < 8; ++col)
         m_routeTable->setColumnWidth(col, rowBtnIconSize + 24);
     connect(m_routeTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
-        if (col == 0 || col >= 5) return;
+        if (col == 0 || col >= 6) return;
         if (auto *item = m_routeTable->item(row, 1))
             openRoutePreview(item->data(Qt::UserRole).toLongLong());
     });
@@ -4509,7 +4544,7 @@ void MainWindow::buildUi()
     cardsRow->setSpacing(qMax(14, qRound(activeScreenH * 0.018)));
     m_workoutsCard = new HomeLibraryCard(QStringLiteral("Workouts"), QStringLiteral(":/branding/home-workouts.png"), activeScreenH, cardsHost);
     m_activitiesCard = new HomeLibraryCard(QStringLiteral("Activities"), QStringLiteral(":/branding/home-activities.png"), activeScreenH, cardsHost);
-    m_routesCard = new HomeLibraryCard(QStringLiteral("Routes"), QStringLiteral(":/branding/home-activities.png"), activeScreenH, cardsHost);
+    m_routesCard = new HomeLibraryCard(QStringLiteral("Routes"), QStringLiteral(":/branding/home-routes.png"), activeScreenH, cardsHost);
     m_workoutsCard->setObjectName(QStringLiteral("homeWorkoutsCard"));
     m_activitiesCard->setObjectName(QStringLiteral("homeActivitiesCard"));
     m_routesCard->setObjectName(QStringLiteral("homeRoutesCard"));
@@ -4577,13 +4612,16 @@ void MainWindow::buildUi()
             const auto snapshot = m_engine.snapshot();
             if (snapshot.state == WorkoutSnapshot::State::Paused) {
                 m_engine.resume();
+                if (m_routeRideActive) m_routeRideEngine.resume();
             } else if (snapshot.state == WorkoutSnapshot::State::Idle) {
                 m_engine.start();
+                if (m_routeRideActive) m_routeRideEngine.start();
             }
         },
         [this] {
             if (m_engine.snapshot().state == WorkoutSnapshot::State::Running) {
                 m_engine.pause();
+                if (m_routeRideActive) m_routeRideEngine.pause();
             }
         },
         [this] {
@@ -9456,15 +9494,19 @@ void MainWindow::refreshRoutes()
         name->setData(Qt::UserRole, routeId);
         m_routeTable->setItem(row, 1, name);
         m_routeTable->setItem(row, 2, new QTableWidgetItem(
-            QStringLiteral("%1 km").arg(route.distanceMeters / 1000.0, 0, 'f', 1)));
+            QStringLiteral("  %1 km  ").arg(route.distanceMeters / 1000.0, 0, 'f', 1)));
         m_routeTable->setItem(row, 3, new QTableWidgetItem(
-            QStringLiteral("+%1 m").arg(qRound(route.ascentMeters))));
+            QStringLiteral("  %1 m ascent  ").arg(qRound(route.ascentMeters))));
         m_routeTable->setItem(row, 4, new QTableWidgetItem(
-            QStringLiteral("%1 climbs").arg(route.climbCount)));
-        setTableActionCell(m_routeTable, row, 5, QStringLiteral(":/icons/button_play.png"), iconSize,
-            QStringLiteral("Ride this route"),
-            [this, routeId] { startRouteRide(routeId); });
-        setTableActionCell(m_routeTable, row, 6, QStringLiteral(":/icons/delete.png"), iconSize,
+            QStringLiteral("  %1 climbs  ").arg(route.climbCount)));
+        m_routeTable->setItem(row, 5, new QTableWidgetItem(
+            route.maxElevationMeters > route.minElevationMeters
+                ? QStringLiteral("  %1–%2 m  ").arg(qRound(route.minElevationMeters)).arg(qRound(route.maxElevationMeters))
+                : QStringLiteral("  —  ")));
+        setTableActionCell(m_routeTable, row, 6, QStringLiteral(":/icons/button_play.png"), iconSize,
+            QStringLiteral("Configure and ride this route"),
+            [this, routeId] { openRoutePreview(routeId); });
+        setTableActionCell(m_routeTable, row, 7, QStringLiteral(":/icons/delete.png"), iconSize,
             QStringLiteral("Delete route"),
             [this, routeId] {
                 showLibraryConfirmOverlay(
@@ -9703,20 +9745,87 @@ void MainWindow::importGpxRoute()
         QStringLiteral("GPX route files (*.gpx);;All files (*)"));
     if (path.isEmpty()) return;
 
-    GpxRoute route;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        showAppError(this, QStringLiteral("GPX import failed"),
+                     QStringLiteral("Could not open GPX file: %1").arg(file.errorString()));
+        return;
+    }
+    if (file.size() <= 0 || file.size() > GpxImporter::MaximumFileBytes) {
+        showAppError(this, QStringLiteral("GPX import failed"),
+                     QStringLiteral("GPX file must be between 1 byte and 50 MB."));
+        return;
+    }
+    const QByteArray data = file.readAll();
+    file.close();
+
     QString error;
-    if (!GpxImporter::readFile(path, &route, &error)) {
+    int selectedTrack = -1;
+    const QList<GpxTrackInfo> tracks = GpxImporter::inspectTracks(data, &error);
+    if (!error.isEmpty()) {
         showAppError(this, QStringLiteral("GPX import failed"), error);
         return;
     }
+    if (tracks.size() > 1) {
+        QStringList choices;
+        choices << QStringLiteral("All tracks combined");
+        for (const GpxTrackInfo &t : tracks) {
+            const QString kind = t.isRoute ? QStringLiteral("Route") : QStringLiteral("Track");
+            const QString tName = t.name.isEmpty() ? QStringLiteral("Unnamed %1 %2").arg(kind).arg(t.index + 1) : t.name;
+            choices << QStringLiteral("%1 (%2 · %3 pts)").arg(tName, kind).arg(t.pointCount);
+        }
+        bool ok = false;
+        const QString picked = QInputDialog::getItem(
+            this, QStringLiteral("Select GPX track"),
+            QStringLiteral("This GPX file contains multiple tracks. Choose which one to import:"),
+            choices, 1, false, &ok);
+        if (!ok) return;
+        const int idx = choices.indexOf(picked);
+        if (idx > 0) selectedTrack = tracks.at(idx - 1).index;
+    }
+
+    GpxRoute route;
+    if (!GpxImporter::parseData(data, QFileInfo(path).completeBaseName(), selectedTrack, &route, &error)) {
+        showAppError(this, QStringLiteral("GPX import failed"), error);
+        return;
+    }
+    route.sourceFilename = QFileInfo(path).fileName();
     if (!RouteAnalyzer::analyze(&route, RouteAnalysisOptions{}, &error)) {
         showAppError(this, QStringLiteral("GPX analysis failed"), error);
         return;
     }
+
+    GpxRouteSummary existing;
+    qint64 replaceId = 0;
+    if (m_routeRepository.routeByHash(route.sourceSha256, &existing)) {
+        QMessageBox dupBox(this);
+        dupBox.setWindowTitle(QStringLiteral("Route already imported"));
+        dupBox.setText(QStringLiteral("A route from this GPX file already exists as \"%1\". What would you like to do?")
+                           .arg(existing.name));
+        QPushButton *replaceBtn = dupBox.addButton(QStringLiteral("Replace Existing"), QMessageBox::AcceptRole);
+        QPushButton *keepBothBtn = dupBox.addButton(QStringLiteral("Keep Both"), QMessageBox::ActionRole);
+        dupBox.addButton(QMessageBox::Cancel);
+        dupBox.exec();
+        if (dupBox.clickedButton() == replaceBtn) {
+            replaceId = existing.id;
+        } else if (dupBox.clickedButton() != keepBothBtn) {
+            return;
+        }
+    }
+
     qint64 routeId = 0;
-    if (!m_routeRepository.addRoute(route, &routeId, &error)) {
-        showAppError(this, QStringLiteral("Could not save route"), error);
-        return;
+    if (replaceId > 0) {
+        route.id = replaceId;
+        if (!m_routeRepository.updateRoute(route, &error)) {
+            showAppError(this, QStringLiteral("Could not update route"), error);
+            return;
+        }
+        routeId = replaceId;
+    } else {
+        if (!m_routeRepository.addRoute(route, &routeId, &error)) {
+            showAppError(this, QStringLiteral("Could not save route"), error);
+            return;
+        }
     }
     qInfo() << "[ROUTES] Imported route" << route.name
             << "id=" << routeId << "distanceM=" << route.distanceMeters
@@ -9726,7 +9835,7 @@ void MainWindow::importGpxRoute()
     QTimer::singleShot(0, this, [this, routeId] { openRoutePreview(routeId); });
 }
 
-void MainWindow::openRoutePreview(qint64 routeId)
+void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initialOptions)
 {
     GpxRoute route;
     QString error;
@@ -9734,134 +9843,265 @@ void MainWindow::openRoutePreview(qint64 routeId)
         showAppError(this, QStringLiteral("Route could not be opened"), error);
         return;
     }
+    if (route.processingVersion < 2 && RouteAnalyzer::analyze(&route, RouteAnalysisOptions{})) {
+        m_routeRepository.updateRoute(route);
+    }
 
-    QDialog dialog(this);
-    dialog.setWindowTitle(route.name);
-    dialog.setModal(true);
-    dialog.setMinimumSize(820, 620);
-    dialog.resize(qMin(1100, qMax(820, width() - 100)),
-                  qMin(820, qMax(620, height() - 100)));
-    auto *root = new QVBoxLayout(&dialog);
-    auto *title = new QLabel(route.name, &dialog);
-    title->setStyleSheet(QStringLiteral("font-size:24px;font-weight:800;color:#ffffff;background:transparent;"));
-    root->addWidget(title);
+    FullscreenAmbientPage dialog(this, QStringLiteral(":/icons/distance.png"), QStringLiteral("Route"));
+    const FullscreenMetrics &baseMetrics = dialog.metrics();
+    const int detailMarginX = qMax(18, qRound(42 * 0.70));
+    const int detailPadTB = qMax(12, qRound(24 * 0.80));
+    const int detailSafeH = qMax(qRound(baseMetrics.screenH * 0.14), qRound(baseMetrics.topSafeHeight * 0.80));
+    dialog.applyCompactDetailSpacing(detailMarginX, detailPadTB, detailSafeH);
+    const FullscreenMetrics &m = dialog.metrics();
 
-    const int climbCount = static_cast<int>(std::count_if(
-        route.segments.cbegin(), route.segments.cend(), [](const RouteSegment &segment) {
-            return segment.kind == TerrainKind::GentleClimb || segment.kind == TerrainKind::Climb ||
-                   segment.kind == TerrainKind::HardClimb || segment.kind == TerrainKind::SteepClimb;
-        }));
-    const QString stats = QStringLiteral("%1 km  ·  +%2 m / -%3 m  ·  %4 climbs  ·  %5 points")
-        .arg(route.distanceMeters / 1000.0, 0, 'f', 1)
-        .arg(qRound(route.ascentMeters))
-        .arg(qRound(route.descentMeters))
-        .arg(climbCount)
-        .arg(route.points.size());
-    auto *summary = new QLabel(stats, &dialog);
-    summary->setStyleSheet(QStringLiteral("font-size:15px;font-weight:600;color:#b8c5d6;background:transparent;"));
-    root->addWidget(summary);
+    const int colGap = qMax(10, qRound(qMax(18, qRound(m.screenH * 0.022)) * 0.70));
+    const int cardHeight = m.maxMiddleHeight;
+    const int cardRadius = qBound(22, qRound(cardHeight * 0.065), 40);
+    const int cardPadX = qMax(14, qRound(qMax(22, qRound(m.screenH * 0.028)) * 0.70));
+    const int cardPadY = qMax(12, qRound(qMax(18, qRound(m.screenH * 0.022)) * 0.80));
+    const int titleFontPx = qMax(26, qRound(m.regularTextPx * 0.86));
+    const int sectionTitlePx = qMax(20, qRound(m.regularTextPx * 0.56));
+    const int metaFontPx = qMax(16, qRound(m.screenH * 0.024));
+    const int segmentFontPx = qMax(15, qRound(m.screenH * 0.021));
+    const int controlPx = qMax(15, qRound(m.screenH * 0.022));
+    const int setupControlHeight = qBound(42, qRound(m.screenH * 0.052), 58);
+    const int comboItemHeight = qMax(36, qRound(m.screenH * 0.044));
 
-    auto *profile = new RouteProfileWidget(&dialog);
-    profile->setMinimumHeight(260);
-    profile->setRoute(route);
-    root->addWidget(profile, 1);
+    auto *columnsHost = new QWidget(dialog.middleZone());
+    columnsHost->setAttribute(Qt::WA_TranslucentBackground);
+    columnsHost->setStyleSheet(QStringLiteral("background:transparent;"));
+    columnsHost->setFixedWidth(m.contentWidth);
+    auto *columnsLayout = new QHBoxLayout(columnsHost);
+    columnsLayout->setContentsMargins(0, 0, 0, 0);
+    columnsLayout->setSpacing(colGap);
+
+    const QString cardStyle = QString(
+        "QFrame#detailCard{background:rgba(16,16,16,195);border:1px solid rgba(255,255,255,38);border-radius:%1px;}")
+        .arg(cardRadius);
+
+    // Left column: Route segments list.
+    auto *segmentsCard = new QFrame(columnsHost);
+    segmentsCard->setObjectName(QStringLiteral("detailCard"));
+    segmentsCard->setFixedHeight(cardHeight);
+    segmentsCard->setStyleSheet(cardStyle);
+    auto *segmentsLayout = new QVBoxLayout(segmentsCard);
+    segmentsLayout->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
+    segmentsLayout->setSpacing(qMax(6, qRound(qMax(10, qRound(m.screenH * 0.014)) * 0.70)));
+
+    auto *segmentsTitle = new QLabel(QStringLiteral("Route segments"), segmentsCard);
+    segmentsTitle->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(sectionTitlePx));
+    segmentsLayout->addWidget(segmentsTitle);
+
+    auto *segmentList = new QListWidget(segmentsCard);
+    segmentList->setFocusPolicy(Qt::StrongFocus);
+    segmentList->setStyleSheet(QString(
+        "QListWidget{background:transparent;border:0;outline:0;font-size:%1px;font-weight:700;}"
+        "QListWidget::item{padding:10px 14px;border-radius:10px;margin:3px 0;background:rgba(255,255,255,10);}"
+        "QListWidget::item:selected{background:rgba(101,216,255,48);border:1px solid rgba(101,216,255,160);}")
+        .arg(segmentFontPx));
+    segmentsLayout->addWidget(segmentList, 1);
+
+    // Right column: Route title, stats, elevation profile and ride setup.
+    auto *overviewCard = new QFrame(columnsHost);
+    overviewCard->setObjectName(QStringLiteral("detailCard"));
+    overviewCard->setFixedHeight(cardHeight);
+    overviewCard->setStyleSheet(cardStyle);
+    auto *overviewLayout = new QVBoxLayout(overviewCard);
+    overviewLayout->setContentsMargins(cardPadX, cardPadY, cardPadX, cardPadY);
+    overviewLayout->setSpacing(qMax(8, qRound(m.screenH * 0.012)));
+
+    auto *title = new QLabel(route.name, overviewCard);
+    title->setStyleSheet(QString("font-size:%1px;font-weight:800;color:#ffffff;background:transparent;border:0;").arg(titleFontPx));
+    overviewLayout->addWidget(title);
+
+    auto *summary = new QLabel(overviewCard);
+    summary->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#b8c5d6;background:transparent;border:0;").arg(metaFontPx));
+    overviewLayout->addWidget(summary);
+
+    auto *profile = new RouteProfileWidget(overviewCard);
+    profile->setMinimumHeight(qMax(170, qRound(cardHeight * 0.40)));
+    overviewLayout->addWidget(profile, 1);
 
     auto *quality = new QLabel(route.hasElevation
-        ? QStringLiteral("Elevation data quality: %1% · green = flat, amber/orange/red = increasing climb gradient, blue = descent")
+        ? QStringLiteral("Elevation quality: %1% · Green = flat, Amber/Orange/Red = climb, Blue = descent · Click or hover profile to inspect")
               .arg(route.elevationQualityPercent)
         : QStringLiteral("This GPX has no elevation data. It can be ridden as a distance-only visual route."),
-        &dialog);
+        overviewCard);
     quality->setWordWrap(true);
-    quality->setStyleSheet(QStringLiteral("font-size:13px;font-weight:600;color:#9ea9ba;background:transparent;"));
-    root->addWidget(quality);
+    quality->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#b8c5d6;background:transparent;border:0;")
+        .arg(qMax(15, qRound(m.screenH * 0.019))));
+    overviewLayout->addWidget(quality);
 
-    auto *segmentList = new QListWidget(&dialog);
-    segmentList->setMaximumHeight(160);
-    for (const RouteSegment &segment : route.segments) {
-        QString kind;
-        switch (segment.kind) {
-        case TerrainKind::Flat: kind = QStringLiteral("Flat"); break;
-        case TerrainKind::GentleClimb: kind = QStringLiteral("Gentle climb"); break;
-        case TerrainKind::Climb: kind = QStringLiteral("Climb"); break;
-        case TerrainKind::HardClimb: kind = QStringLiteral("Hard climb"); break;
-        case TerrainKind::SteepClimb: kind = QStringLiteral("Steep climb"); break;
-        case TerrainKind::Descent: kind = QStringLiteral("Descent"); break;
-        case TerrainKind::Unknown: kind = QStringLiteral("Elevation unknown"); break;
+    const auto formatSegLen = [](double meters) {
+        if (meters >= 1000.0) return QStringLiteral("%1 km").arg(meters / 1000.0, 0, 'f', 1);
+        return QStringLiteral("%1 m").arg(qRound(meters));
+    };
+
+    const auto populatePreview = [&](const GpxRoute &shownRoute) {
+        const int climbCount = static_cast<int>(std::count_if(
+            shownRoute.segments.cbegin(), shownRoute.segments.cend(), [](const RouteSegment &segment) {
+                return segment.kind == TerrainKind::GentleClimb || segment.kind == TerrainKind::Climb ||
+                       segment.kind == TerrainKind::HardClimb || segment.kind == TerrainKind::SteepClimb;
+            }));
+        summary->setText(QStringLiteral("%1 km  ·  +%2 m / -%3 m  ·  %4–%5 m  ·  %6 climbs  ·  %7 points")
+            .arg(shownRoute.distanceMeters / 1000.0, 0, 'f', 1)
+            .arg(qRound(shownRoute.ascentMeters))
+            .arg(qRound(shownRoute.descentMeters))
+            .arg(qRound(shownRoute.minElevationMeters))
+            .arg(qRound(shownRoute.maxElevationMeters))
+            .arg(climbCount)
+            .arg(shownRoute.points.size()));
+        profile->setRoute(shownRoute);
+        segmentList->clear();
+        for (const RouteSegment &segment : shownRoute.segments) {
+            QString kind;
+            switch (segment.kind) {
+            case TerrainKind::Flat: kind = QStringLiteral("Flat"); break;
+            case TerrainKind::GentleClimb: kind = QStringLiteral("Gentle climb"); break;
+            case TerrainKind::Climb: kind = QStringLiteral("Climb"); break;
+            case TerrainKind::HardClimb: kind = QStringLiteral("Hard climb"); break;
+            case TerrainKind::SteepClimb: kind = QStringLiteral("Steep climb"); break;
+            case TerrainKind::Descent: kind = QStringLiteral("Descent"); break;
+            case TerrainKind::Unknown: kind = QStringLiteral("Flat"); break;
+            }
+            QString segText;
+            if (segment.kind == TerrainKind::Flat || segment.kind == TerrainKind::Unknown) {
+                segText = QStringLiteral("%1 · %2 · %3% avg")
+                    .arg(kind, formatSegLen(segment.lengthMeters()))
+                    .arg(segment.averageGradePercent, 0, 'f', 1);
+            } else if (segment.kind == TerrainKind::Descent) {
+                segText = QStringLiteral("%1 · %2 · %3% avg · -%4 m")
+                    .arg(kind, formatSegLen(segment.lengthMeters()))
+                    .arg(segment.averageGradePercent, 0, 'f', 1)
+                    .arg(qRound(segment.descentMeters));
+            } else {
+                segText = QStringLiteral("%1 · %2 · %3% avg (max %4%) · +%5 m")
+                    .arg(kind, formatSegLen(segment.lengthMeters()))
+                    .arg(segment.averageGradePercent, 0, 'f', 1)
+                    .arg(segment.maxGradePercent, 0, 'f', 1)
+                    .arg(qRound(segment.ascentMeters));
+            }
+            auto *item = new QListWidgetItem(segText, segmentList);
+            item->setForeground(RouteAnalyzer::colorForTerrain(
+                segment.kind == TerrainKind::Unknown ? TerrainKind::Flat : segment.kind));
         }
-        auto *item = new QListWidgetItem(
-            QString("%1 · %2 m · %3% avg · +%4 m")
-                .arg(kind)
-                .arg(qRound(segment.lengthMeters()))
-                .arg(segment.averageGradePercent, 0, 'f', 1)
-                .arg(qRound(segment.ascentMeters)), segmentList);
-        item->setForeground(RouteAnalyzer::colorForTerrain(segment.kind));
-    }
-    root->addWidget(segmentList);
+    };
+    connect(segmentList, &QListWidget::currentRowChanged, profile, &RouteProfileWidget::setHighlightedSegment);
+    connect(profile, &RouteProfileWidget::segmentClicked, &dialog, [segmentList](int segmentIndex) {
+        if (segmentIndex < 0 || segmentIndex >= segmentList->count()) return;
+        segmentList->setCurrentRow(segmentIndex);
+        if (auto *item = segmentList->item(segmentIndex)) {
+            segmentList->scrollToItem(item, QAbstractItemView::PositionAtCenter);
+        }
+    });
 
-    auto *actions = new QHBoxLayout();
-    auto *ride = new QPushButton(QStringLiteral("Ride Route"), &dialog);
-    ride->setObjectName(QStringLiteral("primaryButton"));
-    ride->setMinimumHeight(46);
-    auto *exportButton = new QPushButton(QStringLiteral("Export GPX"), &dialog);
-    auto *rename = new QPushButton(QStringLiteral("Rename"), &dialog);
-    auto *deleteRoute = new QPushButton(QStringLiteral("Delete"), &dialog);
-    auto *close = new QPushButton(QStringLiteral("Back to Routes"), &dialog);
-    actions->addWidget(ride);
-    actions->addWidget(exportButton);
-    actions->addWidget(rename);
-    actions->addWidget(deleteRoute);
-    actions->addStretch(1);
-    actions->addWidget(close);
-    root->addLayout(actions);
+    const QString comboStyle = QStringLiteral(
+        "QComboBox{combobox-popup:0;background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;font-weight:600;}"
+        "QComboBox::drop-down{border:none;width:32px;}"
+        "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:#185a80;selection-color:#ffffff;border:2px solid #65d8ff;border-radius:10px;padding:4px;outline:0;}"
+        "QComboBox QAbstractItemView::item{min-height:%2px;padding:6px 12px;border-radius:6px;color:#dce5f2;}"
+        "QComboBox QAbstractItemView::item:selected,QComboBox QAbstractItemView::item:hover{background:#185a80;color:#ffffff;border:2px solid #65d8ff;}")
+        .arg(controlPx).arg(comboItemHeight);
+
+    auto *setupGrid = new QGridLayout();
+    setupGrid->setContentsMargins(0, 4, 0, 0);
+    setupGrid->setHorizontalSpacing(12);
+    setupGrid->setVerticalSpacing(10);
+
+    auto *directionCombo = new QComboBox(overviewCard);
+    directionCombo->setStyleSheet(comboStyle);
+    directionCombo->setFixedHeight(setupControlHeight);
+    directionCombo->setFocusPolicy(Qt::StrongFocus);
+    directionCombo->addItem(QStringLiteral("Direction: Forward"), false);
+    directionCombo->addItem(QStringLiteral("Direction: Reverse"), true);
+    directionCombo->setCurrentIndex(initialOptions.reverse ? 1 : 0);
+
+    auto *modeCombo = new QComboBox(overviewCard);
+    modeCombo->setStyleSheet(comboStyle);
+    modeCombo->setFixedHeight(setupControlHeight);
+    modeCombo->setFocusPolicy(Qt::StrongFocus);
+    modeCombo->addItem(QStringLiteral("Mode: Trainer Simulation"), true);
+    modeCombo->addItem(QStringLiteral("Mode: Visual-Only Free Ride"), false);
+    modeCombo->setCurrentIndex((!route.hasElevation || !initialOptions.simulationEnabled) ? 1 : 0);
+
+    auto *scaleCombo = new QComboBox(overviewCard);
+    scaleCombo->setStyleSheet(comboStyle);
+    scaleCombo->setFixedHeight(setupControlHeight);
+    scaleCombo->setFocusPolicy(Qt::StrongFocus);
+    scaleCombo->addItem(QStringLiteral("Difficulty: Gentle (70%)"), 70.0);
+    scaleCombo->addItem(QStringLiteral("Difficulty: Realistic (100%)"), 100.0);
+    scaleCombo->addItem(QStringLiteral("Difficulty: Hard (125%)"), 125.0);
+    scaleCombo->addItem(QStringLiteral("Difficulty: Half (50%)"), 50.0);
+    scaleCombo->addItem(QStringLiteral("Difficulty: Max (150%)"), 150.0);
+    const int scaleIdx = scaleCombo->findData(initialOptions.gradeScalePercent);
+    scaleCombo->setCurrentIndex(scaleIdx >= 0 ? scaleIdx : 1);
+
+    auto *repeatCombo = new QComboBox(overviewCard);
+    repeatCombo->setStyleSheet(comboStyle);
+    repeatCombo->setFixedHeight(setupControlHeight);
+    repeatCombo->setFocusPolicy(Qt::StrongFocus);
+    for (int r = 1; r <= 6; ++r) {
+        repeatCombo->addItem(QStringLiteral("Repeat: %1x").arg(r), r);
+    }
+    repeatCombo->setCurrentIndex(qBound(0, initialOptions.repeatCount - 1, 5));
+
+    populatePreview(initialOptions.reverse ? RouteAnalyzer::reverseRoute(route) : route);
+
+    setupGrid->addWidget(directionCombo, 0, 0);
+    setupGrid->addWidget(modeCombo, 0, 1);
+    setupGrid->addWidget(scaleCombo, 1, 0);
+    setupGrid->addWidget(repeatCombo, 1, 1);
+    overviewLayout->addLayout(setupGrid);
+
+    connect(directionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dialog, [&](int) {
+        if (directionCombo->currentData().toBool()) {
+            populatePreview(RouteAnalyzer::reverseRoute(route));
+        } else {
+            populatePreview(route);
+        }
+    });
+
+    columnsLayout->addWidget(segmentsCard, 38);
+    columnsLayout->addWidget(overviewCard, 62);
+    dialog.middleLayout()->addWidget(columnsHost, 0, Qt::AlignHCenter);
+
+    const bool trainerConnected = m_sensors.hasConnectedRole(QStringLiteral("trainer"));
+    auto *trainerStatus = new QLabel(trainerConnected
+        ? QStringLiteral("Trainer connected · ready for slope simulation")
+        : QStringLiteral("No trainer connected · will run as visual progress"), dialog.bottomZone());
+    trainerStatus->setStyleSheet(trainerConnected
+        ? QString("font-size:%1px;font-weight:700;color:#69ff94;background:transparent;border:0;").arg(controlPx)
+        : QString("font-size:%1px;font-weight:600;color:#f5bd4f;background:transparent;border:0;").arg(controlPx));
+
+    auto *ride = makeFullscreenIconButton(QStringLiteral(":/icons/button_play.png"),
+                                          m.buttonIconSize,
+                                          QStringLiteral("Ride Route"),
+                                          dialog.bottomZone());
+    dialog.bottomBar()->addWidget(trainerStatus, 1);
+    dialog.bottomBar()->addWidget(ride);
+
+    QWidget::setTabOrder(segmentList, directionCombo);
+    QWidget::setTabOrder(directionCombo, modeCombo);
+    QWidget::setTabOrder(modeCombo, scaleCombo);
+    QWidget::setTabOrder(scaleCombo, repeatCombo);
+    QWidget::setTabOrder(repeatCombo, ride);
+
     bool shouldRide = false;
+    RouteRideOptions rideOptions;
 
     connect(ride, &QPushButton::clicked, &dialog, [&] {
+        rideOptions.reverse = directionCombo->currentData().toBool();
+        rideOptions.simulationEnabled = modeCombo->currentData().toBool();
+        rideOptions.gradeScalePercent = scaleCombo->currentData().toDouble();
+        rideOptions.repeatCount = repeatCombo->currentData().toInt();
         shouldRide = true;
         dialog.accept();
     });
-    connect(close, &QPushButton::clicked, &dialog, &QDialog::reject);
-    connect(exportButton, &QPushButton::clicked, &dialog, [this, &route, &dialog] {
-        const QString path = QFileDialog::getSaveFileName(
-            &dialog, QStringLiteral("Export GPX route"),
-            route.name + QStringLiteral(".gpx"), QStringLiteral("GPX files (*.gpx)"));
-        if (path.isEmpty()) return;
-        QFile file(path);
-        if (!file.open(QIODevice::WriteOnly) || file.write(route.originalGpx) != route.originalGpx.size()) {
-            showAppError(&dialog, QStringLiteral("GPX export failed"), file.errorString());
-            return;
-        }
-        file.close();
-        showAppNotice(&dialog, QStringLiteral("GPX exported"), QFileInfo(path).fileName());
-    });
-    connect(rename, &QPushButton::clicked, &dialog, [this, &route, &dialog, &title] {
-        bool accepted = false;
-        const QString name = QInputDialog::getText(&dialog, QStringLiteral("Rename route"),
-            QStringLiteral("Route name:"), QLineEdit::Normal, route.name, &accepted).trimmed();
-        if (!accepted || name.isEmpty() || name == route.name) return;
-        route.name = name;
-        QString updateError;
-        if (!m_routeRepository.updateRoute(route, &updateError)) {
-            showAppError(&dialog, QStringLiteral("Could not rename route"), updateError);
-            return;
-        }
-        title->setText(name);
-        qInfo() << "[ROUTES] Renamed route" << route.id << name;
-        refreshRoutes();
-    });
-    connect(deleteRoute, &QPushButton::clicked, &dialog, [this, routeId, &dialog] {
-        if (QMessageBox::question(&dialog, QStringLiteral("Delete route"),
-            QStringLiteral("Delete this route? Completed activities will remain saved."),
-            QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) return;
-        QString deleteError;
-        if (!m_routeRepository.deleteRoute(routeId, &deleteError)) {
-            showAppError(&dialog, QStringLiteral("Could not delete route"), deleteError);
-            return;
-        }
-        refreshRoutes();
-        dialog.reject();
-    });
-    dialog.exec();
-    if (shouldRide) startRouteRide(routeId);
+
+    ride->setFocus();
+    dialog.execFullscreen();
+    if (shouldRide) startRouteRide(routeId, rideOptions);
 }
 
 void MainWindow::importWorkout()
@@ -10005,7 +10245,7 @@ void MainWindow::startWorkoutById(qint64 workoutId, bool autoStartWithCountdown)
 }
 
 
-void MainWindow::startRouteRide(qint64 routeId)
+void MainWindow::startRouteRide(qint64 routeId, const RouteRideOptions &options)
 {
     GpxRoute route;
     QString error;
@@ -10018,9 +10258,27 @@ void MainWindow::startRouteRide(qint64 routeId)
             QStringLiteral("This route does not contain enough valid points to start a ride."));
         return;
     }
+    if (route.processingVersion < 2 && RouteAnalyzer::analyze(&route, RouteAnalysisOptions{})) {
+        m_routeRepository.updateRoute(route);
+    }
+    if (options.reverse) {
+        route = RouteAnalyzer::reverseRoute(route);
+        if (!route.isValid()) {
+            showAppError(this, QStringLiteral("Invalid route"),
+                QStringLiteral("This route could not be reversed."));
+            return;
+        }
+    }
+    if (options.repeatCount > 1) {
+        route = RouteAnalyzer::repeatRoute(route, options.repeatCount);
+        route.name = QStringLiteral("%1 (%2x)").arg(route.name).arg(qBound(1, options.repeatCount, 6));
+    }
 
     m_activeRoute = route;
     m_routeRideActive = true;
+    m_routeRideSimulationEnabled = options.simulationEnabled;
+    m_lastRouteId = routeId;
+    m_lastRouteOptions = options;
     m_voiceCoach.reset();
     const int ftp = m_repository.ftp();
     m_voiceFtp = ftp;
@@ -10053,7 +10311,8 @@ void MainWindow::startRouteRide(qint64 routeId)
 
     m_displayWorkout = routeSession;
     m_engine.loadWorkout(routeSession, ftp);
-    m_routeRideEngine.loadRoute(route, 100.0, 15.0, -8.0);
+    m_routeRideEngine.loadRoute(route, options.gradeScalePercent, options.maxUphillPercent,
+                                options.maxDownhillPercent, weightKg, ftp);
     if (m_activityPage) {
         m_activityPage->loadSession(routeSession, ftp, maxHr, weightKg,
                                     hrLineStyle, powerLineStyle, hrvLineStyle);
@@ -10077,9 +10336,12 @@ void MainWindow::startRouteRide(qint64 routeId)
 void MainWindow::updateRouteRide(const RouteRideSnapshot &snapshot)
 {
     if (!m_routeRideActive) return;
+    const bool active = m_audioCoachEnabled && m_voiceCoachEnabled &&
+        QGuiApplication::applicationState() == Qt::ApplicationActive;
+    m_voiceCoach.observeRoute(snapshot, m_activeRoute, active, m_voiceClock.elapsed());
     if (snapshot.state == RouteRideSnapshot::State::Running &&
         m_engine.snapshot().state == WorkoutSnapshot::State::Running &&
-        m_activeRoute.hasElevation) {
+        m_activeRoute.hasElevation && m_routeRideSimulationEnabled) {
         m_sensors.setTrainerSimulationGrade(snapshot.simulatedGradePercent);
     } else {
         m_sensors.setTrainerTargetPower(-1);
@@ -10251,6 +10513,15 @@ void MainWindow::openActivityResult(qint64 activityId)
             "font-size:14px;font-weight:700;color:#65d8ff;background:rgba(101,216,255,18);"
             "border:1px solid rgba(101,216,255,70);border-radius:8px;padding:8px 12px;"));
         vl->addWidget(routeInfo);
+        GpxRoute completedRoute;
+        if (activity.routeId > 0 && m_routeRepository.routeById(activity.routeId, &completedRoute)) {
+            auto *resultProfile = new RouteProfileWidget(host);
+            resultProfile->setCompact(true);
+            resultProfile->setFixedHeight(qMax(96, qRound(m.screenH * 0.11)));
+            resultProfile->setRoute(completedRoute);
+            resultProfile->setProgress(activity.routeCompletedDistanceMeters);
+            vl->addWidget(resultProfile);
+        }
     }
 
     // Priority 2: Auto-FTP detection banner.
@@ -11144,6 +11415,9 @@ QWidget *MainWindow::activeOverlayBlurTarget() const
 
 void MainWindow::showLibrary()
 {
+    const bool reopenRouteSetup = m_routeRideActive &&
+        m_engine.snapshot().state == WorkoutSnapshot::State::Idle &&
+        m_lastRouteId > 0;
     m_routeRideActive = false;
     m_routeRideEngine.stop();
     m_sensors.setTrainerTargetPower(-1);
@@ -11151,7 +11425,14 @@ void MainWindow::showLibrary()
     m_lastPowerMatchTickMs = 0;
     m_engine.stop();
     m_pages->setCurrentIndex(0);
-    setLibrarySection(-1);
+    setLibrarySection(reopenRouteSetup ? 2 : -1);
+    if (reopenRouteSetup) {
+        const qint64 routeId = m_lastRouteId;
+        const RouteRideOptions opts = m_lastRouteOptions;
+        QTimer::singleShot(0, this, [this, routeId, opts] {
+            openRoutePreview(routeId, opts);
+        });
+    }
 }
 void MainWindow::updateSensorReadouts(const WorkoutTelemetry &telemetry)
 {

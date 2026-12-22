@@ -495,6 +495,7 @@ if(BUILD_TESTING AND NOT ANDROID)
             strava-integration
             intervalsicuploader
             tv-navigation
+            gpx-route
         )
         set_tests_properties(${_windows_qt_tests} PROPERTIES
             ENVIRONMENT_MODIFICATION

@@ -9,9 +9,12 @@
 #include <cmath>
 
 namespace {
-void check(bool condition, const char *message)
+void check(bool condition, const char *message, const QString &detail = {})
 {
-    if (!condition) qFatal("GPX route test failed: %s", message);
+    if (!condition) {
+        if (!detail.isEmpty()) qFatal("GPX route test failed: %s (%s)", message, qPrintable(detail));
+        qFatal("GPX route test failed: %s", message);
+    }
 }
 
 QByteArray sampleGpx()
@@ -74,7 +77,7 @@ int main(int argc, char **argv)
     storedRoute.originalGpx = sampleGpx();
     qint64 storedRouteId = 0;
     check(routeRepository.addRoute(storedRoute, &storedRouteId, &error),
-          "route repository inserts route");
+          "route repository inserts route", error);
     check(storedRouteId > 0, "route repository returns inserted ID");
     check(routeRepository.routeCount(&error) == routeCountBefore + 1,
           "route repository updates route count");
@@ -103,5 +106,98 @@ int main(int argc, char **argv)
     GpxRoute invalid;
     check(!GpxImporter::parseData(QByteArray("<gpx><trk>"), QStringLiteral("broken"), &invalid, &error),
           "malformed XML is rejected");
+    check(!GpxImporter::parseData(QByteArray("<!DOCTYPE gpx><gpx></gpx>"), QStringLiteral("dtd"), &invalid, &error),
+          "DTD is rejected");
+
+    // Multi-track inspection and selection
+    const QByteArray multiTrack = R"GPX(<?xml version="1.0"?>
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>First Loop</name><trkseg>
+    <trkpt lat="50.0000" lon="14.0000"><ele>200</ele></trkpt>
+    <trkpt lat="50.0010" lon="14.0000"><ele>210</ele></trkpt>
+  </trkseg></trk>
+  <rte><name>Second Route</name>
+    <rtept lat="50.0000" lon="14.0000"><ele>300</ele></rtept>
+    <rtept lat="50.0000" lon="14.0020"><ele>315</ele></rtept>
+  </rte>
+</gpx>)GPX";
+    const QList<GpxTrackInfo> tracks = GpxImporter::inspectTracks(multiTrack, &error);
+    check(tracks.size() == 2, "multi-track GPX reports both track and route");
+    check(tracks.at(0).name == QStringLiteral("First Loop") && !tracks.at(0).isRoute, "first track metadata");
+    check(tracks.at(1).name == QStringLiteral("Second Route") && tracks.at(1).isRoute, "second route metadata");
+    GpxRoute secondOnly;
+    check(GpxImporter::parseData(multiTrack, QStringLiteral("fallback"), 1, &secondOnly, &error),
+          "selecting second track succeeds");
+    check(secondOnly.name == QStringLiteral("Second Route") && secondOnly.points.size() == 2,
+          "selected track name and points match");
+
+    // Route reversal swaps ascent and descent while preserving distance
+    const GpxRoute reversed = RouteAnalyzer::reverseRoute(route, RouteAnalysisOptions{100.0, 10.0, 20.0, 1.5, 0.5, -1.5, 30.0, 50.0, 0.0}, &error);
+    check(reversed.isValid(), "reversed route is valid");
+    check(qAbs(reversed.distanceMeters - route.distanceMeters) < 0.01, "reversed route preserves distance");
+    check(qAbs(reversed.ascentMeters - route.descentMeters) < 1.0, "reversed route ascent matches original descent");
+    check(qAbs(reversed.descentMeters - route.ascentMeters) < 1.0, "reversed route descent matches original ascent");
+
+    // Duplicate hash lookup and route duplication
+    qint64 dupBaseId = 0;
+    check(routeRepository.addRoute(storedRoute, &dupBaseId, &error), "insert route for hash/dup test");
+    GpxRouteSummary byHash;
+    check(routeRepository.routeByHash(storedRoute.sourceSha256, &byHash, &error) && byHash.id == dupBaseId,
+          "routeByHash finds existing route");
+    qint64 dupId = 0;
+    check(routeRepository.duplicateRoute(dupBaseId, &dupId, &error) && dupId > 0 && dupId != dupBaseId,
+          "duplicateRoute creates new route record");
+    GpxRoute dupLoaded;
+    check(routeRepository.routeById(dupId, &dupLoaded, &error) &&
+          dupLoaded.name.endsWith(QStringLiteral("(Copy)")),
+          "duplicated route has Copy suffix");
+    check(routeRepository.deleteRoute(dupId, &error) && routeRepository.deleteRoute(dupBaseId, &error),
+          "cleanup duplicated test routes");
+
+    // Virtual speed estimation from power and grade
+    const double flatSpeed = RouteRideEngine::estimateSpeedKmh(220.0, 75.0, 0.0);
+    const double climbSpeed = RouteRideEngine::estimateSpeedKmh(220.0, 75.0, 8.0);
+    const double descentSpeed = RouteRideEngine::estimateSpeedKmh(220.0, 75.0, -5.0);
+    check(flatSpeed > 25.0 && flatSpeed < 45.0, "flat virtual speed is realistic");
+    check(climbSpeed > 5.0 && climbSpeed < flatSpeed, "uphill virtual speed is slower than flat");
+    check(descentSpeed > flatSpeed && descentSpeed <= 100.0, "downhill virtual speed is faster than flat");
+    check(RouteRideEngine::estimateSpeedKmh(0.0, 75.0, 0.0) == 0.0, "zero power yields zero virtual speed");
+
+    // A route with elevation must absorb short grade-unknown gaps into adjacent flat segments
+    const QByteArray gpxWithShortSeg = R"GPX(<?xml version="1.0"?>
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+  <trk><name>Segmented Flat</name>
+    <trkseg>
+      <trkpt lat="50.0000" lon="14.0000"><ele>200</ele></trkpt>
+      <trkpt lat="50.0000" lon="14.0020"><ele>200</ele></trkpt>
+    </trkseg>
+    <trkseg>
+      <trkpt lat="50.0000" lon="14.0021"><ele>200</ele></trkpt>
+      <trkpt lat="50.0000" lon="14.0022"><ele>200</ele></trkpt>
+    </trkseg>
+    <trkseg>
+      <trkpt lat="50.0000" lon="14.0023"><ele>200</ele></trkpt>
+      <trkpt lat="50.0000" lon="14.0043"><ele>200</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>)GPX";
+    GpxRoute segmentedFlat;
+    check(GpxImporter::parseData(gpxWithShortSeg, QStringLiteral("seg"), &segmentedFlat, &error),
+          "segmented flat GPX parses");
+    check(RouteAnalyzer::analyze(&segmentedFlat, RouteAnalysisOptions{}, &error),
+          "segmented flat GPX analyzes");
+    for (const RouteSegment &seg : segmentedFlat.segments) {
+        check(seg.kind != TerrainKind::Unknown,
+              "routes with elevation absorb Unknown segments into neighboring terrain",
+              QString::number(static_cast<int>(seg.kind)));
+    }
+
+    // Route repeat duplicates distance, ascent, descent and segments
+    const GpxRoute repeated = RouteAnalyzer::repeatRoute(route, 3);
+    check(qAbs(repeated.distanceMeters - route.distanceMeters * 3.0) < 0.01, "repeatRoute triples distance");
+    check(qAbs(repeated.ascentMeters - route.ascentMeters * 3.0) < 0.01, "repeatRoute triples ascent");
+    check(repeated.segments.size() == route.segments.size() * 3, "repeatRoute triples segment count");
+    check(repeated.points.size() == route.points.size() * 3, "repeatRoute triples point count");
+
     return 0;
 }

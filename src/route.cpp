@@ -71,6 +71,7 @@ QJsonObject GpxRoute::toJson() const
 
     return QJsonObject{
         {QStringLiteral("name"), name},
+        {QStringLiteral("description"), description},
         {QStringLiteral("sourceFilename"), sourceFilename},
         {QStringLiteral("sourceSha256"), sourceSha256},
         {QStringLiteral("distance"), distanceMeters},
@@ -90,6 +91,7 @@ GpxRoute GpxRoute::fromJson(const QJsonObject &object)
 {
     GpxRoute route;
     route.name = object.value(QStringLiteral("name")).toString();
+    route.description = object.value(QStringLiteral("description")).toString();
     route.sourceFilename = object.value(QStringLiteral("sourceFilename")).toString();
     route.sourceSha256 = object.value(QStringLiteral("sourceSha256")).toString();
     route.distanceMeters = object.value(QStringLiteral("distance")).toDouble();

@@ -1,4 +1,5 @@
 #include "voicecoach.h"
+#include "routerideengine.h"
 
 #include <QDebug>
 #include <QJsonArray>
@@ -226,6 +227,9 @@ void VoiceCoach::reset()
     m_warning = false;
     m_nearEnd = false;
     m_finishAnnounced = false;
+    m_routeLastSegment = -1;
+    m_routeAnnouncedUpcoming = -1;
+    m_routeAnnouncedSummit = -1;
 }
 
 void VoiceCoach::cancel()
@@ -496,5 +500,76 @@ void VoiceCoach::observe(const WorkoutSnapshot &s, const Workout &workout,
             }
         }
     }
+    poll(nowMs);
+}
+
+void VoiceCoach::observeRoute(const RouteRideSnapshot &snapshot, const GpxRoute &route,
+                              bool enabled, qint64 nowMs)
+{
+    m_enabled = enabled;
+    if (!enabled || snapshot.state != RouteRideSnapshot::State::Running || !route.hasElevation) {
+        poll(nowMs);
+        return;
+    }
+
+    const auto isClimb = [](TerrainKind kind) {
+        return kind == TerrainKind::GentleClimb || kind == TerrainKind::Climb ||
+               kind == TerrainKind::HardClimb || kind == TerrainKind::SteepClimb;
+    };
+    const auto formatLength = [](double meters) {
+        if (meters >= 1000.0) {
+            return QStringLiteral("%1 kilometers").arg(meters / 1000.0, 0, 'f', 1);
+        }
+        return QStringLiteral("%1 meters").arg(qMax(50, qRound(meters / 50.0) * 50));
+    };
+
+    if (snapshot.currentSegmentIndex >= 0 && snapshot.currentSegmentIndex < route.segments.size() &&
+        snapshot.currentSegmentIndex != m_routeLastSegment) {
+        m_routeLastSegment = snapshot.currentSegmentIndex;
+        const RouteSegment &seg = route.segments.at(snapshot.currentSegmentIndex);
+        if (isClimb(seg.kind) && seg.lengthMeters() >= 120.0) {
+            enqueue({Kind::Segment,
+                     QStringLiteral("Starting climb, %1 averaging %2 percent.")
+                         .arg(formatLength(seg.lengthMeters()))
+                         .arg(seg.averageGradePercent, 0, 'f', 1),
+                     nowMs + 15000, snapshot.currentSegmentIndex}, nowMs);
+        } else if (seg.kind == TerrainKind::Descent && seg.lengthMeters() >= 250.0) {
+            enqueue({Kind::Segment,
+                     QStringLiteral("Descent, %1 at %2 percent.")
+                         .arg(formatLength(seg.lengthMeters()))
+                         .arg(seg.averageGradePercent, 0, 'f', 1),
+                     nowMs + 15000, snapshot.currentSegmentIndex}, nowMs);
+        }
+    }
+
+    if (snapshot.currentSegmentIndex >= 0 && snapshot.currentSegmentIndex < route.segments.size()) {
+        const RouteSegment &seg = route.segments.at(snapshot.currentSegmentIndex);
+        const double remainingInSeg = seg.endDistanceMeters - snapshot.routePositionMeters;
+        if (isClimb(seg.kind) && seg.lengthMeters() >= 300.0 &&
+            remainingInSeg > 30.0 && remainingInSeg <= 160.0 &&
+            m_routeAnnouncedSummit != snapshot.currentSegmentIndex) {
+            m_routeAnnouncedSummit = snapshot.currentSegmentIndex;
+            enqueue({Kind::Milestone,
+                     QStringLiteral("Summit in %1 meters.").arg(qRound(remainingInSeg / 10.0) * 10),
+                     nowMs + 12000, snapshot.currentSegmentIndex}, nowMs);
+        }
+    }
+
+    if (snapshot.nextSegmentIndex >= 0 && snapshot.nextSegmentIndex < route.segments.size() &&
+        snapshot.nextSegmentIndex != m_routeAnnouncedUpcoming &&
+        snapshot.distanceToNextSegmentMeters > 50.0 &&
+        snapshot.distanceToNextSegmentMeters <= 300.0) {
+        const RouteSegment &next = route.segments.at(snapshot.nextSegmentIndex);
+        if (isClimb(next.kind) && next.lengthMeters() >= 150.0) {
+            m_routeAnnouncedUpcoming = snapshot.nextSegmentIndex;
+            enqueue({Kind::Segment,
+                     QStringLiteral("Climb ahead in %1 meters, %2 averaging %3 percent.")
+                         .arg(qRound(snapshot.distanceToNextSegmentMeters / 50.0) * 50)
+                         .arg(formatLength(next.lengthMeters()))
+                         .arg(next.averageGradePercent, 0, 'f', 1),
+                     nowMs + 15000, snapshot.nextSegmentIndex}, nowMs);
+        }
+    }
+
     poll(nowMs);
 }

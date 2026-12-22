@@ -44,6 +44,15 @@ struct AmbientMorphSettings {
     }};
 };
 
+struct RouteRideOptions {
+    bool reverse = false;
+    bool simulationEnabled = true;
+    double gradeScalePercent = 100.0;
+    double maxUphillPercent = 15.0;
+    double maxDownhillPercent = -8.0;
+    int repeatCount = 1;
+};
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
@@ -56,8 +65,8 @@ private:
     void refreshActivities();
     void refreshRoutes();
     void importGpxRoute();
-    void openRoutePreview(qint64 routeId);
-    void startRouteRide(qint64 routeId);
+    void openRoutePreview(qint64 routeId, const RouteRideOptions &initialOptions = {});
+    void startRouteRide(qint64 routeId, const RouteRideOptions &options = {});
     void updateRouteRide(const RouteRideSnapshot &snapshot);
     void setLibrarySection(int section);
     void importWorkout();
@@ -107,6 +116,9 @@ private:
     RouteRideEngine m_routeRideEngine;
     GpxRoute m_activeRoute;
     bool m_routeRideActive = false;
+    bool m_routeRideSimulationEnabled = true;
+    qint64 m_lastRouteId = 0;
+    RouteRideOptions m_lastRouteOptions;
     SensorManager m_sensors;
     PowerMatchController m_powerMatch;
     qint64 m_lastPowerMatchTickMs = 0;

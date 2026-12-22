@@ -52,6 +52,7 @@ struct RouteSegment {
 struct GpxRoute {
     qint64 id = 0;
     QString name;
+    QString description;
     QString sourceFilename;
     QString sourceSha256;
     QByteArray originalGpx;
@@ -74,10 +75,13 @@ struct GpxRoute {
 struct GpxRouteSummary {
     qint64 id = 0;
     QString name;
+    QString description;
     QString sourceFilename;
     double distanceMeters = 0.0;
     double ascentMeters = 0.0;
     double descentMeters = 0.0;
+    double minElevationMeters = 0.0;
+    double maxElevationMeters = 0.0;
     int pointCount = 0;
     int climbCount = 0;
     int elevationQualityPercent = 0;

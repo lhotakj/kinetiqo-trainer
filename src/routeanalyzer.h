@@ -21,6 +21,9 @@ class RouteAnalyzer {
 public:
     static bool analyze(GpxRoute *route, const RouteAnalysisOptions &options = {},
                         QString *error = nullptr);
+    static GpxRoute reverseRoute(const GpxRoute &route, const RouteAnalysisOptions &options = {},
+                                 QString *error = nullptr);
+    static GpxRoute repeatRoute(const GpxRoute &route, int repeatCount);
     static TerrainKind terrainForGrade(double gradePercent);
     static QColor colorForTerrain(TerrainKind kind);
     static QColor colorForGrade(double gradePercent);

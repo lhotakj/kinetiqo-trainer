@@ -5,6 +5,9 @@
 #include <QStringList>
 #include <functional>
 
+struct GpxRoute;
+struct RouteRideSnapshot;
+
 class VoiceCoach {
 public:
     using Speak = std::function<bool(const QString &)>;
@@ -18,6 +21,8 @@ public:
     void countdown(int number, qint64 nowMs);
     void observe(const WorkoutSnapshot &snapshot, const Workout &workout,
                  int ftp, bool enabled, qint64 nowMs);
+    void observeRoute(const RouteRideSnapshot &snapshot, const GpxRoute &route,
+                      bool enabled, qint64 nowMs);
     void poll(qint64 nowMs);
     QString previewText();
     bool busy() const;
@@ -65,4 +70,7 @@ private:
     int m_powerCount = 0;
     qint64 m_cadenceSum = 0;
     int m_cadenceCount = 0;
+    int m_routeLastSegment = -1;
+    int m_routeAnnouncedUpcoming = -1;
+    int m_routeAnnouncedSummit = -1;
 };

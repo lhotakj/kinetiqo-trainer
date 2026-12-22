@@ -17,6 +17,8 @@ struct RouteRideSnapshot {
     double currentElevationMeters = 0.0;
     double currentGradePercent = 0.0;
     double simulatedGradePercent = 0.0;
+    double completedAscentMeters = 0.0;
+    int estimatedRemainingSeconds = 0;
     double distanceToNextSegmentMeters = 0.0;
     int currentSegmentIndex = -1;
     int nextSegmentIndex = -1;
@@ -30,7 +32,8 @@ class RouteRideEngine : public QObject {
 public:
     explicit RouteRideEngine(QObject *parent = nullptr);
     void loadRoute(const GpxRoute &route, double gradeScalePercent = 100.0,
-                   double maximumUphillPercent = 15.0, double maximumDownhillPercent = -8.0);
+                   double maximumUphillPercent = 15.0, double maximumDownhillPercent = -8.0,
+                   double riderMassKg = 82.0, double ftpWatts = 200.0);
     void start();
     void pause();
     void resume();
@@ -38,6 +41,7 @@ public:
     void setTelemetry(const WorkoutTelemetry &telemetry);
     RouteRideSnapshot snapshot() const;
     static double distanceDeltaMeters(double speedKmh, qint64 elapsedMilliseconds);
+    static double estimateSpeedKmh(double powerWatts, double riderMassKg, double gradePercent);
 
 signals:
     void updated(const RouteRideSnapshot &snapshot);
@@ -57,6 +61,11 @@ private:
     double m_gradeScalePercent = 100.0;
     double m_maximumUphillPercent = 15.0;
     double m_maximumDownhillPercent = -8.0;
+    double m_riderMassKg = 82.0;
+    double m_ftpWatts = 200.0;
+    double m_smoothedPowerWatts = 0.0;
+    double m_smoothedSpeedKmh = 0.0;
+    QList<double> m_cumulativeAscent;
     int m_elapsedBeforeStart = 0;
     qint64 m_lastTickMs = 0;
     qint64 m_lastTelemetryAtMs = 0;
