@@ -906,3 +906,116 @@ The first production-worthy GPX release is complete when a user can:
 Build the route import, analysis, profile preview and route-progress HUD first. They deliver visible user value and validate the data model before trainer protocol work begins. In parallel, add the explicit FTMS simulation command path and protocol tests. Treat ANT+ terrain simulation as a separate interoperability task, not as a guaranteed side effect of existing FE-C power support.
 
 The standout direction is **Kinetiqo Route Intelligence**: bring your own GPX, bring your own trainer, combine your route with your training plan, learn each climb, race your own previous attempt and turn outdoor rides into repeatable indoor training sessions. This fits Kinetiqo's local-first and training-intelligence strategy much better than trying to clone a large virtual world.
+
+
+## 18. First-class Routes library and main-menu experience
+
+The GPX capability must be discoverable as a first-class product area, not hidden behind the workout import button. Add a third home card named **Routes**, alongside the existing **Workouts** and **Activities** cards.
+
+### 18.1 Home screen
+
+The main library home screen will contain three equal cards:
+
+| Card | Count | Opens |
+|---|---:|---|
+| Workouts | Number of saved structured workouts | Existing workout library |
+| Activities | Number of recorded activities | Existing activity library |
+| Routes | Number of imported GPX routes | New Routes library |
+
+The Routes card must reuse the existing `HomeLibraryCard` component, artwork treatment, count typography, translucent surface, focus styling and Android TV/keyboard focus behavior. It should not introduce a visually unrelated dashboard tile.
+
+- Create dedicated artwork (contour map / elevation line / mountain silhouette), with no text baked into the image.
+- Display `0` when the user has not imported a route yet.
+- Refresh the count after import, delete, rename, duplicate and database reload.
+- Add a contextual empty-state message with an obvious Import GPX action.
+- Preserve the current two cards' dimensions and responsiveness; three cards must fit without clipping on 1080p TV and smaller supported windows. At narrower widths, allow a deliberate two-row layout rather than shrinking cards to unusable widths.
+- Ensure left-to-right initial focus order is Workouts → Activities → Routes, with arrow-key/D-pad movement and Select/OK activation.
+
+The route count is the number of saved route records, not the number of track segments or climbs.
+
+### 18.2 Routes library
+
+Clicking Routes opens a dedicated route library, analogous to the existing Workouts and Activities libraries. It must not immediately launch a file picker or ride.
+
+The list should show each saved route with:
+- Route name.
+- A compact profile thumbnail using the same terrain colors described in section 4.
+- Distance, total ascent and descent.
+- Climb count.
+- Elevation range.
+- Import date.
+- Optional route tags.
+
+Actions should follow the established library action-cell pattern:
+- **Preview** — open the route detail/profile view.
+- **Ride** — start a ride on the selected route.
+- **Rename** — change the route display name without modifying source data.
+- **Duplicate** — make an independent route record.
+- **Export GPX** — export the stored original/normalized route.
+- **Delete** — show the existing confirmation overlay before removal.
+
+Clicking the route name or profile thumbnail should open the route preview. A row must never start riding accidentally.
+
+### 18.3 Route preview and detail screen
+
+The route preview is the central route-selection experience. It should show a large, horizontally stretched elevation profile with:
+- Green / green-amber / orange / dark-orange / red uphill bands.
+- A clearly distinct descent treatment.
+- Distance axis and elevation scale.
+- Start, finish, current hover/focus position.
+- Detected climbs, descents and rolling/flat portions.
+- A grade legend.
+
+Below or beside the profile, show route facts: total distance, ascent/descent, lowest/highest elevation, number of climbs, longest climb and the route's elevation-data quality. A climb list should expose length, average gradient, maximum smoothed gradient and distance from route start.
+
+The preview must support desktop mouse hover/crosshair and keyboard/TV D-pad inspection. On TV, use a focusable segment list and explicit OK action; essential facts must not rely on hover tooltips. The layout must remain readable at 1080p and be safe against TV overscan.
+
+The primary action is **Ride Route**. Secondary actions are **Back**, **Rename**, **Export GPX** and **Delete**. An edit/import action may be exposed from the Routes library footer or header.
+
+### 18.4 Start Route Ride — use the existing ride experience
+
+Pressing **Ride Route** launches the same fullscreen activity/ride experience used by Workouts. This is a product requirement, not merely a link to a separate settings screen.
+
+Reuse the established ride HUD conventions:
+- Same fullscreen shell, typography, metric cards, live sensor indicators, start/countdown, pause/resume, stop/finish and keyboard shortcuts.
+- Replace the left **Intervals** panel with **Route segments**. Highlight the current terrain segment and show upcoming climbs/descents with distance-to-start.
+- Replace the workout chart with the route elevation profile. The rider marker moves continuously with route distance.
+- Show current signed gradient, current elevation, distance covered/remaining and distance to the next climb or summit.
+- Keep existing power, cadence, heart-rate, speed, energy and distance telemetry cards.
+- Reuse the existing voice-coach infrastructure for route-aware announcements, but do not break or suppress ordinary workout announcements outside route mode.
+
+Starting a route must not require creating a fake workout or adding a synthetic workout to the user's Workouts library. A Route Ride is a separate session type. It may reuse generic recording, timer, telemetry and finish/result components, but route progress and trainer simulation belong to the route engine.
+
+### 18.5 Ride modes and trainer-control ownership
+
+The route setup screen must distinguish:
+
+1. **Route simulation** — route grade controls the trainer through supported slope simulation; no ERG/PowerMatch target is sent concurrently.
+2. **Free ride / visual-only** — route progress/profile are shown but no trainer resistance is changed.
+3. **Workout on route** (later phase) — the workout remains the source of ERG/PowerMatch power targets; route information is contextual only. Do not send slope simulation to the same trainer at the same time.
+
+The UI must report whether the connected trainer supports simulation, only ERG/resistance, or no control. Fallbacks must be explicit, not disguised as working slope simulation.
+
+### 18.6 Navigation, lifecycle and accessibility
+
+- Back from preview returns to the Routes library, not the home screen.
+- Back from Routes library returns to home.
+- Back from an active ride uses the existing pause/confirm/stop lifecycle.
+- Route import, analysis, profile preview and ride must be keyboard and TV-remote navigable.
+- On application restart, route count and library list must be restored from local storage.
+- Deleting a route must not delete its completed activities; route metadata in past activities should retain a route-name snapshot and remain readable after deletion.
+- The application must handle empty library, one route, hundreds of routes and a route with a large number of points.
+
+### 18.7 Delivery order for the user-facing experience
+
+The third card and Routes library should be part of the earliest vertical slice, not postponed until trainer simulation is complete:
+
+1. Add the third Routes home card and persistent count.
+2. Add route library empty state, list and GPX import.
+3. Add route preview with profile and climb list.
+4. Add Ride Route action and reuse the existing ride shell.
+5. Add route position/progress and rider marker.
+6. Connect verified trainer simulation modes.
+7. Add route-aware voice, personal best, route/workout fusion and video enhancements.
+
+The app should remain usable at every intermediate stage: route import and preview are useful even before a given trainer supports slope simulation.
