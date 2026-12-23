@@ -4,6 +4,7 @@
 #include "../src/terrain/terrariumprovider.h"
 #include "../src/terrain/terrainmanifest.h"
 #include "../src/terrain/terraincoverageplanner.h"
+#include "../src/terrain/roadgeometrybuilder.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -216,6 +217,62 @@ int main(int argc, char **argv)
           "antimeridian route corridor is planned");
     check(datelinePlan.bounds.westLongitude > datelinePlan.bounds.eastLongitude,
           "antimeridian bounds retain wrapped longitude interval");
+
+
+    Terrain3D::ElevationRaster roadTerrain;
+    roadTerrain.width = 2;
+    roadTerrain.height = 2;
+    roadTerrain.elevationsMeters = {0.0F, 10.0F, 20.0F, 30.0F};
+    roadTerrain.validSamples = {1, 1, 1, 1};
+    roadTerrain.westLongitude = -1.0;
+    roadTerrain.eastLongitude = 1.0;
+    roadTerrain.northLatitude = 1.0;
+    roadTerrain.southLatitude = -1.0;
+
+    GpxRoute roadRoute;
+    roadRoute.distanceMeters = 100000.0;
+    RoutePoint roadStart;
+    roadStart.latitude = 0.0;
+    roadStart.longitude = 0.0;
+    roadStart.distanceMeters = 0.0;
+    roadStart.hasElevation = true;
+    roadStart.filteredElevationMeters = 100.0;
+    roadStart.trackSegment = 0;
+    RoutePoint roadEnd;
+    roadEnd.latitude = 0.5;
+    roadEnd.longitude = 0.5;
+    roadEnd.distanceMeters = 100000.0;
+    roadEnd.hasElevation = true;
+    roadEnd.elevationInterpolated = true;
+    roadEnd.trackSegment = 0;
+    roadRoute.points = {roadStart, roadEnd};
+
+    Terrain3D::RoadGeometryOptions roadOptions;
+    roadOptions.gpxDemMismatchWarningMeters = 50.0;
+    Terrain3D::RoadGeometry roadGeometry;
+    check(Terrain3D::RoadGeometryBuilder::build(
+              roadRoute, roadTerrain, roadOptions, &roadGeometry, &error),
+          "GPX road geometry builds against covered DEM");
+    check(roadGeometry.isValid() && roadGeometry.vertices.size() == 4 &&
+          roadGeometry.indices.size() == 6, "road mesh contains a single continuous strip");
+    check(roadGeometry.routeDistanceAtVertexMeters.at(0) == 0.0 &&
+          roadGeometry.routeDistanceAtVertexMeters.at(2) == 100000.0,
+          "road vertices preserve original GPX route distance");
+    check(roadGeometry.elevationSourceByPoint.at(0) == Terrain3D::VisualElevationSource::Gpx &&
+          roadGeometry.elevationSourceByPoint.at(1) == Terrain3D::VisualElevationSource::Dem,
+          "reliable GPX elevation is preferred and interpolated GPX uses DEM");
+    check(roadGeometry.gpxDemMismatchCount == 1,
+          "large GPX/DEM visual elevation mismatch is reported");
+    const double roadWidth = (roadGeometry.vertices.at(0) -
+                              roadGeometry.vertices.at(1)).length();
+    check(qAbs(roadWidth - 3.0) < 0.001, "unknown road uses configured 3 metre default width");
+
+    Terrain3D::ElevationRaster incompleteRoadTerrain = roadTerrain;
+    incompleteRoadTerrain.validSamples[3] = 0;
+    Terrain3D::RoadGeometry rejectedRoad;
+    check(!Terrain3D::RoadGeometryBuilder::build(
+              roadRoute, incompleteRoadTerrain, roadOptions, &rejectedRoad, &error),
+          "road generation rejects missing mandatory DEM coverage");
 
     return 0;
 }
