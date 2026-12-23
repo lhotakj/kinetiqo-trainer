@@ -49,6 +49,8 @@
 #include <QHideEvent>
 #include <QtMath>
 #include <QPushButton>
+#include <QProgressBar>
+#include <QSlider>
 #include <QScrollBar>
 #include <QStatusBar>
 #include <QSplashScreen>
@@ -4248,6 +4250,17 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
         handlePostRideUploadResult(QStringLiteral("Intervals.icu"), success, message);
     });
     buildUi();
+    m_terrainPreparation = new Terrain3D::TerrainPreparationService(
+        &m_routeRepository, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), this);
+    connect(m_terrainPreparation, &Terrain3D::TerrainPreparationService::routeStatusChanged,
+            this, [this](qint64, int, int, const QString &, const QString &) { refreshRoutes(); });
+    connect(m_terrainPreparation, &Terrain3D::TerrainPreparationService::routeReady,
+            this, [this](qint64) { refreshRoutes(); });
+    connect(m_terrainPreparation, &Terrain3D::TerrainPreparationService::routeFailed,
+            this, [this](qint64, const QString &) { refreshRoutes(); });
+    QString terrainInitError;
+    if (!m_terrainPreparation->initialize(&terrainInitError))
+        qWarning() << "[TERRAIN] Preparation service unavailable:" << terrainInitError;
     installTvNavigation(this);
     m_debugConsole = new DebugConsole(this);
     m_debugConsole->setCommandHandler([this](const QString &command) { handleDebugCommand(command); });
