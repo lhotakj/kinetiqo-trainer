@@ -110,6 +110,7 @@ private:
     Terrain3D::TerrainPreparationService *m_terrainPreparation = nullptr;
     GpxRoute m_terrainSourceRoute;
     Terrain3D::TerrainCameraController m_terrainCamera;
+    QElapsedTimer m_terrainCameraClock;
     bool m_terrainReverse = false;
     bool m_activeTerrainSceneReady = false;
     int m_terrainLapIndex = -1;
