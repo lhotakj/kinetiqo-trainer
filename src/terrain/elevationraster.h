@@ -6,9 +6,12 @@
 
 namespace Terrain3D {
 
+enum class ElevationRasterProjection { Geographic, WebMercator };
+
 struct ElevationRaster {
     int width = 0;
     int height = 0;
+    ElevationRasterProjection projection = ElevationRasterProjection::Geographic;
     QVector<float> elevationsMeters;
     QVector<quint8> validSamples;
 
