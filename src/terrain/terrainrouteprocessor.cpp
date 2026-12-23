@@ -3,6 +3,7 @@
 #include "terrainscenebuilder.h"
 
 #include <utility>
+#include <cmath>
 
 namespace Terrain3D {
 
