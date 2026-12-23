@@ -10157,33 +10157,11 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
         if (!terrainReady) return;
         const double originalDistance = previewReverse
             ? qMax(0.0, route.distanceMeters - shownDistance) : shownDistance;
+        previewCameraSettings.reverseDirection = previewReverse;
         Terrain3D::TerrainCameraPose pose;
         QString cameraError;
         if (!Terrain3D::TerrainCameraController::poseForRoute(
                 route, originalDistance, previewCameraSettings, &pose, &cameraError)) return;
-        if (previewReverse) {
-            const double yawRadians = qDegreesToRadians(pose.yawDegrees);
-            QVector3D direction(static_cast<float>(std::sin(yawRadians)),
-                                static_cast<float>(std::cos(yawRadians)), 0.0F);
-            direction.normalize();
-            QVector3D current = pose.position +
-                direction * static_cast<float>(previewCameraSettings.followDistanceMeters);
-            current.setZ(pose.position.z() -
-                         static_cast<float>(previewCameraSettings.baseHeightMeters));
-            direction = -direction;
-            pose.position = current -
-                direction * static_cast<float>(previewCameraSettings.followDistanceMeters);
-            pose.target = current +
-                direction * static_cast<float>(previewCameraSettings.lookAheadMeters);
-            pose.yawDegrees = qRadiansToDegrees(std::atan2(direction.x(), direction.y()));
-            pose.gradePercent = -pose.gradePercent;
-            const double climbBoost = qBound(-1.0, pose.gradePercent / 12.0, 1.0) *
-                                      previewCameraSettings.climbPitchBoostDegrees;
-            const double descentBoost = qBound(-1.0, -pose.gradePercent / 12.0, 1.0) *
-                                        previewCameraSettings.descentPitchBoostDegrees;
-            pose.pitchDegrees = qBound(previewCameraSettings.minimumPitchDegrees,
-                42.0 + climbBoost + descentBoost, previewCameraSettings.maximumPitchDegrees);
-        }
         terrainView->setCameraPose(pose);
     };
     connect(routePositionSlider, &QSlider::valueChanged, &dialog,
