@@ -36,6 +36,9 @@ public:
     bool cancelRoute(qint64 routeId, QString *error = nullptr);
     bool pause(QString *error = nullptr);
     bool resume(QString *error = nullptr);
+    bool isPaused() const { return m_paused; }
+    qint64 activeRouteId() const { return m_queue.activeRouteId(); }
+    int pendingRouteCount() const { return m_queue.pendingCount(); }
 
     RoutePreparationStatus status(qint64 routeId) const;
     bool isRouteReady(qint64 routeId) const;
