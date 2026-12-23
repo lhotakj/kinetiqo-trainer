@@ -2906,6 +2906,8 @@ public:
         applyRouteSnapshot(RouteRideSnapshot{});
     }
 
+    bool hasTerrainScene() const { return m_hasTerrainScene; }
+
     void setTerrainScene(std::shared_ptr<const Terrain3D::TerrainMesh> mesh)
     {
         m_hasTerrainScene = static_cast<bool>(mesh);
