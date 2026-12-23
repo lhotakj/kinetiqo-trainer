@@ -11,6 +11,7 @@
 #include <QStringList>
 #include <QUuid>
 #include <QVariant>
+#include <QVector>
 #include <algorithm>
 #include <utility>
 
