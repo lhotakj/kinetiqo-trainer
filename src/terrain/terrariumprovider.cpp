@@ -70,12 +70,12 @@ QString TerrariumProvider::datasetId() const
 
 QString TerrariumProvider::attribution() const
 {
-    return QStringLiteral("Elevation data: AWS Terrain Tiles / Terrarium. Verify source lineage and current attribution requirements before release.");
+    return QStringLiteral("Mapzen/Tilezen Terrain Tiles (Terrarium encoding); derived from multiple open elevation datasets. See the Tilezen attribution terms.");
 }
 
 QString TerrariumProvider::licenceUrl() const
 {
-    return QStringLiteral("https://registry.opendata.aws/terrain-tiles/");
+    return QStringLiteral("https://github.com/tilezen/joerd/blob/master/docs/attribution.md");
 }
 
 QVector<TerrainTileKey> TerrariumProvider::tilesForBounds(const GeographicBounds &bounds,
