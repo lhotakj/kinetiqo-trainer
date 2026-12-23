@@ -957,6 +957,18 @@ int main(int argc, char **argv)
     readyCoverageManifest.assets.append(finalSceneCoverageAsset);
     check(readyCoverageManifest.validateMandatoryAssets(assetRoot, &error),
           "3D Ready manifest requires and validates elevation, attributed OSM data, final scene and corridor coverage");
+    Terrain3D::TerrainPreparationManifest missingElevationCoverage = readyCoverageManifest;
+    missingElevationCoverage.assets.removeAt(0);
+    check(!missingElevationCoverage.validateMandatoryAssets(assetRoot, &error),
+          "3D Ready manifest rejects missing mandatory elevation coverage");
+    Terrain3D::TerrainPreparationManifest missingOsmCoverage = readyCoverageManifest;
+    missingOsmCoverage.assets.removeAt(1);
+    check(!missingOsmCoverage.validateMandatoryAssets(assetRoot, &error),
+          "3D Ready manifest rejects missing mandatory OSM source data");
+    Terrain3D::TerrainPreparationManifest missingFinalScene = readyCoverageManifest;
+    missingFinalScene.assets.removeAt(2);
+    check(!missingFinalScene.validateMandatoryAssets(assetRoot, &error),
+          "3D Ready manifest rejects a missing final terrain scene");
     readyCoverageManifest.assets[1].westLongitude = 13.9;
     check(!readyCoverageManifest.validateMandatoryAssets(assetRoot, &error),
           "3D Ready manifest rejects OSM assets that do not cover the requested route corridor");

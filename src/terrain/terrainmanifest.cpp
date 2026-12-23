@@ -392,6 +392,12 @@ bool TerrainPreparationManifest::validateMandatoryAssets(const QString &assetRoo
             return false;
         }
     }
+    if (state == PreparationState::Ready &&
+        (!hasElevation || !hasOsmData || !hasFinalScene)) {
+        if (error) *error = QStringLiteral(
+            "A ready route must contain validated elevation coverage, mandatory OSM source data and the final scene.");
+        return false;
+    }
     if (error) error->clear();
     return true;
 }
