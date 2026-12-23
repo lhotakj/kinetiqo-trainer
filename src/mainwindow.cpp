@@ -10846,7 +10846,9 @@ void MainWindow::handleDebugCommand(const QString &command)
         m_debugConsole->appendLine(QStringLiteral("/devices  list connected sensors with details\n"
                                                   "/finish   jump the active ride to its end\n"
                                                   "/forward <x>s|<x>m  move the active ride forward by x seconds or minutes\n"
-                                                  "/version  show version and build date"));
+                                                  "/version  show version and build date\\n"
+                                                  "/log print start|stop  stream the latest log lines in this console\\n"
+                                                  "/log download  save the current application log"));
     } else {
         m_debugConsole->appendError(QStringLiteral("Unknown command: %1 (try /help)").arg(command));
     }
