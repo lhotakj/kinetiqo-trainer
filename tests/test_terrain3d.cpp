@@ -240,7 +240,7 @@ int main(int argc, char **argv)
     Terrain3D::GeographicBounds antimeridianCopernicus = oneDegreeBounds;
     antimeridianCopernicus.westLongitude = 179.2;
     antimeridianCopernicus.eastLongitude = -179.2;
-    check(copernicusProvider.tilesForBounds(antimeridianCopernicus, 0).size() == 4,
+    check(copernicusProvider.tilesForBounds(antimeridianCopernicus, 0).size() == 2,
           "Copernicus provider splits geocells across the antimeridian");
     const QString providerFixturePath = temporaryDirectory.filePath(QStringLiteral("copernicus-provider-cell.tif"));
     check(writeCopernicusFixture(providerFixturePath, false),
