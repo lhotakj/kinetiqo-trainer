@@ -863,6 +863,8 @@ int main(int argc, char **argv)
     assetRecord.sizeBytes = assetBytes.size();
     assetRecord.providerId = QStringLiteral("fixture");
     assetRecord.datasetId = QStringLiteral("fixture-dem");
+    assetRecord.licenceUrl = QStringLiteral("https://example.test/fixture-license");
+    assetRecord.attribution = QStringLiteral("Fixture DEM © Kinetiqo tests");
     manifest.assets.append(assetRecord);
 
     const QString manifestPath = temporaryDirectory.filePath(QStringLiteral("route.json"));
@@ -875,6 +877,15 @@ int main(int argc, char **argv)
           restoredManifest.assets.size() == 1, "manifest round-trips route and asset state");
     check(restoredManifest.validateMandatoryAssets(assetRoot, &error),
           "manifest validates mandatory asset size and checksum");
+
+    Terrain3D::TerrainPreparationManifest missingAttribution = restoredManifest;
+    missingAttribution.assets[0].attribution.clear();
+    check(!missingAttribution.validateMandatoryAssets(assetRoot, &error),
+          "manifest rejects mandatory assets without source attribution");
+    Terrain3D::TerrainPreparationManifest insecureLicence = restoredManifest;
+    insecureLicence.assets[0].licenceUrl = QStringLiteral("http://example.test/license");
+    check(!insecureLicence.validateMandatoryAssets(assetRoot, &error),
+          "manifest rejects non-HTTPS mandatory asset licence URLs");
 
     QFile tamperedAsset(assetPath);
     check(tamperedAsset.open(QIODevice::WriteOnly | QIODevice::Truncate),

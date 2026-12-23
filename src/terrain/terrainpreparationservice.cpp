@@ -296,6 +296,18 @@ bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
             *error = QStringLiteral("Route does not have a fully validated offline 3D preparation.");
         return false;
     }
+    const auto hasMandatoryAsset = [&manifest](const QString &assetId) {
+        return std::any_of(manifest.assets.cbegin(), manifest.assets.cend(),
+            [&](const TerrainAssetRecord &asset) {
+                return asset.assetId == assetId && asset.mandatory;
+            });
+    };
+    if (!hasMandatoryAsset(QStringLiteral("osm-feature-data-v1")) ||
+        !hasMandatoryAsset(QStringLiteral("terrain-scene-v2"))) {
+        if (error) *error = QStringLiteral(
+            "Prepared route is missing mandatory OSM source data or its final scene asset.");
+        return false;
+    }
     const auto it = std::find_if(manifest.assets.cbegin(), manifest.assets.cend(),
         [](const TerrainAssetRecord &asset) {
             return asset.assetId == QStringLiteral("terrain-scene-v2");
@@ -943,6 +955,19 @@ void TerrainPreparationService::finishOsmSceneBuild(
     sceneAsset.mandatory = true;
     replaceAsset(&m_activeManifest, sceneAsset);
 
+    const auto hasMandatoryAsset = [this](const QString &assetId) {
+        return std::any_of(m_activeManifest.assets.cbegin(), m_activeManifest.assets.cend(),
+            [&](const TerrainAssetRecord &asset) {
+                return asset.assetId == assetId && asset.mandatory;
+            });
+    };
+    if (!hasMandatoryAsset(QStringLiteral("osm-feature-data-v1")) ||
+        !hasMandatoryAsset(QStringLiteral("terrain-scene-v2")) ||
+        (!overlayBytes.isEmpty() && !hasMandatoryAsset(QStringLiteral("osm-scene-v1")))) {
+        failActiveRoute(QStringLiteral(
+            "A mandatory OSM source, scenery overlay or final scene asset is missing."));
+        return;
+    }
     m_activeManifest.currentStage = QStringLiteral("Validating mandatory offline terrain and OSM assets");
     m_activeManifest.progressPercent = 96;
     m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();

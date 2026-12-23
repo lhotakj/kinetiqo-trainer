@@ -7,6 +7,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QSet>
+#include <QUrl>
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -238,13 +240,31 @@ bool TerrainPreparationManifest::validateMandatoryAssets(const QString &assetRoo
         return false;
     }
 
+    QSet<QString> mandatoryAssetIds;
     for (const TerrainAssetRecord &asset : assets) {
         if (!asset.mandatory) continue;
-        if (!safeRelativePath(asset.relativePath) || asset.sha256.size() != 64 ||
-            asset.sizeBytes < 0 || asset.assetId.isEmpty()) {
-            if (error) *error = QStringLiteral("Mandatory terrain asset metadata is invalid: %1").arg(asset.assetId);
+        const QByteArray hash = asset.sha256.toLatin1();
+        const bool validHash = hash.size() == 64 &&
+            std::all_of(hash.cbegin(), hash.cend(), [](char value) {
+                return (value >= '0' && value <= '9') ||
+                       (value >= 'a' && value <= 'f') ||
+                       (value >= 'A' && value <= 'F');
+            });
+        const QUrl licenceUrl(asset.licenceUrl);
+        if (!safeRelativePath(asset.relativePath) || !validHash ||
+            asset.sizeBytes <= 0 || asset.assetId.trimmed().isEmpty() ||
+            mandatoryAssetIds.contains(asset.assetId) ||
+            asset.providerId.trimmed().isEmpty() ||
+            asset.datasetId.trimmed().isEmpty() ||
+            asset.attribution.trimmed().isEmpty() ||
+            !licenceUrl.isValid() ||
+            licenceUrl.scheme().compare(QLatin1String("https"), Qt::CaseInsensitive) != 0 ||
+            licenceUrl.host().isEmpty()) {
+            if (error) *error = QStringLiteral(
+                "Mandatory terrain asset metadata is incomplete or invalid: %1").arg(asset.assetId);
             return false;
         }
+        mandatoryAssetIds.insert(asset.assetId);
         const QString path = QDir(root).filePath(asset.relativePath);
         const QFileInfo info(path);
         const QString canonical = info.canonicalFilePath();
