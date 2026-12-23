@@ -4514,18 +4514,19 @@ void MainWindow::buildUi()
         if (auto *item = m_activityTable->item(row, 1))
             openActivityResult(item->data(Qt::UserRole).toLongLong());
     });
-    m_routeTable = new QTableWidget(0, 8, m_libraryContent);
+    m_routeTable = new QTableWidget(0, 9, m_libraryContent);
     configureLibraryTable(m_routeTable, rowFontPx, rowHeight);
     m_routeTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     m_routeTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    for (int col = 2; col < 8; ++col)
+    for (int col = 2; col < 9; ++col)
         m_routeTable->horizontalHeader()->setSectionResizeMode(col, QHeaderView::Fixed);
     m_routeTable->setColumnWidth(0, rowBtnIconSize + 24);
     m_routeTable->setColumnWidth(2, qRound((rowFm.horizontalAdvance(QStringLiteral("999.9 km")) + 64) * 1.2));
     m_routeTable->setColumnWidth(3, qRound((rowFm.horizontalAdvance(QStringLiteral("9999 m ascent")) + 64) * 1.2));
     m_routeTable->setColumnWidth(4, qRound((rowFm.horizontalAdvance(QStringLiteral("99 climbs")) + 64) * 1.2));
     m_routeTable->setColumnWidth(5, qRound((rowFm.horizontalAdvance(QStringLiteral("9999–9999 m")) + 64) * 1.2));
-    for (int col = 6; col < 8; ++col)
+    m_routeTable->setColumnWidth(6, qMax(210, qRound(rowFm.horizontalAdvance(QStringLiteral("Preparing terrain 100%")) * 1.4)));
+    for (int col = 7; col < 9; ++col)
         m_routeTable->setColumnWidth(col, rowBtnIconSize + 24);
     connect(m_routeTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
         if (col == 0 || col >= 6) return;
