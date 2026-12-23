@@ -848,11 +848,8 @@ private:
                 showSoftwareKeyboard();
                 return true;
             }
-            if (k == Qt::Key_Return || k == Qt::Key_Enter) {
-                // Return/Enter is handled natively by the text field (commits via returnPressed signal).
-                // Consume the key so it doesn't propagate to parent handlers/default buttons.
-                return true;
-            }
+            // Let the native editor receive Return/Enter so QLineEdit emits
+            // returnPressed; swallowing it here breaks console command execution.
             return false;
         }
         if (k != Qt::Key_Select) return false;

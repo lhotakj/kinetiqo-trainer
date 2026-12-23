@@ -4604,11 +4604,14 @@ void MainWindow::buildUi()
     for (int col = 2; col < 9; ++col)
         m_routeTable->horizontalHeader()->setSectionResizeMode(col, QHeaderView::Fixed);
     m_routeTable->setColumnWidth(0, rowBtnIconSize + 24);
-    m_routeTable->setColumnWidth(2, qRound((rowFm.horizontalAdvance(QStringLiteral("999.9 km")) + 64) * 1.2));
-    m_routeTable->setColumnWidth(3, qRound((rowFm.horizontalAdvance(QStringLiteral("9999 m ascent")) + 64) * 1.2));
-    m_routeTable->setColumnWidth(4, qRound((rowFm.horizontalAdvance(QStringLiteral("99 climbs")) + 64) * 1.2));
-    m_routeTable->setColumnWidth(5, qRound((rowFm.horizontalAdvance(QStringLiteral("9999–9999 m")) + 64) * 1.2));
-    m_routeTable->setColumnWidth(6, qMax(210, qRound(rowFm.horizontalAdvance(QStringLiteral("Preparing terrain 100%")) * 1.4)));
+    // Compact metadata columns leave useful space for the actual route name.
+    m_routeTable->setWordWrap(true);
+    m_routeTable->setTextElideMode(Qt::ElideNone);
+    m_routeTable->setColumnWidth(2, qMax(92, rowFm.horizontalAdvance(QStringLiteral("999.9 km")) + 20));
+    m_routeTable->setColumnWidth(3, qMax(108, rowFm.horizontalAdvance(QStringLiteral("9999 m ascent")) + 20));
+    m_routeTable->setColumnWidth(4, qMax(82, rowFm.horizontalAdvance(QStringLiteral("99 climbs")) + 20));
+    m_routeTable->setColumnWidth(5, qMax(100, rowFm.horizontalAdvance(QStringLiteral("9999–9999 m")) + 20));
+    m_routeTable->setColumnWidth(6, qMax(260, rowFm.horizontalAdvance(QStringLiteral("Preparing terrain 100%")) + 118));
     for (int col = 7; col < 9; ++col)
         m_routeTable->setColumnWidth(col, rowBtnIconSize + 24);
     connect(m_routeTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
@@ -9627,6 +9630,9 @@ void MainWindow::refreshRoutes()
             [this, routeId] { openRoutePreview(routeId); });
         auto *name = new QTableWidgetItem(route.name);
         name->setData(Qt::UserRole, routeId);
+        name->setToolTip(route.name);
+        name->setTextAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+        name->setFlags(name->flags() & ~Qt::ItemIsEditable);
         m_routeTable->setItem(row, 1, name);
         m_routeTable->setItem(row, 2, new QTableWidgetItem(
             QStringLiteral("%1 km").arg(route.distanceMeters / 1000.0, 0, 'f', 1)));
@@ -9649,9 +9655,28 @@ void MainWindow::refreshRoutes()
         auto *statusRow = new QHBoxLayout();
         statusRow->setContentsMargins(0, 0, 0, 0);
         statusRow->setSpacing(4);
+        const QString statusIconPath =
+            preparation.state == Terrain3D::PreparationState::Ready
+                ? QStringLiteral(":/icons/button_3d_ready.png")
+                : preparation.state == Terrain3D::PreparationState::Failed
+                    ? QStringLiteral(":/icons/button_3d_warning.png")
+                    : QStringLiteral(":/icons/button_3d_missing.png");
+        auto *statusIcon = new QLabel(statusCell);
+        statusIcon->setFixedSize(30, 30);
+        statusIcon->setAlignment(Qt::AlignCenter);
+        statusIcon->setPixmap(QPixmap(statusIconPath).scaled(
+            28, 28, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        statusIcon->setToolTip(preparation.state == Terrain3D::PreparationState::Ready
+            ? QStringLiteral("3D data ready")
+            : preparation.state == Terrain3D::PreparationState::Failed
+                ? QStringLiteral("3D data preparation failed")
+                : QStringLiteral("3D data missing or still preparing"));
+        statusRow->addWidget(statusIcon, 0, Qt::AlignVCenter);
+
         auto *statusLabel = new QLabel(statusCell);
-        statusLabel->setMinimumWidth(75);
-        statusLabel->setStyleSheet(QStringLiteral("font-size:13px;font-weight:700;color:#dce5f2;background:transparent;"));
+        statusLabel->setMinimumWidth(72);
+        statusLabel->setStyleSheet(QStringLiteral(
+            "font-size:16px;font-weight:800;color:#dce5f2;background:transparent;"));
         statusRow->addWidget(statusLabel, 1);
 
         auto makeStatusButton = [this, statusCell, statusRow](const QString &text,
@@ -9661,10 +9686,10 @@ void MainWindow::refreshRoutes()
             button->setToolTip(tooltip);
             button->setCursor(Qt::PointingHandCursor);
             button->setFocusPolicy(Qt::StrongFocus);
-            button->setFixedHeight(26);
+            button->setFixedHeight(32);
             button->setStyleSheet(QStringLiteral(
                 "QPushButton{background:rgba(101,216,255,28);border:1px solid rgba(101,216,255,100);"
-                "border-radius:7px;color:#e8f7ff;font-size:12px;font-weight:700;padding:2px 7px;}"
+                "border-radius:7px;color:#e8f7ff;font-size:14px;font-weight:800;padding:3px 9px;}"
                 "QPushButton:focus{border:2px solid #65d8ff;}"
                 "QPushButton:disabled{color:#7b8795;background:rgba(255,255,255,8);border-color:rgba(255,255,255,20);}"
             ));
@@ -9684,11 +9709,13 @@ void MainWindow::refreshRoutes()
             progress = new QProgressBar(statusCell);
             progress->setRange(0, 100);
             progress->setValue(qBound(0, preparation.progressPercent, 100));
-            progress->setTextVisible(false);
-            progress->setFixedHeight(6);
+            progress->setTextVisible(true);
+            progress->setFormat(QStringLiteral("%p%"));
+            progress->setFixedHeight(18);
             progress->setStyleSheet(QStringLiteral(
-                "QProgressBar{background:rgba(255,255,255,18);border:0;border-radius:3px;}"
-                "QProgressBar::chunk{background:#65d8ff;border-radius:3px;}"));
+                "QProgressBar{background:rgba(255,255,255,18);border:0;border-radius:5px;"
+                "color:#ffffff;font-size:14px;font-weight:800;text-align:center;padding:0 5px;}"
+                "QProgressBar::chunk{background:#2188b8;border-radius:5px;}"));
         }
 
         switch (preparation.state) {
@@ -9791,6 +9818,9 @@ void MainWindow::refreshRoutes()
                     });
             }, QColor("#dce5f2"), 12);
     }
+    m_routeTable->resizeRowsToContents();
+    for (int row = 0; row < m_routeTable->rowCount(); ++row)
+        m_routeTable->setRowHeight(row, qMax(62, m_routeTable->rowHeight(row)));
 }
 
 void MainWindow::refreshActivities()
@@ -10843,12 +10873,15 @@ void MainWindow::handleDebugCommand(const QString &command)
                  QString::fromLatin1(__TIME__),
                  QString::fromLatin1(qVersion())));
     } else if (cmd == QStringLiteral("/help")) {
-        m_debugConsole->appendLine(QStringLiteral("/devices  list connected sensors with details\n"
-                                                  "/finish   jump the active ride to its end\n"
-                                                  "/forward <x>s|<x>m  move the active ride forward by x seconds or minutes\n"
-                                                  "/version  show version and build date\\n"
-                                                  "/log print start|stop  stream the latest log lines in this console\\n"
-                                                  "/log download  save the current application log"));
+        m_debugConsole->appendLine(QStringLiteral(
+            "/help  show this command list\n"
+            "/devices  list connected sensors and current telemetry\n"
+            "/finish  finish the active ride immediately\n"
+            "/forward <x>s|<x>m  move the active ride forward by seconds or minutes\n"
+            "/version  show application version, build date and Qt version\n"
+            "/log print start  stream the latest visible log lines in this console\n"
+            "/log print stop  stop live log output\n"
+            "/log download  save the complete application log to a file"));
     } else {
         m_debugConsole->appendError(QStringLiteral("Unknown command: %1 (try /help)").arg(command));
     }

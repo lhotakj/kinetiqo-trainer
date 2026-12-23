@@ -48,6 +48,9 @@
     <file alias="button_upload.png">design/white/button_upload.png</file>
     <file alias="button_user.png">design/white/button_user.png</file>
     <file alias="button_workouts.png">design/white/button_workouts.png</file>
+    <file alias="button_3d_missing.png">design/white/button_3d_missing.png</file>
+    <file alias="button_3d_ready.png">design/white/button_3d_ready.png</file>
+    <file alias="button_3d_warning.png">design/white/button_3d_warning.png</file>
     <file alias="cadence.png">design/white/cadence.png</file>
     <file alias="cancel.png">design/white/cancel.png</file>
     <file alias="delete.png">design/white/delete.png</file>

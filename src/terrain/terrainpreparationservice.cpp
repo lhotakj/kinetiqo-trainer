@@ -2,6 +2,8 @@
 
 #include "../routerepository.h"
 #include "terrainmeshserializer.h"
+#include "terrainmeshchunker.h"
+#include "terrainmeshchunkserializer.h"
 #include "terraincoverageplanner.h"
 #include "copernicusglo30cogadapter.h"
 #include "geographicelevationmosaicbuilder.h"
@@ -21,6 +23,7 @@
 #include <QDebug>
 #include <QDateTime>
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace Terrain3D {
@@ -308,6 +311,64 @@ bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
             "Prepared route is missing mandatory OSM source data or its final scene asset.");
         return false;
     }
+    // Prefer independently addressable chunk assets. Older route manifests
+    // remain readable through the original monolithic scene record.
+    QVector<const TerrainAssetRecord *> chunkAssets;
+    for (const TerrainAssetRecord &asset : manifest.assets) {
+        if (asset.mandatory &&
+            asset.assetId.startsWith(QStringLiteral("terrain-scene-chunk-v1:")))
+            chunkAssets.append(&asset);
+    }
+    if (!chunkAssets.isEmpty()) {
+        std::sort(chunkAssets.begin(), chunkAssets.end(),
+            [](const TerrainAssetRecord *a, const TerrainAssetRecord *b) {
+                return a->assetId < b->assetId;
+            });
+        TerrainMesh assembled;
+        bool firstVertex = true;
+        for (const TerrainAssetRecord *asset : std::as_const(chunkAssets)) {
+            QByteArray bytes;
+            TerrainMeshChunk chunk;
+            if (!m_assetCache.readAsset(asset->sha256, &bytes, error) ||
+                !TerrainMeshChunkSerializer::deserialize(bytes, &chunk, error))
+                return false;
+            if (chunk.mesh.vertices.size() >
+                static_cast<qsizetype>(std::numeric_limits<quint32>::max()) -
+                    assembled.vertices.size()) {
+                if (error) *error = QStringLiteral("Prepared terrain chunks exceed the supported vertex index range.");
+                return false;
+            }
+            const quint32 vertexOffset = static_cast<quint32>(assembled.vertices.size());
+            for (const QVector3D &localVertex : chunk.mesh.vertices) {
+                const QVector3D worldVertex = localVertex + chunk.worldOrigin;
+                assembled.vertices.append(worldVertex);
+                if (firstVertex) {
+                    assembled.minimum = worldVertex;
+                    assembled.maximum = worldVertex;
+                    firstVertex = false;
+                } else {
+                    assembled.minimum.setX(qMin(assembled.minimum.x(), worldVertex.x()));
+                    assembled.minimum.setY(qMin(assembled.minimum.y(), worldVertex.y()));
+                    assembled.minimum.setZ(qMin(assembled.minimum.z(), worldVertex.z()));
+                    assembled.maximum.setX(qMax(assembled.maximum.x(), worldVertex.x()));
+                    assembled.maximum.setY(qMax(assembled.maximum.y(), worldVertex.y()));
+                    assembled.maximum.setZ(qMax(assembled.maximum.z(), worldVertex.z()));
+                }
+            }
+            for (quint32 index : chunk.mesh.indices)
+                assembled.indices.append(vertexOffset + index);
+            if (!chunk.mesh.triangleMaterials.isEmpty())
+                assembled.triangleMaterials.append(chunk.mesh.triangleMaterials);
+        }
+        if (!assembled.isValid()) {
+            if (error) *error = QStringLiteral("Prepared terrain chunks did not reconstruct a valid scene mesh.");
+            return false;
+        }
+        *mesh = std::move(assembled);
+        if (error) error->clear();
+        return true;
+    }
+
     const auto it = std::find_if(manifest.assets.cbegin(), manifest.assets.cend(),
         [](const TerrainAssetRecord &asset) {
             return asset.assetId == QStringLiteral("terrain-scene-v2");
@@ -991,6 +1052,50 @@ void TerrainPreparationService::finishOsmSceneBuild(
     sceneAsset.northLatitude = m_activeCoverageBounds.northLatitude;
     sceneAsset.mandatory = true;
     replaceAsset(&m_activeManifest, sceneAsset);
+
+    // Persist the completed scene as deterministic 512 m spatial chunks.
+    // Keep the monolithic asset for older readers and recovery compatibility.
+    TerrainMesh finalSceneMesh;
+    QVector<TerrainMeshChunk> sceneChunks;
+    if (!TerrainMeshSerializer::deserialize(finalSceneBytes, &finalSceneMesh, &error) ||
+        !TerrainMeshChunker::build(finalSceneMesh, 512.0, &sceneChunks, &error)) {
+        failActiveRoute(error.isEmpty()
+            ? QStringLiteral("Could not partition the completed 3D scene into cache chunks.")
+            : error);
+        return;
+    }
+    for (const TerrainMeshChunk &chunk : std::as_const(sceneChunks)) {
+        QByteArray chunkBytes;
+        if (!TerrainMeshChunkSerializer::serialize(chunk, &chunkBytes, &error)) {
+            failActiveRoute(error);
+            return;
+        }
+        TerrainAssetMetadata chunkMetadata;
+        chunkMetadata.providerId = QStringLiteral("kinetiqo");
+        chunkMetadata.datasetId = QStringLiteral("terrain-scene-chunk-v1");
+        chunkMetadata.licenceUrl = QStringLiteral("https://kinetiqo.org");
+        chunkMetadata.attribution = sceneMetadata.attribution;
+        QString chunkHash, chunkPath;
+        if (!m_assetCache.storeAsset(chunkBytes, chunkMetadata, &chunkHash, &chunkPath, &error) ||
+            !m_assetCache.addRouteReference(m_activeRouteId, chunkHash, &error)) {
+            failActiveRoute(error);
+            return;
+        }
+        TerrainAssetRecord chunkAsset;
+        chunkAsset.assetId = QStringLiteral("terrain-scene-chunk-v1:%1:%2")
+            .arg(chunk.column).arg(chunk.row);
+        chunkAsset.relativePath = chunkPath;
+        chunkAsset.sha256 = chunkHash;
+        chunkAsset.sizeBytes = chunkBytes.size();
+        chunkAsset.providerId = chunkMetadata.providerId;
+        chunkAsset.datasetId = chunkMetadata.datasetId;
+        chunkAsset.licenceUrl = chunkMetadata.licenceUrl;
+        chunkAsset.attribution = chunkMetadata.attribution;
+        chunkAsset.mandatory = true;
+        replaceAsset(&m_activeManifest, chunkAsset);
+    }
+    qInfo() << "[TERRAIN] Persisted route scene as" << sceneChunks.size()
+            << "content-addressed 512 m chunks for route" << m_activeRouteId;
 
     const auto hasMandatoryAsset = [this](const QString &assetId) {
         return std::any_of(m_activeManifest.assets.cbegin(), m_activeManifest.assets.cend(),
