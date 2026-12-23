@@ -5,6 +5,8 @@
 #include <QVector>
 #include <QVector3D>
 
+struct GpxRoute;
+
 namespace Terrain3D {
 
 enum class MeshMaterial : quint8 { Terrain = 0, Road = 1 };
@@ -26,6 +28,9 @@ public:
     // callers must validate corridor coverage before declaring a route ready.
     static bool build(const ElevationRaster &raster, double verticalScale,
                       int sampleStride, TerrainMesh *mesh, QString *error = nullptr);
+    static bool buildInRouteFrame(const ElevationRaster &raster, const GpxRoute &route,
+                                  double verticalScale, int sampleStride,
+                                  TerrainMesh *mesh, QString *error = nullptr);
 };
 
 } // namespace Terrain3D
