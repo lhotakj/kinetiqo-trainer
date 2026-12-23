@@ -67,8 +67,10 @@ bool TerrainPreparationService::initialize(QString *error)
         if (error) *error = QStringLiteral("Route repository is not available.");
         return false;
     }
-    if (!QDir().mkpath(m_rootDirectory) || !m_assetCache.open(error) ||
-        !m_queue.load(error)) {
+    if (!QDir().mkpath(m_rootDirectory) ||
+        !QDir().mkpath(QDir(m_rootDirectory).filePath(QStringLiteral("manifests"))) ||
+        !QDir().mkpath(QDir(m_rootDirectory).filePath(QStringLiteral("incoming"))) ||
+        !m_assetCache.open(error) || !m_queue.load(error)) {
         return false;
     }
     m_initialized = true;
@@ -163,7 +165,8 @@ RoutePreparationStatus TerrainPreparationService::status(qint64 routeId) const
     if (TerrainPreparationManifest::load(manifestPath(routeId), &manifest, &error) &&
         manifest.routeRevision.size() > 0) {
         RoutePreparationStatus result;
-        result.state = manifest.state;
+        result.state = manifest.state == PreparationState::GeometryReady
+            ? PreparationState::Preparing : manifest.state;
         result.progressPercent = manifest.progressPercent;
         result.stage = manifest.currentStage;
         if (!manifest.validationErrors.isEmpty())
@@ -515,9 +518,13 @@ void TerrainPreparationService::buildActiveRoute()
         return;
     }
 
-    m_activeManifest.state = PreparationState::Ready;
-    m_activeManifest.currentStage = QStringLiteral("3D Ready");
-    m_activeManifest.progressPercent = 100;
+    // Terrain and road geometry are prepared, but this is not yet a full
+    // 3D-ready route: Copernicus fallback/coverage validation and the required
+    // OSM feature layers must also be acquired and validated before readiness.
+    m_activeManifest.state = PreparationState::GeometryReady;
+    m_activeManifest.currentStage = QStringLiteral(
+        "Terrain and road prepared; awaiting mandatory geographic features");
+    m_activeManifest.progressPercent = 90;
     m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
     if (!m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), &error)) {
         failActiveRoute(error);
@@ -542,13 +549,12 @@ void TerrainPreparationService::buildActiveRoute()
     m_completedTiles = 0;
     m_processing = false;
 
-    RoutePreparationStatus ready;
-    ready.state = PreparationState::Ready;
-    ready.progressPercent = 100;
-    ready.stage = QStringLiteral("3D Ready");
-    m_statusByRoute.insert(finishedRouteId, ready);
-    publishStatus(finishedRouteId, ready);
-    emit routeReady(finishedRouteId);
+    RoutePreparationStatus geometryPrepared;
+    geometryPrepared.state = PreparationState::Preparing;
+    geometryPrepared.progressPercent = 90;
+    geometryPrepared.stage = m_activeManifest.currentStage;
+    m_statusByRoute.insert(finishedRouteId, geometryPrepared);
+    publishStatus(finishedRouteId, geometryPrepared);
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), m_queue.isPaused());
     processNextRoute();
 }
