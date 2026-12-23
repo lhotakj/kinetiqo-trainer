@@ -1,6 +1,9 @@
 #include "../src/terrain/elevationraster.h"
 #include "../src/terrain/softwarerenderer.h"
 #include "../src/terrain/terrainmesh.h"
+#include "../src/terrain/terrariumprovider.h"
+
+#include <QBuffer>
 
 #include <QCoreApplication>
 #include <QImage>
@@ -82,6 +85,42 @@ int main(int argc, char **argv)
     Terrain3D::TerrainMesh invalidMesh;
     check(!Terrain3D::TerrainMeshBuilder::build(noDataRaster, 1.0, 1, &invalidMesh, &error),
           "mesh builder rejects insufficient valid terrain cells");
+
+
+    Terrain3D::TerrariumProvider provider;
+    const auto worldTiles = provider.tilesForBounds(
+        Terrain3D::GeographicBounds{-180.0, -85.0, 180.0, 85.0}, 1);
+    check(worldTiles.size() == 4, "zoom-one world bounds resolve to four XYZ tiles");
+    check(provider.tileUrl({1, 0, 0}).toString().endsWith("/1/0/0.png"),
+          "provider builds XYZ tile URL");
+    check(!provider.tileUrl({-1, 0, 0}).isValid(), "invalid tile key has no URL");
+
+    const auto datelineTiles = provider.tilesForBounds(
+        Terrain3D::GeographicBounds{170.0, -1.0, -170.0, 1.0}, 2);
+    check(datelineTiles.size() == 4, "bounds crossing the antimeridian split into both sides");
+    check(provider.tilesForBounds(
+              Terrain3D::GeographicBounds{-180.0, -90.0, 180.0, 90.0}, 18).isEmpty(),
+          "oversized tile request is rejected");
+
+    QImage providerTile(256, 256, QImage::Format_ARGB32);
+    providerTile.fill(QColor(128, 0, 0, 255));
+    QByteArray pngBytes;
+    QBuffer pngBuffer(&pngBytes);
+    check(pngBuffer.open(QIODevice::WriteOnly), "PNG test buffer opens");
+    check(providerTile.save(&pngBuffer, "PNG"), "test tile encodes as PNG");
+    pngBuffer.close();
+
+    Terrain3D::ElevationRaster providerRaster;
+    check(provider.decodeTile(pngBytes, {0, 0, 0}, &providerRaster, &error),
+          "provider decodes a valid 256-pixel Terrarium tile");
+    check(providerRaster.providerId == QStringLiteral("terrarium"),
+          "provider provenance is attached");
+    check(providerRaster.datasetId == QStringLiteral("elevation-tiles-prod:terrarium"),
+          "dataset provenance is attached");
+    check(providerRaster.pixelSpacingMeters > 0.0,
+          "ground pixel spacing is calculated");
+    check(providerRaster.nativeResolutionMeters == 0.0,
+          "native source resolution is not inferred from tile zoom");
 
     return 0;
 }
