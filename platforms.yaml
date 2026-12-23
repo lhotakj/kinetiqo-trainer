@@ -1,8 +1,6 @@
-# Temporary implementation build matrix for the 3D terrain feature.
-# Only Windows x64 is enabled to reduce CI CPU usage and iteration time.
-# Restore the full platform matrix before release / platform acceptance.
+# Enable desktop coverage immediately; stage Android multi-ABI jobs after desktop CI is stable.
 win64: true
-linux: false
-arm64: false
+linux: true
+arm64: true
 android-phone: false
 android-tv: false

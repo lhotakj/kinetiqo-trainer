@@ -23,6 +23,7 @@
 #include "../src/terrain/geographicelevationmosaicbuilder.h"
 #include "../src/terrain/osmfeaturedownloader.h"
 #include "../src/terrain/osmscenebuilder.h"
+#include "../src/terrain/terrainrenderworker.h"
 
 #include <tiffio.h>
 #include <vector>

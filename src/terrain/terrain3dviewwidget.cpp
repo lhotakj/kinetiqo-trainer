@@ -4,6 +4,7 @@
 #include <QPainter>
 #include <QPaintEvent>
 #include <QResizeEvent>
+#include <QSettings>
 #include <QtMath>
 #include <cmath>
 
@@ -14,6 +15,8 @@ Terrain3DViewWidget::Terrain3DViewWidget(QWidget *parent)
       m_worker(new TerrainRenderWorker)
 {
     setMinimumSize(160, 120);
+    QSettings settings;
+    m_diagnosticsEnabled = settings.value(QStringLiteral("terrain3d/showDiagnostics"), false).toBool();
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     setAttribute(Qt::WA_OpaquePaintEvent);
     m_worker->moveToThread(&m_renderThread);
@@ -22,6 +25,7 @@ Terrain3DViewWidget::Terrain3DViewWidget(QWidget *parent)
             [this](const QImage &frame, quint64 requestId, qint64 renderTimeMs) {
         m_renderPending.store(false);
         if (requestId == m_latestRequestId && !frame.isNull()) {
+            m_lastRenderMs = static_cast<double>(renderTimeMs);
             const bool qualityChanged = m_qualityController.observeFrame(renderTimeMs);
             m_frame = frame;
             update();
@@ -46,8 +50,12 @@ Terrain3DViewWidget::Terrain3DViewWidget(QWidget *parent)
     connect(m_worker, &TerrainRenderWorker::chunkVisibilityReady, this,
             [this](int visible, int total, qint64 visibleTriangles,
                    qint64 totalTriangles, quint64 requestId) {
-        if (requestId == m_latestRequestId)
+        if (requestId == m_latestRequestId) {
+            m_visibleChunks = visible; m_totalChunks = total;
+            m_visibleTriangles = visibleTriangles; m_totalTriangles = totalTriangles;
             emit chunkVisibilityChanged(visible, total, visibleTriangles, totalTriangles);
+            update();
+        }
     }, Qt::QueuedConnection);
     m_renderThread.setObjectName(QStringLiteral("Terrain3D.Render"));
     m_renderThread.start();
@@ -97,6 +105,15 @@ void Terrain3DViewWidget::setCameraPose(const TerrainCameraPose &pose)
     requestRender();
 }
 
+void Terrain3DViewWidget::setDiagnosticsEnabled(bool enabled)
+{
+    if (m_diagnosticsEnabled == enabled) return;
+    m_diagnosticsEnabled = enabled;
+    QSettings settings;
+    settings.setValue(QStringLiteral("terrain3d/showDiagnostics"), enabled);
+    update();
+}
+
 void Terrain3DViewWidget::clearCameraPose()
 {
     m_options.usePerspectiveCamera = false;
@@ -143,6 +160,16 @@ void Terrain3DViewWidget::paintEvent(QPaintEvent *event)
         const QRect target(QPoint((width() - fitted.width()) / 2,
                                   (height() - fitted.height()) / 2), fitted);
         painter.drawImage(target, m_frame);
+        if (m_diagnosticsEnabled) {
+            const double reduction = m_totalTriangles > 0 ? 100.0 * (1.0 - static_cast<double>(m_visibleTriangles) / m_totalTriangles) : 0.0;
+            const QString overlay = QStringLiteral("Frame %1 ms | Chunks %2/%3 | Triangles %4/%5 (%6% reduced) | Scale %7%")
+                .arg(m_lastRenderMs, 0, 'f', 1).arg(m_visibleChunks).arg(m_totalChunks)
+                .arg(m_visibleTriangles).arg(m_totalTriangles).arg(reduction, 0, 'f', 1)
+                .arg(m_qualityController.resolutionScale() * 100.0, 0, 'f', 0);
+            const QRect panel(8, 8, qMin(width() - 16, 620), 28);
+            painter.fillRect(panel, QColor(0, 0, 0, 175)); painter.setPen(Qt::white);
+            painter.drawText(panel.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft, overlay);
+        }
         return;
     }
 

@@ -6,6 +6,7 @@
 #include <QImage>
 #include <QThread>
 #include <QWidget>
+#include <QSettings>
 #include <memory>
 #include <atomic>
 
@@ -22,6 +23,8 @@ public:
     void setRenderOptions(const SoftwareRenderOptions &options);
     void setCameraPose(const TerrainCameraPose &pose);
     void clearCameraPose();
+    void setDiagnosticsEnabled(bool enabled);
+    bool diagnosticsEnabled() const { return m_diagnosticsEnabled; }
     bool hasTerrain() const { return static_cast<bool>(m_mesh) || static_cast<bool>(m_chunks); }
 
 signals:
@@ -46,6 +49,12 @@ private:
     QImage m_frame;
     quint64 m_latestRequestId = 0;
     std::atomic_bool m_renderPending{false};
+    bool m_diagnosticsEnabled = false;
+    double m_lastRenderMs = 0.0;
+    int m_visibleChunks = 0;
+    int m_totalChunks = 0;
+    qint64 m_visibleTriangles = 0;
+    qint64 m_totalTriangles = 0;
 };
 
 } // namespace Terrain3D
