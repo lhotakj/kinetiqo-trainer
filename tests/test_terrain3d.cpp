@@ -693,5 +693,15 @@ int main(int argc, char **argv)
               &restoredScene, &error),
           "terrain scene serializer rejects truncated payload");
 
+
+    manifest.state = Terrain3D::PreparationState::GeometryReady;
+    const QByteArray geometryManifest = QJsonDocument(manifest.toJson()).toJson();
+    Terrain3D::TerrainPreparationManifest parsedGeometryManifest;
+    check(Terrain3D::TerrainPreparationManifest::fromJson(
+              QJsonDocument::fromJson(geometryManifest).object(),
+              &parsedGeometryManifest, &error) &&
+          parsedGeometryManifest.state == Terrain3D::PreparationState::GeometryReady,
+          "manifest distinguishes terrain geometry completion from full 3D readiness");
+
     return 0;
 }
