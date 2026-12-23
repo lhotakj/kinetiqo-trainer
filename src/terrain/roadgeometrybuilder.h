@@ -43,6 +43,7 @@ struct RoadGeometry {
     double maximumRouteDistanceMeters = 0.0;
 
     bool isValid() const;
+    int triangleCount() const { return static_cast<int>(indices.size() / 3); }
 };
 
 class RoadGeometryBuilder final {
