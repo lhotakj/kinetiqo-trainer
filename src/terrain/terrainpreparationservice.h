@@ -9,6 +9,7 @@
 #include "terrariumprovider.h"
 
 #include <QObject>
+#include <QThreadPool>
 #include <QHash>
 #include <memory>
 
@@ -60,6 +61,8 @@ private:
     void onTileFailed(const QString &taskId, const QString &reason);
     void onTileProgress(const QString &taskId, qint64 received, qint64 total);
     void buildActiveRoute();
+    void finishActiveRouteBuild(bool success, QByteArray sceneBytes,
+                                int gpxDemMismatchCount, const QString &error);
     void failActiveRoute(const QString &reason);
     void publishStatus(qint64 routeId, const RoutePreparationStatus &status);
     QString manifestPath(qint64 routeId) const;
@@ -84,7 +87,10 @@ private:
     int m_totalTiles = 0;
     int m_completedTiles = 0;
     bool m_initialized = false;
+    QThreadPool m_processingPool;
+    quint64 m_processingGeneration = 0;
     bool m_processing = false;
+    bool m_buildingScene = false;
     bool m_paused = false;
 };
 
