@@ -1,6 +1,7 @@
 #pragma once
 
 #include "terrainrenderworker.h"
+#include "terraincameracontroller.h"
 
 #include <QImage>
 #include <QThread>
@@ -18,6 +19,8 @@ public:
 
     void setTerrainMesh(std::shared_ptr<const TerrainMesh> mesh);
     void setRenderOptions(const SoftwareRenderOptions &options);
+    void setCameraPose(const TerrainCameraPose &pose);
+    void clearCameraPose();
     bool hasTerrain() const { return static_cast<bool>(m_mesh); }
 
 protected:
