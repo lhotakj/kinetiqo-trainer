@@ -134,6 +134,7 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/terrain/osmfeaturedownloader.h src/terrain/osmfeaturedownloader.cpp
     src/terrain/osmscenebuilder.h src/terrain/osmscenebuilder.cpp
     src/terrain/terrainmesh.h src/terrain/terrainmesh.cpp
+    src/terrain/terrainmeshchunker.h src/terrain/terrainmeshchunker.cpp
     src/terrain/terrainmeshserializer.h src/terrain/terrainmeshserializer.cpp
     src/terrain/softwarerenderer.h src/terrain/softwarerenderer.cpp
     src/terrain/terrainprovider.h src/terrain/terrainprovider.cpp

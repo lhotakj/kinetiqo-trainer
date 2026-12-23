@@ -8,14 +8,16 @@
 namespace Terrain3D {
 namespace {
 constexpr qsizetype MaximumChunkCount = 65536;
+constexpr qsizetype MaximumChunkIndices = 12LL * 1024LL * 1024LL;
 
 bool gridCoordinate(double value, double chunkSize, qint64 *coordinate)
 {
     if (!coordinate || !std::isfinite(value)) return false;
     const double cell = std::floor(value / chunkSize);
+    const long double wideCell = static_cast<long double>(cell);
     if (!std::isfinite(cell) ||
-        cell < static_cast<double>(std::numeric_limits<qint64>::min()) ||
-        cell > static_cast<double>(std::numeric_limits<qint64>::max())) return false;
+        wideCell < static_cast<long double>(std::numeric_limits<qint64>::min()) ||
+        wideCell > static_cast<long double>(std::numeric_limits<qint64>::max())) return false;
     *coordinate = static_cast<qint64>(cell);
     return true;
 }
@@ -39,10 +41,12 @@ void includeVertex(TerrainMesh *mesh, const QVector3D &vertex)
 bool TerrainMeshChunker::build(const TerrainMesh &source, double chunkSizeMeters,
                                QVector<TerrainMeshChunk> *chunks, QString *error)
 {
-    if (!chunks || !source.isValid() || !std::isfinite(chunkSizeMeters) ||
+    if (!chunks || !source.isValid() ||
+        source.indices.size() > MaximumChunkIndices ||
+        !std::isfinite(chunkSizeMeters) ||
         chunkSizeMeters <= 0.0 || chunkSizeMeters > 1000000.0) {
         if (error) *error = QStringLiteral(
-            "Terrain chunking requires a valid mesh, output and chunk size in (0, 1000000] metres.");
+            "Terrain chunking requires a valid bounded mesh, output and chunk size in (0, 1000000] metres.");
         return false;
     }
 
