@@ -19,7 +19,9 @@ bool sameKey(const TerrainTileKey &a, const TerrainTileKey &b)
 
 QVector<int> orderedTileColumns(const QSet<int> &columns, int zoom)
 {
-    QVector<int> sorted = columns.values().toVector();
+    QVector<int> sorted;
+    sorted.reserve(columns.size());
+    for (int column : columns) sorted.append(column);
     std::sort(sorted.begin(), sorted.end());
     if (sorted.size() < 2) return sorted;
 
@@ -115,7 +117,9 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
     }
 
     const QVector<int> orderedColumns = orderedTileColumns(columns, zoom);
-    QVector<int> orderedRows = rows.values().toVector();
+    QVector<int> orderedRows;
+    orderedRows.reserve(rows.size());
+    for (int row : rows) orderedRows.append(row);
     std::sort(orderedRows.begin(), orderedRows.end());
     const qsizetype expectedTiles = static_cast<qsizetype>(orderedColumns.size()) *
                                     orderedRows.size();
