@@ -393,6 +393,12 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
         return;
     }
 
+    const QString incomingDirectory = QDir(m_rootDirectory).filePath(
+        QStringLiteral("incoming"));
+    if (!QDir().mkpath(incomingDirectory)) {
+        failActiveRoute(QStringLiteral("Could not create terrain download staging directory."));
+        return;
+    }
     for (const TerrainTileKey &key : plan.elevationTiles) {
         const bool loaded = std::any_of(m_activeTiles.cbegin(), m_activeTiles.cend(),
             [&](const TerrainTileData &tile) { return tile.key == key; });
