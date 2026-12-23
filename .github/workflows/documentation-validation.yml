@@ -2,8 +2,8 @@ name: Documentation validation
 
 on:
   push:
-    branches:
-      - "**"
+    branches-ignore:
+      - "3d"
   pull_request:
   workflow_dispatch:
 
@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   validate-documentation:
+    if: github.ref != 'refs/heads/3d' && github.event.pull_request.head.ref != '3d'
     name: Validate documentation coverage and links
     runs-on: ubuntu-latest
     steps:

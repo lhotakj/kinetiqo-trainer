@@ -1,11 +1,8 @@
-# Select which platform targets GitHub Actions should build.
-# Accepted values: true/false, 1/0, yes/no (case-insensitive).
-# Missing keys default to true to preserve the full build matrix.
-#
-# Android APK jobs run in .github/workflows/build-app.yml (and manually via build-android.yml).
-# Phone/tablet and TV each build ARMv7 (armeabi-v7a), ARM64 (arm64-v8a), x86_64, and x86 development packages.
+# Temporary implementation build matrix for the 3D terrain feature.
+# Only Windows x64 is enabled to reduce CI CPU usage and iteration time.
+# Restore the full platform matrix before release / platform acceptance.
 win64: true
-linux: true
-arm64: true
-android-phone: true
-android-tv: true
+linux: false
+arm64: false
+android-phone: false
+android-tv: false
