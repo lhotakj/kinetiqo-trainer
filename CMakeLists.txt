@@ -324,6 +324,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/terrainscenebuilder.cpp src/terrain/terrainscenebuilder.h
         src/terrain/terraincameracontroller.cpp src/terrain/terraincameracontroller.h
         src/terrain/elevationmosaicbuilder.cpp src/terrain/elevationmosaicbuilder.h
+        src/terrain/terraintiledownloadmanager.cpp src/terrain/terraintiledownloadmanager.h
         src/terrain/terrainassetcache.cpp src/terrain/terrainassetcache.h
         src/routeanalyzer.cpp src/routeanalyzer.h
     )
