@@ -16,12 +16,6 @@ struct ElevationRaster {
     QVector<float> elevationsMeters;
     QVector<quint8> validSamples;
 
-    // Pixel-is-area sources describe cell footprints whose first/last sample
-    // centres are half a pixel inside the outer georeferenced bounds. Other
-    // normalized raster sources (including the legacy Terrarium XYZ decoder)
-    // already expose sample-centre bounds.
-    bool boundsDescribePixelArea = false;
-
     // Ground spacing between adjacent samples. The provider adapter must set
     // this using the tile's actual geographic scale, not its pixel dimensions.
     double pixelSpacingMeters = 0.0;

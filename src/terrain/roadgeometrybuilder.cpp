@@ -39,8 +39,12 @@ bool sampleDemAt(const ElevationRaster &raster, double latitude,
         latitude > raster.northLatitude + 1e-8 ||
         latitude < raster.southLatitude - 1e-8) return false;
 
-    const double x = qBound(0.0, longitudeOffset / longitudeSpan * (raster.width - 1),
-                            static_cast<double>(raster.width - 1));
+    // GeoTIFF PixelIsArea bounds describe outer cell edges. Samples are
+    // half a pixel inside those edges; other providers expose sample centres.
+    const double sampleOffset = raster.boundsDescribePixelArea ? 0.5 : 0.0;
+    const double x = qBound(0.0,
+        longitudeOffset / longitudeSpan * raster.width - sampleOffset,
+        static_cast<double>(raster.width - 1));
     double verticalFraction = 0.0;
     if (raster.projection == ElevationRasterProjection::WebMercator) {
         const double northMercator = std::asinh(std::tan(raster.northLatitude * DegreesToRadians));
@@ -53,8 +57,10 @@ bool sampleDemAt(const ElevationRaster &raster, double latitude,
         verticalFraction = (raster.northLatitude - latitude) /
                            (raster.northLatitude - raster.southLatitude);
     }
-    const double y = qBound(0.0, verticalFraction * (raster.height - 1),
-                            static_cast<double>(raster.height - 1));
+    const double sampleOffset = raster.boundsDescribePixelArea ? 0.5 : 0.0;
+    const double y = qBound(0.0,
+        verticalFraction * raster.height - sampleOffset,
+        static_cast<double>(raster.height - 1));
     return raster.sampleBilinear(x, y, elevation);
 }
 
