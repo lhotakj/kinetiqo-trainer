@@ -283,6 +283,62 @@ bool TerrainPreparationService::isRouteReady(qint64 routeId) const
     return const_cast<TerrainPreparationService *>(this)->loadSceneMesh(routeId, &scene, nullptr);
 }
 
+
+bool TerrainPreparationService::loadSceneChunks(qint64 routeId,
+                                                  QVector<TerrainMeshChunk> *chunks,
+                                                  QString *error)
+{
+    if (!m_initialized && !initialize(error)) return false;
+    if (!chunks || routeId <= 0) {
+        if (error) *error = QStringLiteral("Route ID or output chunk collection is invalid.");
+        return false;
+    }
+    TerrainPreparationManifest manifest;
+    if (!TerrainPreparationManifest::load(manifestPath(routeId), &manifest, error) ||
+        manifest.state != PreparationState::Ready ||
+        !manifest.validateMandatoryAssets(m_rootDirectory, error)) {
+        if (error && error->isEmpty()) *error = QStringLiteral("Route is not fully prepared for offline 3D.");
+        return false;
+    }
+    QVector<const TerrainAssetRecord *> assets;
+    for (const TerrainAssetRecord &asset : manifest.assets)
+        if (asset.mandatory && asset.assetId.startsWith(QStringLiteral("terrain-scene-chunk-v1:")))
+            assets.append(&asset);
+    std::sort(assets.begin(), assets.end(), [](const TerrainAssetRecord *a, const TerrainAssetRecord *b) {
+        return a->assetId < b->assetId;
+    });
+    QVector<TerrainMeshChunk> loaded;
+    if (!assets.isEmpty()) {
+        loaded.reserve(assets.size());
+        for (const TerrainAssetRecord *asset : std::as_const(assets)) {
+            QByteArray bytes;
+            TerrainMeshChunk chunk;
+            if (!m_assetCache.readAsset(asset->sha256, &bytes, error) ||
+                !TerrainMeshChunkSerializer::deserialize(bytes, &chunk, error)) return false;
+            loaded.append(std::move(chunk));
+        }
+    } else {
+        const auto it = std::find_if(manifest.assets.cbegin(), manifest.assets.cend(),
+            [](const TerrainAssetRecord &asset) { return asset.assetId == QStringLiteral("terrain-scene-v2"); });
+        if (it == manifest.assets.cend()) {
+            if (error) *error = QStringLiteral("Prepared route has no terrain scene asset.");
+            return false;
+        }
+        QByteArray bytes;
+        TerrainMesh mesh;
+        if (!m_assetCache.readAsset(it->sha256, &bytes, error) ||
+            !TerrainMeshSerializer::deserialize(bytes, &mesh, error) ||
+            !TerrainMeshChunker::build(mesh, 512.0, &loaded, error)) return false;
+    }
+    if (loaded.isEmpty()) {
+        if (error) *error = QStringLiteral("Prepared route contains no renderable terrain chunks.");
+        return false;
+    }
+    *chunks = std::move(loaded);
+    if (error) error->clear();
+    return true;
+}
+
 bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
                                                 QString *error)
 {

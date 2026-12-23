@@ -5,6 +5,7 @@
 #include "terrainmanifest.h"
 #include "terrainpreparationqueue.h"
 #include "terrainrouteprocessor.h"
+#include "terrainmeshchunker.h"
 #include "terraincoverageplanner.h"
 #include "terraintiledownloadmanager.h"
 #include "terrariumprovider.h"
@@ -48,6 +49,7 @@ public:
 
     RoutePreparationStatus status(qint64 routeId) const;
     bool isRouteReady(qint64 routeId) const;
+    bool loadSceneChunks(qint64 routeId, QVector<TerrainMeshChunk> *chunks, QString *error = nullptr);
     bool loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
                        QString *error = nullptr);
 

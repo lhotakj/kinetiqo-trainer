@@ -459,6 +459,28 @@ int main(int argc, char **argv)
               invalidChunk, &chunkBytes, &error),
           "terrain chunk serializer rejects non-finite origins");
 
+
+    Terrain3D::SoftwareRenderOptions chunkCamera;
+    chunkCamera.usePerspectiveCamera = true;
+    chunkCamera.cameraPosition = QVector3D(0.0F, -20.0F, 10.0F);
+    chunkCamera.cameraTarget = QVector3D(0.0F, 0.0F, 0.0F);
+    chunkCamera.cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
+    chunkCamera.fieldOfViewDegrees = 60.0;
+    const auto chunkSelection = Terrain3D::TerrainMeshChunker::selectVisible(chunks, QSize(640, 480), chunkCamera);
+    check(chunkSelection.totalTriangles == partitionFixture.triangleCount() &&
+          !chunkSelection.visibleChunkIndices.isEmpty() &&
+          chunkSelection.visibleTriangles <= chunkSelection.totalTriangles,
+          "chunk visibility selection reports bounded visible geometry");
+    Terrain3D::TerrainMesh visibleChunkMesh;
+    check(Terrain3D::TerrainMeshChunker::assemble(chunks, chunkSelection.visibleChunkIndices, &visibleChunkMesh, &error) &&
+          visibleChunkMesh.isValid() && visibleChunkMesh.triangleCount() == chunkSelection.visibleTriangles,
+          "visible chunk assembly reconstructs only selected spatial partitions");
+    check(!Terrain3D::TerrainMeshChunker::assemble(chunks, QVector<int>{chunks.size()}, &visibleChunkMesh, &error),
+          "visible chunk assembly rejects out-of-range chunk references");
+    const auto allChunks = Terrain3D::TerrainMeshChunker::selectVisible(chunks, QSize(640, 480), Terrain3D::SoftwareRenderOptions{});
+    check(allChunks.visibleChunkIndices.size() == chunks.size(),
+          "non-perspective rendering safely retains all chunks");
+
     const QImage frame = Terrain3D::SoftwareTerrainRenderer::render(
         mesh, QSize(160, 120));
     check(!frame.isNull(), "CPU renderer returns a framebuffer");
