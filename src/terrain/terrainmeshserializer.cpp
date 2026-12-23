@@ -56,6 +56,7 @@ bool TerrainMeshSerializer::deserialize(const QByteArray &bytes, TerrainMesh *me
     QDataStream stream(bytes);
     stream.setVersion(QDataStream::Qt_6_0);
     stream.setByteOrder(QDataStream::LittleEndian);
+    stream.setFloatingPointPrecision(QDataStream::SinglePrecision);
 
     quint32 magic = 0;
     quint16 version = 0;
