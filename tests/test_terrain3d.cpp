@@ -598,6 +598,8 @@ int main(int argc, char **argv)
          "tags":{"landuse":"forest"}},
         {"type":"way","id":103,"nodes":[1,2],
          "tags":{"highway":"cycleway","surface":"asphalt","bridge":"yes"}},
+        {"type":"way","id":104,"nodes":[1,2],
+         "tags":{"waterway":"stream"}},
         {"type":"relation","id":200,"members":[],"tags":{"type":"multipolygon"}}
       ]
     })json";
@@ -619,7 +621,8 @@ int main(int argc, char **argv)
           "OSM building parser preserves explicit height");
     check(findOsmFeature(Terrain3D::OsmFeatureType::Water, 101) != nullptr &&
           findOsmFeature(Terrain3D::OsmFeatureType::Vegetation, 102) != nullptr &&
-          findOsmFeature(Terrain3D::OsmFeatureType::Landmark, 9) != nullptr,
+          findOsmFeature(Terrain3D::OsmFeatureType::Landmark, 9) != nullptr &&
+          findOsmFeature(Terrain3D::OsmFeatureType::Water, 104) != nullptr,
           "OSM parser classifies water, vegetation and landmark features");
     const Terrain3D::OsmFeature *roadMetadata =
         findOsmFeature(Terrain3D::OsmFeatureType::RoadMetadata, 103);
