@@ -1,6 +1,7 @@
 #include "../src/terrain/elevationraster.h"
 #include "../src/terrain/softwarerenderer.h"
 #include "../src/terrain/terrainmesh.h"
+#include "../src/terrain/terrainmeshchunker.h"
 #include "../src/terrain/terrainmeshserializer.h"
 #include "../src/terrain/terrariumprovider.h"
 #include "../src/terrain/terrainmanifest.h"
@@ -362,6 +363,60 @@ int main(int argc, char **argv)
     check(mesh.isValid(), "built terrain mesh is valid");
     check(mesh.vertices.size() == 4, "mesh contains all four raster vertices");
     check(mesh.triangleCount() == 2, "mesh contains two terrain triangles");
+
+    Terrain3D::TerrainMesh partitionFixture;
+    partitionFixture.vertices = {
+        QVector3D(6.0F, 0.0F, 1.0F), QVector3D(12.0F, 0.0F, 2.0F),
+        QVector3D(9.0F, 3.0F, 3.0F), QVector3D(15.0F, 3.0F, 4.0F),
+        QVector3D(-15.0F, 0.0F, 5.0F), QVector3D(-9.0F, 0.0F, 6.0F),
+        QVector3D(-12.0F, 3.0F, 7.0F)
+    };
+    partitionFixture.indices = {0, 1, 2, 1, 3, 2, 4, 5, 6};
+    partitionFixture.triangleMaterials = {
+        static_cast<quint8>(Terrain3D::MeshMaterial::Terrain),
+        static_cast<quint8>(Terrain3D::MeshMaterial::Road),
+        static_cast<quint8>(Terrain3D::MeshMaterial::Building)
+    };
+    partitionFixture.minimum = QVector3D(-15.0F, 0.0F, 1.0F);
+    partitionFixture.maximum = QVector3D(15.0F, 3.0F, 7.0F);
+    QVector<Terrain3D::TerrainMeshChunk> chunks;
+    check(Terrain3D::TerrainMeshChunker::build(
+              partitionFixture, 10.0, &chunks, &error),
+          "terrain chunker partitions a valid route-local mesh");
+    check(chunks.size() == 3,
+          "terrain chunker creates deterministic negative, zero and positive columns");
+    int chunkTriangleCount = 0;
+    bool foundNegativeColumn = false;
+    bool foundZeroColumn = false;
+    bool foundPositiveColumn = false;
+    bool foundDuplicatedSeamVertex = false;
+    for (const Terrain3D::TerrainMeshChunk &chunk : chunks) {
+        check(chunk.mesh.isValid(), "each terrain chunk is independently valid");
+        chunkTriangleCount += chunk.mesh.triangleCount();
+        foundNegativeColumn = foundNegativeColumn || chunk.column == -2;
+        foundZeroColumn = foundZeroColumn || chunk.column == 0;
+        foundPositiveColumn = foundPositiveColumn || chunk.column == 1;
+        if (chunk.column == 0 || chunk.column == 1) {
+            for (const QVector3D &local : chunk.mesh.vertices) {
+                const QVector3D world = local + chunk.worldOrigin;
+                if (qAbs(world.x() - 12.0F) < 0.0001F &&
+                    qAbs(world.y()) < 0.0001F)
+                    foundDuplicatedSeamVertex = true;
+            }
+        }
+        check(chunk.mesh.triangleMaterials.size() == chunk.mesh.triangleCount(),
+              "chunking preserves per-triangle materials");
+    }
+    check(chunkTriangleCount == partitionFixture.triangleCount(),
+          "chunking preserves every source triangle exactly once");
+    check(foundNegativeColumn && foundZeroColumn && foundPositiveColumn,
+          "chunk grid uses floor semantics for negative and positive coordinates");
+    check(foundDuplicatedSeamVertex,
+          "chunk-local origins reconstruct shared boundary vertices without clipping");
+    QVector<Terrain3D::TerrainMeshChunk> invalidChunks;
+    check(!Terrain3D::TerrainMeshChunker::build(
+              partitionFixture, 0.0, &invalidChunks, &error),
+          "terrain chunker rejects a non-positive chunk size");
 
     const QImage frame = Terrain3D::SoftwareTerrainRenderer::render(
         mesh, QSize(160, 120));

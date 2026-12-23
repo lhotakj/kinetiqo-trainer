@@ -378,6 +378,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/osmfeaturedownloader.cpp src/terrain/osmfeaturedownloader.h
         src/terrain/osmscenebuilder.cpp src/terrain/osmscenebuilder.h
         src/terrain/terrainmesh.cpp src/terrain/terrainmesh.h
+        src/terrain/terrainmeshchunker.cpp src/terrain/terrainmeshchunker.h
         src/terrain/terrainmeshserializer.cpp src/terrain/terrainmeshserializer.h
         src/terrain/softwarerenderer.cpp src/terrain/softwarerenderer.h
         src/terrain/terrainprovider.cpp src/terrain/terrainprovider.h
