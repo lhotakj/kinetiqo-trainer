@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <algorithm>
+#include <utility>
 
 namespace Terrain3D {
 namespace {
