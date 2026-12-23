@@ -284,6 +284,132 @@ bool TerrainAssetCache::removeRouteReferences(qint64 routeId, QString *error)
     return true;
 }
 
+bool TerrainAssetCache::removeRouteReferencesAndPrune(qint64 routeId,
+                                                       QString *error)
+{
+    if (!isOpen() || routeId <= 0) {
+        if (error) *error = QStringLiteral("Route reference ID is invalid.");
+        return false;
+    }
+    if (!m_database.transaction()) {
+        if (error) *error = m_database.lastError().text();
+        return false;
+    }
+
+    struct StagedAsset {
+        QString hash;
+        QString absolutePath;
+        QString tombstonePath;
+        bool staged = false;
+    };
+    QVector<StagedAsset> stagedAssets;
+
+    QSqlQuery candidates(m_database);
+    candidates.prepare(QStringLiteral(
+        "SELECT DISTINCT a.sha256,a.relative_path FROM terrain_assets a "
+        "INNER JOIN terrain_route_assets r ON r.sha256=a.sha256 WHERE r.route_id=:route"));
+    candidates.bindValue(QStringLiteral(":route"), routeId);
+    if (!candidates.exec()) {
+        m_database.rollback();
+        if (error) *error = candidates.lastError().text();
+        return false;
+    }
+    while (candidates.next()) {
+        StagedAsset item;
+        item.hash = candidates.value(0).toString();
+        const QString relativePath = candidates.value(1).toString();
+        const QString cleanRelative = QDir::cleanPath(relativePath);
+        if (relativePath.isEmpty() || QDir::isAbsolutePath(relativePath) ||
+            cleanRelative == QStringLiteral("..") ||
+            cleanRelative.startsWith(QStringLiteral("../")) ||
+            relativePath.contains(QLatin1Char('\\')) ||
+            relativePath.contains(QLatin1Char(':'))) {
+            candidates.finish();
+            m_database.rollback();
+            if (error) *error = QStringLiteral("Terrain cache contains an unsafe asset path.");
+            return false;
+        }
+        item.absolutePath = QDir(m_rootDirectory).filePath(cleanRelative);
+        item.tombstonePath = item.absolutePath + QStringLiteral(".deleting");
+        stagedAssets.append(item);
+    }
+    candidates.finish();
+
+    QSqlQuery removeReferences(m_database);
+    removeReferences.prepare(QStringLiteral("DELETE FROM terrain_route_assets WHERE route_id=:route"));
+    removeReferences.bindValue(QStringLiteral(":route"), routeId);
+    if (!removeReferences.exec()) {
+        m_database.rollback();
+        if (error) *error = removeReferences.lastError().text();
+        return false;
+    }
+    removeReferences.finish();
+
+    for (StagedAsset &asset : stagedAssets) {
+        QSqlQuery countReferences(m_database);
+        countReferences.prepare(QStringLiteral(
+            "SELECT COUNT(*) FROM terrain_route_assets WHERE sha256=:hash"));
+        countReferences.bindValue(QStringLiteral(":hash"), asset.hash);
+        if (!countReferences.exec() || !countReferences.next()) {
+            const QString message = countReferences.lastError().text();
+            countReferences.finish();
+            m_database.rollback();
+            for (const StagedAsset &staged : stagedAssets)
+                if (staged.staged) QFile::rename(staged.tombstonePath, staged.absolutePath);
+            if (error) *error = message;
+            return false;
+        }
+        const bool stillShared = countReferences.value(0).toLongLong() > 0;
+        countReferences.finish();
+        if (stillShared) continue;
+
+        if (QFileInfo::exists(asset.absolutePath)) {
+            if (QFileInfo::exists(asset.tombstonePath) ||
+                !QFile::rename(asset.absolutePath, asset.tombstonePath)) {
+                m_database.rollback();
+                for (const StagedAsset &staged : stagedAssets)
+                    if (staged.staged) QFile::rename(staged.tombstonePath, staged.absolutePath);
+                if (error) *error = QStringLiteral("Could not stage route-exclusive terrain asset for deletion.");
+                return false;
+            }
+            asset.staged = true;
+        }
+
+        QSqlQuery removeAsset(m_database);
+        removeAsset.prepare(QStringLiteral("DELETE FROM terrain_assets WHERE sha256=:hash"));
+        removeAsset.bindValue(QStringLiteral(":hash"), asset.hash);
+        if (!removeAsset.exec()) {
+            const QString message = removeAsset.lastError().text();
+            removeAsset.finish();
+            m_database.rollback();
+            for (const StagedAsset &staged : stagedAssets)
+                if (staged.staged) QFile::rename(staged.tombstonePath, staged.absolutePath);
+            if (error) *error = message;
+            return false;
+        }
+        removeAsset.finish();
+    }
+
+    if (!m_database.commit()) {
+        const QString message = m_database.lastError().text();
+        m_database.rollback();
+        for (const StagedAsset &staged : stagedAssets)
+            if (staged.staged) QFile::rename(staged.tombstonePath, staged.absolutePath);
+        if (error) *error = message;
+        return false;
+    }
+
+    for (const StagedAsset &asset : stagedAssets) {
+        if (asset.staged && !QFile::remove(asset.tombstonePath)) {
+            if (error) *error = QStringLiteral("Cache metadata was removed but a staged file remains: %1")
+                                    .arg(asset.tombstonePath);
+            return false;
+        }
+    }
+    if (error) error->clear();
+    return true;
+}
+
 qint64 TerrainAssetCache::storageUsageBytes(QString *error) const
 {
     if (!isOpen()) {
