@@ -14,6 +14,7 @@
 #include <QPointer>
 
 class DebugConsole;
+namespace Terrain3D { class TerrainPreparationService; }
 class QTableWidget;
 class QLabel;
 class QPushButton;
@@ -105,6 +106,7 @@ private:
     Workout m_displayWorkout;
     WorkoutRepository m_repository;
     RouteRepository m_routeRepository;
+    Terrain3D::TerrainPreparationService *m_terrainPreparation = nullptr;
     SpeechService m_speech;
     VoiceCoach m_voiceCoach;
     QElapsedTimer m_voiceClock;
