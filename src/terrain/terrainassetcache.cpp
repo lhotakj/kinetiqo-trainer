@@ -363,11 +363,17 @@ bool TerrainAssetCache::evictToLimit(qint64 maximumBytes,
             candidate.finish();
         references.finish();
         const QString absolute = QDir(m_rootDirectory).filePath(candidatePath);
-        if (QFileInfo::exists(absolute) && !QFile::remove(absolute)) {
-            if (error) *error = QStringLiteral("Could not remove evicted terrain asset file: %1").arg(candidatePath);
-            return false;
+        const QString tombstone = absolute + QStringLiteral(".evicting");
+        bool movedFileToTombstone = false;
+        if (QFileInfo::exists(absolute)) {
+            if (QFileInfo::exists(tombstone) || !QFile::rename(absolute, tombstone)) {
+                if (error) *error = QStringLiteral("Could not stage terrain asset for eviction: %1").arg(candidatePath);
+                return false;
+            }
+            movedFileToTombstone = true;
         }
         if (!m_database.transaction()) {
+            if (movedFileToTombstone) QFile::rename(tombstone, absolute);
             if (error) *error = m_database.lastError().text();
             return false;
         }
@@ -386,7 +392,17 @@ bool TerrainAssetCache::evictToLimit(qint64 maximumBytes,
             const QString message = deleteAsset.lastError().isValid()
                 ? deleteAsset.lastError().text() : m_database.lastError().text();
             m_database.rollback();
-            if (error) *error = message;
+            if (movedFileToTombstone && !QFile::rename(tombstone, absolute)) {
+                if (error) *error = QStringLiteral("%1 Asset rollback also failed; staged file remains at %2")
+                                        .arg(message, tombstone);
+            } else if (error) {
+                *error = message;
+            }
+            return false;
+        }
+        if (movedFileToTombstone && !QFile::remove(tombstone)) {
+            if (error) *error = QStringLiteral("Asset metadata was evicted, but its staged file could not be removed: %1")
+                                    .arg(tombstone);
             return false;
         }
         usage -= candidateSize;
