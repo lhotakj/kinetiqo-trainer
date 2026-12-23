@@ -10,6 +10,7 @@
 #include "voicecoach.h"
 #include "routerepository.h"
 #include "routerideengine.h"
+#include "terrain/terraincameracontroller.h"
 #include <QMainWindow>
 #include <QPointer>
 
@@ -107,6 +108,11 @@ private:
     WorkoutRepository m_repository;
     RouteRepository m_routeRepository;
     Terrain3D::TerrainPreparationService *m_terrainPreparation = nullptr;
+    GpxRoute m_terrainSourceRoute;
+    Terrain3D::TerrainCameraController m_terrainCamera;
+    bool m_terrainReverse = false;
+    bool m_activeTerrainSceneReady = false;
+    int m_terrainLapIndex = -1;
     SpeechService m_speech;
     VoiceCoach m_voiceCoach;
     QElapsedTimer m_voiceClock;
