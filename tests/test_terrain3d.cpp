@@ -9,6 +9,7 @@
 #include "../src/terrain/terraincameracontroller.h"
 #include "../src/terrain/terrainassetcache.h"
 #include "../src/terrain/elevationmosaicbuilder.h"
+#include "../src/terrain/terraintiledownloadmanager.h"
 #include "../src/terrain/terraincameracontroller.h"
 
 #include <QBuffer>
@@ -21,6 +22,23 @@
 #include <QImage>
 #include <QtGlobal>
 #include <cmath>
+
+
+namespace {
+class InsecureTestTerrainProvider final : public Terrain3D::ITerrainProvider {
+public:
+    QString providerId() const override { return QStringLiteral("test"); }
+    QString datasetId() const override { return QStringLiteral("test"); }
+    QString attribution() const override { return QStringLiteral("test"); }
+    QString licenceUrl() const override { return QStringLiteral("https://example.test/licence"); }
+    QVector<Terrain3D::TerrainTileKey> tilesForBounds(
+        const Terrain3D::GeographicBounds &, int) const override { return {}; }
+    QUrl tileUrl(const Terrain3D::TerrainTileKey &) const override
+    { return QUrl(QStringLiteral("http://example.test/tile.png")); }
+    bool decodeTile(const QByteArray &, const Terrain3D::TerrainTileKey &,
+                    Terrain3D::ElevationRaster *, QString *) const override { return false; }
+};
+}
 
 namespace {
 void check(bool condition, const char *message)
@@ -467,6 +485,28 @@ int main(int argc, char **argv)
     check(invalidatedRoutes.contains(101) && invalidatedRoutes.contains(202),
           "cache eviction reports every route invalidated by shared asset removal");
     assetCache.close();
+
+
+    Terrain3D::TerrainTileDownloadManager downloadManager;
+    downloadManager.setMaximumConcurrentDownloads(99);
+    check(downloadManager.maximumConcurrentDownloads() == 8,
+          "terrain downloader caps concurrent network requests");
+    downloadManager.pause();
+    check(downloadManager.isPaused(), "terrain downloader can pause its queue");
+    downloadManager.resume();
+    check(!downloadManager.isPaused(), "terrain downloader can resume its queue");
+    Terrain3D::TerrainTileDownload invalidDownload;
+    QString downloadError;
+    check(!downloadManager.enqueue(invalidDownload, &downloadError) &&
+          !downloadError.isEmpty(),
+          "terrain downloader rejects incomplete task definitions");
+    Terrain3D::TerrainTileDownload insecureDownload;
+    insecureDownload.taskId = QStringLiteral("insecure-tile");
+    insecureDownload.provider = std::make_shared<InsecureTestTerrainProvider>();
+    insecureDownload.destinationPath = QStringLiteral("unused/tile.png");
+    check(!downloadManager.enqueue(insecureDownload, &downloadError),
+          "terrain downloader rejects non-HTTPS provider URLs");
+    downloadManager.cancelAll();
 
     return 0;
 }
