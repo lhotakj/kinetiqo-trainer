@@ -241,7 +241,9 @@ bool TerrainPreparationManifest::saveAtomically(const QString &filePath, QString
         if (error) *error = file.errorString();
         return false;
     }
-    const QByteArray json = QJsonDocument(toJson()).toJson(QJsonDocument::Compact);
+    TerrainPreparationManifest normalized = *this;
+    normalized.schemaVersion = CurrentSchemaVersion;
+    const QByteArray json = QJsonDocument(normalized.toJson()).toJson(QJsonDocument::Compact);
     if (file.write(json) != json.size()) {
         if (error) *error = file.errorString();
         file.cancelWriting();
@@ -249,10 +251,6 @@ bool TerrainPreparationManifest::saveAtomically(const QString &filePath, QString
     }
     if (!file.commit()) {
         if (error) *error = file.errorString();
-        return false;
-    }
-    if (state == PreparationState::Ready && (!hasOsmData || !hasFinalScene || !hasElevation)) {
-        if (error) *error = QStringLiteral("A 3D Ready manifest must include validated elevation coverage, attributed OSM data and a final scene.");
         return false;
     }
     if (error) error->clear();

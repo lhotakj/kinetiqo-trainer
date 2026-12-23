@@ -875,6 +875,17 @@ int main(int argc, char **argv)
     check(restoredManifest.routeId == 42 &&
           restoredManifest.state == Terrain3D::PreparationState::Preparing &&
           restoredManifest.assets.size() == 1, "manifest round-trips route and asset state");
+
+    Terrain3D::TerrainPreparationManifest legacyManifest = restoredManifest;
+    legacyManifest.schemaVersion = 1;
+    const QString migratedManifestPath = manifestDirectory.filePath(QStringLiteral("legacy-v1.json"));
+    check(legacyManifest.saveAtomically(migratedManifestPath, &error),
+          "legacy schema-v1 manifest can be atomically rewritten");
+    Terrain3D::TerrainPreparationManifest migratedManifest;
+    check(Terrain3D::TerrainPreparationManifest::load(
+              migratedManifestPath, &migratedManifest, &error) &&
+          migratedManifest.schemaVersion == Terrain3D::TerrainPreparationManifest::CurrentSchemaVersion,
+          "saving a legacy manifest upgrades it to the current schema version");
     check(restoredManifest.validateMandatoryAssets(assetRoot, &error),
           "manifest validates mandatory asset size and checksum");
 
