@@ -1,0 +1,88 @@
+#pragma once
+
+#include "elevationmosaicbuilder.h"
+#include "terrainassetcache.h"
+#include "terrainmanifest.h"
+#include "terrainpreparationqueue.h"
+#include "terrainrouteprocessor.h"
+#include "terraintiledownloadmanager.h"
+#include "terrariumprovider.h"
+
+#include <QObject>
+#include <QHash>
+#include <memory>
+
+class RouteRepository;
+
+namespace Terrain3D {
+
+struct RoutePreparationStatus {
+    PreparationState state = PreparationState::NotReady;
+    int progressPercent = 0;
+    QString stage;
+    QString error;
+};
+
+class TerrainPreparationService final : public QObject {
+    Q_OBJECT
+public:
+    TerrainPreparationService(RouteRepository *routeRepository,
+                              QString applicationDataDirectory,
+                              QObject *parent = nullptr);
+    ~TerrainPreparationService() override;
+
+    bool initialize(QString *error = nullptr);
+    bool prepareRoute(qint64 routeId, QString *error = nullptr);
+    bool cancelRoute(qint64 routeId, QString *error = nullptr);
+    bool pause(QString *error = nullptr);
+    bool resume(QString *error = nullptr);
+
+    RoutePreparationStatus status(qint64 routeId) const;
+    bool isRouteReady(qint64 routeId) const;
+    bool loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
+                       QString *error = nullptr);
+
+signals:
+    void routeStatusChanged(qint64 routeId, int state, int progressPercent,
+                            const QString &stage, const QString &error);
+    void routeReady(qint64 routeId);
+    void routeFailed(qint64 routeId, const QString &error);
+    void queueChanged(int pendingRoutes, qint64 activeRouteId, bool paused);
+
+private:
+    void processNextRoute();
+    void beginRoute(qint64 routeId);
+    void onTileDownloaded(const QString &taskId, const QString &path,
+                          const QString &downloadSha256, qint64 sizeBytes);
+    void onTileFailed(const QString &taskId, const QString &reason);
+    void onTileProgress(const QString &taskId, qint64 received, qint64 total);
+    void buildActiveRoute();
+    void failActiveRoute(const QString &reason);
+    void publishStatus(const RoutePreparationStatus &status);
+    QString manifestPath(qint64 routeId) const;
+    QString routeRevision(const GpxRoute &route) const;
+    QString tileAssetId(const TerrainTileKey &key) const;
+    QString taskIdForTile(const TerrainTileKey &key) const;
+    bool loadCachedTiles();
+
+    RouteRepository *m_routeRepository = nullptr;
+    QString m_rootDirectory;
+    TerrainAssetCache m_assetCache;
+    TerrainPreparationQueue m_queue;
+    TerrainTileDownloadManager m_downloader;
+    std::shared_ptr<TerrariumProvider> m_terrarium;
+    QHash<qint64, RoutePreparationStatus> m_statusByRoute;
+    QHash<QString, TerrainTileKey> m_taskKeys;
+    QHash<QString, qint64> m_taskReceivedBytes;
+    GpxRoute m_activeRoute;
+    TerrainPreparationManifest m_activeManifest;
+    QVector<TerrainTileData> m_activeTiles;
+    qint64 m_activeRouteId = 0;
+    int m_totalTiles = 0;
+    int m_completedTiles = 0;
+    bool m_initialized = false;
+    bool m_processing = false;
+    bool m_paused = false;
+};
+
+} // namespace Terrain3D
