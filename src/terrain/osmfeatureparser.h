@@ -35,8 +35,9 @@ struct OsmFeatureSet {
     QVector<OsmFeature> features;
     int skippedIncompleteWays = 0;
     int ignoredRelations = 0;
+    bool parsedSuccessfully = false;
 
-    bool isValid() const { return !features.isEmpty(); }
+    bool isValid() const { return parsedSuccessfully; }
 };
 
 class OsmFeatureParser final {
