@@ -16,7 +16,7 @@ permissions:
 concurrency:
   group: trainer-app-${{ github.ref }}
   # Keep release/main builds queued; on the fast-moving 3D feature branch, cancel stale snapshots.
-  cancel-in-progress: ${{ github.ref == 'refs/heads/3d' }}
+  cancel-in-progress: false
 
 jobs:
   preflight:
