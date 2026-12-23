@@ -2,7 +2,7 @@ name: Build Kinetiqo Trainer
 
 on:
   push:
-    branches: [main, tts, android-store, gpx]
+    branches: [main, tts, android-store, gpx, 3d]
     tags: ["v*.*.*"]
   pull_request:
     # Documentation-only changes are covered by documentation-validation.yml;
