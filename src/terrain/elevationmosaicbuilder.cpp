@@ -66,6 +66,8 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
     QSet<int> rows;
     QMap<quint64, const TerrainTileData *> byCoordinate;
     double pixelSpacingSum = 0.0;
+    double pixelSpacingXSum = 0.0;
+    double pixelSpacingYSum = 0.0;
     int pixelSpacingCount = 0;
     double nativeResolution = 0.0;
     bool allNativeResolutionKnown = true;
@@ -95,6 +97,10 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
         if (std::isfinite(tile.raster.pixelSpacingMeters) &&
             tile.raster.pixelSpacingMeters > 0.0) {
             pixelSpacingSum += tile.raster.pixelSpacingMeters;
+            pixelSpacingXSum += tile.raster.pixelSpacingXmeters > 0.0
+                ? tile.raster.pixelSpacingXmeters : tile.raster.pixelSpacingMeters;
+            pixelSpacingYSum += tile.raster.pixelSpacingYmeters > 0.0
+                ? tile.raster.pixelSpacingYmeters : tile.raster.pixelSpacingMeters;
             ++pixelSpacingCount;
         }
         if (tile.raster.nativeResolutionMeters > 0.0 &&
@@ -194,6 +200,10 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
     built.southLatitude = southEast->raster.southLatitude;
     built.pixelSpacingMeters = pixelSpacingCount > 0
         ? pixelSpacingSum / pixelSpacingCount : 0.0;
+    built.pixelSpacingXmeters = pixelSpacingCount > 0
+        ? pixelSpacingXSum / pixelSpacingCount : 0.0;
+    built.pixelSpacingYmeters = pixelSpacingCount > 0
+        ? pixelSpacingYSum / pixelSpacingCount : 0.0;
     built.nativeResolutionMeters = allNativeResolutionKnown ? nativeResolution : 0.0;
     built.providerId = providerId;
     built.datasetId = datasetId;

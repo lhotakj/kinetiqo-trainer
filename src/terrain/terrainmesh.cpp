@@ -49,6 +49,10 @@ bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalSca
         return false;
     }
 
+    const double spacingX = raster.pixelSpacingXmeters > 0.0
+        ? raster.pixelSpacingXmeters : raster.pixelSpacingMeters;
+    const double spacingY = raster.pixelSpacingYmeters > 0.0
+        ? raster.pixelSpacingYmeters : raster.pixelSpacingMeters;
     QVector<int> xSamples;
     QVector<int> ySamples;
     for (int x = 0; x < raster.width; x += sampleStride) xSamples.append(x);
@@ -79,8 +83,8 @@ bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalSca
             const int sy = ySamples.at(gy);
             if (!raster.hasSample(sx, sy)) continue;
             const float elevation = raster.elevationsMeters.at(sy * raster.width + sx);
-            const QVector3D vertex(static_cast<float>(sx * raster.pixelSpacingMeters),
-                                   static_cast<float>(sy * raster.pixelSpacingMeters),
+            const QVector3D vertex(static_cast<float>(sx * spacingX),
+                                   static_cast<float>(sy * spacingY),
                                    static_cast<float>(elevation * verticalScale));
             vertexMap[gy * gridWidth + gx] = static_cast<int>(built.vertices.size());
             built.vertices.append(vertex);
@@ -158,10 +162,14 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
     built.maximum = QVector3D(std::numeric_limits<float>::lowest(),
                               std::numeric_limits<float>::lowest(),
                               std::numeric_limits<float>::lowest());
+    const double spacingX = raster.pixelSpacingXmeters > 0.0
+        ? raster.pixelSpacingXmeters : raster.pixelSpacingMeters;
+    const double spacingY = raster.pixelSpacingYmeters > 0.0
+        ? raster.pixelSpacingYmeters : raster.pixelSpacingMeters;
     for (QVector3D &vertex : built.vertices) {
-        const int sampleX = qBound(0, qRound(vertex.x() / raster.pixelSpacingMeters),
+        const int sampleX = qBound(0, qRound(vertex.x() / spacingX),
                                    raster.width - 1);
-        const int sampleY = qBound(0, qRound(vertex.y() / raster.pixelSpacingMeters),
+        const int sampleY = qBound(0, qRound(vertex.y() / spacingY),
                                    raster.height - 1);
         double longitude = raster.westLongitude +
             static_cast<double>(sampleX) / (raster.width - 1) * longitudeSpan;

@@ -56,6 +56,51 @@ find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network Text
 if(NOT WIN32)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
+
+# A pinned, static LibTIFF + zlib pair keeps GeoTIFF decoding available on
+# Linux, Windows cross-builds and every Android ABI without relying on host
+# packages or runtime DLL deployment.
+include(FetchContent)
+set(BUILD_SHARED_LIBS OFF)
+set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(kinetiqo_zlib
+    GIT_REPOSITORY https://github.com/madler/zlib.git
+    GIT_TAG v1.3.1
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(kinetiqo_zlib)
+if(NOT TARGET ZLIB::ZLIB)
+    add_library(ZLIB::ZLIB ALIAS zlibstatic)
+endif()
+set(ZLIB_INCLUDE_DIR "${kinetiqo_zlib_SOURCE_DIR}" CACHE PATH "Bundled zlib headers" FORCE)
+set(ZLIB_LIBRARY "zlibstatic" CACHE STRING "Bundled static zlib target" FORCE)
+set(ZLIB_LIBRARY_RELEASE "zlibstatic" CACHE STRING "Bundled static zlib release target" FORCE)
+set(ZLIB_LIBRARY_DEBUG "zlibstatic" CACHE STRING "Bundled static zlib debug target" FORCE)
+set(ZLIB_USE_STATIC_LIBS ON CACHE BOOL "" FORCE)
+set(tiff-tools OFF CACHE BOOL "" FORCE)
+set(tiff-tests OFF CACHE BOOL "" FORCE)
+set(tiff-contrib OFF CACHE BOOL "" FORCE)
+set(tiff-docs OFF CACHE BOOL "" FORCE)
+set(tiff-install OFF CACHE BOOL "" FORCE)
+set(tiff-deprecated OFF CACHE BOOL "" FORCE)
+set(zlib ON CACHE BOOL "" FORCE)
+set(jpeg OFF CACHE BOOL "" FORCE)
+set(jbig OFF CACHE BOOL "" FORCE)
+set(lerc OFF CACHE BOOL "" FORCE)
+set(lzma OFF CACHE BOOL "" FORCE)
+set(zstd OFF CACHE BOOL "" FORCE)
+set(webp OFF CACHE BOOL "" FORCE)
+set(mdi OFF CACHE BOOL "" FORCE)
+set(cxx OFF CACHE BOOL "" FORCE)
+set(tiff-opengl OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(kinetiqo_libtiff
+    GIT_REPOSITORY https://github.com/libsdl-org/libtiff.git
+    GIT_TAG v4.7.0
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(kinetiqo_libtiff)
+set_target_properties(zlibstatic tiff PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 qt_standard_project_setup()
 if(ANDROID)
     qt_policy(SET QTP0002 NEW)
@@ -82,6 +127,7 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/routerideengine.h src/routerideengine.cpp
     src/routeprofilewidget.h src/routeprofilewidget.cpp
     src/terrain/elevationraster.h src/terrain/elevationraster.cpp
+    src/terrain/copernicusglo30cogadapter.h src/terrain/copernicusglo30cogadapter.cpp
     src/terrain/terrainmesh.h src/terrain/terrainmesh.cpp
     src/terrain/terrainmeshserializer.h src/terrain/terrainmeshserializer.cpp
     src/terrain/softwarerenderer.h src/terrain/softwarerenderer.cpp
@@ -127,7 +173,7 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
 if(ANDROID)
     target_sources(kinetiqo-trainer PRIVATE src/androidantusb.cpp src/androidantusb.h)
 endif()
-target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network Qt6::TextToSpeech)
+target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network Qt6::TextToSpeech TIFF::tiff)
 qt_import_plugins(kinetiqo-trainer EXCLUDE Qt6::QTextToSpeechMockPlugin)
 if(WIN32)
     target_link_libraries(kinetiqo-trainer PRIVATE bcrypt)
@@ -320,6 +366,7 @@ if(BUILD_TESTING AND NOT ANDROID)
     add_executable(test-terrain-3d
         tests/test_terrain3d.cpp
         src/terrain/elevationraster.cpp src/terrain/elevationraster.h
+        src/terrain/copernicusglo30cogadapter.cpp src/terrain/copernicusglo30cogadapter.h
         src/terrain/terrainmesh.cpp src/terrain/terrainmesh.h
         src/terrain/terrainmeshserializer.cpp src/terrain/terrainmeshserializer.h
         src/terrain/softwarerenderer.cpp src/terrain/softwarerenderer.h
@@ -338,7 +385,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/osmfeatureparser.cpp src/terrain/osmfeatureparser.h
         src/routeanalyzer.cpp src/routeanalyzer.h
     )
-    target_link_libraries(test-terrain-3d PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql)
+    target_link_libraries(test-terrain-3d PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql TIFF::tiff)
     add_test(NAME terrain-3d COMMAND test-terrain-3d)
 
     add_executable(test-fit-importer

@@ -15,6 +15,11 @@
 #include "../src/terrain/osmfeatureparser.h"
 #include "../src/terrain/terrainmeshserializer.h"
 #include "../src/terrain/elevationmosaicbuilder.h"
+#include "../src/terrain/copernicusglo30cogadapter.h"
+
+#include <tiffio.h>
+#include <vector>
+#include <iterator>
 
 #include <memory>
 
@@ -31,6 +36,68 @@
 
 
 namespace {
+void registerFixtureGeoTags(TIFF *tiff)
+{
+    static const TIFFFieldInfo fields[] = {
+        {33550, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_DOUBLE, FIELD_CUSTOM, 1, 1,
+         const_cast<char *>("ModelPixelScaleTag")},
+        {33922, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_DOUBLE, FIELD_CUSTOM, 1, 1,
+         const_cast<char *>("ModelTiepointTag")},
+        {34735, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_SHORT, FIELD_CUSTOM, 1, 1,
+         const_cast<char *>("GeoKeyDirectoryTag")},
+        {42113, TIFF_VARIABLE, TIFF_VARIABLE, TIFF_ASCII, FIELD_CUSTOM, 1, 0,
+         const_cast<char *>("GDAL_NODATA")}
+    };
+    TIFFMergeFieldInfo(tiff, fields, static_cast<uint32_t>(std::size(fields)));
+}
+
+bool writeCopernicusFixture(const QString &path, bool tiled, uint16_t geographicCrs = 4326)
+{
+    const QByteArray nativePath = QFile::encodeName(path);
+    TIFF *tiff = TIFFOpen(nativePath.constData(), "w");
+    if (!tiff) return false;
+    registerFixtureGeoTags(tiff);
+    const uint16_t keys[] = {
+        1, 1, 0, 4,
+        1024, 0, 1, 2,
+        2048, 0, 1, geographicCrs,
+        1025, 0, 1, 1,
+        4096, 0, 1, 3855
+    };
+    const double pixelScale[] = {0.01, 0.01, 1.0};
+    const double tiepoints[] = {0.0, 0.0, 0.0, 14.0, 50.0, 0.0};
+    bool ok =
+        TIFFSetField(tiff, TIFFTAG_IMAGEWIDTH, 2U) == 1 &&
+        TIFFSetField(tiff, TIFFTAG_IMAGELENGTH, 2U) == 1 &&
+        TIFFSetField(tiff, TIFFTAG_SAMPLESPERPIXEL, 1) == 1 &&
+        TIFFSetField(tiff, TIFFTAG_BITSPERSAMPLE, 32) == 1 &&
+        TIFFSetField(tiff, TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_IEEEFP) == 1 &&
+        TIFFSetField(tiff, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG) == 1 &&
+        TIFFSetField(tiff, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_MINISBLACK) == 1 &&
+        TIFFSetField(tiff, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT) == 1 &&
+        TIFFSetField(tiff, TIFFTAG_COMPRESSION, COMPRESSION_NONE) == 1 &&
+        TIFFSetField(tiff, 33550, static_cast<uint32_t>(3), pixelScale) == 1 &&
+        TIFFSetField(tiff, 33922, static_cast<uint32_t>(6), tiepoints) == 1 &&
+        TIFFSetField(tiff, 34735, static_cast<uint32_t>(std::size(keys)), keys) == 1 &&
+        TIFFSetField(tiff, 42113, const_cast<char *>("-9999")) == 1;
+    const float row0[] = {100.0F, 110.0F};
+    const float row1[] = {120.0F, -9999.0F};
+    if (ok && tiled) {
+        ok = TIFFSetField(tiff, TIFFTAG_TILEWIDTH, 16U) == 1 &&
+             TIFFSetField(tiff, TIFFTAG_TILELENGTH, 16U) == 1;
+        std::vector<float> tile(16U * 16U, -9999.0F);
+        tile[0] = row0[0]; tile[1] = row0[1];
+        tile[16] = row1[0]; tile[17] = row1[1];
+        if (ok) ok = TIFFWriteTile(tiff, tile.data(), 0, 0, 0, 0) >= 0;
+    } else if (ok) {
+        ok = TIFFSetField(tiff, TIFFTAG_ROWSPERSTRIP, 2U) == 1 &&
+             TIFFWriteScanline(tiff, const_cast<float *>(row0), 0, 0) >= 0 &&
+             TIFFWriteScanline(tiff, const_cast<float *>(row1), 1, 0) >= 0;
+    }
+    TIFFClose(tiff);
+    return ok;
+}
+
 void check(bool condition, const char *message)
 {
     if (!condition) qFatal("Terrain 3D test failed: %s", message);
@@ -150,6 +217,115 @@ int main(int argc, char **argv)
     const QString assetRoot = temporaryDirectory.filePath(QStringLiteral("assets"));
     check(QDir().mkpath(assetRoot + QStringLiteral("/elevation")),
           "asset subdirectory is created");
+
+    // Exercise both striped and tiled GeoTIFF decoding using synthetic
+    // WGS84/EGM2008 fixtures; no third-party elevation data is redistributed.
+    CopernicusGlo30CogAdapter::registerTiffExtensions();
+    const QString stripFixturePath = temporaryDirectory.filePath(QStringLiteral("copernicus-strip.tif"));
+    check(writeCopernicusFixture(stripFixturePath, false),
+          "striped Copernicus GeoTIFF fixture is written");
+    QFile stripFixture(stripFixturePath);
+    check(stripFixture.open(QIODevice::ReadOnly), "striped GeoTIFF fixture opens");
+    const QByteArray stripBytes = stripFixture.readAll();
+    stripFixture.close();
+    Terrain3D::ElevationRaster copernicusRaster;
+    check(Terrain3D::CopernicusGlo30CogAdapter::decodeCog(
+              stripBytes, &copernicusRaster, &error),
+          "striped Copernicus GLO-30 GeoTIFF decodes");
+    check(copernicusRaster.isValid() &&
+          copernicusRaster.providerId == QStringLiteral("copernicus-glo30") &&
+          copernicusRaster.datasetId == QStringLiteral("COP-DEM_GLO-30-DGED") &&
+          copernicusRaster.verticalDatum == QStringLiteral("EGM2008") &&
+          copernicusRaster.horizontalCrsCode == 4326 &&
+          copernicusRaster.hasGeoTransform,
+          "Copernicus adapter retains dataset, datum and CRS provenance");
+    check(copernicusRaster.pixelIsArea &&
+          qAbs(copernicusRaster.westLongitude - 14.005) < 1e-8 &&
+          qAbs(copernicusRaster.eastLongitude - 14.015) < 1e-8 &&
+          qAbs(copernicusRaster.northLatitude - 49.995) < 1e-8 &&
+          qAbs(copernicusRaster.southLatitude - 49.985) < 1e-8,
+          "PixelIsArea transform is converted to sample-centre bounds");
+    check(copernicusRaster.pixelSpacingXmeters > 0.0 &&
+          copernicusRaster.pixelSpacingYmeters > 0.0 &&
+          qAbs(copernicusRaster.pixelSpacingXmeters -
+               copernicusRaster.pixelSpacingYmeters) > 1.0,
+          "geographic GeoTIFF retains latitude-dependent non-square ground spacing");
+    check(copernicusRaster.hasSample(0, 0) &&
+          qAbs(copernicusRaster.elevationsMeters.at(0) - 100.0F) < 0.001F &&
+          !copernicusRaster.hasSample(1, 1),
+          "GeoTIFF float samples and GDAL NoData mask are decoded");
+
+    const QString tiledFixturePath = temporaryDirectory.filePath(QStringLiteral("copernicus-tiled.tif"));
+    check(writeCopernicusFixture(tiledFixturePath, true),
+          "tiled Copernicus GeoTIFF fixture is written");
+    QFile tiledFixture(tiledFixturePath);
+    check(tiledFixture.open(QIODevice::ReadOnly), "tiled GeoTIFF fixture opens");
+    Terrain3D::ElevationRaster tiledCopernicusRaster;
+    check(Terrain3D::CopernicusGlo30CogAdapter::decodeCog(
+              tiledFixture.readAll(), &tiledCopernicusRaster, &error) &&
+          tiledCopernicusRaster.elevationsMeters == copernicusRaster.elevationsMeters &&
+          tiledCopernicusRaster.validSamples == copernicusRaster.validSamples,
+          "tiled GeoTIFF decoding matches the striped raster samples");
+    tiledFixture.close();
+
+    Terrain3D::ElevationRaster unsupportedCrsRaster;
+    const QString unsupportedCrsPath = temporaryDirectory.filePath(QStringLiteral("copernicus-unsupported-crs.tif"));
+    check(writeCopernicusFixture(unsupportedCrsPath, false, 3857),
+          "unsupported-CRS GeoTIFF fixture is written");
+    QFile unsupportedCrsFile(unsupportedCrsPath);
+    check(unsupportedCrsFile.open(QIODevice::ReadOnly) &&
+          !Terrain3D::CopernicusGlo30CogAdapter::decodeCog(
+              unsupportedCrsFile.readAll(), &unsupportedCrsRaster, &error) &&
+          !error.isEmpty(),
+          "Copernicus adapter rejects unsupported projected CRS");
+    unsupportedCrsFile.close();
+    check(!Terrain3D::CopernicusGlo30CogAdapter::decodeCog(
+              QByteArray("not a TIFF"), &unsupportedCrsRaster, &error),
+          "Copernicus adapter rejects malformed TIFF payloads");
+    check(!Terrain3D::CopernicusGlo30CogAdapter::decodeCog(
+              QByteArray(Terrain3D::CopernicusGlo30CogAdapter::MaximumCogBytes + 1,
+                         char(0)),
+              &unsupportedCrsRaster, &error),
+          "Copernicus adapter rejects oversized COG payloads");
+
+    Terrain3D::ElevationRaster terrariumFallbackRaster;
+    terrariumFallbackRaster.width = 2;
+    terrariumFallbackRaster.height = 2;
+    terrariumFallbackRaster.elevationsMeters = {1.0F, 1.0F, 1.0F, 1.0F};
+    terrariumFallbackRaster.validSamples = {1, 1, 1, 1};
+    terrariumFallbackRaster.providerId = QStringLiteral("terrarium");
+    terrariumFallbackRaster.westLongitude = 13.0;
+    terrariumFallbackRaster.eastLongitude = 15.0;
+    terrariumFallbackRaster.southLatitude = 49.0;
+    terrariumFallbackRaster.northLatitude = 51.0;
+    Terrain3D::GeographicBounds coveredByBoth;
+    coveredByBoth.westLongitude = 14.006;
+    coveredByBoth.eastLongitude = 14.014;
+    coveredByBoth.southLatitude = 49.986;
+    coveredByBoth.northLatitude = 49.994;
+    Terrain3D::ElevationSourceSelection sourceSelection;
+    check(Terrain3D::ElevationSourceResolver::select(
+              &copernicusRaster, &terrariumFallbackRaster, coveredByBoth,
+              &sourceSelection, &error) &&
+          sourceSelection.sourceId == QStringLiteral("copernicus-glo30"),
+          "source resolver prefers complete compatible Copernicus coverage");
+    Terrain3D::GeographicBounds outsideCopernicus = coveredByBoth;
+    outsideCopernicus.westLongitude = 14.02;
+    outsideCopernicus.eastLongitude = 14.03;
+    check(Terrain3D::ElevationSourceResolver::select(
+              &copernicusRaster, &terrariumFallbackRaster, outsideCopernicus,
+              &sourceSelection, &error) &&
+          sourceSelection.sourceId == QStringLiteral("terrarium") &&
+          !sourceSelection.fallbackReason.isEmpty(),
+          "source resolver falls back when Copernicus does not cover the corridor");
+    Terrain3D::ElevationRaster incompatibleCopernicus = copernicusRaster;
+    incompatibleCopernicus.verticalDatum = QStringLiteral("unknown");
+    check(Terrain3D::ElevationSourceResolver::select(
+              &incompatibleCopernicus, &terrariumFallbackRaster, coveredByBoth,
+              &sourceSelection, &error) &&
+          sourceSelection.sourceId == QStringLiteral("terrarium"),
+          "source resolver never mixes incompatible vertical datums");
+
     const QByteArray assetBytes("deterministic terrain fixture");
     const QString assetPath = assetRoot + QStringLiteral("/elevation/tile.bin");
     QFile assetFile(assetPath);

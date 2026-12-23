@@ -3,6 +3,7 @@
 #include <QImage>
 #include <QString>
 #include <QVector>
+#include <array>
 
 namespace Terrain3D {
 
@@ -18,6 +19,10 @@ struct ElevationRaster {
     // Ground spacing between adjacent samples. The provider adapter must set
     // this using the tile's actual geographic scale, not its pixel dimensions.
     double pixelSpacingMeters = 0.0;
+    // Optional axis-specific ground spacing for geographic rasters. Zero
+    // retains the legacy isotropic pixelSpacingMeters behaviour.
+    double pixelSpacingXmeters = 0.0;
+    double pixelSpacingYmeters = 0.0;
     double westLongitude = 0.0;
     double northLatitude = 0.0;
     double eastLongitude = 0.0;
@@ -26,6 +31,14 @@ struct ElevationRaster {
     QString providerId;
     QString datasetId;
     QString verticalDatum;
+    QString horizontalCrs;
+    int horizontalCrsCode = 0;
+    QString horizontalUnits;
+    bool pixelIsArea = true;
+    bool hasGeoTransform = false;
+    std::array<double, 6> geoTransform{{0.0, 1.0, 0.0, 0.0, 0.0, -1.0}};
+    double sampleScale = 1.0;
+    double sampleOffset = 0.0;
 
     bool isValid() const;
     bool hasSample(int x, int y) const;

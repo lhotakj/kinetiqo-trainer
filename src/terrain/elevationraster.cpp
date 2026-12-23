@@ -11,8 +11,20 @@ bool ElevationRaster::isValid() const
 {
     if (width < 2 || height < 2) return false;
     const qsizetype expected = static_cast<qsizetype>(width) * height;
-    return elevationsMeters.size() == expected &&
-           validSamples.size() == expected;
+    if (elevationsMeters.size() != expected || validSamples.size() != expected)
+        return false;
+    if ((pixelSpacingXmeters < 0.0) || (pixelSpacingYmeters < 0.0) ||
+        !std::isfinite(pixelSpacingXmeters) || !std::isfinite(pixelSpacingYmeters))
+        return false;
+    if (hasGeoTransform) {
+        for (double value : geoTransform)
+            if (!std::isfinite(value)) return false;
+        const double determinant = geoTransform[1] * geoTransform[5] -
+                                   geoTransform[2] * geoTransform[4];
+        if (qAbs(determinant) < 1e-18 || horizontalCrs.isEmpty() ||
+            horizontalCrsCode <= 0 || horizontalUnits.isEmpty()) return false;
+    }
+    return true;
 }
 
 bool ElevationRaster::hasSample(int x, int y) const
