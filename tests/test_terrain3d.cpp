@@ -133,8 +133,8 @@ int main(int argc, char **argv)
         Terrain3D::GeographicBounds{170.0, -1.0, -170.0, 1.0}, 2);
     check(datelineTiles.size() == 4, "bounds crossing the antimeridian split into both sides");
     check(provider.tilesForBounds(
-              Terrain3D::GeographicBounds{-180.0, -90.0, 180.0, 90.0}, 18).isEmpty(),
-          "oversized tile request is rejected");
+              Terrain3D::GeographicBounds{-180.0, -90.0, 180.0, 90.0}, 16).isEmpty(),
+          "tile request above the Terrarium maximum zoom is rejected");
 
     QImage providerTile(256, 256, QImage::Format_ARGB32);
     providerTile.fill(QColor(128, 0, 0, 255));
