@@ -11,6 +11,7 @@
 #include "../src/terrain/terraintiledownloadmanager.h"
 #include "../src/terrain/terrainrouteprocessor.h"
 #include "../src/terrain/terrainpreparationqueue.h"
+#include "../src/terrain/osmfeatureparser.h"
 #include "../src/terrain/elevationmosaicbuilder.h"
 
 #include <memory>
@@ -573,6 +574,75 @@ int main(int argc, char **argv)
     check(turnPose.turnAngleDegrees > 45.0 &&
           turnPose.position.z() > cameraSettings.baseHeightMeters,
           "sharp turns trigger additional camera height and distance");
+
+
+    const QByteArray osmJson = R"json({
+      "elements": [
+        {"type":"node","id":1,"lat":50.0,"lon":14.0},
+        {"type":"node","id":2,"lat":50.0,"lon":14.001},
+        {"type":"node","id":3,"lat":50.001,"lon":14.001},
+        {"type":"node","id":4,"lat":50.001,"lon":14.0},
+        {"type":"node","id":5,"lat":50.002,"lon":14.0},
+        {"type":"node","id":6,"lat":50.002,"lon":14.001},
+        {"type":"node","id":7,"lat":50.003,"lon":14.001},
+        {"type":"node","id":8,"lat":50.003,"lon":14.0},
+        {"type":"node","id":9,"lat":50.004,"lon":14.0,
+         "tags":{"historic":"castle"}},
+        {"type":"way","id":100,"nodes":[1,2,3,4,1],
+         "tags":{"building":"yes","height":"12.5"}},
+        {"type":"way","id":101,"nodes":[5,6,7,8,5],
+         "tags":{"natural":"water"}},
+        {"type":"way","id":102,"nodes":[1,2,3,4,1],
+         "tags":{"landuse":"forest"}},
+        {"type":"way","id":103,"nodes":[1,2],
+         "tags":{"highway":"cycleway","surface":"asphalt","bridge":"yes"}},
+        {"type":"relation","id":200,"members":[],"tags":{"type":"multipolygon"}}
+      ]
+    })json";
+    Terrain3D::OsmFeatureSet osmFeatures;
+    check(Terrain3D::OsmFeatureParser::parse(osmJson, &osmFeatures, &error),
+          "OSM parser accepts valid Overpass JSON");
+    check(osmFeatures.isValid() && osmFeatures.ignoredRelations == 1,
+          "OSM parser records successful parse and ignored relation count");
+    auto findOsmFeature = [&osmFeatures](Terrain3D::OsmFeatureType type, qint64 id)
+        -> const Terrain3D::OsmFeature * {
+        for (const Terrain3D::OsmFeature &feature : osmFeatures.features)
+            if (feature.type == type && feature.osmId == id) return &feature;
+        return nullptr;
+    };
+    const Terrain3D::OsmFeature *buildingFeature =
+        findOsmFeature(Terrain3D::OsmFeatureType::Building, 100);
+    check(buildingFeature && qAbs(buildingFeature->heightMeters - 12.5) < 0.001 &&
+          !buildingFeature->estimatedHeight,
+          "OSM building parser preserves explicit height");
+    check(findOsmFeature(Terrain3D::OsmFeatureType::Water, 101) != nullptr &&
+          findOsmFeature(Terrain3D::OsmFeatureType::Vegetation, 102) != nullptr &&
+          findOsmFeature(Terrain3D::OsmFeatureType::Landmark, 9) != nullptr,
+          "OSM parser classifies water, vegetation and landmark features");
+    const Terrain3D::OsmFeature *roadMetadata =
+        findOsmFeature(Terrain3D::OsmFeatureType::RoadMetadata, 103);
+    check(roadMetadata && roadMetadata->tags.value(QStringLiteral("surface")) ==
+              QStringLiteral("asphalt") &&
+          findOsmFeature(Terrain3D::OsmFeatureType::BridgeOrTunnel, 103) != nullptr,
+          "OSM parser preserves road surface and bridge metadata");
+
+    Terrain3D::GeographicBounds ordinaryOsmBounds;
+    ordinaryOsmBounds.westLongitude = 13.9;
+    ordinaryOsmBounds.eastLongitude = 14.1;
+    ordinaryOsmBounds.southLatitude = 49.9;
+    ordinaryOsmBounds.northLatitude = 50.1;
+    check(Terrain3D::OsmFeatureParser::queriesForBounds(ordinaryOsmBounds).size() == 1,
+          "OSM query planner emits one request for ordinary bounds");
+    Terrain3D::GeographicBounds wrappedOsmBounds = ordinaryOsmBounds;
+    wrappedOsmBounds.westLongitude = 179.0;
+    wrappedOsmBounds.eastLongitude = -179.0;
+    check(Terrain3D::OsmFeatureParser::queriesForBounds(wrappedOsmBounds).size() == 2,
+          "OSM query planner splits antimeridian bounds into two requests");
+    Terrain3D::OsmFeatureSet emptyOsmFeatures;
+    check(Terrain3D::OsmFeatureParser::parse(QByteArray("{\\"elements\\":[]}"),
+              &emptyOsmFeatures, &error) && emptyOsmFeatures.isValid() &&
+          emptyOsmFeatures.features.isEmpty(),
+          "OSM parser accepts a valid empty feature response");
 
     return 0;
 }
