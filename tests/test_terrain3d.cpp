@@ -1592,8 +1592,11 @@ int main(int argc, char **argv)
     routeBuildOptions.terrainSampleStride = 32;
     routeBuildOptions.road = roadOptions;
     Terrain3D::TerrainRouteBuildResult routeBuildResult;
-    check(Terrain3D::TerrainRouteProcessor::build(
-              roadRoute, mosaicTiles, routeBuildOptions, &routeBuildResult, &error),
+    const bool routeSceneBuilt = Terrain3D::TerrainRouteProcessor::build(
+        roadRoute, mosaicTiles, routeBuildOptions, &routeBuildResult, &error);
+    if (!routeSceneBuilt)
+        qCritical().noquote() << "Terrain route processor fixture failed:" << error;
+    check(routeSceneBuilt,
           "local route processor builds terrain, road and combined scene from tiles");
     check(routeBuildResult.elevationMosaic.isValid() &&
           routeBuildResult.terrainMesh.isValid() &&
