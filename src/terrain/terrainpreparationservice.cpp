@@ -135,6 +135,7 @@ bool TerrainPreparationService::cancelRoute(qint64 routeId, QString *error)
         QDir(QDir(m_rootDirectory).filePath(QStringLiteral("incoming"))).removeRecursively();
         m_taskKeys.clear();
         m_taskReceivedBytes.clear();
+        m_taskTotalBytes.clear();
         m_activeRouteId = 0;
         m_activeRoute = {};
         m_activeTiles.clear();
@@ -688,6 +689,7 @@ void TerrainPreparationService::finishActiveRouteBuild(
     m_activeTiles.clear();
     m_taskKeys.clear();
     m_taskReceivedBytes.clear();
+    m_taskTotalBytes.clear();
     m_totalTiles = 0;
     m_completedTiles = 0;
     m_processing = false;
@@ -727,6 +729,7 @@ void TerrainPreparationService::failActiveRoute(const QString &reason)
     m_activeTiles.clear();
     m_taskKeys.clear();
     m_taskReceivedBytes.clear();
+    m_taskTotalBytes.clear();
     m_totalTiles = 0;
     m_completedTiles = 0;
     m_processing = false;
