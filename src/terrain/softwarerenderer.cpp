@@ -73,7 +73,10 @@ void rasterizeTriangle(QImage *image, QVector<float> *depthBuffer,
 QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &size,
                                        const SoftwareRenderOptions &options)
 {
-    if (!mesh.isValid() || size.width() < 2 || size.height() < 2) return {};
+    constexpr qint64 MaximumFramebufferPixels = 4LL * 1024LL * 1024LL;
+    if (!mesh.isValid() || size.width() < 2 || size.height() < 2 ||
+        static_cast<qint64>(size.width()) * size.height() > MaximumFramebufferPixels ||
+        !std::isfinite(options.verticalScale) || options.verticalScale <= 0.0) return {};
     QImage image(size, QImage::Format_ARGB32);
     image.fill(options.background);
 
