@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
+#include <QtMath>
 
 namespace Terrain3D {
 namespace {
