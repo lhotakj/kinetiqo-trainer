@@ -10,13 +10,17 @@ namespace Terrain3D {
 
 bool TerrainMesh::isValid() const
 {
-    if (vertices.size() < 4 || indices.size() < 6 || indices.size() % 3 != 0) return false;
+    if (vertices.size() < 4 || indices.size() < 6 || indices.size() % 3 != 0 ||
+        (!triangleMaterials.isEmpty() && triangleMaterials.size() != indices.size() / 3)) return false;
     for (const QVector3D &vertex : vertices) {
         if (!std::isfinite(vertex.x()) || !std::isfinite(vertex.y()) ||
             !std::isfinite(vertex.z())) return false;
     }
     for (quint32 index : indices) {
         if (index >= static_cast<quint32>(vertices.size())) return false;
+    }
+    for (quint8 material : triangleMaterials) {
+        if (material > static_cast<quint8>(MeshMaterial::Road)) return false;
     }
     return std::isfinite(minimum.x()) && std::isfinite(minimum.y()) &&
            std::isfinite(minimum.z()) && std::isfinite(maximum.x()) &&
@@ -96,6 +100,8 @@ bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalSca
             if (a < 0 || b < 0 || c < 0 || d < 0) continue;
             built.indices << static_cast<quint32>(a) << static_cast<quint32>(c) << static_cast<quint32>(b)
                           << static_cast<quint32>(b) << static_cast<quint32>(c) << static_cast<quint32>(d);
+            built.triangleMaterials << static_cast<quint8>(MeshMaterial::Terrain)
+                                    << static_cast<quint8>(MeshMaterial::Terrain);
         }
     }
 
