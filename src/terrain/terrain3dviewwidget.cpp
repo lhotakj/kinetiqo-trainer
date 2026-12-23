@@ -70,9 +70,10 @@ void Terrain3DViewWidget::requestRender()
     const quint64 requestId = ++m_latestRequestId;
     if (m_renderPending.exchange(true)) return;
     TerrainRenderWorker *worker = m_worker;
-    QMetaObject::invokeMethod(worker, [worker, mesh, targetSize, options, requestId] {
+    const bool queued = QMetaObject::invokeMethod(worker, [worker, mesh, targetSize, options, requestId] {
         worker->renderFrame(mesh, targetSize, options, requestId);
     }, Qt::QueuedConnection);
+    if (!queued) m_renderPending.store(false);
 }
 
 void Terrain3DViewWidget::paintEvent(QPaintEvent *event)
