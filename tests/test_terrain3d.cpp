@@ -326,6 +326,35 @@ int main(int argc, char **argv)
     check(mosaic.providerId == QStringLiteral("terrarium") &&
           mosaic.nativeResolutionMeters == 0.0,
           "mosaic preserves provenance without inventing native resolution");
+    check(mosaic.projection == Terrain3D::ElevationRasterProjection::WebMercator,
+          "mosaic preserves its common source projection");
+
+    GpxRoute mercatorRoute;
+    mercatorRoute.distanceMeters = 10000.0;
+    RoutePoint mercatorStart;
+    mercatorStart.latitude = 40.0;
+    mercatorStart.longitude = -90.0;
+    RoutePoint mercatorEnd;
+    mercatorEnd.latitude = 39.5;
+    mercatorEnd.longitude = -89.5;
+    mercatorRoute.points = {mercatorStart, mercatorEnd};
+    Terrain3D::ElevationRaster mercatorRaster;
+    check(provider.decodeTile(pngBytes, {1, 0, 0}, &mercatorRaster, &error),
+          "Web Mercator tile decodes for projection test");
+    Terrain3D::TerrainMesh mercatorMesh;
+    check(Terrain3D::TerrainMeshBuilder::buildInRouteFrame(
+              mercatorRaster, mercatorRoute, 1.0, 128, &mercatorMesh, &error),
+          "Web Mercator terrain mesh converts into route ENU");
+    const double northMercator = std::asinh(std::tan(
+        qDegreesToRadians(mercatorRaster.northLatitude)));
+    const double southMercator = std::asinh(std::tan(
+        qDegreesToRadians(mercatorRaster.southLatitude)));
+    const double middleMercator = (northMercator + southMercator) * 0.5;
+    const double middleLatitude = qRadiansToDegrees(std::atan(std::sinh(middleMercator)));
+    const double expectedMiddleNorth = 6371008.8 *
+        qDegreesToRadians(middleLatitude - mercatorRoute.points.constFirst().latitude);
+    check(qAbs(mercatorMesh.vertices.at(4).y() - expectedMiddleNorth) < 0.5,
+          "Web Mercator rows are inverse-projected rather than linearly spaced in latitude");
 
     QVector<Terrain3D::TerrainTileData> incompleteMosaicTiles = mosaicTiles;
     incompleteMosaicTiles.removeLast();
