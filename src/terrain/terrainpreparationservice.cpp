@@ -154,7 +154,7 @@ bool TerrainPreparationService::pause(QString *error)
         m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
         m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), nullptr);
         RoutePreparationStatus paused;
-        paused.state = PreparationState::Preparing;
+        paused.state = PreparationState::Paused;
         paused.progressPercent = m_activeManifest.progressPercent;
         paused.stage = QStringLiteral("Paused");
         m_statusByRoute.insert(m_activeRouteId, paused);
@@ -177,6 +177,12 @@ bool TerrainPreparationService::resume(QString *error)
             : QStringLiteral("Downloading missing elevation tiles");
         m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
         m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), nullptr);
+        RoutePreparationStatus preparing;
+        preparing.state = PreparationState::Preparing;
+        preparing.progressPercent = m_activeManifest.progressPercent;
+        preparing.stage = m_activeManifest.currentStage;
+        m_statusByRoute.insert(m_activeRouteId, preparing);
+        publishStatus(m_activeRouteId, preparing);
         if (m_taskKeys.isEmpty() && m_completedTiles >= m_totalTiles)
             buildActiveRoute();
     }
@@ -189,8 +195,6 @@ RoutePreparationStatus TerrainPreparationService::status(qint64 routeId) const
 {
     if (m_statusByRoute.contains(routeId)) {
         RoutePreparationStatus current = m_statusByRoute.value(routeId);
-        if (current.state == PreparationState::Paused)
-            current.state = PreparationState::Preparing;
         if (current.state == PreparationState::Ready && !isRouteReady(routeId)) {
             current.state = PreparationState::NotReady;
             current.progressPercent = 0;
