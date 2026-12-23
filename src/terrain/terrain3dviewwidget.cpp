@@ -4,6 +4,7 @@
 #include <QPainter>
 #include <QPaintEvent>
 #include <QResizeEvent>
+#include <QtMath>
 #include <cmath>
 
 namespace Terrain3D {
