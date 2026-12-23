@@ -83,6 +83,8 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/terrain/elevationraster.h src/terrain/elevationraster.cpp
     src/terrain/terrainmesh.h src/terrain/terrainmesh.cpp
     src/terrain/softwarerenderer.h src/terrain/softwarerenderer.cpp
+    src/terrain/terrainprovider.h src/terrain/terrainprovider.cpp
+    src/terrain/terrariumprovider.h src/terrain/terrariumprovider.cpp
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h
     src/garminconnectuploader.cpp src/garminconnectuploader.h
@@ -304,6 +306,8 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/elevationraster.cpp src/terrain/elevationraster.h
         src/terrain/terrainmesh.cpp src/terrain/terrainmesh.h
         src/terrain/softwarerenderer.cpp src/terrain/softwarerenderer.h
+        src/terrain/terrainprovider.cpp src/terrain/terrainprovider.h
+        src/terrain/terrariumprovider.cpp src/terrain/terrariumprovider.h
     )
     target_link_libraries(test-terrain-3d PRIVATE Qt6::Core Qt6::Gui)
     add_test(NAME terrain-3d COMMAND test-terrain-3d)
