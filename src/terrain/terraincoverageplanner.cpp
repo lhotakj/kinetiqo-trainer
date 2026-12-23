@@ -94,7 +94,13 @@ bool TerrainCoveragePlanner::build(const GpxRoute &route,
     }
 
     const double latitudePadding = corridorHalfWidthMeters / LatitudeMetersPerDegree;
-    const double cosine = qMax(0.01, std::cos(qDegreesToRadians(meanLatitude)));
+    // Use the greatest absolute route latitude (including the corridor) so
+    // longitude expansion remains conservative on routes spanning large
+    // north/south ranges.
+    const double maximumAbsoluteLatitude = qMin(WebMercatorLatitudeLimit,
+        qMax(qAbs(south - latitudePadding), qAbs(north + latitudePadding)));
+    const double cosine = qMax(0.01,
+        std::cos(qDegreesToRadians(maximumAbsoluteLatitude)));
     const double longitudePadding = qMin(180.0,
         corridorHalfWidthMeters / (LongitudeMetersPerDegreeAtEquator * cosine));
 
