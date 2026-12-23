@@ -242,6 +242,17 @@ int main(int argc, char **argv)
     antimeridianCopernicus.eastLongitude = -179.2;
     check(copernicusProvider.tilesForBounds(antimeridianCopernicus, 0).size() == 4,
           "Copernicus provider splits geocells across the antimeridian");
+    const QString providerFixturePath = temporaryDirectory.filePath(QStringLiteral("copernicus-provider-cell.tif"));
+    check(writeCopernicusFixture(providerFixturePath, false),
+          "Copernicus provider geocell fixture is written");
+    QFile providerFixture(providerFixturePath);
+    check(providerFixture.open(QIODevice::ReadOnly),
+          "Copernicus provider geocell fixture opens");
+    Terrain3D::ElevationRaster providerDecodedRaster;
+    check(copernicusProvider.decodeTile(providerFixture.readAll(), {0, 194, 40},
+              &providerDecodedRaster, &error),
+          "Copernicus provider validates and decodes a matching one-degree product tile");
+    providerFixture.close();
     check(copernicusProvider.maximumDownloadBytes() ==
               Terrain3D::CopernicusGlo30CogAdapter::MaximumCogBytes &&
           copernicusProvider.maximumDownloadBytes() <= 128LL * 1024LL * 1024LL,

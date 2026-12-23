@@ -1,6 +1,7 @@
 #pragma once
 
 #include "terrainprovider.h"
+#include "copernicusglo30cogadapter.h"
 
 namespace Terrain3D {
 
