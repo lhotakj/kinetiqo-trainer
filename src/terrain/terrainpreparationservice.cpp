@@ -159,7 +159,16 @@ bool TerrainPreparationService::resume(QString *error)
 
 RoutePreparationStatus TerrainPreparationService::status(qint64 routeId) const
 {
-    if (m_statusByRoute.contains(routeId)) return m_statusByRoute.value(routeId);
+    if (m_statusByRoute.contains(routeId)) {
+        RoutePreparationStatus current = m_statusByRoute.value(routeId);
+        if (current.state == PreparationState::Ready && !isRouteReady(routeId)) {
+            current.state = PreparationState::NotReady;
+            current.progressPercent = 0;
+            current.stage = QStringLiteral("Prepared assets are missing or invalid");
+            current.error = QStringLiteral("Offline terrain validation failed; prepare this route again.");
+        }
+        return current;
+    }
     TerrainPreparationManifest manifest;
     QString error;
     if (TerrainPreparationManifest::load(manifestPath(routeId), &manifest, &error) &&
@@ -251,8 +260,27 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
     const QString revision = routeRevision(m_activeRoute);
     const bool loadedManifest = TerrainPreparationManifest::load(
         manifestPath(routeId), &m_activeManifest, nullptr);
-    if (!loadedManifest || m_activeManifest.routeRevision != revision ||
-        m_activeManifest.processingVersion != QLatin1String(ProcessingVersion)) {
+    const bool sameRevision = loadedManifest &&
+        m_activeManifest.routeRevision == revision &&
+        m_activeManifest.processingVersion == QLatin1String(ProcessingVersion);
+
+    if (sameRevision && m_activeManifest.state == PreparationState::Ready) {
+        TerrainMesh cachedScene;
+        if (loadSceneMesh(routeId, &cachedScene, nullptr)) {
+            m_queue.complete(routeId, nullptr);
+            m_activeRouteId = 0;
+            m_processing = false;
+            RoutePreparationStatus ready{PreparationState::Ready, 100,
+                                         QStringLiteral("3D Ready"), {}};
+            m_statusByRoute.insert(routeId, ready);
+            publishStatus(routeId, ready);
+            emit routeReady(routeId);
+            processNextRoute();
+            return;
+        }
+    }
+
+    if (!sameRevision) {
         m_assetCache.removeRouteReferences(routeId, nullptr);
         m_activeManifest = {};
         m_activeManifest.routeId = routeId;
@@ -260,28 +288,13 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
         m_activeManifest.processingVersion = QString::fromLatin1(ProcessingVersion);
         m_activeManifest.corridorWidthMeters = RouteCorridorHalfWidthMeters;
     } else {
-        // The scene mesh is rebuilt below unless the fully validated ready
-        // manifest returned early. Remove its old reference before replacement.
+        // Rebuild an invalid or interrupted scene while reusing verified tile assets.
         m_activeManifest.assets.erase(
             std::remove_if(m_activeManifest.assets.begin(), m_activeManifest.assets.end(),
                 [](const TerrainAssetRecord &asset) {
                     return asset.assetId == QStringLiteral("terrain-scene-v1");
                 }), m_activeManifest.assets.end());
         m_assetCache.removeRouteReferences(routeId, nullptr);
-    }
-
-    if (m_activeManifest.state == PreparationState::Ready &&
-        [&] { TerrainMesh cachedScene; return loadSceneMesh(routeId, &cachedScene, nullptr); }()) {
-        m_queue.complete(routeId, nullptr);
-        m_activeRouteId = 0;
-        m_processing = false;
-        RoutePreparationStatus ready{PreparationState::Ready, 100,
-                                     QStringLiteral("3D Ready"), {}};
-        m_statusByRoute.insert(routeId, ready);
-        publishStatus(routeId, ready);
-        emit routeReady(routeId);
-        processNextRoute();
-        return;
     }
 
     m_activeManifest.state = PreparationState::Preparing;
@@ -536,7 +549,14 @@ void TerrainPreparationService::buildActiveRoute()
                                    {m_activeRouteId}, &invalidatedRoutes, &error)) {
         qWarning() << "[TERRAIN] Cache eviction warning:" << error;
     }
-    for (qint64 routeId : invalidatedRoutes) QFile::remove(manifestPath(routeId));
+    for (qint64 routeId : invalidatedRoutes) {
+        QFile::remove(manifestPath(routeId));
+        RoutePreparationStatus invalidated;
+        invalidated.state = PreparationState::NotReady;
+        invalidated.stage = QStringLiteral("Cached terrain was evicted");
+        m_statusByRoute.insert(routeId, invalidated);
+        publishStatus(routeId, invalidated);
+    }
 
     const qint64 finishedRouteId = m_activeRouteId;
     m_queue.complete(finishedRouteId, nullptr);
