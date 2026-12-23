@@ -303,7 +303,7 @@ void TerrainTileDownloadManager::retryOrFail(const QueuedTask &task,
         return;
     }
     m_taskIds.remove(task.request.taskId);
-    qCritical().noquote() << QStringLiteral("[TERRAIN-NET] Tile permanently failed task=%1 reason=%2")
+    qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Tile permanently failed task=%1 reason=%2")
                               .arg(task.request.taskId, reason);
     emit taskFailed(task.request.taskId, reason);
     emit queueChanged(m_pending.size(), activeCount(), m_paused);
