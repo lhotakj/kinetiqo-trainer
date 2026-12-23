@@ -535,7 +535,8 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
                 [](const TerrainAssetRecord &asset) {
                     return asset.assetId == QStringLiteral("terrain-scene-v2") ||
                            asset.assetId == QStringLiteral("osm-feature-data-v1") ||
-                           asset.assetId == QStringLiteral("osm-scene-v1");
+                           asset.assetId == QStringLiteral("osm-scene-v1") ||
+                           asset.assetId.startsWith(QStringLiteral("terrain-scene-chunk-v1:"));
                 }), m_activeManifest.assets.end());
         m_assetCache.removeRouteReferences(routeId, nullptr);
     }

@@ -47,8 +47,12 @@ bool sampleGround(const ElevationRaster &raster, double latitude,
         adjustedLongitude += 360.0;
     const double longitudeOffset = adjustedLongitude - raster.westLongitude;
     if (longitudeOffset < -1e-8 || longitudeOffset > span + 1e-8) return false;
-    const double x = qBound(0.0, longitudeOffset / span * (raster.width - 1),
-                            static_cast<double>(raster.width - 1));
+    const double sampleOffset = raster.boundsDescribePixelArea ? 0.5 : 0.0;
+    const double x = raster.boundsDescribePixelArea
+        ? qBound(0.0, longitudeOffset / span * raster.width - sampleOffset,
+                 static_cast<double>(raster.width - 1))
+        : qBound(0.0, longitudeOffset / span * (raster.width - 1),
+                 static_cast<double>(raster.width - 1));
     double verticalFraction = 0.0;
     if (raster.projection == ElevationRasterProjection::WebMercator) {
         const double northMercator = std::asinh(std::tan(raster.northLatitude * DegreesToRadians));
@@ -62,8 +66,11 @@ bool sampleGround(const ElevationRaster &raster, double latitude,
         if (qAbs(latitudeSpan) < 1e-12) return false;
         verticalFraction = (raster.northLatitude - latitude) / latitudeSpan;
     }
-    const double y = qBound(0.0, verticalFraction * (raster.height - 1),
-                            static_cast<double>(raster.height - 1));
+    const double y = raster.boundsDescribePixelArea
+        ? qBound(0.0, verticalFraction * raster.height - sampleOffset,
+                 static_cast<double>(raster.height - 1))
+        : qBound(0.0, verticalFraction * (raster.height - 1),
+                 static_cast<double>(raster.height - 1));
     return raster.sampleBilinear(x, y, elevation);
 }
 

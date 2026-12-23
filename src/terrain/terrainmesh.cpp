@@ -206,16 +206,23 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
                                    raster.width - 1);
         const int sampleY = qBound(0, qRound(vertex.y() / spacingY),
                                    raster.height - 1);
-        double longitude = raster.westLongitude +
-            static_cast<double>(sampleX) / (raster.width - 1) * longitudeSpan;
+        // Raster bounds and sample positions are distinct for PixelIsArea
+        // GeoTIFFs. The row/column coordinates above are sample indices;
+        // convert those indices to their geographic pixel-centre locations
+        // before transforming to the route-local ENU frame.
+        const double horizontalFraction = raster.boundsDescribePixelArea
+            ? (static_cast<double>(sampleX) + 0.5) / raster.width
+            : static_cast<double>(sampleX) / (raster.width - 1);
+        double longitude = raster.westLongitude + horizontalFraction * longitudeSpan;
         while (longitude > 180.0) longitude -= 360.0;
         while (longitude < -180.0) longitude += 360.0;
         double deltaLongitude = longitude - originLongitude;
         while (deltaLongitude > 180.0) deltaLongitude -= 360.0;
         while (deltaLongitude < -180.0) deltaLongitude += 360.0;
+        const double verticalFraction = raster.boundsDescribePixelArea
+            ? (static_cast<double>(sampleY) + 0.5) / raster.height
+            : static_cast<double>(sampleY) / (raster.height - 1);
         double latitude = 0.0;
-        const double verticalFraction = static_cast<double>(sampleY) /
-                                        (raster.height - 1);
         if (raster.projection == ElevationRasterProjection::WebMercator) {
             const double northMercator = std::asinh(std::tan(raster.northLatitude *
                                                               DegreesToRadians));
@@ -227,37 +234,6 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
         } else {
             latitude = raster.northLatitude - verticalFraction *
                        (raster.northLatitude - raster.southLatitude);
-        }
-        // Raster bounds and sample positions are distinct for PixelIsArea
-        // GeoTIFFs. The row/column coordinates above are sample indices;
-        // convert those indices to their geographic pixel-centre locations
-        // before transforming to the route-local ENU frame.
-        if (raster.boundsDescribePixelArea) {
-            const double sampleXLongitude =
-                raster.westLongitude +
-                (static_cast<double>(sampleX) + 0.5) /
-                    raster.width * longitudeSpan;
-            double normalizedLongitude = sampleXLongitude;
-            while (normalizedLongitude > 180.0) normalizedLongitude -= 360.0;
-            while (normalizedLongitude < -180.0) normalizedLongitude += 360.0;
-            deltaLongitude = normalizedLongitude - originLongitude;
-            while (deltaLongitude > 180.0) deltaLongitude -= 360.0;
-            while (deltaLongitude < -180.0) deltaLongitude += 360.0;
-            const double sampleYFraction =
-                (static_cast<double>(sampleY) + 0.5) / raster.height;
-            if (raster.projection == ElevationRasterProjection::WebMercator) {
-                const double northMercator = std::asinh(std::tan(
-                    raster.northLatitude * DegreesToRadians));
-                const double southMercator = std::asinh(std::tan(
-                    raster.southLatitude * DegreesToRadians));
-                latitude = qRadiansToDegrees(std::atan(std::sinh(
-                    northMercator + sampleYFraction *
-                    (southMercator - northMercator))));
-            } else {
-                latitude = raster.northLatitude -
-                    sampleYFraction *
-                    (raster.northLatitude - raster.southLatitude);
-            }
         }
         const float east = static_cast<float>(
             EarthRadiusMeters * originCosine * deltaLongitude * DegreesToRadians);

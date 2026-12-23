@@ -75,14 +75,16 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
     QString datasetId;
     QString verticalDatum;
     ElevationRasterProjection projection = tiles.constFirst().raster.projection;
+    const bool boundsDescribePixelArea = tiles.constFirst().raster.boundsDescribePixelArea;
 
     for (const TerrainTileData &tile : tiles) {
         const int tileCount = 1 << zoom;
         if (tile.key.zoom != zoom || tile.key.x < 0 || tile.key.x >= tileCount ||
             tile.key.y < 0 || tile.key.y >= tileCount ||
             !tile.raster.isValid() || tile.raster.width != 256 ||
-            tile.raster.height != 256 || tile.raster.projection != projection) {
-            if (error) *error = QStringLiteral("Elevation mosaic contains an invalid or mixed-zoom tile.");
+            tile.raster.height != 256 || tile.raster.projection != projection ||
+            tile.raster.boundsDescribePixelArea != boundsDescribePixelArea) {
+            if (error) *error = QStringLiteral("Elevation mosaic contains an invalid, mixed-zoom, or incompatible pixel-interpretation tile.");
             return false;
         }
         const quint64 coordinate = (static_cast<quint64>(static_cast<quint32>(tile.key.y)) << 32) |
@@ -154,8 +156,8 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
     ElevationRaster built;
     built.projection = projection;
     built.width = static_cast<int>(width);
-    built.projection = projection;
     built.height = static_cast<int>(height);
+    built.boundsDescribePixelArea = boundsDescribePixelArea;
     built.elevationsMeters.resize(width * height);
     built.validSamples.resize(width * height);
 

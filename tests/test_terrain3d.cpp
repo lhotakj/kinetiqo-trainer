@@ -498,6 +498,104 @@ int main(int argc, char **argv)
                                  Terrain3D::SoftwareRenderOptions{}, 1);
     check(!chunkFrame.isNull() && reportedVisibleChunks == chunks.size(),
           "chunk render worker renders immutable chunk payload and reports visibility");
+    check(chunkWorker.visibleMeshCacheMisses() == 1 &&
+          chunkWorker.visibleMeshCacheHits() == 0 &&
+          chunkWorker.visibleMeshCacheEntryCount() == 1 &&
+          chunkWorker.visibleMeshCacheBytes() > 0,
+          "chunk render worker records cache miss and byte accounting on first render");
+    chunkWorker.renderChunkFrame(chunkPayload, QSize(160, 120),
+                                 Terrain3D::SoftwareRenderOptions{}, 2);
+    check(chunkWorker.visibleMeshCacheMisses() == 1 &&
+          chunkWorker.visibleMeshCacheHits() == 1,
+          "chunk render worker hits cache for identical source chunks and visibility selection");
+
+    auto makeSingleChunkRoute = [](Terrain3D::MeshMaterial material, float z) {
+        Terrain3D::TerrainMeshChunk single;
+        single.column = 0;
+        single.row = 0;
+        single.worldOrigin = QVector3D(0.0F, 0.0F, 0.0F);
+        single.mesh.vertices = {
+            QVector3D(-10.0F, -10.0F, z),
+            QVector3D(10.0F, -10.0F, z),
+            QVector3D(0.0F, 10.0F, z)
+        };
+        single.mesh.indices = {0, 1, 2};
+        single.mesh.triangleMaterials = {static_cast<quint8>(material)};
+        single.mesh.minimum = QVector3D(-10.0F, -10.0F, z);
+        single.mesh.maximum = QVector3D(10.0F, 10.0F, z);
+        return std::make_shared<const QVector<Terrain3D::TerrainMeshChunk>>(
+            QVector<Terrain3D::TerrainMeshChunk>{single});
+    };
+    const auto routeAChunks = makeSingleChunkRoute(Terrain3D::MeshMaterial::Water, 5.0F);
+    const auto routeBChunks = makeSingleChunkRoute(Terrain3D::MeshMaterial::Landmark, 5.0F);
+    const qsizetype singleChunkBytes = static_cast<qsizetype>(
+        3 * sizeof(QVector3D) + 3 * sizeof(quint32) + sizeof(quint8));
+    Terrain3D::SoftwareRenderOptions identityRenderOptions;
+    identityRenderOptions.background = QColor(10, 12, 16);
+    identityRenderOptions.waterLowland = QColor(0, 0, 240);
+    identityRenderOptions.waterHighland = QColor(0, 0, 240);
+    identityRenderOptions.landmarkLowland = QColor(240, 0, 0);
+    identityRenderOptions.landmarkHighland = QColor(240, 0, 0);
+    auto dominantRgb = [](const QImage &img, const QColor &bg) {
+        qint64 redSum = 0, blueSum = 0, count = 0;
+        for (int y = 0; y < img.height(); ++y) {
+            for (int x = 0; x < img.width(); ++x) {
+                const QColor c = img.pixelColor(x, y);
+                if (c == bg) continue;
+                redSum += c.red();
+                blueSum += c.blue();
+                ++count;
+            }
+        }
+        return count > 0
+            ? QColor(static_cast<int>(redSum / count), 0, static_cast<int>(blueSum / count))
+            : QColor(0, 0, 0);
+    };
+    Terrain3D::TerrainRenderWorker identityWorker;
+    identityWorker.setVisibleMeshCacheLimitBytes(singleChunkBytes);
+    QImage identityFrame;
+    QObject::connect(&identityWorker, &Terrain3D::TerrainRenderWorker::frameReady,
+                     [&identityFrame](const QImage &image, quint64, qint64) {
+        identityFrame = image;
+    });
+    identityWorker.renderChunkFrame(routeAChunks, QSize(64, 64), identityRenderOptions, 10);
+    const QColor routeAColor = dominantRgb(identityFrame, identityRenderOptions.background);
+    identityWorker.renderChunkFrame(routeBChunks, QSize(64, 64), identityRenderOptions, 11);
+    const QColor routeBColor = dominantRgb(identityFrame, identityRenderOptions.background);
+    check(routeAColor.blue() > routeAColor.red() &&
+          routeBColor.red() > routeBColor.blue() &&
+          identityWorker.visibleMeshCacheMisses() == 2 &&
+          identityWorker.visibleMeshCacheEvictions() >= 1 &&
+          identityWorker.visibleMeshCacheBytes() <= singleChunkBytes,
+          "chunk cache isolates identical chunk coordinates across routes and evicts to byte budget");
+
+    Terrain3D::TerrainRenderWorker peerWorker;
+    QImage peerFrame;
+    QObject::connect(&peerWorker, &Terrain3D::TerrainRenderWorker::frameReady,
+                     [&peerFrame](const QImage &image, quint64, qint64) {
+        peerFrame = image;
+    });
+    peerWorker.renderChunkFrame(routeAChunks, QSize(64, 64), identityRenderOptions, 20);
+    const QColor peerColor = dominantRgb(peerFrame, identityRenderOptions.background);
+    check(peerColor.blue() > peerColor.red() &&
+          peerWorker.visibleMeshCacheMisses() == 1 &&
+          identityWorker.visibleMeshCacheMisses() == 2,
+          "separate render workers maintain isolated visible-mesh caches");
+
+    identityWorker.setVisibleMeshCacheLimitBytes(singleChunkBytes - 1);
+    check(identityWorker.visibleMeshCacheEntryCount() == 0 &&
+          identityWorker.visibleMeshCacheBytes() == 0,
+          "lowering cache byte budget immediately evicts stored entries");
+    identityWorker.renderChunkFrame(routeBChunks, QSize(64, 64), identityRenderOptions, 12);
+    const QColor oversizedColor = dominantRgb(identityFrame, identityRenderOptions.background);
+    check(oversizedColor.red() > oversizedColor.blue() &&
+          identityWorker.visibleMeshCacheEntryCount() == 0 &&
+          identityWorker.visibleMeshCacheBytes() == 0,
+          "oversized visible mesh renders correctly without exceeding cache byte budget");
+    chunkWorker.clearVisibleMeshCache();
+    check(chunkWorker.visibleMeshCacheEntryCount() == 0 &&
+          chunkWorker.visibleMeshCacheBytes() == 0,
+          "clearing visible-mesh cache resets entries and byte accounting");
 
     const QImage frame = Terrain3D::SoftwareTerrainRenderer::render(
         mesh, QSize(160, 120));
@@ -1296,11 +1394,6 @@ int main(int argc, char **argv)
 
     Terrain3D::RoadGeometryOptions roadOptions;
     roadOptions.gpxDemMismatchWarningMeters = 50.0;
-    Terrain3D::RoadGeometry fullWorldRoadGeometry;
-    check(Terrain3D::RoadGeometryBuilder::build(
-              roadRoute, mosaic, roadOptions, &fullWorldRoadGeometry, &error) &&
-          fullWorldRoadGeometry.isValid(),
-          "full-world mosaic covers positive longitudes without false antimeridian wrapping");
     Terrain3D::RoadGeometry roadGeometry;
     check(Terrain3D::RoadGeometryBuilder::build(
               roadRoute, roadTerrain, roadOptions, &roadGeometry, &error),
@@ -1374,6 +1467,24 @@ int main(int argc, char **argv)
           "mosaic preserves provenance without inventing native resolution");
     check(mosaic.projection == Terrain3D::ElevationRasterProjection::WebMercator,
           "mosaic preserves its common source projection");
+    QVector<Terrain3D::TerrainTileData> pixelAreaTiles = mosaicTiles;
+    for (Terrain3D::TerrainTileData &tile : pixelAreaTiles)
+        tile.raster.boundsDescribePixelArea = true;
+    Terrain3D::ElevationRaster pixelAreaMosaic;
+    check(Terrain3D::ElevationMosaicBuilder::build(pixelAreaTiles, &pixelAreaMosaic, &error) &&
+          pixelAreaMosaic.boundsDescribePixelArea,
+          "mosaic propagates uniform PixelIsArea bounds flag from source tiles");
+    QVector<Terrain3D::TerrainTileData> mixedPixelInterpretationTiles = pixelAreaTiles;
+    mixedPixelInterpretationTiles[0].raster.boundsDescribePixelArea = false;
+    Terrain3D::ElevationRaster rejectedPixelInterpretationMosaic;
+    check(!Terrain3D::ElevationMosaicBuilder::build(
+              mixedPixelInterpretationTiles, &rejectedPixelInterpretationMosaic, &error),
+          "mosaic rejects tiles with mixed pixel-area and sample-centre bounds interpretation");
+    Terrain3D::RoadGeometry fullWorldRoadGeometry;
+    check(Terrain3D::RoadGeometryBuilder::build(
+              roadRoute, mosaic, roadOptions, &fullWorldRoadGeometry, &error) &&
+          fullWorldRoadGeometry.isValid(),
+          "full-world mosaic covers positive longitudes without false antimeridian wrapping");
 
     GpxRoute mercatorRoute;
     mercatorRoute.distanceMeters = 10000.0;
@@ -1875,6 +1986,40 @@ int main(int argc, char **argv)
           completeOsmScene.vertices.size() >
               copernicusBuildResult.sceneMesh.vertices.size(),
           "OSM scenery overlays are appended to the terrain and GPX road scene");
+
+    Terrain3D::ElevationRaster pixelAreaOsmRaster;
+    pixelAreaOsmRaster.width = 4;
+    pixelAreaOsmRaster.height = 4;
+    pixelAreaOsmRaster.projection = Terrain3D::ElevationRasterProjection::Geographic;
+    pixelAreaOsmRaster.westLongitude = 0.0;
+    pixelAreaOsmRaster.eastLongitude = 4.0;
+    pixelAreaOsmRaster.northLatitude = 4.0;
+    pixelAreaOsmRaster.southLatitude = 0.0;
+    pixelAreaOsmRaster.boundsDescribePixelArea = true;
+    pixelAreaOsmRaster.elevationsMeters.resize(16);
+    pixelAreaOsmRaster.validSamples.fill(1, 16);
+    for (int row = 0; row < 4; ++row)
+        for (int col = 0; col < 4; ++col)
+            pixelAreaOsmRaster.elevationsMeters[row * 4 + col] = static_cast<float>(col * 100.0);
+    GpxRoute pixelAreaOsmRoute;
+    pixelAreaOsmRoute.distanceMeters = 1000.0;
+    RoutePoint paStart; paStart.latitude = 2.0; paStart.longitude = 0.5; paStart.distanceMeters = 0.0;
+    RoutePoint paEnd; paEnd.latitude = 2.0; paEnd.longitude = 1.5; paEnd.distanceMeters = 1000.0;
+    pixelAreaOsmRoute.points = {paStart, paEnd};
+    Terrain3D::OsmFeatureSet pixelAreaOsmFeatures;
+    pixelAreaOsmFeatures.parsedSuccessfully = true;
+    Terrain3D::OsmFeature paLandmark;
+    paLandmark.osmId = 9901;
+    paLandmark.type = Terrain3D::OsmFeatureType::Landmark;
+    paLandmark.points = {{2.0, 1.5}}; // centre of column 1 -> exact sample 100 m
+    pixelAreaOsmFeatures.features.append(paLandmark);
+    Terrain3D::TerrainMesh pixelAreaOsmMesh;
+    check(Terrain3D::OsmSceneBuilder::build(
+              pixelAreaOsmFeatures, pixelAreaOsmRaster, pixelAreaOsmRoute,
+              &pixelAreaOsmMesh, nullptr, &error) &&
+          !pixelAreaOsmMesh.vertices.isEmpty() &&
+          qAbs(pixelAreaOsmMesh.vertices.constFirst().z() - 100.0F) < 0.01F,
+          "OSM scenery drapes PixelIsArea rasters using sample-centre offsets");
 
     QByteArray serializedMesh;
     check(Terrain3D::TerrainMeshSerializer::serialize(mesh, &serializedMesh, &error),

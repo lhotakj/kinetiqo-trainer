@@ -1,23 +1,113 @@
 #include "terrainrenderworker.h"
 
 #include <QElapsedTimer>
-#include <QByteArray>
-#include <QHash>
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+#include <utility>
 
 namespace Terrain3D {
 namespace {
-struct CachedVisibleMesh { TerrainMesh mesh; quint64 stamp = 0; };
-QHash<QByteArray, CachedVisibleMesh> &visibleMeshCache() { static QHash<QByteArray, CachedVisibleMesh> cache; return cache; }
-quint64 &cacheClock() { static quint64 clock = 0; return clock; }
-constexpr qsizetype MaximumCachedVisibleMeshes = 4;
+
 QByteArray visibilityKey(const QVector<TerrainMeshChunk> &chunks, const QVector<int> &indices)
 {
     QByteArray key;
-    for (int index : indices) { const auto &chunk = chunks.at(index); key += QByteArray::number(chunk.column) + "," + QByteArray::number(chunk.row) + ":"; }
+    key += QByteArray::number(chunks.size()) + "|";
+    for (int index : indices) {
+        const auto &chunk = chunks.at(index);
+        key += QByteArray::number(chunk.column) + "," + QByteArray::number(chunk.row) + ":";
+    }
     return key;
 }
+
+quint64 bucketKey(const QByteArray &selectionKey)
+{
+    // Stable FNV-1a hash of the ordered chunk selection key. Full equality is
+    // still verified against weak_ptr identity and exact selectionKey bytes.
+    quint64 hash = 14695981039346656037ULL;
+    for (unsigned char byte : selectionKey) {
+        hash ^= static_cast<quint64>(byte);
+        hash *= 1099511628211ULL;
+    }
+    return hash;
 }
 
+qsizetype meshPayloadBytes(const TerrainMesh &mesh)
+{
+    const qsizetype vertexBytes = mesh.vertices.size() * static_cast<qsizetype>(sizeof(QVector3D));
+    const qsizetype indexBytes = mesh.indices.size() * static_cast<qsizetype>(sizeof(quint32));
+    const qsizetype materialBytes = mesh.triangleMaterials.size() * static_cast<qsizetype>(sizeof(quint8));
+    return vertexBytes + indexBytes + materialBytes;
+}
+
+} // namespace
+
+void TerrainRenderWorker::setVisibleMeshCacheLimitBytes(qsizetype limitBytes)
+{
+    m_cacheLimitBytes = qBound<qsizetype>(0, limitBytes, MaximumVisibleMeshCacheLimitBytes);
+    pruneExpiredCacheEntries();
+    evictCacheToLimit(0);
+}
+
+qsizetype TerrainRenderWorker::visibleMeshCacheEntryCount() const
+{
+    qsizetype count = 0;
+    for (auto it = m_visibleMeshCache.cbegin(); it != m_visibleMeshCache.cend(); ++it)
+        count += it.value().size();
+    return count;
+}
+
+void TerrainRenderWorker::clearVisibleMeshCache()
+{
+    m_visibleMeshCache.clear();
+    m_cacheBytes = 0;
+}
+
+void TerrainRenderWorker::pruneExpiredCacheEntries()
+{
+    for (auto bucketIt = m_visibleMeshCache.begin(); bucketIt != m_visibleMeshCache.end();) {
+        auto &entries = bucketIt.value();
+        for (qsizetype i = entries.size() - 1; i >= 0; --i) {
+            if (entries.at(i).source.expired()) {
+                m_cacheBytes = qMax<qsizetype>(0, m_cacheBytes - entries.at(i).sizeBytes);
+                entries.removeAt(i);
+                ++m_cacheEvictions;
+            }
+        }
+        if (entries.isEmpty())
+            bucketIt = m_visibleMeshCache.erase(bucketIt);
+        else
+            ++bucketIt;
+    }
+}
+
+void TerrainRenderWorker::evictCacheToLimit(qsizetype requiredFreeBytes)
+{
+    if (requiredFreeBytes > m_cacheLimitBytes) return;
+    const qsizetype targetUsedBytes = m_cacheLimitBytes - requiredFreeBytes;
+    while (m_cacheBytes > targetUsedBytes && !m_visibleMeshCache.isEmpty()) {
+        auto oldestBucket = m_visibleMeshCache.end();
+        qsizetype oldestIndex = -1;
+        quint64 oldestStamp = std::numeric_limits<quint64>::max();
+        for (auto bucketIt = m_visibleMeshCache.begin(); bucketIt != m_visibleMeshCache.end(); ++bucketIt) {
+            const auto &entries = bucketIt.value();
+            for (qsizetype i = 0; i < entries.size(); ++i) {
+                if (entries.at(i).stamp < oldestStamp) {
+                    oldestStamp = entries.at(i).stamp;
+                    oldestBucket = bucketIt;
+                    oldestIndex = i;
+                }
+            }
+        }
+        if (oldestBucket == m_visibleMeshCache.end() || oldestIndex < 0) break;
+        const qsizetype removedBytes = oldestBucket.value().at(oldestIndex).sizeBytes;
+        oldestBucket.value().removeAt(oldestIndex);
+        m_cacheBytes = qMax<qsizetype>(0, m_cacheBytes - removedBytes);
+        ++m_cacheEvictions;
+        if (oldestBucket.value().isEmpty())
+            m_visibleMeshCache.erase(oldestBucket);
+    }
+}
 
 void TerrainRenderWorker::renderFrame(std::shared_ptr<const TerrainMesh> mesh,
                                       const QSize &size,
@@ -58,25 +148,54 @@ void TerrainRenderWorker::renderChunkFrame(
         emit renderFailed(QStringLiteral("No terrain chunks intersect the active camera frustum."), requestId);
         return;
     }
+
+    pruneExpiredCacheEntries();
     const QByteArray key = visibilityKey(*chunks, selection.visibleChunkIndices);
-    auto &cache = visibleMeshCache();
-    auto cached = cache.find(key);
-    if (cached == cache.end()) {
-        TerrainMesh assembled;
+    const quint64 bucket = bucketKey(key);
+    TerrainMesh assembled;
+    const TerrainMesh *meshToRender = nullptr;
+
+    if (m_cacheLimitBytes > 0) {
+        auto bucketIt = m_visibleMeshCache.find(bucket);
+        if (bucketIt != m_visibleMeshCache.end()) {
+            auto &entries = bucketIt.value();
+            for (CachedVisibleMesh &entry : entries) {
+                if (entry.selectionKey == key && entry.source.lock() == chunks) {
+                    entry.stamp = ++m_cacheClock;
+                    ++m_cacheHits;
+                    meshToRender = &entry.mesh;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (!meshToRender) {
+        ++m_cacheMisses;
         QString error;
         if (!TerrainMeshChunker::assemble(*chunks, selection.visibleChunkIndices, &assembled, &error)) {
             emit renderFailed(error.isEmpty() ? QStringLiteral("Visible terrain chunk assembly failed.") : error, requestId);
             return;
         }
-        if (cache.size() >= MaximumCachedVisibleMeshes) {
-            auto oldest = cache.begin();
-            for (auto it = cache.begin(); it != cache.end(); ++it) if (it->stamp < oldest->stamp) oldest = it;
-            cache.erase(oldest);
+        const qsizetype entryBytes = meshPayloadBytes(assembled);
+        if (m_cacheLimitBytes > 0 && entryBytes > 0 && entryBytes <= m_cacheLimitBytes) {
+            evictCacheToLimit(entryBytes);
+            CachedVisibleMesh entry;
+            entry.source = chunks;
+            entry.selectionKey = key;
+            entry.mesh = std::move(assembled);
+            entry.sizeBytes = entryBytes;
+            entry.stamp = ++m_cacheClock;
+            auto &entries = m_visibleMeshCache[bucket];
+            entries.append(std::move(entry));
+            m_cacheBytes += entryBytes;
+            meshToRender = &entries.constLast().mesh;
+        } else {
+            meshToRender = &assembled;
         }
-        cached = cache.insert(key, CachedVisibleMesh{std::move(assembled), 0});
     }
-    cached->stamp = ++cacheClock();
-    const QImage frame = SoftwareTerrainRenderer::render(cached->mesh, size, options);
+
+    const QImage frame = SoftwareTerrainRenderer::render(*meshToRender, size, options);
     const qint64 renderTimeMs = timer.elapsed();
     if (frame.isNull()) {
         emit renderFailed(QStringLiteral("CPU terrain renderer returned an empty chunk frame."), requestId);
