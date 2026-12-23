@@ -384,6 +384,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/terrainmeshchunkserializer.cpp src/terrain/terrainmeshchunkserializer.h
         src/terrain/terrainmeshserializer.cpp src/terrain/terrainmeshserializer.h
         src/terrain/softwarerenderer.cpp src/terrain/softwarerenderer.h
+        src/terrain/terrainrenderworker.cpp src/terrain/terrainrenderworker.h
         src/terrain/terrainprovider.cpp src/terrain/terrainprovider.h
         src/terrain/terrariumprovider.cpp src/terrain/terrariumprovider.h
         src/terrain/terrainmanifest.cpp src/terrain/terrainmanifest.h
