@@ -95,6 +95,11 @@ bool TerrainPreparationService::prepareRoute(qint64 routeId, QString *error)
         if (error) error->clear();
         return true;
     }
+    if (m_queue.activeRouteId() == routeId ||
+        m_queue.pendingRouteIds().contains(routeId)) {
+        if (error) error->clear();
+        return true;
+    }
     if (!m_queue.enqueue(routeId, error)) return false;
     RoutePreparationStatus queued;
     queued.state = PreparationState::Queued;
@@ -483,6 +488,7 @@ void TerrainPreparationService::buildActiveRoute()
     building.state = PreparationState::Preparing;
     building.progressPercent = 82;
     building.stage = m_activeManifest.currentStage;
+    m_statusByRoute.insert(m_activeRouteId, building);
     publishStatus(m_activeRouteId, building);
 
     TerrainRouteBuildOptions options;
