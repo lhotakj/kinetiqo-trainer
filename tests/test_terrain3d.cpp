@@ -7,6 +7,7 @@
 #include "../src/terrain/roadgeometrybuilder.h"
 #include "../src/terrain/terrainscenebuilder.h"
 #include "../src/terrain/terraincameracontroller.h"
+#include "../src/terrain/terrainassetcache.h"
 #include "../src/terrain/elevationmosaicbuilder.h"
 #include "../src/terrain/terraincameracontroller.h"
 
@@ -423,6 +424,49 @@ int main(int argc, char **argv)
           routeLocalTerrain.minimum.y() < 0.0F &&
           routeLocalTerrain.maximum.y() > 0.0F,
           "route-local terrain bounds straddle the route origin");
+
+
+    const QString cacheRoot = temporaryDirectory.filePath(QStringLiteral("asset-cache"));
+    Terrain3D::TerrainAssetCache assetCache(cacheRoot);
+    check(assetCache.open(&error), "SQLite terrain asset cache opens");
+    const QByteArray cachedBytes("content-addressed terrain source fixture");
+    Terrain3D::TerrainAssetMetadata cacheMetadata;
+    cacheMetadata.providerId = QStringLiteral("fixture-provider");
+    cacheMetadata.datasetId = QStringLiteral("fixture-dataset");
+    cacheMetadata.licenceUrl = QStringLiteral("https://example.invalid/licence");
+    cacheMetadata.attribution = QStringLiteral("Fixture attribution");
+    QString cachedHash;
+    QString cachedRelativePath;
+    check(assetCache.storeAsset(cachedBytes, cacheMetadata,
+              &cachedHash, &cachedRelativePath, &error),
+          "asset cache stores source bytes atomically");
+    QString duplicateHash;
+    QString duplicatePath;
+    check(assetCache.storeAsset(cachedBytes, cacheMetadata,
+              &duplicateHash, &duplicatePath, &error) &&
+          duplicateHash == cachedHash && duplicatePath == cachedRelativePath,
+          "asset cache deduplicates identical content");
+    check(assetCache.addRouteReference(101, cachedHash, &error) &&
+          assetCache.addRouteReference(202, cachedHash, &error),
+          "asset cache tracks shared route references");
+    QByteArray cachedReadback;
+    check(assetCache.readAsset(cachedHash, &cachedReadback, &error) &&
+          cachedReadback == cachedBytes,
+          "asset cache verifies checksum when reading");
+    check(assetCache.storageUsageBytes(&error) == cachedBytes.size(),
+          "asset cache accounts for physical content only once");
+
+    QList<qint64> invalidatedRoutes;
+    check(assetCache.evictToLimit(0, {101}, &invalidatedRoutes, &error) &&
+          assetCache.assetExists(cachedHash) && invalidatedRoutes.isEmpty(),
+          "cache eviction protects assets referenced by protected routes");
+    check(assetCache.evictToLimit(0, {}, &invalidatedRoutes, &error) &&
+          !assetCache.assetExists(cachedHash) &&
+          assetCache.storageUsageBytes(&error) == 0,
+          "cache eviction removes an unprotected shared asset to meet limit");
+    check(invalidatedRoutes.contains(101) && invalidatedRoutes.contains(202),
+          "cache eviction reports every route invalidated by shared asset removal");
+    assetCache.close();
 
     return 0;
 }
