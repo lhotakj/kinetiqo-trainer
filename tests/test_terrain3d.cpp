@@ -493,28 +493,6 @@ int main(int argc, char **argv)
     Terrain3D::TerrainTileDownloadManager downloadManager;
     downloadManager.setMaximumConcurrentDownloads(99);
     check(downloadManager.maximumConcurrentDownloads() == 8,
-          "terrain downloader caps concurrent network requests");
-    downloadManager.pause();
-    check(downloadManager.isPaused(), "terrain downloader can pause its queue");
-    downloadManager.resume();
-    check(!downloadManager.isPaused(), "terrain downloader can resume its queue");
-    Terrain3D::TerrainTileDownload invalidDownload;
-    QString downloadError;
-    check(!downloadManager.enqueue(invalidDownload, &downloadError) &&
-          !downloadError.isEmpty(),
-          "terrain downloader rejects incomplete task definitions");
-    Terrain3D::TerrainTileDownload insecureDownload;
-    insecureDownload.taskId = QStringLiteral("insecure-tile");
-    insecureDownload.provider = std::make_shared<InsecureTestTerrainProvider>();
-    insecureDownload.destinationPath = QStringLiteral("unused/tile.png");
-    check(!downloadManager.enqueue(insecureDownload, &downloadError),
-          "terrain downloader rejects non-HTTPS provider URLs");
-    downloadManager.cancelAll();
-
-
-    Terrain3D::TerrainTileDownloadManager downloadManager;
-    downloadManager.setMaximumConcurrentDownloads(99);
-    check(downloadManager.maximumConcurrentDownloads() == 8,
           "tile downloader clamps concurrent requests to a safe maximum");
     Terrain3D::TerrainTileDownload invalidDownload;
     invalidDownload.taskId = QStringLiteral("invalid");
