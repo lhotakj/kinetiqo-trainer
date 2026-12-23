@@ -10657,6 +10657,35 @@ void MainWindow::updateRouteRide(const RouteRideSnapshot &snapshot)
     }
     if (m_activityPage)
         m_activityPage->applyRouteSnapshot(snapshot);
+
+    if (m_activeTerrainSceneReady && m_activityPage &&
+        m_terrainSourceRoute.isValid() && m_terrainSourceRoute.distanceMeters > 0.0) {
+        const double baseDistance = m_terrainSourceRoute.distanceMeters;
+        const double routeDistance = qBound(0.0, snapshot.routePositionMeters,
+                                            m_activeRoute.distanceMeters);
+        int lapIndex = 0;
+        double localDistance = 0.0;
+        if (routeDistance >= m_activeRoute.distanceMeters - 1e-6) {
+            lapIndex = qMax(0, m_lastRouteOptions.repeatCount - 1);
+            localDistance = baseDistance;
+        } else {
+            lapIndex = qMax(0, qFloor(routeDistance / baseDistance));
+            localDistance = routeDistance - lapIndex * baseDistance;
+        }
+        localDistance = qBound(0.0, localDistance, baseDistance);
+        if (lapIndex != m_terrainLapIndex) {
+            m_terrainCamera.reset();
+            m_terrainLapIndex = lapIndex;
+        }
+        const double sourceDistance = m_terrainReverse
+            ? baseDistance - localDistance : localDistance;
+        Terrain3D::TerrainCameraSettings cameraSettings;
+        cameraSettings.reverseDirection = m_terrainReverse;
+        Terrain3D::TerrainCameraPose cameraPose;
+        if (m_terrainCamera.updateForRoute(m_terrainSourceRoute, sourceDistance,
+                                           1.0 / 30.0, cameraSettings, &cameraPose))
+            m_activityPage->setTerrainCameraPose(cameraPose);
+    }
 }
 
 void MainWindow::handleDebugCommand(const QString &command)
