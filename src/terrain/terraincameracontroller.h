@@ -31,9 +31,17 @@ class TerrainCameraController final {
 public:
     // Coordinates use the same route-local ENU frame as RoadGeometryBuilder:
     // X east, Y north, Z elevation, with the first GPX point as origin.
+    bool updateForRoute(const GpxRoute &route, double routeDistanceMeters,
+                        double deltaSeconds, const TerrainCameraSettings &settings,
+                        TerrainCameraPose *pose, QString *error = nullptr);
+    void reset();
+
     static bool poseForRoute(const GpxRoute &route, double routeDistanceMeters,
                              const TerrainCameraSettings &settings,
                              TerrainCameraPose *pose, QString *error = nullptr);
+private:
+    TerrainCameraPose m_currentPose;
+    bool m_hasCurrentPose = false;
 };
 
 } // namespace Terrain3D
