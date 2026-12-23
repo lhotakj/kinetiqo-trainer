@@ -10555,6 +10555,7 @@ void MainWindow::startRouteRide(qint64 routeId, const RouteRideOptions &options)
     m_terrainSourceRoute = route;
     m_terrainReverse = options.reverse;
     m_terrainCamera.reset();
+    m_terrainCameraClock.start();
     m_terrainLapIndex = -1;
     m_activeTerrainSceneReady = false;
     if (options.reverse) {
@@ -10682,8 +10683,11 @@ void MainWindow::updateRouteRide(const RouteRideSnapshot &snapshot)
         Terrain3D::TerrainCameraSettings cameraSettings;
         cameraSettings.reverseDirection = m_terrainReverse;
         Terrain3D::TerrainCameraPose cameraPose;
+        const double deltaSeconds = m_terrainCameraClock.isValid()
+            ? qBound(0.001, m_terrainCameraClock.restart() / 1000.0, 0.25)
+            : 1.0 / 30.0;
         if (m_terrainCamera.updateForRoute(m_terrainSourceRoute, sourceDistance,
-                                           1.0 / 30.0, cameraSettings, &cameraPose))
+                                           deltaSeconds, cameraSettings, &cameraPose))
             m_activityPage->setTerrainCameraPose(cameraPose);
     }
 }
