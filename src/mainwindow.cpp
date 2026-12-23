@@ -9555,16 +9555,144 @@ void MainWindow::refreshRoutes()
             route.maxElevationMeters > route.minElevationMeters
                 ? QStringLiteral("%1–%2 m").arg(qRound(route.minElevationMeters)).arg(qRound(route.maxElevationMeters))
                 : QStringLiteral("—")));
-        setTableActionCell(m_routeTable, row, 6, QStringLiteral(":/icons/button_play.png"), iconSize,
+
+        const Terrain3D::RoutePreparationStatus preparation = m_terrainPreparation
+            ? m_terrainPreparation->status(routeId) : Terrain3D::RoutePreparationStatus{};
+        auto *statusCell = new QWidget(m_routeTable);
+        statusCell->setAttribute(Qt::WA_TranslucentBackground);
+        auto *statusLayout = new QVBoxLayout(statusCell);
+        statusLayout->setContentsMargins(5, 2, 5, 2);
+        statusLayout->setSpacing(2);
+        auto *statusRow = new QHBoxLayout();
+        statusRow->setContentsMargins(0, 0, 0, 0);
+        statusRow->setSpacing(4);
+        auto *statusLabel = new QLabel(statusCell);
+        statusLabel->setMinimumWidth(75);
+        statusLabel->setStyleSheet(QStringLiteral("font-size:13px;font-weight:700;color:#dce5f2;background:transparent;"));
+        statusRow->addWidget(statusLabel, 1);
+
+        auto makeStatusButton = [this, statusCell, statusRow](const QString &text,
+                                                              const QString &tooltip,
+                                                              std::function<void()> action) {
+            auto *button = new QPushButton(text, statusCell);
+            button->setToolTip(tooltip);
+            button->setCursor(Qt::PointingHandCursor);
+            button->setFocusPolicy(Qt::StrongFocus);
+            button->setFixedHeight(26);
+            button->setStyleSheet(QStringLiteral(
+                "QPushButton{background:rgba(101,216,255,28);border:1px solid rgba(101,216,255,100);"
+                "border-radius:7px;color:#e8f7ff;font-size:12px;font-weight:700;padding:2px 7px;}"
+                "QPushButton:focus{border:2px solid #65d8ff;}"
+                "QPushButton:disabled{color:#7b8795;background:rgba(255,255,255,8);border-color:rgba(255,255,255,20);}"
+            ));
+            QObject::connect(button, &QPushButton::clicked, this, [this, action = std::move(action)] {
+                if (action) action();
+            });
+            statusRow->addWidget(button);
+            return button;
+        };
+
+        QProgressBar *progress = nullptr;
+        const bool activePreparation = preparation.state == Terrain3D::PreparationState::Preparing ||
+            preparation.state == Terrain3D::PreparationState::Paused ||
+            preparation.state == Terrain3D::PreparationState::Queued;
+        if (activePreparation) {
+            progress = new QProgressBar(statusCell);
+            progress->setRange(0, 100);
+            progress->setValue(qBound(0, preparation.progressPercent, 100));
+            progress->setTextVisible(false);
+            progress->setFixedHeight(6);
+            progress->setStyleSheet(QStringLiteral(
+                "QProgressBar{background:rgba(255,255,255,18);border:0;border-radius:3px;}"
+                "QProgressBar::chunk{background:#65d8ff;border-radius:3px;}"));
+        }
+
+        switch (preparation.state) {
+        case Terrain3D::PreparationState::Ready:
+            statusLabel->setText(QStringLiteral("3D Ready"));
+            makeStatusButton(QStringLiteral("View"), QStringLiteral("Open prepared 3D route preview"),
+                [this, routeId] { openRoutePreview(routeId); });
+            break;
+        case Terrain3D::PreparationState::Preparing:
+            statusLabel->setText(QStringLiteral("Preparing %1%").arg(preparation.progressPercent));
+            makeStatusButton(QStringLiteral("Pause"), QStringLiteral("Pause terrain preparation"),
+                [this] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->pause(&actionError))
+                        showAppError(this, QStringLiteral("Could not pause preparation"), actionError);
+                });
+            makeStatusButton(QStringLiteral("Stop"), QStringLiteral("Cancel and clean this route preparation"),
+                [this, routeId] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->cancelRoute(routeId, &actionError))
+                        showAppError(this, QStringLiteral("Could not stop preparation"), actionError);
+                });
+            break;
+        case Terrain3D::PreparationState::Paused:
+            statusLabel->setText(QStringLiteral("Paused %1%").arg(preparation.progressPercent));
+            makeStatusButton(QStringLiteral("Resume"), QStringLiteral("Resume terrain preparation"),
+                [this] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->resume(&actionError))
+                        showAppError(this, QStringLiteral("Could not resume preparation"), actionError);
+                });
+            makeStatusButton(QStringLiteral("Stop"), QStringLiteral("Cancel and clean this route preparation"),
+                [this, routeId] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->cancelRoute(routeId, &actionError))
+                        showAppError(this, QStringLiteral("Could not stop preparation"), actionError);
+                });
+            break;
+        case Terrain3D::PreparationState::Queued:
+            statusLabel->setText(QStringLiteral("Queued"));
+            makeStatusButton(QStringLiteral("Stop"), QStringLiteral("Remove this route from the preparation queue"),
+                [this, routeId] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->cancelRoute(routeId, &actionError))
+                        showAppError(this, QStringLiteral("Could not cancel preparation"), actionError);
+                });
+            break;
+        case Terrain3D::PreparationState::Failed:
+            statusLabel->setText(QStringLiteral("Failed"));
+            makeStatusButton(QStringLiteral("Retry"), QStringLiteral("Retry terrain preparation"),
+                [this, routeId] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->prepareRoute(routeId, &actionError))
+                        showAppError(this, QStringLiteral("Could not prepare route"), actionError);
+                });
+            break;
+        case Terrain3D::PreparationState::NotReady:
+        case Terrain3D::PreparationState::Cancelling:
+            statusLabel->setText(QStringLiteral("Not ready"));
+            makeStatusButton(QStringLiteral("Prepare"), QStringLiteral("Download and prepare offline 3D terrain"),
+                [this, routeId] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->prepareRoute(routeId, &actionError))
+                        showAppError(this, QStringLiteral("Could not prepare route"), actionError);
+                });
+            break;
+        }
+        statusCell->setToolTip(preparation.error.isEmpty()
+            ? preparation.stage : preparation.stage + QStringLiteral("\n") + preparation.error);
+        statusLayout->addLayout(statusRow);
+        if (progress) statusLayout->addWidget(progress);
+        m_routeTable->setCellWidget(row, 6, statusCell);
+
+        setTableActionCell(m_routeTable, row, 7, QStringLiteral(":/icons/button_play.png"), iconSize,
             QStringLiteral("Configure and ride this route"),
             [this, routeId] { openRoutePreview(routeId); });
-        setTableActionCell(m_routeTable, row, 7, QStringLiteral(":/icons/delete.png"), iconSize,
+        setTableActionCell(m_routeTable, row, 8, QStringLiteral(":/icons/delete.png"), iconSize,
             QStringLiteral("Delete route"),
             [this, routeId] {
                 showLibraryConfirmOverlay(
                     QStringLiteral("Delete this GPX route? Completed activities will remain saved."),
                     [this, routeId] {
                         QString deleteError;
+                        if (m_terrainPreparation &&
+                            !m_terrainPreparation->deleteRouteAssets(routeId, &deleteError)) {
+                            showAppError(this, QStringLiteral("Could not clean route terrain"), deleteError);
+                            return;
+                        }
                         if (!m_routeRepository.deleteRoute(routeId, &deleteError))
                             showAppError(this, QStringLiteral("Could not delete route"), deleteError);
                         refreshRoutes();
