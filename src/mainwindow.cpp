@@ -2412,11 +2412,17 @@ public:
         m_textEventBanner->hide();
         rightLayout->addWidget(m_textEventBanner);
 
+        m_rightLayout = rightLayout;
         m_chart = new ActivityChartWidget(rightCard);
         rightLayout->addWidget(m_chart, 1);
+        m_terrainView = new Terrain3D::Terrain3DViewWidget(rightCard);
+        m_terrainView->setMinimumHeight(qMax(150, qRound(h * 0.22)));
+        m_terrainView->hide();
+        rightLayout->addWidget(m_terrainView, 7);
         m_routeProfile = new RouteProfileWidget(rightCard);
+        m_routeProfile->setCompact(true);
         m_routeProfile->hide();
-        rightLayout->addWidget(m_routeProfile, 1);
+        rightLayout->addWidget(m_routeProfile, 3);
 
         bodyCols->addWidget(leftCard, 3);
         bodyCols->addWidget(rightCard, 7);
@@ -2794,6 +2800,12 @@ public:
     {
         m_workout = workout;
         m_routeMode = false;
+        m_hasTerrainScene = false;
+        if (m_terrainView) {
+            m_terrainView->setTerrainMesh({});
+            m_terrainView->clearCameraPose();
+            m_terrainView->hide();
+        }
         m_routeSegmentFrames.clear();
         m_routeSegmentLabels.clear();
         m_routeSegmentColors.clear();
@@ -2865,6 +2877,7 @@ public:
             m_routeProfile->setProgress(0.0);
             m_routeProfile->show();
         }
+        updateTerrainLayout();
         if (m_intervalLeftLabel) m_intervalLeftLabel->hide();
         if (m_intervalBar) m_intervalBar->hide();
         if (m_intervalAvgLabel) m_intervalAvgLabel->hide();
@@ -2882,6 +2895,28 @@ public:
             : QStringLiteral("Elevation is unavailable · distance-only route"));
         rebuildRouteSegmentsList();
         applyRouteSnapshot(RouteRideSnapshot{});
+    }
+
+    void setTerrainScene(std::shared_ptr<const Terrain3D::TerrainMesh> mesh)
+    {
+        m_hasTerrainScene = static_cast<bool>(mesh);
+        if (m_terrainView) m_terrainView->setTerrainMesh(std::move(mesh));
+        updateTerrainLayout();
+    }
+
+    void setTerrainCameraPose(const Terrain3D::TerrainCameraPose &pose)
+    {
+        if (m_terrainView && m_hasTerrainScene) m_terrainView->setCameraPose(pose);
+    }
+
+    void clearTerrainScene()
+    {
+        m_hasTerrainScene = false;
+        if (m_terrainView) {
+            m_terrainView->setTerrainMesh({});
+            m_terrainView->clearCameraPose();
+        }
+        updateTerrainLayout();
     }
 
     void applyRouteSnapshot(const RouteRideSnapshot &snapshot)
@@ -3502,6 +3537,24 @@ public:
     void reject() override {}
 
 private:
+    void updateTerrainLayout()
+    {
+        if (!m_terrainView || !m_routeProfile || !m_rightLayout) return;
+        if (m_routeMode && m_hasTerrainScene) {
+            m_terrainView->show();
+            m_routeProfile->show();
+            m_rightLayout->setStretch(m_terrainView, 7);
+            m_rightLayout->setStretch(m_routeProfile, 3);
+        } else if (m_routeMode) {
+            m_terrainView->hide();
+            m_routeProfile->show();
+            m_rightLayout->setStretch(m_routeProfile, 1);
+        } else {
+            m_terrainView->hide();
+            m_routeProfile->hide();
+        }
+    }
+
     struct SegmentWidgets {
         QFrame *frame = nullptr;
         QLabel *icon = nullptr;
@@ -3968,6 +4021,9 @@ private:
     QLabel *m_stepCounterLabel = nullptr;
     QScrollArea *m_segmentsScroll = nullptr;
     RouteProfileWidget *m_routeProfile = nullptr;
+    Terrain3D::Terrain3DViewWidget *m_terrainView = nullptr;
+    QVBoxLayout *m_rightLayout = nullptr;
+    bool m_hasTerrainScene = false;
     QList<QFrame *> m_routeSegmentFrames;
     QList<QLabel *> m_routeSegmentLabels;
     QList<QColor> m_routeSegmentColors;
