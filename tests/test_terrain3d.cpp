@@ -475,7 +475,7 @@ int main(int argc, char **argv)
     check(Terrain3D::TerrainMeshChunker::assemble(chunks, chunkSelection.visibleChunkIndices, &visibleChunkMesh, &error) &&
           visibleChunkMesh.isValid() && visibleChunkMesh.triangleCount() == chunkSelection.visibleTriangles,
           "visible chunk assembly reconstructs only selected spatial partitions");
-    check(!Terrain3D::TerrainMeshChunker::assemble(chunks, QVector<int>{chunks.size()}, &visibleChunkMesh, &error),
+    check(!Terrain3D::TerrainMeshChunker::assemble(chunks, QVector<int>{static_cast<int>(chunks.size())}, &visibleChunkMesh, &error),
           "visible chunk assembly rejects out-of-range chunk references");
     const auto allChunks = Terrain3D::TerrainMeshChunker::selectVisible(chunks, QSize(640, 480), Terrain3D::SoftwareRenderOptions{});
     check(allChunks.visibleChunkIndices.size() == chunks.size(),
