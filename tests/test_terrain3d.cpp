@@ -8,6 +8,7 @@
 #include "../src/terrain/terrainscenebuilder.h"
 #include "../src/terrain/terraincameracontroller.h"
 #include "../src/terrain/elevationmosaicbuilder.h"
+#include "../src/terrain/terraincameracontroller.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -369,6 +370,43 @@ int main(int argc, char **argv)
     check(!Terrain3D::TerrainCameraController::poseForRoute(
               cameraRoute, 50.0, invalidCameraSettings, &cameraPose, &error),
           "camera rejects invalid settings");
+
+
+    Terrain3D::TerrainCameraSettings cameraSettings;
+    cameraSettings.lookAheadMeters = 30.0;
+    cameraSettings.followDistanceMeters = 18.0;
+    GpxRoute cameraRoute = roadRoute;
+    cameraRoute.points[0].hasGrade = true;
+    cameraRoute.points[0].gradePercent = 12.0;
+    cameraRoute.points[1].hasGrade = true;
+    cameraRoute.points[1].gradePercent = 12.0;
+    Terrain3D::TerrainCameraPose cameraPose;
+    check(Terrain3D::TerrainCameraController::poseForRoute(
+              cameraRoute, 50000.0, cameraSettings, &cameraPose, &error),
+          "route-following camera pose is generated");
+    check(cameraPose.valid && qAbs(cameraPose.routeDistanceMeters - 50000.0) < 0.01,
+          "camera pose retains current route progress");
+    check(cameraPose.pitchDegrees > 42.0,
+          "steep climb increases camera pitch");
+    check(cameraPose.position.z() > cameraPose.target.z(),
+          "camera is elevated above the look-ahead target");
+
+    Terrain3D::TerrainCameraController cameraController;
+    Terrain3D::TerrainCameraPose smoothedCameraPose;
+    check(cameraController.updateForRoute(cameraRoute, 0.0, 0.0,
+              cameraSettings, &smoothedCameraPose, &error),
+          "camera controller initializes its pose");
+    const QVector3D initialCameraPosition = smoothedCameraPose.position;
+    check(cameraController.updateForRoute(cameraRoute, 50000.0, 0.05,
+              cameraSettings, &smoothedCameraPose, &error),
+          "camera controller updates with time smoothing");
+    check((smoothedCameraPose.position - initialCameraPosition).length() > 0.0F &&
+          (smoothedCameraPose.position - cameraPose.position).length() > 0.0F,
+          "camera transitions smoothly rather than jumping to the target pose");
+    cameraController.reset();
+    check(!cameraController.updateForRoute(cameraRoute, 50000.0, -1.0,
+              cameraSettings, &smoothedCameraPose, &error),
+          "camera controller rejects invalid frame delta");
 
     return 0;
 }
