@@ -525,6 +525,11 @@ int main(int argc, char **argv)
     QTemporaryDir cogTransferDirectory;
     check(cogTransferDirectory.isValid(), "temporary COG transfer directory is available");
     const QString rangedPath = cogTransferDirectory.filePath(QStringLiteral("ranged.tif"));
+    QFile previousCachedObject(rangedPath);
+    check(previousCachedObject.open(QIODevice::WriteOnly) &&
+          previousCachedObject.write("previous-valid-cache") == 20,
+          "existing Copernicus cache fixture is created before replacement");
+    previousCachedObject.close();
     Terrain3D::CopernicusCogObjectTransfer rangedTransfer;
     QString transferHash, transferFailure;
     check(waitForCogTransfer(rangedTransfer, rangedServer.url(), rangedPath,
@@ -533,7 +538,7 @@ int main(int argc, char **argv)
     QFile rangedFile(rangedPath);
     check(rangedFile.open(QIODevice::ReadOnly) &&
           rangedFile.readAll() == rangedServer.payload,
-          "ranged Copernicus transfer publishes the exact object bytes");
+          "ranged Copernicus transfer atomically replaces an existing cache with exact object bytes");
     check(rangedServer.rangeRequests == 3 && rangedServer.fullRequests == 0 &&
           rangedServer.conditionalRangeRequests == 3,
           "Copernicus transfer uses conditional 4 MiB ranges and no full GET");

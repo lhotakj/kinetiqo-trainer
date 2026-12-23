@@ -510,11 +510,45 @@ void CopernicusCogObjectTransfer::completeTransfer()
         hash.addData(chunk);
     }
     source.close();
-    QFile::remove(m_destinationPath);
-    if (!QFile::rename(m_partialPath, m_destinationPath)) {
-        fail(QStringLiteral("Could not atomically publish completed Copernicus object."));
+    // Publish through QSaveFile so an existing valid cache entry remains
+    // intact until the fully verified replacement has been copied and committed.
+    // Removing the old destination before QFile::rename() creates a cache gap
+    // and can destroy a good object if the final rename fails.
+    QSaveFile destination(m_destinationPath);
+    if (!destination.open(QIODevice::WriteOnly)) {
+        fail(QStringLiteral("Could not open atomic Copernicus cache destination: %1")
+                 .arg(destination.errorString()));
         return;
     }
+    QFile staged(m_partialPath);
+    if (!staged.open(QIODevice::ReadOnly)) {
+        destination.cancelWriting();
+        fail(QStringLiteral("Could not reopen completed Copernicus staging object."));
+        return;
+    }
+    while (!staged.atEnd()) {
+        const QByteArray chunk = staged.read(1024 * 1024);
+        if (chunk.isEmpty() && !staged.atEnd()) {
+            staged.close();
+            destination.cancelWriting();
+            fail(QStringLiteral("Could not read completed Copernicus staging object for publication."));
+            return;
+        }
+        if (destination.write(chunk) != chunk.size()) {
+            staged.close();
+            destination.cancelWriting();
+            fail(QStringLiteral("Could not write atomic Copernicus cache destination: %1")
+                     .arg(destination.errorString()));
+            return;
+        }
+    }
+    staged.close();
+    if (!destination.commit()) {
+        fail(QStringLiteral("Could not atomically publish completed Copernicus object: %1")
+                 .arg(destination.errorString()));
+        return;
+    }
+    QFile::remove(m_partialPath);
     QFile::remove(m_metadataPath);
     m_requestKind = RequestKind::None;
     emit completed(m_destinationPath,
