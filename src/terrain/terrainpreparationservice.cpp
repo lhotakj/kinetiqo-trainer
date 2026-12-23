@@ -98,7 +98,7 @@ bool TerrainPreparationService::prepareRoute(qint64 routeId, QString *error)
     queued.progressPercent = 0;
     queued.stage = QStringLiteral("Waiting in preparation queue");
     m_statusByRoute.insert(routeId, queued);
-    publishStatus(queued);
+    publishStatus(routeId, queued);
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), m_queue.isPaused());
     processNextRoute();
     if (error) error->clear();
@@ -126,7 +126,7 @@ bool TerrainPreparationService::cancelRoute(qint64 routeId, QString *error)
     cancelled.state = PreparationState::NotReady;
     cancelled.stage = QStringLiteral("Preparation cancelled");
     m_statusByRoute.insert(routeId, cancelled);
-    publishStatus(cancelled);
+    publishStatus(routeId, cancelled);
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), m_queue.isPaused());
     processNextRoute();
     if (error) error->clear();
@@ -250,14 +250,14 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
     }
 
     if (m_activeManifest.state == PreparationState::Ready &&
-        loadSceneMesh(routeId, new TerrainMesh, nullptr)) {
+        [&] { TerrainMesh cachedScene; return loadSceneMesh(routeId, &cachedScene, nullptr); }()) {
         m_queue.complete(routeId, nullptr);
         m_activeRouteId = 0;
         m_processing = false;
         RoutePreparationStatus ready{PreparationState::Ready, 100,
                                      QStringLiteral("3D Ready"), {}};
         m_statusByRoute.insert(routeId, ready);
-        publishStatus(ready);
+        publishStatus(finishedRouteId, ready);
         emit routeReady(routeId);
         processNextRoute();
         return;
@@ -283,7 +283,7 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
         return;
     }
 
-    if (!loadCachedTiles()) {
+    if (!loadCachedTiles(plan.elevationTiles)) {
         failActiveRoute(QStringLiteral("Cached terrain assets could not be decoded."));
         return;
     }
@@ -297,7 +297,7 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
     status.progressPercent = m_activeManifest.progressPercent;
     status.stage = m_activeManifest.currentStage;
     m_statusByRoute.insert(routeId, status);
-    publishStatus(status);
+    publishStatus(routeId, status);
 
     if (m_completedTiles == m_totalTiles) {
         buildActiveRoute();
@@ -413,7 +413,7 @@ void TerrainPreparationService::onTileDownloaded(const QString &taskId,
     status.progressPercent = m_activeManifest.progressPercent;
     status.stage = m_activeManifest.currentStage;
     m_statusByRoute.insert(m_activeRouteId, status);
-    publishStatus(status);
+    publishStatus(m_activeRouteId, status);
     if (m_completedTiles >= m_totalTiles && m_taskKeys.isEmpty()) buildActiveRoute();
 }
 
@@ -445,7 +445,7 @@ void TerrainPreparationService::buildActiveRoute()
     building.state = PreparationState::Preparing;
     building.progressPercent = 82;
     building.stage = m_activeManifest.currentStage;
-    publishStatus(building);
+    publishStatus(m_activeRouteId, building);
 
     TerrainRouteBuildOptions options;
     options.terrainSampleStride = 16;
@@ -556,17 +556,16 @@ void TerrainPreparationService::failActiveRoute(const QString &reason)
     failed.stage = QStringLiteral("Preparation failed");
     failed.error = reason;
     m_statusByRoute.insert(failedRouteId, failed);
-    publishStatus(failed);
+    publishStatus(failedRouteId, failed);
     emit routeFailed(failedRouteId, reason);
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), m_queue.isPaused());
     processNextRoute();
 }
 
-void TerrainPreparationService::publishStatus(const RoutePreparationStatus &status)
+void TerrainPreparationService::publishStatus(qint64 routeId, const RoutePreparationStatus &status)
 {
-    emit routeStatusChanged(m_activeRouteId > 0 ? m_activeRouteId :
-        (m_statusByRoute.isEmpty() ? 0 : m_statusByRoute.lastKey()),
-        static_cast<int>(status.state), status.progressPercent, status.stage, status.error);
+    emit routeStatusChanged(routeId, static_cast<int>(status.state),
+                            status.progressPercent, status.stage, status.error);
 }
 
 QString TerrainPreparationService::manifestPath(qint64 routeId) const
