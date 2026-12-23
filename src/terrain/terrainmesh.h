@@ -7,9 +7,12 @@
 
 namespace Terrain3D {
 
+enum class MeshMaterial : quint8 { Terrain = 0, Road = 1 };
+
 struct TerrainMesh {
     QVector<QVector3D> vertices;
     QVector<quint32> indices;
+    QVector<quint8> triangleMaterials;
     QVector3D minimum;
     QVector3D maximum;
 
