@@ -24,7 +24,7 @@ bool gridCoordinate(double value, double chunkSize, qint64 *coordinate)
 
 void includeVertex(TerrainMesh *mesh, const QVector3D &vertex)
 {
-    if (mesh->vertices.isEmpty()) {
+    if (mesh->vertices.size() == 1) {
         mesh->minimum = vertex;
         mesh->maximum = vertex;
         return;

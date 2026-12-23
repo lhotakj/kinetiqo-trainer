@@ -406,6 +406,15 @@ int main(int argc, char **argv)
         }
         check(chunk.mesh.triangleMaterials.size() == chunk.mesh.triangleCount(),
               "chunking preserves per-triangle materials");
+        if (chunk.column == 0)
+            check(qAbs(chunk.mesh.minimum.x() - 6.0F) < 0.0001F,
+                  "positive chunk bounds are initialized from their first vertex");
+        if (chunk.column == 1)
+            check(qAbs(chunk.mesh.minimum.x() + 1.0F) < 0.0001F,
+                  "cross-boundary chunk bounds include negative local vertices");
+        if (chunk.column == -2)
+            check(qAbs(chunk.mesh.minimum.x() - 5.0F) < 0.0001F,
+                  "negative-world chunk bounds are initialized correctly");
     }
     check(chunkTriangleCount == partitionFixture.triangleCount(),
           "chunking preserves every source triangle exactly once");
