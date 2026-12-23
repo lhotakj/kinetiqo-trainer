@@ -10314,7 +10314,8 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
     dialog.bottomBar()->addWidget(trainerStatus, 1);
     dialog.bottomBar()->addWidget(ride);
 
-    QWidget::setTabOrder(segmentList, directionCombo);
+    QWidget::setTabOrder(segmentList, routePositionSlider);
+    QWidget::setTabOrder(routePositionSlider, directionCombo);
     QWidget::setTabOrder(directionCombo, modeCombo);
     QWidget::setTabOrder(modeCombo, scaleCombo);
     QWidget::setTabOrder(scaleCombo, repeatCombo);
