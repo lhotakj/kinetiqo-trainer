@@ -10,6 +10,7 @@ namespace {
 
 constexpr double WebMercatorLatitudeLimit = 85.0511287798066;
 constexpr double EarthCircumferenceMeters = 40075016.68557849;
+constexpr double Pi = 3.14159265358979323846;
 constexpr int MaximumTilesPerQuery = 10000;
 
 int tileXForLongitude(double longitude, int zoom)
@@ -26,7 +27,7 @@ int tileYForLatitude(double latitude, int zoom)
                                   latitude, WebMercatorLatitudeLimit);
     const double radians = qDegreesToRadians(bounded);
     const double mercator = std::asinh(std::tan(radians));
-    const double normalized = (1.0 - mercator / M_PI) * 0.5;
+    const double normalized = (1.0 - mercator / Pi) * 0.5;
     return qBound(0, qFloor(normalized * count), count - 1);
 }
 
@@ -37,7 +38,7 @@ double longitudeForTileX(double x, int zoom)
 
 double latitudeForTileY(double y, int zoom)
 {
-    const double n = M_PI * (1.0 - 2.0 * y / static_cast<double>(1 << zoom));
+    const double n = Pi * (1.0 - 2.0 * y / static_cast<double>(1 << zoom));
     return qRadiansToDegrees(std::atan(std::sinh(n)));
 }
 
