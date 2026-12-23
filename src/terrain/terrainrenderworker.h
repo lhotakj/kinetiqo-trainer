@@ -17,6 +17,7 @@ public:
 
 signals:
     void frameReady(const QImage &frame, quint64 requestId);
+    void renderFailed(const QString &reason, quint64 requestId);
 };
 
 } // namespace Terrain3D
