@@ -2,8 +2,13 @@
 #include "../src/terrain/softwarerenderer.h"
 #include "../src/terrain/terrainmesh.h"
 #include "../src/terrain/terrariumprovider.h"
+#include "../src/terrain/terrainmanifest.h"
 
 #include <QBuffer>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 
 #include <QCoreApplication>
 #include <QImage>
@@ -121,6 +126,59 @@ int main(int argc, char **argv)
           "ground pixel spacing is calculated");
     check(providerRaster.nativeResolutionMeters == 0.0,
           "native source resolution is not inferred from tile zoom");
+
+
+    QTemporaryDir temporaryDirectory;
+    check(temporaryDirectory.isValid(), "temporary asset directory is created");
+    const QString assetRoot = temporaryDirectory.filePath(QStringLiteral("assets"));
+    check(QDir().mkpath(assetRoot + QStringLiteral("/elevation")),
+          "asset subdirectory is created");
+    const QByteArray assetBytes("deterministic terrain fixture");
+    const QString assetPath = assetRoot + QStringLiteral("/elevation/tile.bin");
+    QFile assetFile(assetPath);
+    check(assetFile.open(QIODevice::WriteOnly), "fixture asset opens for writing");
+    check(assetFile.write(assetBytes) == assetBytes.size(), "fixture asset is written");
+    assetFile.close();
+
+    Terrain3D::TerrainPreparationManifest manifest;
+    manifest.routeId = 42;
+    manifest.routeRevision = QStringLiteral("route-sha256");
+    manifest.processingVersion = QStringLiteral("terrain-v1");
+    manifest.state = Terrain3D::PreparationState::Ready;
+    manifest.progressPercent = 100;
+    manifest.updatedAt = QDateTime::currentDateTimeUtc();
+    Terrain3D::TerrainAssetRecord assetRecord;
+    assetRecord.assetId = QStringLiteral("dem-z12-x1-y2");
+    assetRecord.relativePath = QStringLiteral("elevation/tile.bin");
+    assetRecord.sha256 = QString::fromLatin1(
+        QCryptographicHash::hash(assetBytes, QCryptographicHash::Sha256).toHex());
+    assetRecord.sizeBytes = assetBytes.size();
+    assetRecord.providerId = QStringLiteral("fixture");
+    assetRecord.datasetId = QStringLiteral("fixture-dem");
+    manifest.assets.append(assetRecord);
+
+    const QString manifestPath = temporaryDirectory.filePath(QStringLiteral("route.json"));
+    check(manifest.saveAtomically(manifestPath, &error), "manifest saves atomically");
+    Terrain3D::TerrainPreparationManifest restoredManifest;
+    check(Terrain3D::TerrainPreparationManifest::load(
+              manifestPath, &restoredManifest, &error), "manifest loads from disk");
+    check(restoredManifest.routeId == 42 &&
+          restoredManifest.state == Terrain3D::PreparationState::Ready &&
+          restoredManifest.assets.size() == 1, "manifest round-trips route and asset state");
+    check(restoredManifest.validateMandatoryAssets(assetRoot, &error),
+          "manifest validates mandatory asset size and checksum");
+
+    QFile tamperedAsset(assetPath);
+    check(tamperedAsset.open(QIODevice::WriteOnly | QIODevice::Truncate),
+          "fixture asset opens for tampering");
+    tamperedAsset.write("tampered");
+    tamperedAsset.close();
+    check(!restoredManifest.validateMandatoryAssets(assetRoot, &error),
+          "manifest detects changed asset checksum");
+
+    restoredManifest.assets[0].relativePath = QStringLiteral("../outside.bin");
+    check(!restoredManifest.validateMandatoryAssets(assetRoot, &error),
+          "manifest rejects path traversal in asset references");
 
     return 0;
 }
