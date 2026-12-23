@@ -4346,6 +4346,7 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     QString terrainInitError;
     if (!m_terrainPreparation->initialize(&terrainInitError))
         qWarning() << "[TERRAIN] Preparation service unavailable:" << terrainInitError;
+    refreshRoutes();
     installTvNavigation(this);
     m_debugConsole = new DebugConsole(this);
     m_debugConsole->setCommandHandler([this](const QString &command) { handleDebugCommand(command); });
