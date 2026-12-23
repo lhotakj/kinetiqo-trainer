@@ -878,7 +878,7 @@ int main(int argc, char **argv)
 
     Terrain3D::TerrainPreparationManifest legacyManifest = restoredManifest;
     legacyManifest.schemaVersion = 1;
-    const QString migratedManifestPath = manifestDirectory.filePath(QStringLiteral("legacy-v1.json"));
+    const QString migratedManifestPath = temporaryDirectory.filePath(QStringLiteral("legacy-v1.json"));
     check(legacyManifest.saveAtomically(migratedManifestPath, &error),
           "legacy schema-v1 manifest can be atomically rewritten");
     Terrain3D::TerrainPreparationManifest migratedManifest;
