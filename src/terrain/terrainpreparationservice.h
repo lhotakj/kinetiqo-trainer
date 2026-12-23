@@ -58,12 +58,12 @@ private:
     void onTileProgress(const QString &taskId, qint64 received, qint64 total);
     void buildActiveRoute();
     void failActiveRoute(const QString &reason);
-    void publishStatus(const RoutePreparationStatus &status);
+    void publishStatus(qint64 routeId, const RoutePreparationStatus &status);
     QString manifestPath(qint64 routeId) const;
     QString routeRevision(const GpxRoute &route) const;
     QString tileAssetId(const TerrainTileKey &key) const;
     QString taskIdForTile(const TerrainTileKey &key) const;
-    bool loadCachedTiles();
+    bool loadCachedTiles(const QVector<TerrainTileKey> &expectedKeys);
 
     RouteRepository *m_routeRepository = nullptr;
     QString m_rootDirectory;
