@@ -314,7 +314,10 @@ bool GeographicElevationMosaicBuilder::build(
     built.pixelSpacingYmeters = finestPixelY * metresPerDegreeLatitude(centreLatitude);
     built.pixelSpacingMeters = std::sqrt(
         built.pixelSpacingXmeters * built.pixelSpacingYmeters);
-    built.nativeResolutionMeters = finestResolution;
+    // This raster can contain samples resampled from coarser inputs. Report the
+    // coarsest contributing native source resolution conservatively so callers
+    // never mistake the fine output grid spacing for uniformly native detail.
+    built.nativeResolutionMeters = coarsestResolution;
     built.sampleScale = 1.0;
     built.sampleOffset = 0.0;
 

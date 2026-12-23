@@ -714,8 +714,10 @@ int main(int argc, char **argv)
               &mixedResolutionMosaic, &mosaicDiagnostics, &error) &&
           mixedResolutionMosaic.width == 3 &&
           mosaicDiagnostics.mixedResolutionSourceCount == 1 &&
-          mixedResolutionMosaic.elevationsMeters == geographicMosaic.elevationsMeters,
-          "mixed-resolution mosaic resamples coarse inputs but prefers finest native samples");
+          mixedResolutionMosaic.elevationsMeters == geographicMosaic.elevationsMeters &&
+          qFuzzyCompare(mixedResolutionMosaic.nativeResolutionMeters, 2000.0) &&
+          qFuzzyCompare(geographicMosaic.nativeResolutionMeters, 1000.0),
+          "mixed-resolution mosaic prefers fine samples and reports conservative source resolution");
 
     Terrain3D::TerrainTileData badDatum = geoEast;
     badDatum.raster.verticalDatum = QStringLiteral("unknown");
