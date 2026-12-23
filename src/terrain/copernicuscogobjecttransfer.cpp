@@ -148,6 +148,7 @@ void CopernicusCogObjectTransfer::requestRange()
     }
     const qint64 first = m_nextOffset;
     const qint64 last = qMin(m_totalBytes - 1, first + RangeChunkBytes - 1);
+    m_requestedRangeEnd = last;
     QNetworkRequest request(m_url);
     request.setHeader(QNetworkRequest::UserAgentHeader,
                       QStringLiteral("KinetiqoTrainer/3D-Terrain"));
@@ -337,8 +338,9 @@ void CopernicusCogObjectTransfer::handleRange(QNetworkReply *reply)
 
     qint64 first = -1, last = -1, total = -1;
     if (!parseContentRange(contentRange, &first, &last, &total) ||
-        first != m_nextOffset || total != m_totalBytes ||
-        last >= total || bytes.size() != last - first + 1) {
+        first != m_nextOffset || last != m_requestedRangeEnd ||
+        total != m_totalBytes || last >= total ||
+        bytes.size() != m_requestedRangeEnd - m_nextOffset + 1) {
         fail(QStringLiteral("Copernicus COG server returned an invalid Content-Range or chunk length."));
         return;
     }

@@ -117,8 +117,10 @@ class TestCogHttpServer final {
 public:
     QByteArray payload;
     bool ignoreRanges = false;
+    bool shortenRangeResponses = false;
     int headRequests = 0;
     int rangeRequests = 0;
+    int shortenedRangeResponses = 0;
     int fullRequests = 0;
     int conditionalRangeRequests = 0;
     QVector<qint64> rangeStarts;
@@ -175,11 +177,14 @@ public:
                                 responseLength = 0;
                             } else {
                                 rangeStarts.append(first);
-                                responseBody = payload.mid(first, last - first + 1);
+                                const qint64 returnedLast = shortenRangeResponses
+                                    ? qMax(first, last - 1) : last;
+                                if (shortenRangeResponses) ++shortenedRangeResponses;
+                                responseBody = payload.mid(first, returnedLast - first + 1);
                                 responseLength = responseBody.size();
                                 contentRange = "Content-Range: bytes " +
                                     QByteArray::number(first) + "-" +
-                                    QByteArray::number(last) + "/" +
+                                    QByteArray::number(returnedLast) + "/" +
                                     QByteArray::number(payload.size()) + "\r\n";
                                 statusLine = "HTTP/1.1 206 Partial Content\r\n";
                             }
@@ -469,6 +474,23 @@ int main(int argc, char **argv)
               QCryptographicHash::hash(rangedServer.payload,
                                        QCryptographicHash::Sha256).toHex()),
           "Copernicus transfer computes the complete-object SHA-256");
+
+    TestCogHttpServer shortRangeServer;
+    shortRangeServer.payload = rangedServer.payload;
+    shortRangeServer.shortenRangeResponses = true;
+    check(shortRangeServer.start(), "local HTTP server starts for shortened-range rejection test");
+    const QString shortRangePath = cogTransferDirectory.filePath(QStringLiteral("short-range.tif"));
+    Terrain3D::CopernicusCogObjectTransfer shortRangeTransfer;
+    QString shortRangeFailure;
+    const bool shortRangeCompleted = waitForCogTransfer(
+        shortRangeTransfer, shortRangeServer.url(), shortRangePath,
+        nullptr, &shortRangeFailure);
+    check(!shortRangeCompleted && !shortRangeFailure.isEmpty() &&
+          !QFile::exists(shortRangePath),
+          "Copernicus transfer rejects a 206 response shorter than the requested inclusive byte range");
+    check(shortRangeServer.shortenedRangeResponses > 0 &&
+          shortRangeServer.shortenedRangeResponses == shortRangeServer.rangeRequests,
+          "short-range server fixture consistently returns internally valid but incomplete 206 intervals");
 
     TestCogHttpServer resumeServer;
     resumeServer.payload = rangedServer.payload;

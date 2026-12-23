@@ -64,6 +64,7 @@ private:
     qint64 m_maximumBytes = 0;
     qint64 m_totalBytes = 0;
     qint64 m_nextOffset = 0;
+    qint64 m_requestedRangeEnd = -1;
     int m_maximumRetries = 3;
     int m_attempts = 0;
     RequestKind m_requestKind = RequestKind::None;
