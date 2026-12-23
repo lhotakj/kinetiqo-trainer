@@ -26,6 +26,7 @@ QVector<int> orderedTileColumns(const QSet<int> &columns, int zoom)
     if (sorted.size() < 2) return sorted;
 
     const int count = 1 << zoom;
+    if (sorted.constLast() - sorted.constFirst() <= count / 2) return sorted;
     int largestGap = -1;
     int gapIndex = -1;
     for (int i = 0; i < sorted.size(); ++i) {
