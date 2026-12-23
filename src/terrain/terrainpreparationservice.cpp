@@ -649,7 +649,7 @@ void TerrainPreparationService::finishActiveRouteBuild(
     m_activeManifest.state = PreparationState::GeometryReady;
     m_activeManifest.currentStage = QStringLiteral(
         "Terrain and road prepared; awaiting mandatory geographic features");
-    m_activeManifest.progressPercent = 90;
+    m_activeManifest.progressPercent = 95;
     m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
     if (!m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), &error)) {
         failActiveRoute(error);
@@ -684,7 +684,7 @@ void TerrainPreparationService::finishActiveRouteBuild(
 
     RoutePreparationStatus geometryPrepared;
     geometryPrepared.state = PreparationState::NotReady;
-    geometryPrepared.progressPercent = 90;
+    geometryPrepared.progressPercent = 95;
     geometryPrepared.stage = m_activeManifest.currentStage;
     if (gpxDemMismatchCount > 0) {
         geometryPrepared.error = QStringLiteral(
