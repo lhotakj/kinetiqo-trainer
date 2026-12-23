@@ -266,17 +266,19 @@ void CopernicusCogObjectTransfer::handleHead(QNetworkReply *reply)
                  .arg(m_maximumBytes));
         return;
     }
+    // Preserve HEAD identity even when range support is unavailable. A
+    // subsequent bounded full GET must still return this same object.
+    m_totalBytes = contentLength;
+    m_etag = etag;
+    m_lastModified = modified;
     if (!acceptRanges.split(',').contains(QByteArray("bytes")) ||
         (etag.isEmpty() && modified.isEmpty())) {
         // A resumable range transfer requires both byte-range support and a
         // validator that binds every chunk to the same immutable object.
+        // Without ranges, retain any available validator for the full GET.
         requestFull();
         return;
     }
-
-    m_totalBytes = contentLength;
-    m_etag = etag;
-    m_lastModified = modified;
     m_rangeSupported = true;
     if (!loadResumeMetadata()) resetPartial();
     m_requestKind = RequestKind::Range;
@@ -389,10 +391,11 @@ void CopernicusCogObjectTransfer::handleFull(QNetworkReply *reply)
                          .arg(status).arg(networkErrorText), isTransientStatus(status));
         return;
     }
-    if (size <= 0 || size > m_maximumBytes ||
-        (!m_etag.isEmpty() && !responseEtag.isEmpty() && responseEtag != m_etag) ||
+    const bool identityMismatch =
+        (!m_etag.isEmpty() && responseEtag != m_etag) ||
         (m_etag.isEmpty() && !m_lastModified.isEmpty() &&
-         !responseModified.isEmpty() && responseModified != m_lastModified)) {
+         responseModified != m_lastModified);
+    if (size <= 0 || size > m_maximumBytes || identityMismatch) {
         QFile::remove(m_partialPath);
         fail(QStringLiteral("Copernicus full-object fallback failed size or object-identity validation."));
         return;

@@ -119,6 +119,7 @@ public:
     QByteArray payload;
     bool ignoreRanges = false;
     bool shortenRangeResponses = false;
+    bool omitFullValidators = false;
     int headRequests = 0;
     int rangeRequests = 0;
     int shortenedRangeResponses = 0;
@@ -198,8 +199,10 @@ public:
                     QByteArray response = statusLine;
                     response += "Content-Length: " + QByteArray::number(responseLength) + "\r\n";
                     response += "Accept-Ranges: bytes\r\n";
-                    response += "ETag: \"test-cog-v1\"\r\n";
-                    response += "Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\n";
+                    if (!(omitFullValidators && method != "HEAD" && rangeHeader.isEmpty())) {
+                        response += "ETag: \"test-cog-v1\"\r\n";
+                        response += "Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\n";
+                    }
                     response += contentRange;
                     response += "Connection: close\r\n\r\n";
                     socket->write(response);
@@ -613,6 +616,27 @@ int main(int argc, char **argv)
     check(fallbackFile.open(QIODevice::ReadOnly) &&
           fallbackFile.readAll() == ignoredRangeServer.payload,
           "bounded Copernicus full-object fallback publishes exact bytes");
+
+    TestCogHttpServer validatorlessFallbackServer;
+    validatorlessFallbackServer.payload = rangedServer.payload;
+    validatorlessFallbackServer.ignoreRanges = true;
+    validatorlessFallbackServer.omitFullValidators = true;
+    check(validatorlessFallbackServer.start(),
+          "local HTTP server starts for validatorless full-fallback rejection test");
+    const QString validatorlessFallbackPath =
+        cogTransferDirectory.filePath(QStringLiteral("validatorless-fallback.tif"));
+    Terrain3D::CopernicusCogObjectTransfer validatorlessFallbackTransfer;
+    QString validatorlessFailure;
+    const bool validatorlessCompleted = waitForCogTransfer(
+        validatorlessFallbackTransfer, validatorlessFallbackServer.url(),
+        validatorlessFallbackPath, nullptr, &validatorlessFailure);
+    check(!validatorlessCompleted && !validatorlessFailure.isEmpty() &&
+          !QFile::exists(validatorlessFallbackPath),
+          "Copernicus full-object fallback rejects a missing validator after HEAD established object identity");
+    check(validatorlessFallbackServer.headRequests == 1 &&
+          validatorlessFallbackServer.rangeRequests == 1 &&
+          validatorlessFallbackServer.fullRequests == 1,
+          "validatorless fallback test exercises HEAD, ignored Range and bounded full GET");
 #endif
 
 
