@@ -2,6 +2,7 @@
 #include "../src/terrain/softwarerenderer.h"
 #include "../src/terrain/terrainmesh.h"
 #include "../src/terrain/terrainmeshchunker.h"
+#include "../src/terrain/terrainmeshchunkserializer.h"
 #include "../src/terrain/terrainmeshserializer.h"
 #include "../src/terrain/terrariumprovider.h"
 #include "../src/terrain/terrainmanifest.h"
@@ -47,6 +48,7 @@
 #include <QImage>
 #include <QtGlobal>
 #include <cmath>
+#include <limits>
 
 
 namespace {
@@ -429,6 +431,33 @@ int main(int argc, char **argv)
     check(!Terrain3D::TerrainMeshChunker::build(
               partitionFixture, 0.0, &invalidChunks, &error),
           "terrain chunker rejects a non-positive chunk size");
+
+    QByteArray chunkBytes;
+    check(Terrain3D::TerrainMeshChunkSerializer::serialize(
+              chunks.first(), &chunkBytes, &error),
+          "terrain chunk serializer writes a bounded chunk payload");
+    Terrain3D::TerrainMeshChunk restoredChunk;
+    check(Terrain3D::TerrainMeshChunkSerializer::deserialize(
+              chunkBytes, &restoredChunk, &error),
+          "terrain chunk serializer reads its versioned payload");
+    check(restoredChunk.column == chunks.first().column &&
+          restoredChunk.row == chunks.first().row &&
+          restoredChunk.worldOrigin == chunks.first().worldOrigin,
+          "terrain chunk serialization preserves grid identity and world origin");
+    check(restoredChunk.mesh.vertices == chunks.first().mesh.vertices &&
+          restoredChunk.mesh.indices == chunks.first().mesh.indices &&
+          restoredChunk.mesh.triangleMaterials == chunks.first().mesh.triangleMaterials,
+          "terrain chunk serialization preserves geometry and materials");
+    QByteArray corruptChunkBytes = chunkBytes;
+    corruptChunkBytes.append('x');
+    check(!Terrain3D::TerrainMeshChunkSerializer::deserialize(
+              corruptChunkBytes, &restoredChunk, &error),
+          "terrain chunk serializer rejects trailing or mismatched payload bytes");
+    Terrain3D::TerrainMeshChunk invalidChunk = chunks.first();
+    invalidChunk.worldOrigin.setX(std::numeric_limits<float>::quiet_NaN());
+    check(!Terrain3D::TerrainMeshChunkSerializer::serialize(
+              invalidChunk, &chunkBytes, &error),
+          "terrain chunk serializer rejects non-finite origins");
 
     const QImage frame = Terrain3D::SoftwareTerrainRenderer::render(
         mesh, QSize(160, 120));
