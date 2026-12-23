@@ -8,6 +8,8 @@
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <algorithm>
+#include <cmath>
+#include <utility>
 
 namespace Terrain3D {
 namespace {
@@ -41,7 +43,8 @@ bool parseState(const QString &name, PreparationState *state)
 
 bool safeRelativePath(const QString &path)
 {
-    if (path.isEmpty() || QDir::isAbsolutePath(path)) return false;
+    if (path.isEmpty() || QDir::isAbsolutePath(path) ||
+        path.contains(QLatin1Char('\\')) || path.contains(QLatin1Char(':'))) return false;
     const QString clean = QDir::cleanPath(path);
     return clean != QStringLiteral(".") && clean != QStringLiteral("..") &&
            !clean.startsWith(QStringLiteral("../")) &&
