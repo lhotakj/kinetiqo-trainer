@@ -170,9 +170,23 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
         double deltaLongitude = longitude - originLongitude;
         while (deltaLongitude > 180.0) deltaLongitude -= 360.0;
         while (deltaLongitude < -180.0) deltaLongitude += 360.0;
-        const double latitude = raster.northLatitude -
-            static_cast<double>(sampleY) / (raster.height - 1) *
-                (raster.northLatitude - raster.southLatitude);
+        double latitude = 0.0;
+        const double verticalFraction = static_cast<double>(sampleY) /
+                                        (raster.height - 1);
+        if (raster.projection == ElevationRasterProjection::WebMercator) {
+            constexpr double Pi = 3.14159265358979323846;
+            const double northMercator = std::asinh(std::tan(raster.northLatitude *
+                                                              DegreesToRadians));
+            const double southMercator = std::asinh(std::tan(raster.southLatitude *
+                                                              DegreesToRadians));
+            const double mercatorY = northMercator +
+                                     verticalFraction * (southMercator - northMercator);
+            latitude = qRadiansToDegrees(std::atan(std::sinh(mercatorY)));
+            Q_UNUSED(Pi);
+        } else {
+            latitude = raster.northLatitude - verticalFraction *
+                       (raster.northLatitude - raster.southLatitude);
+        }
         const float east = static_cast<float>(
             EarthRadiusMeters * originCosine * deltaLongitude * DegreesToRadians);
         const float north = static_cast<float>(
