@@ -78,8 +78,9 @@ int main(int argc, char **argv)
     }
     check(hasTerrainPixel, "CPU renderer rasterizes terrain pixels");
 
+    noDataRaster.pixelSpacingMeters = 30.0;
     Terrain3D::TerrainMesh invalidMesh;
-    check(!Terrain3D::TerrainMeshBuilder::build(raster, 1.0, 1, &invalidMesh, &error),
+    check(!Terrain3D::TerrainMeshBuilder::build(noDataRaster, 1.0, 1, &invalidMesh, &error),
           "mesh builder rejects insufficient valid terrain cells");
 
     return 0;
