@@ -391,6 +391,18 @@ int main(int argc, char **argv)
           "steep climb increases camera pitch");
     check(cameraPose.position.z() > cameraPose.target.z(),
           "camera is elevated above the look-ahead target");
+    Terrain3D::TerrainCameraSettings reverseCameraSettings = cameraSettings;
+    reverseCameraSettings.reverseDirection = true;
+    Terrain3D::TerrainCameraPose reverseCameraPose;
+    check(Terrain3D::TerrainCameraController::poseForRoute(
+              cameraRoute, 50000.0, reverseCameraSettings,
+              &reverseCameraPose, &error),
+          "reverse route camera pose is generated");
+    double headingDifference = qAbs(reverseCameraPose.yawDegrees - cameraPose.yawDegrees);
+    while (headingDifference >= 360.0) headingDifference -= 360.0;
+    check(qAbs(headingDifference - 180.0) < 1.0 &&
+          qAbs(reverseCameraPose.gradePercent + cameraPose.gradePercent) < 0.001,
+          "reverse camera faces opposite direction and reverses gradient");
 
     Terrain3D::TerrainCameraController cameraController;
     Terrain3D::TerrainCameraPose smoothedCameraPose;
