@@ -57,9 +57,9 @@ bool sampleDemAt(const ElevationRaster &raster, double latitude,
         verticalFraction = (raster.northLatitude - latitude) /
                            (raster.northLatitude - raster.southLatitude);
     }
-    const double sampleOffset = raster.boundsDescribePixelArea ? 0.5 : 0.0;
+    const double ySampleOffset = raster.boundsDescribePixelArea ? 0.5 : 0.0;
     const double y = qBound(0.0,
-        verticalFraction * raster.height - sampleOffset,
+        verticalFraction * raster.height - ySampleOffset,
         static_cast<double>(raster.height - 1));
     return raster.sampleBilinear(x, y, elevation);
 }
