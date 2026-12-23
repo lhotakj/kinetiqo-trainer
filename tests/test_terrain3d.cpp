@@ -5,6 +5,7 @@
 #include "../src/terrain/terrainmanifest.h"
 #include "../src/terrain/terraincoverageplanner.h"
 #include "../src/terrain/roadgeometrybuilder.h"
+#include "../src/terrain/terrainscenebuilder.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -273,6 +274,31 @@ int main(int argc, char **argv)
     check(!Terrain3D::RoadGeometryBuilder::build(
               roadRoute, incompleteRoadTerrain, roadOptions, &rejectedRoad, &error),
           "road generation rejects missing mandatory DEM coverage");
+
+
+    Terrain3D::RoadGeometry sceneRoad;
+    sceneRoad.vertices = {
+        QVector3D(5.0F, 5.0F, 5.0F), QVector3D(5.0F, 8.0F, 5.0F),
+        QVector3D(25.0F, 5.0F, 5.0F), QVector3D(25.0F, 8.0F, 5.0F)
+    };
+    sceneRoad.indices = {0, 1, 2, 1, 3, 2};
+    sceneRoad.routeDistanceAtVertexMeters = {0.0, 0.0, 20.0, 20.0};
+    sceneRoad.elevationSourceByPoint = {
+        Terrain3D::VisualElevationSource::Gpx,
+        Terrain3D::VisualElevationSource::Gpx
+    };
+    sceneRoad.minimumRouteDistanceMeters = 0.0;
+    sceneRoad.maximumRouteDistanceMeters = 20.0;
+    Terrain3D::TerrainMesh combinedScene;
+    check(Terrain3D::TerrainSceneBuilder::combine(
+              mesh, sceneRoad, &combinedScene, &error),
+          "terrain and road combine into one render scene");
+    check(combinedScene.triangleCount() == mesh.triangleCount() + sceneRoad.indices.size() / 3,
+          "combined scene preserves terrain and road triangles");
+    check(combinedScene.triangleMaterials.size() == combinedScene.triangleCount() &&
+          combinedScene.triangleMaterials.constLast() ==
+              static_cast<quint8>(Terrain3D::MeshMaterial::Road),
+          "combined scene preserves distinct road material");
 
     return 0;
 }
