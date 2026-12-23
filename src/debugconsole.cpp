@@ -3,6 +3,7 @@
 #include <QApplication>
 #include <QEasingCurve>
 #include <QFontDatabase>
+#include <QFile>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QPainter>
@@ -10,6 +11,8 @@
 #include <QPropertyAnimation>
 #include <QScreen>
 #include <QScrollBar>
+#include <QTimer>
+#include <QTextCursor>
 #include <QVBoxLayout>
 
 namespace {
@@ -63,6 +66,10 @@ DebugConsole::DebugConsole(QWidget *host) : QWidget(host), m_home(host)
     setProperty("tvInitialFocus", QVariant::fromValue<QObject *>(m_input));
     setFocusProxy(m_input);
     connect(m_input, &QLineEdit::returnPressed, this, [this] { execute(); });
+
+    m_logPrintTimer = new QTimer(this);
+    m_logPrintTimer->setInterval(750);
+    connect(m_logPrintTimer, &QTimer::timeout, this, [this] { refreshLogTail(); });
 
     m_animation = new QPropertyAnimation(this, "pos", this);
     m_animation->setDuration(kSlideMs);
@@ -193,6 +200,61 @@ void DebugConsole::appendError(const QString &text)
 {
     appendHtml(QStringLiteral("<span style=\"color:#ff647c;white-space:pre-wrap;\">%1</span>")
                    .arg(text.toHtmlEscaped()));
+}
+
+void DebugConsole::startLogPrint(const QString &path)
+{
+    if (path.trimmed().isEmpty()) {
+        appendError(QStringLiteral("Application log file is not available."));
+        return;
+    }
+    m_logPath = path;
+    m_logPrintActive = true;
+    refreshLogTail();
+    m_logPrintTimer->start();
+    appendLine(QStringLiteral("Live log output started. Use /log print stop to stop."));
+}
+
+void DebugConsole::stopLogPrint()
+{
+    if (!m_logPrintActive) {
+        appendLine(QStringLiteral("Live log output is not running."));
+        return;
+    }
+    m_logPrintActive = false;
+    if (m_logPrintTimer) m_logPrintTimer->stop();
+    appendLine(QStringLiteral("Live log output stopped."));
+}
+
+bool DebugConsole::isLogPrintActive() const
+{
+    return m_logPrintActive;
+}
+
+void DebugConsole::refreshLogTail()
+{
+    if (!m_logPrintActive || m_logPath.isEmpty()) return;
+    QFile file(m_logPath);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        m_output->setPlainText(QStringLiteral("Unable to read log: %1").arg(file.errorString()));
+        return;
+    }
+    constexpr qint64 MaximumReadBytes = 512 * 1024;
+    const qint64 size = file.size();
+    if (size > MaximumReadBytes) file.seek(size - MaximumReadBytes);
+    QByteArray bytes = file.readAll();
+    if (size > MaximumReadBytes) {
+        const qsizetype firstNewline = bytes.indexOf('\n');
+        if (firstNewline >= 0) bytes.remove(0, firstNewline + 1);
+    }
+    QStringList lines = QString::fromUtf8(bytes).split(QLatin1Char('\n'));
+    const int lineHeight = qMax(1, m_output->fontMetrics().lineSpacing());
+    const int visibleLines = qMax(1, m_output->viewport()->height() / lineHeight);
+    if (lines.size() > visibleLines) lines = lines.mid(lines.size() - visibleLines);
+    m_output->setPlainText(lines.join(QLatin1Char('\n')));
+    QTextCursor cursor = m_output->textCursor();
+    cursor.movePosition(QTextCursor::End);
+    m_output->setTextCursor(cursor);
 }
 
 void DebugConsole::execute()
