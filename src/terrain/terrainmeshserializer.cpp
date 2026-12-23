@@ -26,6 +26,7 @@ bool TerrainMeshSerializer::serialize(const TerrainMesh &mesh, QByteArray *bytes
     QDataStream stream(&output, QIODevice::WriteOnly);
     stream.setVersion(QDataStream::Qt_6_0);
     stream.setByteOrder(QDataStream::LittleEndian);
+    stream.setFloatingPointPrecision(QDataStream::SinglePrecision);
     stream << Magic << FormatVersion
            << static_cast<quint32>(mesh.vertices.size())
            << static_cast<quint32>(mesh.indices.size())
