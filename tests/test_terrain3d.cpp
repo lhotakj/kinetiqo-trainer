@@ -485,11 +485,13 @@ int main(int argc, char **argv)
         Terrain3D::ElevationRaster cornerNoData = raster;
         cornerNoData.validSamples[missingCorner] = 0;
         Terrain3D::TerrainMesh cornerMesh;
-        check(Terrain3D::TerrainMeshBuilder::build(
-                  cornerNoData, 1.0, 1, &cornerMesh, &error) &&
-              cornerMesh.isValid() && cornerMesh.triangleCount() == 1,
-              QStringLiteral("mesh builder triangulates a cell with missing corner %1")
-                  .arg(missingCorner));
+        const bool builtCorner = Terrain3D::TerrainMeshBuilder::build(
+            cornerNoData, 1.0, 1, &cornerMesh, &error);
+        const QByteArray assertion = QStringLiteral(
+            "mesh builder triangulates a cell with missing corner %1")
+                .arg(missingCorner).toUtf8();
+        check(builtCorner && cornerMesh.isValid() &&
+              cornerMesh.triangleCount() == 1, assertion.constData());
     }
 
     Terrain3D::TerrainMesh mostlyMissingMesh;
