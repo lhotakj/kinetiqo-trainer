@@ -9,6 +9,7 @@
 #include <QSaveFile>
 #include <algorithm>
 #include <utility>
+#include <utility>
 
 namespace Terrain3D {
 namespace {
