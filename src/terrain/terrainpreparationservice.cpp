@@ -148,6 +148,18 @@ bool TerrainPreparationService::pause(QString *error)
     if (!m_queue.setPaused(true, error)) return false;
     m_paused = true;
     m_downloader.pause();
+    if (m_activeRouteId > 0) {
+        m_activeManifest.state = PreparationState::Paused;
+        m_activeManifest.currentStage = QStringLiteral("Paused");
+        m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
+        m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), nullptr);
+        RoutePreparationStatus paused;
+        paused.state = PreparationState::Preparing;
+        paused.progressPercent = m_activeManifest.progressPercent;
+        paused.stage = QStringLiteral("Paused");
+        m_statusByRoute.insert(m_activeRouteId, paused);
+        publishStatus(m_activeRouteId, paused);
+    }
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), true);
     return true;
 }
@@ -158,6 +170,16 @@ bool TerrainPreparationService::resume(QString *error)
     if (!m_queue.setPaused(false, error)) return false;
     m_paused = false;
     m_downloader.resume();
+    if (m_activeRouteId > 0) {
+        m_activeManifest.state = PreparationState::Preparing;
+        m_activeManifest.currentStage = m_taskKeys.isEmpty()
+            ? QStringLiteral("Building terrain and road geometry")
+            : QStringLiteral("Downloading missing elevation tiles");
+        m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
+        m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), nullptr);
+        if (m_taskKeys.isEmpty() && m_completedTiles >= m_totalTiles)
+            buildActiveRoute();
+    }
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), false);
     processNextRoute();
     return true;
@@ -167,6 +189,8 @@ RoutePreparationStatus TerrainPreparationService::status(qint64 routeId) const
 {
     if (m_statusByRoute.contains(routeId)) {
         RoutePreparationStatus current = m_statusByRoute.value(routeId);
+        if (current.state == PreparationState::Paused)
+            current.state = PreparationState::Preparing;
         if (current.state == PreparationState::Ready && !isRouteReady(routeId)) {
             current.state = PreparationState::NotReady;
             current.progressPercent = 0;
@@ -459,7 +483,8 @@ void TerrainPreparationService::onTileDownloaded(const QString &taskId,
     status.stage = m_activeManifest.currentStage;
     m_statusByRoute.insert(m_activeRouteId, status);
     publishStatus(m_activeRouteId, status);
-    if (m_completedTiles >= m_totalTiles && m_taskKeys.isEmpty()) buildActiveRoute();
+    if (!m_paused && m_completedTiles >= m_totalTiles && m_taskKeys.isEmpty())
+        buildActiveRoute();
 }
 
 void TerrainPreparationService::onTileFailed(const QString &taskId,
