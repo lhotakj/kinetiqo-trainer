@@ -143,7 +143,7 @@ bool TerrainPreparationService::cancelRoute(qint64 routeId, QString *error)
         m_completedTiles = 0;
         m_processing = false;
     }
-    m_assetCache.removeRouteReferences(routeId, nullptr);
+    if (!m_assetCache.removeRouteReferencesAndPrune(routeId, error)) return false;
     QFile::remove(manifestPath(routeId));
     RoutePreparationStatus cancelled;
     cancelled.state = PreparationState::NotReady;
@@ -163,7 +163,7 @@ bool TerrainPreparationService::deleteRouteAssets(qint64 routeId, QString *error
         m_queue.pendingRouteIds().contains(routeId)) {
         if (!cancelRoute(routeId, error)) return false;
     } else {
-        if (!m_assetCache.removeRouteReferences(routeId, error)) return false;
+        if (!m_assetCache.removeRouteReferencesAndPrune(routeId, error)) return false;
         QFile::remove(manifestPath(routeId));
         m_statusByRoute.remove(routeId);
     }
