@@ -18,9 +18,13 @@ Terrain3DViewWidget::Terrain3DViewWidget(QWidget *parent)
     connect(&m_renderThread, &QThread::finished, m_worker, &QObject::deleteLater);
     connect(m_worker, &TerrainRenderWorker::frameReady, this,
             [this](const QImage &frame, quint64 requestId) {
-        if (requestId != m_latestRequestId) return;
-        m_frame = frame;
-        update();
+        m_renderPending.store(false);
+        if (requestId == m_latestRequestId && !frame.isNull()) {
+            m_frame = frame;
+            update();
+        } else if (requestId != m_latestRequestId) {
+            requestRender();
+        }
     }, Qt::QueuedConnection);
     m_renderThread.setObjectName(QStringLiteral("Terrain3D.Render"));
     m_renderThread.start();
@@ -54,6 +58,7 @@ void Terrain3DViewWidget::requestRender()
     const auto mesh = m_mesh;
     const SoftwareRenderOptions options = m_options;
     const quint64 requestId = ++m_latestRequestId;
+    if (m_renderPending.exchange(true)) return;
     TerrainRenderWorker *worker = m_worker;
     QMetaObject::invokeMethod(worker, [worker, mesh, targetSize, options, requestId] {
         worker->renderFrame(mesh, targetSize, options, requestId);
