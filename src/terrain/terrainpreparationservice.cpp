@@ -324,8 +324,15 @@ bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
             [](const TerrainAssetRecord *a, const TerrainAssetRecord *b) {
                 return a->assetId < b->assetId;
             });
-        TerrainMesh assembled;
-        bool firstVertex = true;
+
+        // Decode and validate the chunk set first, then allocate the final
+        // compatibility mesh once. This avoids repeated QVector growth while
+        // reconstructing large routes for legacy single-mesh consumers.
+        QVector<TerrainMeshChunk> decodedChunks;
+        decodedChunks.reserve(chunkAssets.size());
+        qsizetype totalVertices = 0;
+        qsizetype totalIndices = 0;
+        qsizetype totalMaterials = 0;
         for (const TerrainAssetRecord *asset : std::as_const(chunkAssets)) {
             QByteArray bytes;
             TerrainMeshChunk chunk;
@@ -333,11 +340,28 @@ bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
                 !TerrainMeshChunkSerializer::deserialize(bytes, &chunk, error))
                 return false;
             if (chunk.mesh.vertices.size() >
-                static_cast<qsizetype>(std::numeric_limits<quint32>::max()) -
-                    assembled.vertices.size()) {
-                if (error) *error = QStringLiteral("Prepared terrain chunks exceed the supported vertex index range.");
+                    static_cast<qsizetype>(std::numeric_limits<quint32>::max()) -
+                        totalVertices ||
+                chunk.mesh.indices.size() >
+                    std::numeric_limits<qsizetype>::max() - totalIndices ||
+                chunk.mesh.triangleMaterials.size() >
+                    std::numeric_limits<qsizetype>::max() - totalMaterials) {
+                if (error) *error = QStringLiteral(
+                    "Prepared terrain chunks exceed the supported assembled mesh limits.");
                 return false;
             }
+            totalVertices += chunk.mesh.vertices.size();
+            totalIndices += chunk.mesh.indices.size();
+            totalMaterials += chunk.mesh.triangleMaterials.size();
+            decodedChunks.append(std::move(chunk));
+        }
+
+        TerrainMesh assembled;
+        assembled.vertices.reserve(totalVertices);
+        assembled.indices.reserve(totalIndices);
+        assembled.triangleMaterials.reserve(totalMaterials);
+        bool firstVertex = true;
+        for (const TerrainMeshChunk &chunk : std::as_const(decodedChunks)) {
             const quint32 vertexOffset = static_cast<quint32>(assembled.vertices.size());
             for (const QVector3D &localVertex : chunk.mesh.vertices) {
                 const QVector3D worldVertex = localVertex + chunk.worldOrigin;
@@ -361,7 +385,8 @@ bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
                 assembled.triangleMaterials.append(chunk.mesh.triangleMaterials);
         }
         if (!assembled.isValid()) {
-            if (error) *error = QStringLiteral("Prepared terrain chunks did not reconstruct a valid scene mesh.");
+            if (error) *error = QStringLiteral(
+                "Prepared terrain chunks did not reconstruct a valid scene mesh.");
             return false;
         }
         *mesh = std::move(assembled);
