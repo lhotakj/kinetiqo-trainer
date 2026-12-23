@@ -83,8 +83,9 @@ bool TerrainCameraController::poseForRoute(const GpxRoute &route, double routeDi
                                          currentElevation,
                                          originLatitude, originLongitude);
 
-    const double lookDistance = qMin(route.distanceMeters,
-                                      distance + settings.lookAheadMeters);
+    const double lookDistance = settings.reverseDirection
+        ? qMax(0.0, distance - settings.lookAheadMeters)
+        : qMin(route.distanceMeters, distance + settings.lookAheadMeters);
     const RoutePosition lookPosition = RouteAnalyzer::positionAtDistance(route, lookDistance);
     if (!lookPosition.hasPosition) {
         if (error) *error = QStringLiteral("Route has no valid look-ahead position.");
@@ -99,11 +100,11 @@ bool TerrainCameraController::poseForRoute(const GpxRoute &route, double routeDi
     if (direction.lengthSquared() < 1e-8F) {
         const int pointIndex = qBound(0, currentPosition.pointIndex, route.points.size() - 1);
         const RoutePoint &point = route.points.at(pointIndex);
-        int adjacent = pointIndex + 1;
-        if (adjacent >= route.points.size() ||
+        int adjacent = settings.reverseDirection ? pointIndex - 1 : pointIndex + 1;
+        if (adjacent < 0 || adjacent >= route.points.size() ||
             route.points.at(adjacent).trackSegment != point.trackSegment ||
             route.points.at(adjacent).segmentBreak) {
-            adjacent = pointIndex - 1;
+            adjacent = settings.reverseDirection ? pointIndex + 1 : pointIndex - 1;
         }
         if (adjacent >= 0 && adjacent < route.points.size() &&
             route.points.at(adjacent).trackSegment == point.trackSegment) {
@@ -122,12 +123,15 @@ bool TerrainCameraController::poseForRoute(const GpxRoute &route, double routeDi
     }
     direction.normalize();
 
-    const double grade = currentPosition.hasGrade ? currentPosition.gradePercent : 0.0;
+    const double grade = (currentPosition.hasGrade ? currentPosition.gradePercent : 0.0) *
+                         (settings.reverseDirection ? -1.0 : 1.0);
     const double climb = qBound(0.0, grade / 12.0, 1.0) * settings.climbPitchBoostDegrees;
     const double descent = qBound(0.0, -grade / 12.0, 1.0) * settings.descentPitchBoostDegrees;
 
     double turnAngleDegrees = 0.0;
-    const double behindDistance = qMax(0.0, distance - settings.lookAheadMeters);
+    const double behindDistance = settings.reverseDirection
+        ? qMin(route.distanceMeters, distance + settings.lookAheadMeters)
+        : qMax(0.0, distance - settings.lookAheadMeters);
     if (behindDistance < distance && lookDistance > distance) {
         const RoutePosition behindPosition = RouteAnalyzer::positionAtDistance(route, behindDistance);
         if (behindPosition.hasPosition) {
