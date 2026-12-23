@@ -44,7 +44,7 @@ bool TerrainTileDownloadManager::enqueue(const TerrainTileDownload &task,
     m_pending.enqueue(std::move(queued));
     m_taskIds.insert(task.taskId);
     if (error) error->clear();
-    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+    emit queueChanged(m_pending.size(), activeCount(), m_paused);
     startNext();
     return true;
 }
@@ -64,7 +64,10 @@ void TerrainTileDownloadManager::pause()
     for (QNetworkReply *reply : m_active.keys()) {
         if (reply) reply->setReadBufferSize(64 * 1024);
     }
-    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+    for (CopernicusCogObjectTransfer *transfer : m_activeCog.keys()) {
+        if (transfer) transfer->pause();
+    }
+    emit queueChanged(m_pending.size(), activeCount(), m_paused);
 }
 
 void TerrainTileDownloadManager::resume()
@@ -74,7 +77,10 @@ void TerrainTileDownloadManager::resume()
     for (QNetworkReply *reply : m_active.keys()) {
         if (reply) reply->setReadBufferSize(0);
     }
-    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+    for (CopernicusCogObjectTransfer *transfer : m_activeCog.keys()) {
+        if (transfer) transfer->resume();
+    }
+    emit queueChanged(m_pending.size(), activeCount(), m_paused);
     startNext();
 }
 
@@ -87,16 +93,62 @@ void TerrainTileDownloadManager::cancelAll()
     for (QNetworkReply *reply : replies) {
         if (reply) reply->abort();
     }
-    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+    const auto transfers = m_activeCog.keys();
+    m_activeCog.clear();
+    for (CopernicusCogObjectTransfer *transfer : transfers) {
+        if (!transfer) continue;
+        disconnect(transfer, nullptr, this, nullptr);
+        transfer->cancel();
+        transfer->deleteLater();
+    }
+    emit queueChanged(m_pending.size(), activeCount(), m_paused);
 }
 
 void TerrainTileDownloadManager::startNext()
 {
     if (m_paused) return;
-    while (m_active.size() < m_maximumConcurrent && !m_pending.isEmpty()) {
+    while (activeCount() < m_maximumConcurrent && !m_pending.isEmpty()) {
         QueuedTask task = m_pending.dequeue();
         if (task.generation != m_generation) continue;
         const QUrl url = task.request.provider->tileUrl(task.request.tileKey);
+        if (task.request.provider->providerId() == QLatin1String("copernicus-glo30")) {
+            auto *transfer = new CopernicusCogObjectTransfer(this);
+            m_activeCog.insert(transfer, task);
+            connect(transfer, &CopernicusCogObjectTransfer::progress, this,
+                    [this, task](qint64 received, qint64 total) {
+                if (task.generation == m_generation)
+                    emit taskProgress(task.request.taskId, received, total);
+            });
+            connect(transfer, &CopernicusCogObjectTransfer::completed, this,
+                    [this, transfer, task](const QString &path,
+                                           const QString &sha256, qint64 sizeBytes) {
+                m_activeCog.remove(transfer);
+                transfer->deleteLater();
+                if (task.generation == m_generation) {
+                    m_taskIds.remove(task.request.taskId);
+                    emit taskCompleted(task.request.taskId, path, sha256, sizeBytes);
+                }
+                emit queueChanged(m_pending.size(), activeCount(), m_paused);
+                startNext();
+            });
+            connect(transfer, &CopernicusCogObjectTransfer::failed, this,
+                    [this, transfer, task](const QString &reason) {
+                m_activeCog.remove(transfer);
+                transfer->deleteLater();
+                if (task.generation == m_generation) {
+                    m_taskIds.remove(task.request.taskId);
+                    emit taskFailed(task.request.taskId, reason);
+                }
+                emit queueChanged(m_pending.size(), activeCount(), m_paused);
+                startNext();
+            });
+            transfer->start(url, task.request.destinationPath,
+                            task.request.provider->maximumDownloadBytes(),
+                            task.request.maximumRetries);
+            emit taskStarted(task.request.taskId, url);
+            continue;
+        }
+
         QNetworkRequest request(url);
         request.setHeader(QNetworkRequest::UserAgentHeader,
                           QStringLiteral("KinetiqoTrainer/3D-Terrain"));
@@ -120,7 +172,7 @@ void TerrainTileDownloadManager::startNext()
         });
         emit taskStarted(task.request.taskId, url);
     }
-    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+    emit queueChanged(m_pending.size(), activeCount(), m_paused);
 }
 
 void TerrainTileDownloadManager::finishReply(QNetworkReply *reply,
@@ -130,7 +182,7 @@ void TerrainTileDownloadManager::finishReply(QNetworkReply *reply,
     const bool oversized = m_oversizedReplies.remove(reply);
     if (task.generation != m_generation) {
         reply->deleteLater();
-        emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+        emit queueChanged(m_pending.size(), activeCount(), m_paused);
         startNext();
         return;
     }
@@ -199,7 +251,7 @@ void TerrainTileDownloadManager::finishReply(QNetworkReply *reply,
     m_taskIds.remove(task.request.taskId);
     emit taskCompleted(task.request.taskId, task.request.destinationPath,
                        sha256, bytes.size());
-    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+    emit queueChanged(m_pending.size(), activeCount(), m_paused);
     startNext();
 }
 
@@ -215,14 +267,14 @@ void TerrainTileDownloadManager::retryOrFail(const QueuedTask &task,
         QTimer::singleShot(delayMs, this, [this, retry] {
             if (retry.generation != m_generation) return;
             m_pending.enqueue(retry);
-            emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+            emit queueChanged(m_pending.size(), activeCount(), m_paused);
             startNext();
         });
         return;
     }
     m_taskIds.remove(task.request.taskId);
     emit taskFailed(task.request.taskId, reason);
-    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+    emit queueChanged(m_pending.size(), activeCount(), m_paused);
 }
 
 } // namespace Terrain3D

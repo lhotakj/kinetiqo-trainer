@@ -129,6 +129,7 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/terrain/elevationraster.h src/terrain/elevationraster.cpp
     src/terrain/copernicusglo30cogadapter.h src/terrain/copernicusglo30cogadapter.cpp
     src/terrain/copernicusglo30provider.h src/terrain/copernicusglo30provider.cpp
+    src/terrain/copernicuscogobjecttransfer.h src/terrain/copernicuscogobjecttransfer.cpp
     src/terrain/terrainmesh.h src/terrain/terrainmesh.cpp
     src/terrain/terrainmeshserializer.h src/terrain/terrainmeshserializer.cpp
     src/terrain/softwarerenderer.h src/terrain/softwarerenderer.cpp
@@ -369,6 +370,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/elevationraster.cpp src/terrain/elevationraster.h
         src/terrain/copernicusglo30cogadapter.cpp src/terrain/copernicusglo30cogadapter.h
         src/terrain/copernicusglo30provider.cpp src/terrain/copernicusglo30provider.h
+        src/terrain/copernicuscogobjecttransfer.cpp src/terrain/copernicuscogobjecttransfer.h
         src/terrain/terrainmesh.cpp src/terrain/terrainmesh.h
         src/terrain/terrainmeshserializer.cpp src/terrain/terrainmeshserializer.h
         src/terrain/softwarerenderer.cpp src/terrain/softwarerenderer.h

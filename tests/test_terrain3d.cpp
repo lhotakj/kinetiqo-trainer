@@ -17,6 +17,7 @@
 #include "../src/terrain/elevationmosaicbuilder.h"
 #include "../src/terrain/copernicusglo30cogadapter.h"
 #include "../src/terrain/copernicusglo30provider.h"
+#include "../src/terrain/copernicuscogobjecttransfer.h"
 
 #include <tiffio.h>
 #include <vector>
@@ -218,6 +219,26 @@ int main(int argc, char **argv)
     const QString assetRoot = temporaryDirectory.filePath(QStringLiteral("assets"));
     check(QDir().mkpath(assetRoot + QStringLiteral("/elevation")),
           "asset subdirectory is created");
+
+    qint64 rangeFirst = -1, rangeLast = -1, rangeTotal = -1;
+    check(Terrain3D::CopernicusCogObjectTransfer::parseContentRange(
+              QByteArray("bytes 4194304-8388607/16777216"),
+              &rangeFirst, &rangeLast, &rangeTotal) &&
+          rangeFirst == 4194304 && rangeLast == 8388607 &&
+          rangeTotal == 16777216,
+          "Copernicus range parser accepts a valid inclusive Content-Range");
+    check(!Terrain3D::CopernicusCogObjectTransfer::parseContentRange(
+              QByteArray("bytes 4194304-8388607/*"),
+              &rangeFirst, &rangeLast, &rangeTotal),
+          "Copernicus range parser rejects unknown object lengths");
+    check(!Terrain3D::CopernicusCogObjectTransfer::parseContentRange(
+              QByteArray("bytes 8388608-8388607/16777216"),
+              &rangeFirst, &rangeLast, &rangeTotal),
+          "Copernicus range parser rejects reversed ranges");
+    check(!Terrain3D::CopernicusCogObjectTransfer::parseContentRange(
+              QByteArray("bytes 0-16777216/16777216"),
+              &rangeFirst, &rangeLast, &rangeTotal),
+          "Copernicus range parser rejects ranges beyond object length");
 
     Terrain3D::CopernicusGlo30Provider copernicusProvider;
     Terrain3D::GeographicBounds oneDegreeBounds;

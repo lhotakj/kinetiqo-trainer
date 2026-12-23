@@ -1,6 +1,7 @@
 #pragma once
 
 #include "terrainprovider.h"
+#include "copernicuscogobjecttransfer.h"
 
 #include <QHash>
 #include <QNetworkAccessManager>
@@ -30,7 +31,7 @@ public:
     void setMaximumConcurrentDownloads(int maximum);
     int maximumConcurrentDownloads() const { return m_maximumConcurrent; }
     int pendingCount() const { return m_pending.size(); }
-    int activeCount() const { return m_active.size(); }
+    int activeCount() const { return m_active.size() + m_activeCog.size(); }
     bool isPaused() const { return m_paused; }
 
 public slots:
@@ -60,6 +61,7 @@ private:
     QNetworkAccessManager m_network;
     QQueue<QueuedTask> m_pending;
     QHash<QNetworkReply *, QueuedTask> m_active;
+    QHash<CopernicusCogObjectTransfer *, QueuedTask> m_activeCog;
     QSet<QString> m_taskIds;
     QSet<QNetworkReply *> m_oversizedReplies;
     int m_maximumConcurrent = 3;
