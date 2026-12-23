@@ -10552,6 +10552,11 @@ void MainWindow::startRouteRide(qint64 routeId, const RouteRideOptions &options)
     if (route.processingVersion < 3 && RouteAnalyzer::analyze(&route, RouteAnalysisOptions{})) {
         m_routeRepository.updateRoute(route);
     }
+    m_terrainSourceRoute = route;
+    m_terrainReverse = options.reverse;
+    m_terrainCamera.reset();
+    m_terrainLapIndex = -1;
+    m_activeTerrainSceneReady = false;
     if (options.reverse) {
         route = RouteAnalyzer::reverseRoute(route);
         if (!route.isValid()) {
@@ -10608,6 +10613,19 @@ void MainWindow::startRouteRide(qint64 routeId, const RouteRideOptions &options)
         m_activityPage->loadSession(routeSession, ftp, maxHr, weightKg,
                                     hrLineStyle, powerLineStyle, hrvLineStyle);
         m_activityPage->setRouteMode(route);
+        Terrain3D::TerrainMesh terrainScene;
+        QString terrainSceneError;
+        if (m_terrainPreparation &&
+            m_terrainPreparation->loadSceneMesh(routeId, &terrainScene, &terrainSceneError)) {
+            m_activeTerrainSceneReady = true;
+            m_activityPage->setTerrainScene(
+                std::make_shared<const Terrain3D::TerrainMesh>(std::move(terrainScene)));
+        } else {
+            m_activeTerrainSceneReady = false;
+            m_activityPage->clearTerrainScene();
+            if (!terrainSceneError.isEmpty())
+                qWarning() << "[TERRAIN] 3D route scene unavailable; continuing in 2D:" << terrainSceneError;
+        }
     }
     m_pages->setCurrentIndex(1);
     updateExecution(m_engine.snapshot());
