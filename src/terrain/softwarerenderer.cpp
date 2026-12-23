@@ -81,6 +81,8 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
     QImage image(size, QImage::Format_ARGB32);
     image.fill(options.background);
 
+    const double minElevation = mesh.minimum.z();
+    const double maxElevation = mesh.maximum.z();
     QVector<ProjectedVertex> projected;
     projected.reserve(mesh.vertices.size());
 
