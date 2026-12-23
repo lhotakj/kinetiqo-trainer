@@ -2421,6 +2421,11 @@ public:
         m_routeVisualizationLayout->setSpacing(10);
         m_terrainView = new Terrain3D::Terrain3DViewWidget(m_routeVisualizationHost);
         m_terrainView->setMinimumHeight(qMax(150, qRound(h * 0.22)));
+        connect(m_terrainView, &Terrain3D::Terrain3DViewWidget::renderFailed,
+                this, [this](const QString &reason) {
+            qWarning() << "[TERRAIN] Active 3D rendering failed; continuing with 2D profile:" << reason;
+            clearTerrainScene();
+        });
         m_routeProfile = new RouteProfileWidget(m_routeVisualizationHost);
         m_routeProfile->setCompact(true);
         m_routeVisualizationLayout->addWidget(m_terrainView, 7);
@@ -10677,7 +10682,7 @@ void MainWindow::updateRouteRide(const RouteRideSnapshot &snapshot)
         m_activityPage->applyRouteSnapshot(snapshot);
 
     if (m_activeTerrainSceneReady && m_activityPage &&
-        m_terrainSourceRoute.isValid() && m_terrainSourceRoute.distanceMeters > 0.0) {
+        m_activityPage->hasTerrainScene() && m_terrainSourceRoute.isValid() && m_terrainSourceRoute.distanceMeters > 0.0) {
         const double baseDistance = m_terrainSourceRoute.distanceMeters;
         const double routeDistance = qBound(0.0, snapshot.routePositionMeters,
                                             m_activeRoute.distanceMeters);
