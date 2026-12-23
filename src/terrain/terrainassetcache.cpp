@@ -8,6 +8,7 @@
 #include <QSaveFile>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStringList>
 #include <QUuid>
 #include <QVariant>
 #include <algorithm>
@@ -315,16 +316,17 @@ bool TerrainAssetCache::evictToLimit(qint64 maximumBytes,
         qint64 candidateSize = 0;
         QSqlQuery candidate(m_database);
         QString sql = QStringLiteral(
-            "SELECT a.sha256,a.relative_path,a.size_bytes FROM terrain_assets a "
-            "WHERE NOT EXISTS (SELECT 1 FROM terrain_route_assets r "
-            "WHERE r.sha256=a.sha256");
+            "SELECT a.sha256,a.relative_path,a.size_bytes FROM terrain_assets a");
         if (!protectedIds.isEmpty()) {
             QStringList placeholders;
             for (int i = 0; i < protectedIds.size(); ++i)
                 placeholders.append(QStringLiteral(":route%1").arg(i));
-            sql += QStringLiteral(" AND r.route_id IN (%1)").arg(placeholders.join(QLatin1Char(',')));
+            sql += QStringLiteral(
+                " WHERE NOT EXISTS (SELECT 1 FROM terrain_route_assets r "
+                "WHERE r.sha256=a.sha256 AND r.route_id IN (%1))")
+                .arg(placeholders.join(QLatin1Char(',')));
         }
-        sql += QStringLiteral(") ORDER BY a.last_access_utc ASC LIMIT 1");
+        sql += QStringLiteral(" ORDER BY a.last_access_utc ASC LIMIT 1");
         candidate.prepare(sql);
         for (int i = 0; i < protectedIds.size(); ++i)
             candidate.bindValue(QStringLiteral(":route%1").arg(i), protectedIds.at(i));
