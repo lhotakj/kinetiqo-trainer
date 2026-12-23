@@ -182,6 +182,8 @@ void initFileLogger(const QString &requestedLevel)
         }
     }
 
+    QCoreApplication::setProperty("kinetiqoLogPath", g_logPath);
+
     if (parsedLevel == LogLevel::Debug) {
         QLoggingCategory::setFilterRules(QStringLiteral(
             "qt.bluetooth.debug=true\n"
