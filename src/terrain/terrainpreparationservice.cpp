@@ -224,12 +224,6 @@ RoutePreparationStatus TerrainPreparationService::status(qint64 routeId) const
 {
     if (m_statusByRoute.contains(routeId)) {
         RoutePreparationStatus current = m_statusByRoute.value(routeId);
-        if (current.state == PreparationState::Ready && !isRouteReady(routeId)) {
-            current.state = PreparationState::NotReady;
-            current.progressPercent = 0;
-            current.stage = QStringLiteral("Prepared assets are missing or invalid");
-            current.error = QStringLiteral("Offline terrain validation failed; prepare this route again.");
-        }
         return current;
     }
     TerrainPreparationManifest manifest;
@@ -243,12 +237,6 @@ RoutePreparationStatus TerrainPreparationService::status(qint64 routeId) const
         result.stage = manifest.currentStage;
         if (!manifest.validationErrors.isEmpty())
             result.error = manifest.validationErrors.constLast();
-        if (result.state == PreparationState::Ready && !isRouteReady(routeId)) {
-            result.state = PreparationState::NotReady;
-            result.progressPercent = 0;
-            result.stage = QStringLiteral("Prepared assets are missing or invalid");
-            result.error = QStringLiteral("Offline terrain validation failed; prepare this route again.");
-        }
         return result;
     }
     return {};
