@@ -4,16 +4,25 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace Terrain3D {
 
 bool TerrainMesh::isValid() const
 {
     if (vertices.size() < 4 || indices.size() < 6 || indices.size() % 3 != 0) return false;
+    for (const QVector3D &vertex : vertices) {
+        if (!std::isfinite(vertex.x()) || !std::isfinite(vertex.y()) ||
+            !std::isfinite(vertex.z())) return false;
+    }
     for (quint32 index : indices) {
         if (index >= static_cast<quint32>(vertices.size())) return false;
     }
-    return true;
+    return std::isfinite(minimum.x()) && std::isfinite(minimum.y()) &&
+           std::isfinite(minimum.z()) && std::isfinite(maximum.x()) &&
+           std::isfinite(maximum.y()) && std::isfinite(maximum.z()) &&
+           minimum.x() <= maximum.x() && minimum.y() <= maximum.y() &&
+           minimum.z() <= maximum.z();
 }
 
 bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalScale,
