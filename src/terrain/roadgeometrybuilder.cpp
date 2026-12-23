@@ -40,10 +40,20 @@ bool sampleDemAt(const ElevationRaster &raster, double latitude,
 
     const double x = qBound(0.0, longitudeOffset / longitudeSpan * (raster.width - 1),
                             static_cast<double>(raster.width - 1));
-    const double y = qBound(0.0,
-        (raster.northLatitude - latitude) /
-            (raster.northLatitude - raster.southLatitude) * (raster.height - 1),
-        static_cast<double>(raster.height - 1));
+    double verticalFraction = 0.0;
+    if (raster.projection == ElevationRasterProjection::WebMercator) {
+        const double northMercator = std::asinh(std::tan(raster.northLatitude * DegreesToRadians));
+        const double southMercator = std::asinh(std::tan(raster.southLatitude * DegreesToRadians));
+        const double pointMercator = std::asinh(std::tan(latitude * DegreesToRadians));
+        const double span = southMercator - northMercator;
+        if (std::abs(span) < 1e-12) return false;
+        verticalFraction = (pointMercator - northMercator) / span;
+    } else {
+        verticalFraction = (raster.northLatitude - latitude) /
+                           (raster.northLatitude - raster.southLatitude);
+    }
+    const double y = qBound(0.0, verticalFraction * (raster.height - 1),
+                            static_cast<double>(raster.height - 1));
     return raster.sampleBilinear(x, y, elevation);
 }
 
