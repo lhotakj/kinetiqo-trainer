@@ -715,5 +715,15 @@ int main(int argc, char **argv)
           parsedGeometryManifest.state == Terrain3D::PreparationState::GeometryReady,
           "manifest distinguishes terrain geometry completion from full 3D readiness");
 
+
+    cameraSettings.reverseDirection = true;
+    Terrain3D::TerrainCameraPose reversePose;
+    check(Terrain3D::TerrainCameraController::poseForRoute(
+              cameraRoute, 50000.0, cameraSettings, &reversePose, &error),
+          "route-following camera supports reverse route direction");
+    check(reversePose.turnAngleDegrees < 5.0,
+          "reverse camera heading does not mistake a straight route for a sharp turn");
+    cameraSettings.reverseDirection = false;
+
     return 0;
 }
