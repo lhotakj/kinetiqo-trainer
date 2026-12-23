@@ -130,6 +130,8 @@ int main(int argc, char **argv)
           "dataset provenance is attached");
     check(providerRaster.pixelSpacingMeters > 0.0,
           "ground pixel spacing is calculated");
+    check(providerRaster.projection == Terrain3D::ElevationRasterProjection::WebMercator,
+          "Terrarium raster records its Web Mercator projection");
     check(providerRaster.nativeResolutionMeters == 0.0,
           "native source resolution is not inferred from tile zoom");
 
