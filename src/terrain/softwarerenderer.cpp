@@ -14,6 +14,7 @@ struct ProjectedVertex {
     double y = 0.0;
     double depth = 0.0;
     double elevation = 0.0;
+    bool visible = true;
 };
 
 QColor terrainColor(double elevation, double minElevation, double maxElevation,
@@ -80,48 +81,81 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
     QImage image(size, QImage::Format_ARGB32);
     image.fill(options.background);
 
-    const double yaw = qDegreesToRadians(options.yawDegrees);
-    const double pitch = qDegreesToRadians(qBound(5.0, options.pitchDegrees, 85.0));
-    const double cy = std::cos(yaw);
-    const double sy = std::sin(yaw);
-    const double cp = std::cos(pitch);
-    const double sp = std::sin(pitch);
-    const QVector3D center = (mesh.minimum + mesh.maximum) * 0.5F;
-    const double minElevation = mesh.minimum.z();
-    const double maxElevation = mesh.maximum.z();
-
     QVector<ProjectedVertex> projected;
     projected.reserve(mesh.vertices.size());
-    double minX = std::numeric_limits<double>::max();
-    double maxX = std::numeric_limits<double>::lowest();
-    double minY = std::numeric_limits<double>::max();
-    double maxY = std::numeric_limits<double>::lowest();
 
-    for (const QVector3D &vertex : mesh.vertices) {
-        const double x = vertex.x() - center.x();
-        const double y = vertex.y() - center.y();
-        const double z = (vertex.z() - center.z()) * options.verticalScale;
-        const double rotatedX = x * cy - y * sy;
-        const double rotatedY = x * sy + y * cy;
-        const double screenY = rotatedY * cp - z * sp;
-        const double depth = rotatedY * sp + z * cp;
-        projected.append({rotatedX, screenY, depth, vertex.z()});
-        minX = qMin(minX, rotatedX);
-        maxX = qMax(maxX, rotatedX);
-        minY = qMin(minY, screenY);
-        maxY = qMax(maxY, screenY);
-    }
+    if (options.usePerspectiveCamera) {
+        if (!std::isfinite(options.fieldOfViewDegrees) ||
+            options.fieldOfViewDegrees < 20.0 || options.fieldOfViewDegrees > 100.0)
+            return {};
+        QVector3D forward = options.cameraTarget - options.cameraPosition;
+        if (forward.lengthSquared() < 1e-8F) return {};
+        forward.normalize();
+        QVector3D right = QVector3D::crossProduct(forward, options.cameraUp);
+        if (right.lengthSquared() < 1e-8F) return {};
+        right.normalize();
+        QVector3D cameraUp = QVector3D::crossProduct(right, forward);
+        cameraUp.normalize();
+        const double focalLength = 0.5 * size.height() /
+            std::tan(qDegreesToRadians(options.fieldOfViewDegrees) * 0.5);
+        constexpr double NearPlaneMeters = 0.1;
+        for (const QVector3D &vertex : mesh.vertices) {
+            const QVector3D relative = vertex - options.cameraPosition;
+            const double depth = QVector3D::dotProduct(relative, forward);
+            if (depth <= NearPlaneMeters) {
+                projected.append({0.0, 0.0, 0.0, vertex.z(), false});
+                continue;
+            }
+            const double cameraX = QVector3D::dotProduct(relative, right);
+            const double cameraY = QVector3D::dotProduct(relative, cameraUp);
+            const double inverseDepth = 1.0 / depth;
+            projected.append({
+                size.width() * 0.5 + cameraX * focalLength * inverseDepth,
+                size.height() * 0.5 - cameraY * focalLength * inverseDepth,
+                inverseDepth,
+                vertex.z(),
+                true
+            });
+        }
+    } else {
+        const double yaw = qDegreesToRadians(options.yawDegrees);
+        const double pitch = qDegreesToRadians(qBound(5.0, options.pitchDegrees, 85.0));
+        const double cy = std::cos(yaw);
+        const double sy = std::sin(yaw);
+        const double cp = std::cos(pitch);
+        const double sp = std::sin(pitch);
+        const QVector3D center = (mesh.minimum + mesh.maximum) * 0.5F;
+        double minX = std::numeric_limits<double>::max();
+        double maxX = std::numeric_limits<double>::lowest();
+        double minY = std::numeric_limits<double>::max();
+        double maxY = std::numeric_limits<double>::lowest();
 
-    const double rangeX = qMax(1e-6, maxX - minX);
-    const double rangeY = qMax(1e-6, maxY - minY);
-    const int margin = qBound(0, options.marginPixels, qMin(size.width(), size.height()) / 3);
-    const double scale = qMin((size.width() - 2.0 * margin) / rangeX,
-                              (size.height() - 2.0 * margin) / rangeY);
-    const double offsetX = (size.width() - rangeX * scale) * 0.5;
-    const double offsetY = (size.height() - rangeY * scale) * 0.5;
-    for (ProjectedVertex &vertex : projected) {
-        vertex.x = offsetX + (vertex.x - minX) * scale;
-        vertex.y = offsetY + (vertex.y - minY) * scale;
+        for (const QVector3D &vertex : mesh.vertices) {
+            const double x = vertex.x() - center.x();
+            const double y = vertex.y() - center.y();
+            const double z = (vertex.z() - center.z()) * options.verticalScale;
+            const double rotatedX = x * cy - y * sy;
+            const double rotatedY = x * sy + y * cy;
+            const double screenY = rotatedY * cp - z * sp;
+            const double depth = rotatedY * sp + z * cp;
+            projected.append({rotatedX, screenY, depth, vertex.z(), true});
+            minX = qMin(minX, rotatedX);
+            maxX = qMax(maxX, rotatedX);
+            minY = qMin(minY, screenY);
+            maxY = qMax(maxY, screenY);
+        }
+
+        const double rangeX = qMax(1e-6, maxX - minX);
+        const double rangeY = qMax(1e-6, maxY - minY);
+        const int margin = qBound(0, options.marginPixels, qMin(size.width(), size.height()) / 3);
+        const double scale = qMin((size.width() - 2.0 * margin) / rangeX,
+                                  (size.height() - 2.0 * margin) / rangeY);
+        const double offsetX = (size.width() - rangeX * scale) * 0.5;
+        const double offsetY = (size.height() - rangeY * scale) * 0.5;
+        for (ProjectedVertex &vertex : projected) {
+            vertex.x = offsetX + (vertex.x - minX) * scale;
+            vertex.y = offsetY + (vertex.y - minY) * scale;
+        }
     }
 
     QVector<float> depthBuffer(size.width() * size.height(),
@@ -134,6 +168,7 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         const ProjectedVertex &a = projected.at(mesh.indices.at(i));
         const ProjectedVertex &b = projected.at(mesh.indices.at(i + 1));
         const ProjectedVertex &c = projected.at(mesh.indices.at(i + 2));
+        if (!a.visible || !b.visible || !c.visible) continue;
         const QVector3D va = mesh.vertices.at(mesh.indices.at(i));
         const QVector3D vb = mesh.vertices.at(mesh.indices.at(i + 1));
         const QVector3D vc = mesh.vertices.at(mesh.indices.at(i + 2));
