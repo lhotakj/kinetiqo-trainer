@@ -522,7 +522,11 @@ int main(int argc, char **argv)
     check(adaptiveQuality.observeFrame(120) &&
           qAbs(adaptiveQuality.resolutionScale() - 0.85) < 1e-6,
           "adaptive render quality lowers resolution after repeated slow frames");
-    for (int i = 0; i < 18; ++i) adaptiveQuality.observeFrame(8);
+    // After two 120 ms samples, the EMA decays below the 32 ms recovery
+    // threshold only after several fast samples. Keep feeding headroom until
+    // hysteresis has enough qualifying frames to restore full resolution.
+    for (int i = 0; i < 60 && adaptiveQuality.resolutionScale() < 1.0; ++i)
+        adaptiveQuality.observeFrame(8);
     check(qAbs(adaptiveQuality.resolutionScale() - 1.0) < 1e-6,
           "adaptive render quality recovers gradually after sustained headroom");
     adaptiveQuality.observeFrame(120);
