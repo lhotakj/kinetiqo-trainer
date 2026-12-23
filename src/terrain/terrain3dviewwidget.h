@@ -6,6 +6,7 @@
 #include <QThread>
 #include <QWidget>
 #include <memory>
+#include <atomic>
 
 namespace Terrain3D {
 
@@ -32,6 +33,7 @@ private:
     SoftwareRenderOptions m_options;
     QImage m_frame;
     quint64 m_latestRequestId = 0;
+    std::atomic_bool m_renderPending{false};
 };
 
 } // namespace Terrain3D
