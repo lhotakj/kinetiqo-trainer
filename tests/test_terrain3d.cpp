@@ -408,5 +408,16 @@ int main(int argc, char **argv)
               cameraSettings, &smoothedCameraPose, &error),
           "camera controller rejects invalid frame delta");
 
+
+    Terrain3D::SoftwareRenderOptions perspectiveOptions;
+    perspectiveOptions.usePerspectiveCamera = true;
+    perspectiveOptions.cameraPosition = QVector3D(15.0F, -25.0F, 20.0F);
+    perspectiveOptions.cameraTarget = QVector3D(15.0F, 15.0F, 0.0F);
+    perspectiveOptions.cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
+    const QImage perspectiveFrame = Terrain3D::SoftwareTerrainRenderer::render(
+        combinedScene, QSize(160, 120), perspectiveOptions);
+    check(!perspectiveFrame.isNull(),
+          "CPU renderer supports an explicit perspective route camera");
+
     return 0;
 }
