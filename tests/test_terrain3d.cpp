@@ -334,27 +334,6 @@ int main(int argc, char **argv)
 
 
     Terrain3D::TerrainCameraSettings cameraSettings;
-    check(Terrain3D::TerrainCameraController::poseForRoute(
-              cameraRoute, 50.0, cameraSettings, &cameraPose, &error),
-          "route-following camera pose is calculated");
-    check(cameraPose.valid && qAbs(cameraPose.routeDistanceMeters - 50.0) < 0.001,
-          "camera pose clamps and reports route distance");
-    check(cameraPose.yawDegrees > 0.0 && cameraPose.yawDegrees < 90.0,
-          "camera heading follows north-east route direction");
-    check(cameraPose.pitchDegrees > 42.0,
-          "camera pitch responds to steep climb");
-    check(Terrain3D::TerrainCameraController::poseForRoute(
-              cameraRoute, 250.0, cameraSettings, &cameraPose, &error) &&
-          qAbs(cameraPose.routeDistanceMeters - 200.0) < 0.001,
-          "camera clamps progress to the route end");
-    Terrain3D::TerrainCameraSettings invalidCameraSettings = cameraSettings;
-    invalidCameraSettings.followDistanceMeters = -1.0;
-    check(!Terrain3D::TerrainCameraController::poseForRoute(
-              cameraRoute, 50.0, invalidCameraSettings, &cameraPose, &error),
-          "camera rejects invalid settings");
-
-
-    Terrain3D::TerrainCameraSettings cameraSettings;
     cameraSettings.lookAheadMeters = 30.0;
     cameraSettings.followDistanceMeters = 18.0;
     GpxRoute cameraRoute = roadRoute;
