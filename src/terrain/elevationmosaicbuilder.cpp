@@ -12,11 +12,6 @@ namespace {
 
 constexpr qsizetype MaximumMosaicSamples = 16LL * 1024LL * 1024LL;
 
-bool sameKey(const TerrainTileKey &a, const TerrainTileKey &b)
-{
-    return a.zoom == b.zoom && a.x == b.x && a.y == b.y;
-}
-
 QVector<int> orderedTileColumns(const QSet<int> &columns, int zoom)
 {
     QVector<int> sorted;
