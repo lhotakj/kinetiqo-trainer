@@ -2,6 +2,7 @@
 
 #include <QCryptographicHash>
 #include <QDebug>
+#include <QStringList>
 #include <QSslError>
 #include <QDir>
 #include <QFileInfo>
