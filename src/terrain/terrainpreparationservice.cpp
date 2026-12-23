@@ -2,6 +2,7 @@
 
 #include "../routerepository.h"
 #include "terrainmeshserializer.h"
+#include "terraincoverageplanner.h"
 
 #include <QCryptographicHash>
 #include <QDir>
