@@ -1,4 +1,5 @@
 #include "terraincameracontroller.h"
+#include "../routeanalyzer.h"
 
 #include <QtMath>
 #include <cmath>
@@ -16,12 +17,14 @@ double longitudeDelta(double longitude, double origin)
     return delta;
 }
 
-QVector3D localPoint(const RoutePoint &point, double originLatitude, double originLongitude)
+QVector3D localPoint(double latitude, double longitude, double elevation,
+                     double originLatitude, double originLongitude)
 {
-    const double x = EarthRadiusMeters * std::cos(originLatitude * DegreesToRadians) * longitudeDelta(point.longitude, originLongitude) * DegreesToRadians;
-    const double y = EarthRadiusMeters * (point.latitude - originLatitude) * DegreesToRadians;
-    const double z = point.hasElevation && std::isfinite(point.filteredElevationMeters) ? point.filteredElevationMeters : 0.0;
-    return QVector3D(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+    const double x = EarthRadiusMeters * std::cos(originLatitude * DegreesToRadians) *
+                     longitudeDelta(longitude, originLongitude) * DegreesToRadians;
+    const double y = EarthRadiusMeters * (latitude - originLatitude) * DegreesToRadians;
+    return QVector3D(static_cast<float>(x), static_cast<float>(y),
+                     static_cast<float>(elevation));
 }
 
 bool validSettings(const TerrainCameraSettings &s)
@@ -32,7 +35,16 @@ bool validSettings(const TerrainCameraSettings &s)
            std::isfinite(s.climbPitchBoostDegrees) && s.climbPitchBoostDegrees >= 0.0 && s.climbPitchBoostDegrees <= 30.0 &&
            std::isfinite(s.descentPitchBoostDegrees) && s.descentPitchBoostDegrees >= 0.0 && s.descentPitchBoostDegrees <= 30.0 &&
            std::isfinite(s.minimumPitchDegrees) && std::isfinite(s.maximumPitchDegrees) &&
-           s.minimumPitchDegrees >= 5.0 && s.maximumPitchDegrees <= 85.0 && s.minimumPitchDegrees <= s.maximumPitchDegrees;
+           s.minimumPitchDegrees >= 5.0 && s.maximumPitchDegrees <= 85.0 &&
+           s.minimumPitchDegrees <= s.maximumPitchDegrees &&
+           std::isfinite(s.smoothingSeconds) && s.smoothingSeconds > 0.0 &&
+           s.smoothingSeconds <= 5.0;
+}
+
+double smoothAngle(double from, double to, double alpha)
+{
+    double delta = std::fmod(to - from + 540.0, 360.0) - 180.0;
+    return from + delta * alpha;
 }
 }
 
@@ -40,52 +52,127 @@ bool TerrainCameraController::poseForRoute(const GpxRoute &route, double routeDi
                                             const TerrainCameraSettings &settings,
                                             TerrainCameraPose *pose, QString *error)
 {
-    if (!pose) { if (error) *error = QStringLiteral("Output terrain camera pose is null."); return false; }
+    if (!pose) {
+        if (error) *error = QStringLiteral("Output terrain camera pose is null.");
+        return false;
+    }
     if (!route.isValid() || !std::isfinite(routeDistanceMeters) || !validSettings(settings)) {
         if (error) *error = QStringLiteral("Route, camera distance or camera settings are invalid.");
         return false;
     }
-    const QList<RoutePoint> &points = route.points;
-    const double distance = qBound(points.constFirst().distanceMeters, routeDistanceMeters, points.constLast().distanceMeters);
-    int segment = 0;
-    while (segment + 1 < points.size() - 1 && points.at(segment + 1).distanceMeters < distance) ++segment;
-    const RoutePoint &a = points.at(segment), &b = points.at(segment + 1);
-    const double span = b.distanceMeters - a.distanceMeters;
-    const double t = span > 1e-6 ? qBound(0.0, (distance - a.distanceMeters) / span, 1.0) : 0.0;
-    const double originLat = points.constFirst().latitude, originLon = points.constFirst().longitude;
-    const QVector3D current = localPoint(a, originLat, originLon) * static_cast<float>(1.0-t) + localPoint(b, originLat, originLon) * static_cast<float>(t);
 
-    const double lookDistance = qMin(points.constLast().distanceMeters, distance + settings.lookAheadMeters);
-    int lookSegment = segment;
-    while (lookSegment + 1 < points.size() - 1 && points.at(lookSegment + 1).distanceMeters < lookDistance) ++lookSegment;
-    const RoutePoint &la = points.at(lookSegment), &lb = points.at(lookSegment + 1);
-    const double lookSpan = lb.distanceMeters - la.distanceMeters;
-    const double lookT = lookSpan > 1e-6 ? qBound(0.0, (lookDistance-la.distanceMeters)/lookSpan, 1.0) : 0.0;
-    const QVector3D look = localPoint(la, originLat, originLon) * static_cast<float>(1.0-lookT) + localPoint(lb, originLat, originLon) * static_cast<float>(lookT);
+    const RoutePosition currentPosition = RouteAnalyzer::positionAtDistance(route, routeDistanceMeters);
+    if (!currentPosition.hasPosition || currentPosition.pointIndex < 0) {
+        if (error) *error = QStringLiteral("Route has no valid current geographic position.");
+        return false;
+    }
+    const double distance = currentPosition.distanceMeters;
+    const double originLatitude = route.points.constFirst().latitude;
+    const double originLongitude = route.points.constFirst().longitude;
+    const double currentElevation = currentPosition.hasElevation
+        ? currentPosition.elevationMeters : 0.0;
+    const QVector3D current = localPoint(currentPosition.latitude,
+                                         currentPosition.longitude,
+                                         currentElevation,
+                                         originLatitude, originLongitude);
+
+    const double lookDistance = qMin(route.distanceMeters,
+                                      distance + settings.lookAheadMeters);
+    const RoutePosition lookPosition = RouteAnalyzer::positionAtDistance(route, lookDistance);
+    if (!lookPosition.hasPosition) {
+        if (error) *error = QStringLiteral("Route has no valid look-ahead position.");
+        return false;
+    }
+    const double lookElevation = lookPosition.hasElevation ? lookPosition.elevationMeters : currentElevation;
+    const QVector3D look = localPoint(lookPosition.latitude, lookPosition.longitude,
+                                      lookElevation, originLatitude, originLongitude);
+
     QVector3D direction = look - current;
     direction.setZ(0.0F);
     if (direction.lengthSquared() < 1e-8F) {
-        direction = localPoint(b, originLat, originLon) - localPoint(a, originLat, originLon);
-        direction.setZ(0.0F);
+        const int pointIndex = qBound(0, currentPosition.pointIndex, route.points.size() - 1);
+        const RoutePoint &point = route.points.at(pointIndex);
+        int adjacent = pointIndex + 1;
+        if (adjacent >= route.points.size() ||
+            route.points.at(adjacent).trackSegment != point.trackSegment ||
+            route.points.at(adjacent).segmentBreak) {
+            adjacent = pointIndex - 1;
+        }
+        if (adjacent >= 0 && adjacent < route.points.size() &&
+            route.points.at(adjacent).trackSegment == point.trackSegment) {
+            const RoutePoint &other = route.points.at(adjacent);
+            const QVector3D otherLocal = localPoint(
+                other.latitude, other.longitude,
+                other.hasElevation ? other.filteredElevationMeters : currentElevation,
+                originLatitude, originLongitude);
+            direction = adjacent > pointIndex ? otherLocal - current : current - otherLocal;
+            direction.setZ(0.0F);
+        }
     }
-    if (direction.lengthSquared() < 1e-8F) { if (error) *error = QStringLiteral("Route has no usable horizontal direction for camera following."); return false; }
+    if (direction.lengthSquared() < 1e-8F) {
+        if (error) *error = QStringLiteral("Route has no usable horizontal direction for camera following.");
+        return false;
+    }
     direction.normalize();
-    const double grade = b.hasGrade && std::isfinite(b.gradePercent) ? b.gradePercent :
-        (span > 1e-6 ? ((b.filteredElevationMeters-a.filteredElevationMeters)/span)*100.0 : 0.0);
-    const double climb = qBound(-1.0, grade/12.0, 1.0) * settings.climbPitchBoostDegrees;
-    const double descent = qBound(-1.0, -grade/12.0, 1.0) * settings.descentPitchBoostDegrees;
+
+    const double grade = currentPosition.hasGrade ? currentPosition.gradePercent : 0.0;
+    const double climb = qBound(0.0, grade / 12.0, 1.0) * settings.climbPitchBoostDegrees;
+    const double descent = qBound(0.0, -grade / 12.0, 1.0) * settings.descentPitchBoostDegrees;
+
     TerrainCameraPose result;
     result.target = look;
     result.position = current - direction * static_cast<float>(settings.followDistanceMeters);
     result.position.setZ(current.z() + static_cast<float>(settings.baseHeightMeters));
     result.yawDegrees = qRadiansToDegrees(std::atan2(direction.x(), direction.y()));
-    result.pitchDegrees = qBound(settings.minimumPitchDegrees, 42.0 + climb + descent, settings.maximumPitchDegrees);
+    result.pitchDegrees = qBound(settings.minimumPitchDegrees,
+                                  42.0 + climb + descent,
+                                  settings.maximumPitchDegrees);
     result.routeDistanceMeters = distance;
     result.gradePercent = grade;
     result.valid = true;
     *pose = result;
     if (error) error->clear();
     return true;
+}
+
+bool TerrainCameraController::updateForRoute(const GpxRoute &route,
+                                              double routeDistanceMeters,
+                                              double deltaSeconds,
+                                              const TerrainCameraSettings &settings,
+                                              TerrainCameraPose *pose,
+                                              QString *error)
+{
+    if (!std::isfinite(deltaSeconds) || deltaSeconds < 0.0 || deltaSeconds > 10.0) {
+        if (error) *error = QStringLiteral("Camera update delta time is invalid.");
+        return false;
+    }
+    TerrainCameraPose target;
+    if (!poseForRoute(route, routeDistanceMeters, settings, &target, error)) return false;
+    if (!m_hasCurrentPose || deltaSeconds <= 0.0) {
+        m_currentPose = target;
+        m_hasCurrentPose = true;
+    } else {
+        const double alpha = 1.0 - std::exp(-deltaSeconds / settings.smoothingSeconds);
+        m_currentPose.position = m_currentPose.position * static_cast<float>(1.0 - alpha) +
+                                  target.position * static_cast<float>(alpha);
+        m_currentPose.target = m_currentPose.target * static_cast<float>(1.0 - alpha) +
+                               target.target * static_cast<float>(alpha);
+        m_currentPose.yawDegrees = smoothAngle(m_currentPose.yawDegrees,
+                                               target.yawDegrees, alpha);
+        m_currentPose.pitchDegrees += (target.pitchDegrees - m_currentPose.pitchDegrees) * alpha;
+        m_currentPose.routeDistanceMeters = target.routeDistanceMeters;
+        m_currentPose.gradePercent = target.gradePercent;
+        m_currentPose.valid = target.valid;
+    }
+    *pose = m_currentPose;
+    if (error) error->clear();
+    return true;
+}
+
+void TerrainCameraController::reset()
+{
+    m_currentPose = {};
+    m_hasCurrentPose = false;
 }
 
 } // namespace Terrain3D
