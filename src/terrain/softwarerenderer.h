@@ -16,6 +16,7 @@ struct SoftwareRenderOptions {
     QColor background = QColor(18, 24, 34);
     QColor lowland = QColor(73, 112, 82);
     QColor highland = QColor(151, 145, 112);
+    QColor roadColor = QColor(68, 74, 82);
     QVector3D lightDirection = QVector3D(-0.35F, -0.45F, 0.82F);
 };
 
