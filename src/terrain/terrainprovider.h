@@ -39,6 +39,9 @@ public:
     virtual QUrl tileUrl(const TerrainTileKey &key) const = 0;
     virtual bool decodeTile(const QByteArray &bytes, const TerrainTileKey &key,
                             ElevationRaster *raster, QString *error = nullptr) const = 0;
+    // Providers may opt into larger bounded objects (e.g. GeoTIFF/COG). The
+    // downloader enforces this limit before decoding or writing cache files.
+    virtual qint64 maximumDownloadBytes() const { return 8LL * 1024LL * 1024LL; }
 };
 
 } // namespace Terrain3D

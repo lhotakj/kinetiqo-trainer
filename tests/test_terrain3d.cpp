@@ -16,6 +16,7 @@
 #include "../src/terrain/terrainmeshserializer.h"
 #include "../src/terrain/elevationmosaicbuilder.h"
 #include "../src/terrain/copernicusglo30cogadapter.h"
+#include "../src/terrain/copernicusglo30provider.h"
 
 #include <tiffio.h>
 #include <vector>
@@ -217,6 +218,37 @@ int main(int argc, char **argv)
     const QString assetRoot = temporaryDirectory.filePath(QStringLiteral("assets"));
     check(QDir().mkpath(assetRoot + QStringLiteral("/elevation")),
           "asset subdirectory is created");
+
+    Terrain3D::CopernicusGlo30Provider copernicusProvider;
+    Terrain3D::GeographicBounds oneDegreeBounds;
+    oneDegreeBounds.westLongitude = 14.1;
+    oneDegreeBounds.eastLongitude = 14.9;
+    oneDegreeBounds.southLatitude = 50.1;
+    oneDegreeBounds.northLatitude = 50.9;
+    const QVector<Terrain3D::TerrainTileKey> copernicusKeys =
+        copernicusProvider.tilesForBounds(oneDegreeBounds, 0);
+    check(copernicusProvider.providerId() == QStringLiteral("copernicus-glo30") &&
+          copernicusProvider.datasetId() == QStringLiteral("COP-DEM_GLO-30-DGED") &&
+          copernicusKeys == QVector<Terrain3D::TerrainTileKey>{{0, 194, 39}},
+          "Copernicus provider maps a geographic corridor to its one-degree GLO-30 geocell");
+    const QUrl copernicusUrl = copernicusProvider.tileUrl({0, 194, 39});
+    check(copernicusUrl.scheme() == QStringLiteral("https") &&
+          copernicusUrl.host() == QStringLiteral("copernicus-dem-30m.s3.eu-central-1.amazonaws.com") &&
+          copernicusUrl.path().endsWith(
+              QStringLiteral("/Copernicus_DSM_COG_10_N50_00_E014_00_DEM/Copernicus_DSM_COG_10_N50_00_E014_00_DEM.tif")),
+          "Copernicus provider resolves the documented public GLO-30 COG object layout");
+    Terrain3D::GeographicBounds antimeridianCopernicus = oneDegreeBounds;
+    antimeridianCopernicus.westLongitude = 179.2;
+    antimeridianCopernicus.eastLongitude = -179.2;
+    check(copernicusProvider.tilesForBounds(antimeridianCopernicus, 0).size() == 4,
+          "Copernicus provider splits geocells across the antimeridian");
+    check(copernicusProvider.maximumDownloadBytes() ==
+              Terrain3D::CopernicusGlo30CogAdapter::MaximumCogBytes &&
+          copernicusProvider.maximumDownloadBytes() <= 128LL * 1024LL * 1024LL,
+          "Copernicus downloads use the decoder's strict 128 MiB object ceiling");
+    check(!copernicusProvider.tileUrl({1, 194, 39}).isValid() &&
+          !copernicusProvider.tileUrl({0, 360, 39}).isValid(),
+          "Copernicus provider rejects invalid geocell keys");
 
     // Exercise both striped and tiled GeoTIFF decoding using synthetic
     // WGS84/EGM2008 fixtures; no third-party elevation data is redistributed.

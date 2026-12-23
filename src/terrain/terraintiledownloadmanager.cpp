@@ -105,8 +105,9 @@ void TerrainTileDownloadManager::startNext()
         m_active.insert(reply, task);
         connect(reply, &QNetworkReply::downloadProgress, this,
                 [this, task, reply](qint64 received, qint64 total) {
-            constexpr qint64 MaximumTileBytes = 8LL * 1024LL * 1024LL;
-            if (received > MaximumTileBytes) {
+            const qint64 maximumBytes = task.request.provider->maximumDownloadBytes();
+            if (maximumBytes <= 0 || maximumBytes > 128LL * 1024LL * 1024LL ||
+                received > maximumBytes) {
                 m_oversizedReplies.insert(reply);
                 reply->abort();
                 return;
@@ -156,9 +157,10 @@ void TerrainTileDownloadManager::finishReply(QNetworkReply *reply,
         startNext();
         return;
     }
-    constexpr qsizetype MaximumTileBytes = 8 * 1024 * 1024;
-    if (bytes.isEmpty() || bytes.size() > MaximumTileBytes) {
-        retryOrFail(task, QStringLiteral("Terrain tile response is empty or exceeds 8 MiB."),
+    const qint64 maximumBytes = task.request.provider->maximumDownloadBytes();
+    if (bytes.isEmpty() || maximumBytes <= 0 || maximumBytes > 128LL * 1024LL * 1024LL ||
+        bytes.size() > maximumBytes) {
+        retryOrFail(task, QStringLiteral("Terrain response is empty or exceeds the provider's bounded download limit."),
                     false);
         startNext();
         return;
