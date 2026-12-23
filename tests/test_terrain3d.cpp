@@ -3,6 +3,7 @@
 #include "../src/terrain/terrainmesh.h"
 #include "../src/terrain/terrariumprovider.h"
 #include "../src/terrain/terrainmanifest.h"
+#include "../src/terrain/terraincoverageplanner.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -179,6 +180,42 @@ int main(int argc, char **argv)
     restoredManifest.assets[0].relativePath = QStringLiteral("../outside.bin");
     check(!restoredManifest.validateMandatoryAssets(assetRoot, &error),
           "manifest rejects path traversal in asset references");
+
+
+    GpxRoute ordinaryRoute;
+    ordinaryRoute.distanceMeters = 10000.0;
+    RoutePoint ordinaryStart;
+    ordinaryStart.latitude = 50.0;
+    ordinaryStart.longitude = 14.0;
+    RoutePoint ordinaryEnd;
+    ordinaryEnd.latitude = 50.05;
+    ordinaryEnd.longitude = 14.1;
+    ordinaryRoute.points = {ordinaryStart, ordinaryEnd};
+    Terrain3D::TerrainCoveragePlan coveragePlan;
+    check(Terrain3D::TerrainCoveragePlanner::build(
+              ordinaryRoute, 1000.0, 12, provider, &coveragePlan, &error),
+          "route corridor coverage plan is created");
+    check(coveragePlan.isValid() && coveragePlan.corridorHalfWidthMeters == 1000.0,
+          "coverage plan retains requested corridor width");
+    check(coveragePlan.bounds.westLongitude < 14.0 &&
+          coveragePlan.bounds.eastLongitude > 14.1,
+          "coverage bounds include route and lateral corridor");
+
+    GpxRoute datelineRoute;
+    datelineRoute.distanceMeters = 100000.0;
+    RoutePoint datelineStart;
+    datelineStart.latitude = 10.0;
+    datelineStart.longitude = 179.5;
+    RoutePoint datelineEnd;
+    datelineEnd.latitude = 10.1;
+    datelineEnd.longitude = -179.5;
+    datelineRoute.points = {datelineStart, datelineEnd};
+    Terrain3D::TerrainCoveragePlan datelinePlan;
+    check(Terrain3D::TerrainCoveragePlanner::build(
+              datelineRoute, 1000.0, 8, provider, &datelinePlan, &error),
+          "antimeridian route corridor is planned");
+    check(datelinePlan.bounds.westLongitude > datelinePlan.bounds.eastLongitude,
+          "antimeridian bounds retain wrapped longitude interval");
 
     return 0;
 }
