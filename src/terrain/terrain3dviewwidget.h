@@ -23,6 +23,9 @@ public:
     void clearCameraPose();
     bool hasTerrain() const { return static_cast<bool>(m_mesh); }
 
+signals:
+    void renderFailed(const QString &reason);
+
 protected:
     void paintEvent(QPaintEvent *event) override;
     void resizeEvent(QResizeEvent *event) override;
