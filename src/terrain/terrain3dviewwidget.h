@@ -25,6 +25,7 @@ public:
 
 signals:
     void renderFailed(const QString &reason);
+    void renderPerformanceChanged(double averageRenderTimeMs, double resolutionScale);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -37,6 +38,7 @@ private:
     TerrainRenderWorker *m_worker = nullptr;
     std::shared_ptr<const TerrainMesh> m_mesh;
     SoftwareRenderOptions m_options;
+    AdaptiveRenderQualityController m_qualityController;
     QImage m_frame;
     quint64 m_latestRequestId = 0;
     std::atomic_bool m_renderPending{false};

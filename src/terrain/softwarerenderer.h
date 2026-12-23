@@ -5,6 +5,7 @@
 #include <QColor>
 #include <QImage>
 #include <QSize>
+#include <QtGlobal>
 
 namespace Terrain3D {
 
@@ -31,6 +32,23 @@ public:
     // framebuffer prototype and golden-image tests.
     static QImage render(const TerrainMesh &mesh, const QSize &size,
                          const SoftwareRenderOptions &options = {});
+};
+
+// Small hysteretic controller for scaling the CPU framebuffer to the measured
+// render cost. It never changes scene geometry or workout/route state.
+class AdaptiveRenderQualityController final {
+public:
+    bool observeFrame(qint64 renderTimeMs);
+    double resolutionScale() const { return m_resolutionScale; }
+    double averageRenderTimeMs() const { return m_averageRenderTimeMs; }
+    void reset();
+
+private:
+    double m_resolutionScale = 1.0;
+    double m_averageRenderTimeMs = 0.0;
+    int m_sampleCount = 0;
+    int m_slowFrameCount = 0;
+    int m_fastFrameCount = 0;
 };
 
 } // namespace Terrain3D

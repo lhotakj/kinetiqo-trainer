@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <iterator>
 #include <QtMath>
 
 namespace Terrain3D {
@@ -316,6 +317,67 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         }
     }
     return image;
+}
+
+bool AdaptiveRenderQualityController::observeFrame(qint64 renderTimeMs)
+{
+    if (renderTimeMs <= 0) return false;
+
+    constexpr double EmaAlpha = 0.25;
+    constexpr double SlowFrameThresholdMs = 50.0; // 20 FPS floor
+    constexpr double FastFrameThresholdMs = 32.0; // headroom before restoring quality
+    constexpr int SlowFramesBeforeDegrade = 2;
+    constexpr int FastFramesBeforeUpgrade = 12;
+    constexpr double ResolutionLevels[] = {1.0, 0.85, 0.70, 0.55};
+
+    if (m_sampleCount == 0) {
+        m_averageRenderTimeMs = static_cast<double>(renderTimeMs);
+    } else {
+        m_averageRenderTimeMs = EmaAlpha * static_cast<double>(renderTimeMs) +
+            (1.0 - EmaAlpha) * m_averageRenderTimeMs;
+    }
+    ++m_sampleCount;
+
+    if (m_averageRenderTimeMs > SlowFrameThresholdMs) {
+        ++m_slowFrameCount;
+        m_fastFrameCount = 0;
+        if (m_slowFrameCount < SlowFramesBeforeDegrade) return false;
+        m_slowFrameCount = 0;
+        for (int i = 0; i + 1 < static_cast<int>(std::size(ResolutionLevels)); ++i) {
+            if (qAbs(m_resolutionScale - ResolutionLevels[i]) < 1e-6) {
+                m_resolutionScale = ResolutionLevels[i + 1];
+                return true;
+            }
+        }
+        return false;
+    }
+
+    if (m_averageRenderTimeMs < FastFrameThresholdMs) {
+        ++m_fastFrameCount;
+        m_slowFrameCount = 0;
+        if (m_fastFrameCount < FastFramesBeforeUpgrade) return false;
+        m_fastFrameCount = 0;
+        for (int i = 1; i < static_cast<int>(std::size(ResolutionLevels)); ++i) {
+            if (qAbs(m_resolutionScale - ResolutionLevels[i]) < 1e-6) {
+                m_resolutionScale = ResolutionLevels[i - 1];
+                return true;
+            }
+        }
+        return false;
+    }
+
+    m_slowFrameCount = 0;
+    m_fastFrameCount = 0;
+    return false;
+}
+
+void AdaptiveRenderQualityController::reset()
+{
+    m_resolutionScale = 1.0;
+    m_averageRenderTimeMs = 0.0;
+    m_sampleCount = 0;
+    m_slowFrameCount = 0;
+    m_fastFrameCount = 0;
 }
 
 } // namespace Terrain3D

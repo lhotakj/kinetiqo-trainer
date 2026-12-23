@@ -474,6 +474,35 @@ int main(int argc, char **argv)
     }
     check(hasTerrainPixel, "CPU renderer rasterizes terrain pixels");
 
+    Terrain3D::AdaptiveRenderQualityController adaptiveQuality;
+    check(qAbs(adaptiveQuality.resolutionScale() - 1.0) < 1e-6,
+          "adaptive render quality starts at full resolution");
+    check(!adaptiveQuality.observeFrame(120),
+          "adaptive render quality waits for sustained slow frames");
+    check(adaptiveQuality.observeFrame(120) &&
+          qAbs(adaptiveQuality.resolutionScale() - 0.85) < 1e-6,
+          "adaptive render quality lowers resolution after repeated slow frames");
+    for (int i = 0; i < 18; ++i) adaptiveQuality.observeFrame(8);
+    check(qAbs(adaptiveQuality.resolutionScale() - 1.0) < 1e-6,
+          "adaptive render quality recovers gradually after sustained headroom");
+    adaptiveQuality.observeFrame(120);
+    adaptiveQuality.observeFrame(120);
+    adaptiveQuality.observeFrame(120);
+    adaptiveQuality.observeFrame(120);
+    adaptiveQuality.observeFrame(120);
+    adaptiveQuality.observeFrame(120);
+    check(adaptiveQuality.resolutionScale() >= 0.55 &&
+          adaptiveQuality.resolutionScale() <= 0.70,
+          "adaptive render quality never drops below its bounded minimum");
+    adaptiveQuality.reset();
+    check(qAbs(adaptiveQuality.resolutionScale() - 1.0) < 1e-6 &&
+          qAbs(adaptiveQuality.averageRenderTimeMs()) < 1e-6,
+          "adaptive render quality reset restores its initial state");
+    const double qualityBeforeInvalidSample = adaptiveQuality.resolutionScale();
+    check(!adaptiveQuality.observeFrame(0) &&
+          qAbs(adaptiveQuality.resolutionScale() - qualityBeforeInvalidSample) < 1e-6,
+          "adaptive render quality ignores invalid timing samples");
+
     noDataRaster.pixelSpacingMeters = 30.0;
     Terrain3D::TerrainMesh noDataMesh;
     check(Terrain3D::TerrainMeshBuilder::build(

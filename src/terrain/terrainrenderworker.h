@@ -16,7 +16,7 @@ public:
                      const SoftwareRenderOptions &options, quint64 requestId);
 
 signals:
-    void frameReady(const QImage &frame, quint64 requestId);
+    void frameReady(const QImage &frame, quint64 requestId, qint64 renderTimeMs);
     void renderFailed(const QString &reason, quint64 requestId);
 };
 

@@ -19,11 +19,15 @@ Terrain3DViewWidget::Terrain3DViewWidget(QWidget *parent)
     m_worker->moveToThread(&m_renderThread);
     connect(&m_renderThread, &QThread::finished, m_worker, &QObject::deleteLater);
     connect(m_worker, &TerrainRenderWorker::frameReady, this,
-            [this](const QImage &frame, quint64 requestId) {
+            [this](const QImage &frame, quint64 requestId, qint64 renderTimeMs) {
         m_renderPending.store(false);
         if (requestId == m_latestRequestId && !frame.isNull()) {
+            const bool qualityChanged = m_qualityController.observeFrame(renderTimeMs);
             m_frame = frame;
             update();
+            emit renderPerformanceChanged(m_qualityController.averageRenderTimeMs(),
+                                          m_qualityController.resolutionScale());
+            if (qualityChanged) requestRender();
         } else if (requestId != m_latestRequestId) {
             requestRender();
         }
@@ -53,6 +57,7 @@ Terrain3DViewWidget::~Terrain3DViewWidget()
 void Terrain3DViewWidget::setTerrainMesh(std::shared_ptr<const TerrainMesh> mesh)
 {
     m_mesh = std::move(mesh);
+    m_qualityController.reset();
     m_frame = {};
     requestRender();
     update();
@@ -83,7 +88,9 @@ void Terrain3DViewWidget::clearCameraPose()
 void Terrain3DViewWidget::requestRender()
 {
     if (!m_worker || !m_mesh || width() < 2 || height() < 2) return;
-    QSize targetSize = size();
+    const double qualityScale = m_qualityController.resolutionScale();
+    QSize targetSize(qMax(2, qRound(width() * qualityScale)),
+                     qMax(2, qRound(height() * qualityScale)));
     constexpr qint64 MaximumRenderPixels = 2LL * 1024LL * 1024LL;
     const qint64 requestedPixels = static_cast<qint64>(targetSize.width()) * targetSize.height();
     if (requestedPixels > MaximumRenderPixels) {
