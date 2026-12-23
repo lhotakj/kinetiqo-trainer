@@ -22,7 +22,7 @@ namespace {
 constexpr int TerrariumPreparationZoom = 12;
 constexpr double RouteCorridorHalfWidthMeters = 1000.0;
 constexpr qint64 DefaultTerrainCacheLimitBytes = 2LL * 1024LL * 1024LL * 1024LL;
-constexpr auto ProcessingVersion = "terrain-3d-impl-1";
+constexpr auto ProcessingVersion = "terrain-3d-impl-2";
 
 void replaceAsset(TerrainPreparationManifest *manifest,
                   const TerrainAssetRecord &asset)
@@ -308,6 +308,7 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
     m_activeTiles.clear();
     m_taskKeys.clear();
     m_taskReceivedBytes.clear();
+    m_taskTotalBytes.clear();
     m_totalTiles = 0;
     m_completedTiles = 0;
     m_processing = true;
@@ -531,8 +532,31 @@ void TerrainPreparationService::onTileProgress(const QString &taskId,
                                                 qint64 received, qint64 total)
 {
     if (!m_taskKeys.contains(taskId) || m_activeRouteId <= 0) return;
-    m_taskReceivedBytes.insert(taskId, received);
-    Q_UNUSED(total);
+    m_taskReceivedBytes.insert(taskId, qMax<qint64>(0, received));
+    if (total > 0) m_taskTotalBytes.insert(taskId, total);
+
+    double partialTileCount = 0.0;
+    for (auto it = m_taskKeys.cbegin(); it != m_taskKeys.cend(); ++it) {
+        const qint64 expectedBytes = m_taskTotalBytes.value(it.key(), 0);
+        if (expectedBytes > 0) {
+            partialTileCount += qBound(0.0,
+                static_cast<double>(m_taskReceivedBytes.value(it.key(), 0)) /
+                    static_cast<double>(expectedBytes), 1.0);
+        }
+    }
+    const double completedWork = static_cast<double>(m_completedTiles) + partialTileCount;
+    const int progress = 10 + static_cast<int>(60.0 * completedWork /
+                                                qMax(1, m_totalTiles));
+    if (progress <= m_activeManifest.progressPercent) return;
+    m_activeManifest.progressPercent = qMin(70, progress);
+    m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
+    m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), nullptr);
+    RoutePreparationStatus downloading;
+    downloading.state = PreparationState::Preparing;
+    downloading.progressPercent = m_activeManifest.progressPercent;
+    downloading.stage = QStringLiteral("Downloading missing elevation tiles");
+    m_statusByRoute.insert(m_activeRouteId, downloading);
+    publishStatus(m_activeRouteId, downloading);
 }
 
 void TerrainPreparationService::buildActiveRoute()
