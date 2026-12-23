@@ -101,7 +101,8 @@ bool TerrainPreparationService::prepareRoute(qint64 routeId, QString *error)
             *error = QStringLiteral("Route is invalid or does not contain enough points.");
         return false;
     }
-    if (isRouteReady(routeId)) {
+    if (isRouteReady(routeId) ||
+        status(routeId).state == PreparationState::GeometryReady) {
         if (error) error->clear();
         return true;
     }
@@ -689,7 +690,7 @@ void TerrainPreparationService::finishActiveRouteBuild(
     m_processing = false;
 
     RoutePreparationStatus geometryPrepared;
-    geometryPrepared.state = PreparationState::NotReady;
+    geometryPrepared.state = PreparationState::GeometryReady;
     geometryPrepared.progressPercent = 95;
     geometryPrepared.stage = m_activeManifest.currentStage;
     if (gpxDemMismatchCount > 0) {
