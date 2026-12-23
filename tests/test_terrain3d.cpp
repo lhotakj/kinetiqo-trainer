@@ -10,6 +10,7 @@
 #include "../src/terrain/terrainassetcache.h"
 #include "../src/terrain/terraintiledownloadmanager.h"
 #include "../src/terrain/terrainrouteprocessor.h"
+#include "../src/terrain/terrainpreparationqueue.h"
 #include <memory>
 #include "../src/terrain/elevationmosaicbuilder.h"
 #include "../src/terrain/terraintiledownloadmanager.h"
@@ -524,6 +525,44 @@ int main(int argc, char **argv)
           "route processor returns validated local scene assets");
     check(routeBuildResult.gpxDemMismatchCount == 1,
           "route processor preserves GPX/DEM mismatch diagnostics");
+
+
+    const QString queuePath = temporaryDirectory.filePath(QStringLiteral("queue/terrain-queue.json"));
+    Terrain3D::TerrainPreparationQueue preparationQueue(queuePath);
+    check(preparationQueue.load(&error), "persistent preparation queue initializes");
+    check(preparationQueue.enqueue(1001, &error) &&
+          preparationQueue.enqueue(1002, &error),
+          "preparation queue accepts routes in FIFO order");
+    check(!preparationQueue.enqueue(1001, &error),
+          "preparation queue rejects duplicate route IDs");
+    check(preparationQueue.setPaused(true, &error) &&
+          preparationQueue.acquireNext(&error) == 0,
+          "paused preparation queue does not dispatch work");
+    check(preparationQueue.setPaused(false, &error) &&
+          preparationQueue.acquireNext(&error) == 1001,
+          "preparation queue dispatches the first imported route");
+    check(preparationQueue.acquireNext(&error) == 1001,
+          "preparation queue retains one active route at a time");
+
+    Terrain3D::TerrainPreparationQueue restoredQueue(queuePath);
+    check(restoredQueue.load(&error) && restoredQueue.activeRouteId() == 1001 &&
+          restoredQueue.pendingRouteIds() == QVector<qint64>{1002},
+          "preparation queue restores active route and FIFO backlog after restart");
+    check(restoredQueue.complete(1001, &error) &&
+          restoredQueue.acquireNext(&error) == 1002,
+          "preparation queue advances only after active route completes");
+    check(restoredQueue.cancel(1002, &error) &&
+          restoredQueue.activeRouteId() == 0 &&
+          restoredQueue.pendingCount() == 0,
+          "preparation queue cancels active route cleanly");
+    check(restoredQueue.enqueue(1003, &error) &&
+          restoredQueue.enqueue(1004, &error) &&
+          restoredQueue.cancel(1003, &error) &&
+          restoredQueue.pendingRouteIds() == QVector<qint64>{1004},
+          "preparation queue removes a pending route without reordering others");
+    check(restoredQueue.cancelAll(&error) &&
+          restoredQueue.pendingCount() == 0,
+          "preparation queue supports transactional cancel-all");
 
     return 0;
 }
