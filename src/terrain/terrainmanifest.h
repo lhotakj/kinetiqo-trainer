@@ -15,7 +15,8 @@ enum class PreparationState {
     Paused,
     Ready,
     Failed,
-    Cancelling
+    Cancelling,
+    GeometryReady
 };
 
 struct TerrainAssetRecord {
