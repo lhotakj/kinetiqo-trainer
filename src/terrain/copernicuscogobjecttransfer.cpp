@@ -127,8 +127,9 @@ void CopernicusCogObjectTransfer::requestHead()
                       QStringLiteral("KinetiqoTrainer/3D-Terrain"));
     request.setTransferTimeout(30000);
     m_reply = m_network.head(request);
-    connect(m_reply, &QNetworkReply::finished, this,
-            &CopernicusCogObjectTransfer::handleFinished);
+    QNetworkReply *reply = m_reply;
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply] { handleFinished(reply); });
 }
 
 void CopernicusCogObjectTransfer::requestRange()
@@ -153,17 +154,32 @@ void CopernicusCogObjectTransfer::requestRange()
     m_requestKind = RequestKind::Range;
     m_reply = m_network.get(request);
     const qint64 expectedChunkBytes = last - first + 1;
+    connect(m_reply, &QNetworkReply::metaDataChanged, this, [this, reply = m_reply] {
+        if (m_reply != reply) return;
+        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200) {
+            // Detect a server that ignored Range before buffering its complete
+            // object body; abort this response and use the bounded streaming GET.
+            m_reply = nullptr;
+            reply->abort();
+            reply->deleteLater();
+            requestFull();
+        }
+    });
     connect(m_reply, &QNetworkReply::downloadProgress, this,
             [this, first, expectedChunkBytes](qint64 received, qint64) {
-        if (received > expectedChunkBytes || received > m_maximumBytes) {
+        const int status = m_reply
+            ? m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() : 0;
+        if (received > m_maximumBytes ||
+            (status != 200 && received > expectedChunkBytes)) {
             fail(QStringLiteral("Copernicus range response exceeded the requested byte window."));
             return;
         }
-        if (!m_cancelled)
+        if (!m_cancelled && status != 200)
             emit progress(first + qMax<qint64>(0, received), m_totalBytes);
     });
-    connect(m_reply, &QNetworkReply::finished, this,
-            &CopernicusCogObjectTransfer::handleFinished);
+    QNetworkReply *reply = m_reply;
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply] { handleFinished(reply); });
 }
 
 void CopernicusCogObjectTransfer::requestFull()
@@ -188,14 +204,18 @@ void CopernicusCogObjectTransfer::requestFull()
             [this](qint64 received, qint64 total) {
         if (!m_cancelled) emit progress(received, total);
     });
-    connect(m_reply, &QNetworkReply::finished, this,
-            &CopernicusCogObjectTransfer::handleFinished);
+    QNetworkReply *reply = m_reply;
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply] { handleFinished(reply); });
 }
 
-void CopernicusCogObjectTransfer::handleFinished()
+void CopernicusCogObjectTransfer::handleFinished(QNetworkReply *reply)
 {
-    QNetworkReply *reply = m_reply;
     if (!reply) return;
+    if (m_reply != reply) {
+        reply->deleteLater();
+        return;
+    }
     m_reply = nullptr;
     if (m_cancelled) {
         reply->deleteLater();

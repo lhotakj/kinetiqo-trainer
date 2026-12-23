@@ -39,7 +39,7 @@ private:
     void requestHead();
     void requestRange();
     void requestFull();
-    void handleFinished();
+    void handleFinished(QNetworkReply *reply);
     void handleHead(QNetworkReply *reply);
     void handleRange(QNetworkReply *reply);
     void handleFull(QNetworkReply *reply);
