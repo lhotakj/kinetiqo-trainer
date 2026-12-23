@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <QtMath>
 
 namespace Terrain3D {
 namespace {
