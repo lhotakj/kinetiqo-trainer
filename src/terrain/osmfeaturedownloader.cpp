@@ -2,6 +2,7 @@
 
 #include <QJsonDocument>
 #include <QDebug>
+#include <QStringList>
 #include <QSslError>
 #include <QJsonObject>
 #include <QNetworkReply>
