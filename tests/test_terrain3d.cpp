@@ -8,6 +8,8 @@
 #include "../src/terrain/terrainscenebuilder.h"
 #include "../src/terrain/terraincameracontroller.h"
 #include "../src/terrain/terrainassetcache.h"
+#include "../src/terrain/terraintiledownloadmanager.h"
+#include <memory>
 #include "../src/terrain/elevationmosaicbuilder.h"
 #include "../src/terrain/terraintiledownloadmanager.h"
 #include "../src/terrain/terraincameracontroller.h"
@@ -506,6 +508,26 @@ int main(int argc, char **argv)
     insecureDownload.destinationPath = QStringLiteral("unused/tile.png");
     check(!downloadManager.enqueue(insecureDownload, &downloadError),
           "terrain downloader rejects non-HTTPS provider URLs");
+    downloadManager.cancelAll();
+
+
+    Terrain3D::TerrainTileDownloadManager downloadManager;
+    downloadManager.setMaximumConcurrentDownloads(99);
+    check(downloadManager.maximumConcurrentDownloads() == 8,
+          "tile downloader clamps concurrent requests to a safe maximum");
+    Terrain3D::TerrainTileDownload invalidDownload;
+    invalidDownload.taskId = QStringLiteral("invalid");
+    check(!downloadManager.enqueue(invalidDownload, &error),
+          "tile downloader rejects tasks without a provider");
+    invalidDownload.provider = std::make_shared<Terrain3D::TerrariumProvider>();
+    invalidDownload.tileKey = {-1, 0, 0};
+    invalidDownload.destinationPath = temporaryDirectory.filePath(QStringLiteral("invalid.png"));
+    check(!downloadManager.enqueue(invalidDownload, &error),
+          "tile downloader rejects invalid provider tile URLs");
+    downloadManager.pause();
+    check(downloadManager.isPaused(), "tile downloader pauses queue dispatch");
+    downloadManager.resume();
+    check(!downloadManager.isPaused(), "tile downloader resumes queue dispatch");
     downloadManager.cancelAll();
 
     return 0;
