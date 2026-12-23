@@ -1,6 +1,9 @@
 #include "copernicuscogobjecttransfer.h"
 
 #include <QCryptographicHash>
+#include <QDebug>
+#include <QSslError>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -125,6 +128,36 @@ bool CopernicusCogObjectTransfer::parseContentRange(const QByteArray &header,
     return true;
 }
 
+void CopernicusCogObjectTransfer::observeReply(QNetworkReply *reply, const QString &stage)
+{
+    if (!reply) return;
+    const QString requestUrl = reply->url().adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment).toString();
+    QElapsedTimer timer;
+    timer.start();
+    qInfo().noquote() << QStringLiteral("[TERRAIN-NET] Copernicus %1 request started url=%2")
+                         .arg(stage, requestUrl);
+    connect(reply, &QNetworkReply::sslErrors, this,
+            [stage, requestUrl](const QList<QSslError> &errors) {
+        QStringList details;
+        for (const QSslError &error : errors) details.append(error.errorString());
+        qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Copernicus TLS errors stage=%1 url=%2 errors=%3")
+                                .arg(stage, requestUrl, details.join(QStringLiteral("; ")));
+    });
+    connect(reply, &QNetworkReply::errorOccurred, this,
+            [stage, requestUrl](QNetworkReply::NetworkError error) {
+        qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Copernicus network error stage=%1 url=%2 code=%3")
+                                .arg(stage, requestUrl).arg(static_cast<int>(error));
+    });
+    connect(reply, &QNetworkReply::finished, this, [reply, stage, requestUrl, timer] {
+        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const auto error = reply->error();
+        qInfo().noquote() << QStringLiteral("[TERRAIN-NET] Copernicus response stage=%1 http=%2 networkError=%3 errorText=%4 elapsedMs=%5 bytesAvailable=%6 url=%7")
+                             .arg(stage).arg(status).arg(static_cast<int>(error))
+                             .arg(reply->errorString()).arg(timer.elapsed())
+                             .arg(reply->bytesAvailable()).arg(requestUrl);
+    });
+}
+
 void CopernicusCogObjectTransfer::requestHead()
 {
     if (m_cancelled || m_paused) return;
@@ -134,6 +167,7 @@ void CopernicusCogObjectTransfer::requestHead()
                       QStringLiteral("KinetiqoTrainer/3D-Terrain"));
     request.setTransferTimeout(30000);
     m_reply = m_network.head(request);
+    observeReply(m_reply, QStringLiteral("HEAD"));
     QNetworkReply *reply = m_reply;
     connect(reply, &QNetworkReply::finished, this,
             [this, reply] { handleFinished(reply); });
@@ -161,6 +195,7 @@ void CopernicusCogObjectTransfer::requestRange()
     request.setTransferTimeout(30000);
     m_requestKind = RequestKind::Range;
     m_reply = m_network.get(request);
+    observeReply(m_reply, QStringLiteral("RANGE bytes=%1-%2").arg(first).arg(last));
     const qint64 expectedChunkBytes = last - first + 1;
     connect(m_reply, &QNetworkReply::metaDataChanged, this, [this, reply = m_reply] {
         if (m_reply != reply) return;
@@ -209,6 +244,7 @@ void CopernicusCogObjectTransfer::requestFull()
     request.setTransferTimeout(60000);
     m_requestKind = RequestKind::Full;
     m_reply = m_network.get(request);
+    observeReply(m_reply, QStringLiteral("FULL GET"));
     connect(m_reply, &QNetworkReply::readyRead, this,
             [this] { if (m_reply) drainFullReply(m_reply); });
     connect(m_reply, &QNetworkReply::downloadProgress, this,
@@ -427,6 +463,9 @@ void CopernicusCogObjectTransfer::retryCurrent(const QString &reason,
         return;
     }
     ++m_attempts;
+    qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Copernicus retry stage=%1 attempt=%2/%3 reason=%4")
+                            .arg(static_cast<int>(m_requestKind)).arg(m_attempts)
+                            .arg(m_maximumRetries).arg(reason);
     const int delayMs = qMin(30000, 1000 * (1 << qMin(m_attempts - 1, 5)));
     QTimer::singleShot(delayMs, this, [this] {
         if (m_cancelled || m_paused) return;
@@ -581,6 +620,8 @@ void CopernicusCogObjectTransfer::fail(const QString &reason)
     }
     if (m_partialFile.isOpen()) m_partialFile.close();
     m_requestKind = RequestKind::None;
+    qCritical().noquote() << QStringLiteral("[TERRAIN-NET] Copernicus transfer failed url=%1 reason=%2")
+                              .arg(m_url.adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment).toString(), reason);
     emit failed(reason);
 }
 
