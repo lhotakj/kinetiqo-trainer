@@ -723,6 +723,8 @@ int main(int argc, char **argv)
           "route-following camera supports reverse route direction");
     check(reversePose.turnAngleDegrees < 5.0,
           "reverse camera heading does not mistake a straight route for a sharp turn");
+    check(reversePose.pitchDegrees < cameraPose.pitchDegrees,
+          "reverse camera inverts climb/descent pitch response");
     cameraSettings.reverseDirection = false;
 
     return 0;
