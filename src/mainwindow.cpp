@@ -10747,7 +10747,54 @@ void MainWindow::handleDebugCommand(const QString &command)
 {
     if (!m_debugConsole) return;
     const QString cmd = command.section(QLatin1Char(' '), 0, 0).toLower();
-    if (cmd == QStringLiteral("/devices")) {
+    if (cmd == QStringLiteral("/log")) {
+        const QStringList args = command.trimmed().split(QRegularExpression(QStringLiteral("\\s+")),
+                                                         Qt::SkipEmptyParts);
+        const QString logPath = qApp->property("kinetiqoLogPath").toString();
+        if (args.size() == 3 && args.at(1).compare(QStringLiteral("print"), Qt::CaseInsensitive) == 0) {
+            if (args.at(2).compare(QStringLiteral("start"), Qt::CaseInsensitive) == 0) {
+                m_debugConsole->startLogPrint(logPath);
+            } else if (args.at(2).compare(QStringLiteral("stop"), Qt::CaseInsensitive) == 0) {
+                m_debugConsole->stopLogPrint();
+            } else {
+                m_debugConsole->appendError(QStringLiteral("Usage: /log print start|stop"));
+            }
+        } else if (args.size() == 2 && args.at(1).compare(QStringLiteral("download"), Qt::CaseInsensitive) == 0) {
+            if (logPath.isEmpty() || !QFileInfo::exists(logPath)) {
+                m_debugConsole->appendError(QStringLiteral("Application log file does not exist."));
+                return;
+            }
+            const QString suggestedName = QStringLiteral("kinetiqo-trainer-%1.log")
+                .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+            const QString destination = QFileDialog::getSaveFileName(
+                this, QStringLiteral("Save application log"),
+                QDir::home().filePath(suggestedName),
+                QStringLiteral("Log files (*.log);;All files (*)"));
+            if (destination.isEmpty()) return;
+            QFile source(logPath);
+            QSaveFile target(destination);
+            if (!source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly)) {
+                m_debugConsole->appendError(QStringLiteral("Could not open log for download: %1")
+                    .arg(source.isOpen() ? target.errorString() : source.errorString()));
+                return;
+            }
+            const QByteArray contents = source.readAll();
+            if (source.error() != QFileDevice::NoError || target.write(contents) != contents.size() ||
+                !target.commit()) {
+                const QString error = target.errorString().isEmpty()
+                    ? source.errorString() : target.errorString();
+                target.cancelWriting();
+                m_debugConsole->appendError(QStringLiteral("Log download failed: %1").arg(error));
+                return;
+            }
+            m_debugConsole->appendLine(QStringLiteral("Log saved to %1 (%2 bytes).")
+                .arg(QDir::toNativeSeparators(destination)).arg(contents.size()));
+            qInfo() << "[LOG] User exported application log to" << destination
+                    << "bytes=" << contents.size();
+        } else {
+            m_debugConsole->appendError(QStringLiteral("Usage: /log print start|stop  or  /log download"));
+        }
+    } else if (cmd == QStringLiteral("/devices")) {
         const QStringList lines = m_sensors.connectedDeviceDetails();
         if (lines.isEmpty()) {
             m_debugConsole->appendLine(QStringLiteral("No devices connected."));
