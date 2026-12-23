@@ -312,8 +312,6 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/softwarerenderer.cpp src/terrain/softwarerenderer.h
         src/terrain/terrainprovider.cpp src/terrain/terrainprovider.h
         src/terrain/terrariumprovider.cpp src/terrain/terrariumprovider.h
-        src/terrain/terrainrenderworker.cpp src/terrain/terrainrenderworker.h
-        src/terrain/terrain3dviewwidget.cpp src/terrain/terrain3dviewwidget.h
         src/terrain/terrainmanifest.cpp src/terrain/terrainmanifest.h
         src/terrain/terraincoverageplanner.cpp src/terrain/terraincoverageplanner.h
     )
