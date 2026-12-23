@@ -4327,12 +4327,22 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     buildUi();
     m_terrainPreparation = new Terrain3D::TerrainPreparationService(
         &m_routeRepository, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), this);
+    const auto scheduleRouteRefresh = [this] {
+        if (m_routeRefreshPending) return;
+        m_routeRefreshPending = true;
+        QTimer::singleShot(0, this, [this] {
+            m_routeRefreshPending = false;
+            refreshRoutes();
+        });
+    };
     connect(m_terrainPreparation, &Terrain3D::TerrainPreparationService::routeStatusChanged,
-            this, [this](qint64, int, int, const QString &, const QString &) { refreshRoutes(); });
+            this, [scheduleRouteRefresh](qint64, int, int, const QString &, const QString &) {
+        scheduleRouteRefresh();
+    });
     connect(m_terrainPreparation, &Terrain3D::TerrainPreparationService::routeReady,
-            this, [this](qint64) { refreshRoutes(); });
+            this, [scheduleRouteRefresh](qint64) { scheduleRouteRefresh(); });
     connect(m_terrainPreparation, &Terrain3D::TerrainPreparationService::routeFailed,
-            this, [this](qint64, const QString &) { refreshRoutes(); });
+            this, [scheduleRouteRefresh](qint64, const QString &) { scheduleRouteRefresh(); });
     QString terrainInitError;
     if (!m_terrainPreparation->initialize(&terrainInitError))
         qWarning() << "[TERRAIN] Preparation service unavailable:" << terrainInitError;
