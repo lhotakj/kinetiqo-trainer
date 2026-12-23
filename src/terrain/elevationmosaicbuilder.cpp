@@ -57,7 +57,7 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
     }
 
     const int zoom = tiles.constFirst().key.zoom;
-    if (zoom < 0 || zoom > 18) {
+    if (zoom < 0 || zoom > TerrariumProvider::MaximumZoom) {
         if (error) *error = QStringLiteral("Elevation tile zoom is invalid.");
         return false;
     }
