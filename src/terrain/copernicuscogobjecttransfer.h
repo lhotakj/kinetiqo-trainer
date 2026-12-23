@@ -40,6 +40,7 @@ private:
     void requestRange();
     void requestFull();
     void handleFinished(QNetworkReply *reply);
+    void observeReply(QNetworkReply *reply, const QString &stage);
     void handleHead(QNetworkReply *reply);
     void handleRange(QNetworkReply *reply);
     void handleFull(QNetworkReply *reply);
