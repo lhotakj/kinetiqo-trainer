@@ -293,6 +293,31 @@ int main(int argc, char **argv)
           qAbs(copernicusRaster.pixelSpacingXmeters -
                copernicusRaster.pixelSpacingYmeters) > 1.0,
           "geographic GeoTIFF retains latitude-dependent non-square ground spacing");
+    Terrain3D::ElevationRaster completeCopernicusRaster = copernicusRaster;
+    completeCopernicusRaster.validSamples = {1, 1, 1, 1};
+    completeCopernicusRaster.elevationsMeters[3] = 125.0F;
+    GpxRoute copernicusRoute;
+    copernicusRoute.distanceMeters = 100.0;
+    RoutePoint copernicusStart;
+    copernicusStart.latitude = 49.99;
+    copernicusStart.longitude = 14.01;
+    copernicusStart.distanceMeters = 0.0;
+    copernicusStart.trackSegment = 0;
+    RoutePoint copernicusEnd = copernicusStart;
+    copernicusEnd.longitude = 14.011;
+    copernicusEnd.distanceMeters = 100.0;
+    copernicusRoute.points = {copernicusStart, copernicusEnd};
+    Terrain3D::TerrainRouteBuildOptions copernicusBuildOptions;
+    copernicusBuildOptions.terrainSampleStride = 1;
+    Terrain3D::TerrainRouteBuildResult copernicusBuildResult;
+    check(Terrain3D::TerrainRouteProcessor::buildFromRaster(
+              copernicusRoute, completeCopernicusRaster,
+              copernicusBuildOptions, &copernicusBuildResult, &error) &&
+          copernicusBuildResult.sceneMesh.isValid() &&
+          copernicusBuildResult.elevationMosaic.providerId ==
+              QStringLiteral("copernicus-glo30"),
+          "single native Copernicus raster builds terrain and route geometry without XYZ resampling");
+
     check(copernicusRaster.hasSample(0, 0) &&
           qAbs(copernicusRaster.elevationsMeters.at(0) - 100.0F) < 0.001F &&
           !copernicusRaster.hasSample(1, 1),
