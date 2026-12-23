@@ -2415,14 +2415,18 @@ public:
         m_rightLayout = rightLayout;
         m_chart = new ActivityChartWidget(rightCard);
         rightLayout->addWidget(m_chart, 1);
-        m_terrainView = new Terrain3D::Terrain3DViewWidget(rightCard);
+        m_routeVisualizationHost = new QWidget(rightCard);
+        m_routeVisualizationLayout = new QHBoxLayout(m_routeVisualizationHost);
+        m_routeVisualizationLayout->setContentsMargins(0, 0, 0, 0);
+        m_routeVisualizationLayout->setSpacing(10);
+        m_terrainView = new Terrain3D::Terrain3DViewWidget(m_routeVisualizationHost);
         m_terrainView->setMinimumHeight(qMax(150, qRound(h * 0.22)));
-        m_terrainView->hide();
-        rightLayout->addWidget(m_terrainView, 7);
-        m_routeProfile = new RouteProfileWidget(rightCard);
+        m_routeProfile = new RouteProfileWidget(m_routeVisualizationHost);
         m_routeProfile->setCompact(true);
-        m_routeProfile->hide();
-        rightLayout->addWidget(m_routeProfile, 3);
+        m_routeVisualizationLayout->addWidget(m_terrainView, 7);
+        m_routeVisualizationLayout->addWidget(m_routeProfile, 3);
+        rightLayout->addWidget(m_routeVisualizationHost, 1);
+        m_routeVisualizationHost->hide();
 
         bodyCols->addWidget(leftCard, 3);
         bodyCols->addWidget(rightCard, 7);
@@ -3539,19 +3543,21 @@ public:
 private:
     void updateTerrainLayout()
     {
-        if (!m_terrainView || !m_routeProfile || !m_rightLayout) return;
-        if (m_routeMode && m_hasTerrainScene) {
-            m_terrainView->show();
+        if (!m_terrainView || !m_routeProfile ||
+            !m_routeVisualizationHost || !m_routeVisualizationLayout) return;
+        if (m_routeMode) {
+            m_routeVisualizationHost->show();
             m_routeProfile->show();
-            m_rightLayout->setStretchFactor(m_terrainView, 7);
-            m_rightLayout->setStretchFactor(m_routeProfile, 3);
-        } else if (m_routeMode) {
-            m_terrainView->hide();
-            m_routeProfile->show();
-            m_rightLayout->setStretchFactor(m_routeProfile, 1);
+            if (m_hasTerrainScene) {
+                m_terrainView->show();
+                m_routeVisualizationLayout->setStretchFactor(m_terrainView, 7);
+                m_routeVisualizationLayout->setStretchFactor(m_routeProfile, 3);
+            } else {
+                m_terrainView->hide();
+                m_routeVisualizationLayout->setStretchFactor(m_routeProfile, 1);
+            }
         } else {
-            m_terrainView->hide();
-            m_routeProfile->hide();
+            m_routeVisualizationHost->hide();
         }
     }
 
@@ -4022,6 +4028,8 @@ private:
     QScrollArea *m_segmentsScroll = nullptr;
     RouteProfileWidget *m_routeProfile = nullptr;
     Terrain3D::Terrain3DViewWidget *m_terrainView = nullptr;
+    QWidget *m_routeVisualizationHost = nullptr;
+    QHBoxLayout *m_routeVisualizationLayout = nullptr;
     QVBoxLayout *m_rightLayout = nullptr;
     bool m_hasTerrainScene = false;
     QList<QFrame *> m_routeSegmentFrames;
