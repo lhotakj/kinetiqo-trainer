@@ -254,6 +254,33 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         const QVector3D va = mesh.vertices.at(ia);
         const QVector3D vb = mesh.vertices.at(ib);
         const QVector3D vc = mesh.vertices.at(ic);
+        if (options.usePerspectiveCamera && options.enablePerspectiveFrustumCulling) {
+            const CameraVertex &ca = cameraSpace.at(ia);
+            const CameraVertex &cb = cameraSpace.at(ib);
+            const CameraVertex &cc = cameraSpace.at(ic);
+            const double tangent = std::tan(
+                qDegreesToRadians(options.fieldOfViewDegrees) * 0.5);
+            const double horizontalTangent = tangent *
+                static_cast<double>(size.width()) / static_cast<double>(size.height());
+            const auto allOutside = [](double a, double b, double c) {
+                return a < 0.0 && b < 0.0 && c < 0.0;
+            };
+            if (allOutside(ca.depth - NearPlaneMeters,
+                           cb.depth - NearPlaneMeters, cc.depth - NearPlaneMeters) ||
+                allOutside(ca.x + ca.depth * horizontalTangent,
+                           cb.x + cb.depth * horizontalTangent,
+                           cc.x + cc.depth * horizontalTangent) ||
+                allOutside(ca.depth * horizontalTangent - ca.x,
+                           cb.depth * horizontalTangent - cb.x,
+                           cc.depth * horizontalTangent - cc.x) ||
+                allOutside(ca.y + ca.depth * tangent,
+                           cb.y + cb.depth * tangent,
+                           cc.y + cc.depth * tangent) ||
+                allOutside(ca.depth * tangent - ca.y,
+                           cb.depth * tangent - cb.y,
+                           cc.depth * tangent - cc.y))
+                continue;
+        }
         QVector3D normal = QVector3D::crossProduct(vb - va, vc - va);
         if (normal.lengthSquared() < 1e-10F) continue;
         normal.normalize();
@@ -277,19 +304,19 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
             break;
         case MeshMaterial::Building:
             color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 QColor(145, 133, 120), QColor(180, 166, 150), illumination);
+                                 options.buildingLowland, options.buildingHighland, illumination);
             break;
         case MeshMaterial::Water:
             color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 QColor(48, 112, 174), QColor(75, 156, 210), illumination);
+                                 options.waterLowland, options.waterHighland, illumination);
             break;
         case MeshMaterial::Vegetation:
             color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 QColor(55, 112, 63), QColor(91, 151, 83), illumination);
+                                 options.vegetationLowland, options.vegetationHighland, illumination);
             break;
         case MeshMaterial::Landmark:
             color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 QColor(184, 137, 65), QColor(226, 184, 104), illumination);
+                                 options.landmarkLowland, options.landmarkHighland, illumination);
             break;
         }
         if (options.usePerspectiveCamera) {

@@ -18,6 +18,15 @@ struct SoftwareRenderOptions {
     QColor lowland = QColor(73, 112, 82);
     QColor highland = QColor(151, 145, 112);
     QColor roadColor = QColor(68, 74, 82);
+    QColor buildingLowland = QColor(145, 133, 120);
+    QColor buildingHighland = QColor(180, 166, 150);
+    QColor waterLowland = QColor(48, 112, 174);
+    QColor waterHighland = QColor(75, 156, 210);
+    QColor vegetationLowland = QColor(55, 112, 63);
+    QColor vegetationHighland = QColor(91, 151, 83);
+    QColor landmarkLowland = QColor(184, 137, 65);
+    QColor landmarkHighland = QColor(226, 184, 104);
+    bool enablePerspectiveFrustumCulling = true;
     bool usePerspectiveCamera = false;
     QVector3D cameraPosition;
     QVector3D cameraTarget;
