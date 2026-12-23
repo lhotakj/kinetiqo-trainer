@@ -81,8 +81,28 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
     QImage image(size, QImage::Format_ARGB32);
     image.fill(options.background);
 
-    const double minElevation = mesh.minimum.z();
-    const double maxElevation = mesh.maximum.z();
+    double minElevation = std::numeric_limits<double>::max();
+    double maxElevation = std::numeric_limits<double>::lowest();
+    if (mesh.triangleMaterials.isEmpty()) {
+        minElevation = mesh.minimum.z();
+        maxElevation = mesh.maximum.z();
+    } else {
+        for (qsizetype triangle = 0; triangle < mesh.triangleCount(); ++triangle) {
+            if (mesh.triangleMaterials.at(triangle) ==
+                static_cast<quint8>(MeshMaterial::Road)) continue;
+            const qsizetype indexOffset = triangle * 3;
+            for (qsizetype corner = 0; corner < 3; ++corner) {
+                const float elevation = mesh.vertices.at(
+                    mesh.indices.at(indexOffset + corner)).z();
+                minElevation = qMin(minElevation, static_cast<double>(elevation));
+                maxElevation = qMax(maxElevation, static_cast<double>(elevation));
+            }
+        }
+        if (minElevation > maxElevation) {
+            minElevation = mesh.minimum.z();
+            maxElevation = mesh.maximum.z();
+        }
+    }
     QVector<ProjectedVertex> projected;
     projected.reserve(mesh.vertices.size());
 
