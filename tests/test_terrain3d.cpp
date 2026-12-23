@@ -646,24 +646,24 @@ int main(int argc, char **argv)
           datelineMosaic.eastLongitude == 181.0,
           "geographic mosaic unwraps adjacent geocells across the antimeridian");
 
-    GpxRoute datelineRoute;
-    datelineRoute.distanceMeters = 100000.0;
-    RoutePoint datelineStart;
-    datelineStart.latitude = 1.5;
-    datelineStart.longitude = 179.5;
-    datelineStart.distanceMeters = 0.0;
-    datelineStart.trackSegment = 0;
-    RoutePoint datelineEnd = datelineStart;
-    datelineEnd.longitude = -179.5;
-    datelineEnd.distanceMeters = 100000.0;
-    datelineRoute.points = {datelineStart, datelineEnd};
-    Terrain3D::TerrainRouteBuildOptions datelineBuildOptions;
-    datelineBuildOptions.terrainSampleStride = 1;
-    Terrain3D::TerrainRouteBuildResult datelineBuildResult;
+    GpxRoute datelineMosaicRoute;
+    datelineMosaicRoute.distanceMeters = 100000.0;
+    RoutePoint datelineMosaicStart;
+    datelineMosaicStart.latitude = 1.5;
+    datelineMosaicStart.longitude = 179.5;
+    datelineMosaicStart.distanceMeters = 0.0;
+    datelineMosaicStart.trackSegment = 0;
+    RoutePoint datelineMosaicEnd = datelineMosaicStart;
+    datelineMosaicEnd.longitude = -179.5;
+    datelineMosaicEnd.distanceMeters = 100000.0;
+    datelineMosaicRoute.points = {datelineMosaicStart, datelineMosaicEnd};
+    Terrain3D::TerrainRouteBuildOptions datelineMosaicBuildOptions;
+    datelineMosaicBuildOptions.terrainSampleStride = 1;
+    Terrain3D::TerrainRouteBuildResult datelineMosaicBuildResult;
     check(Terrain3D::TerrainRouteProcessor::buildFromRaster(
-              datelineRoute, datelineMosaic, datelineBuildOptions,
-              &datelineBuildResult, &error) &&
-          datelineBuildResult.sceneMesh.isValid(),
+              datelineMosaicRoute, datelineMosaic, datelineMosaicBuildOptions,
+              &datelineMosaicBuildResult, &error) &&
+          datelineMosaicBuildResult.sceneMesh.isValid(),
           "route DEM sampling and route-local geometry work across the antimeridian");
 
     Terrain3D::CopernicusGlo30Provider copernicusProvider;
