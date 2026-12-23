@@ -43,6 +43,12 @@ Terrain3DViewWidget::Terrain3DViewWidget(QWidget *parent)
         emit renderFailed(reason);
         update();
     }, Qt::QueuedConnection);
+    connect(m_worker, &TerrainRenderWorker::chunkVisibilityReady, this,
+            [this](int visible, int total, qint64 visibleTriangles,
+                   qint64 totalTriangles, quint64 requestId) {
+        if (requestId == m_latestRequestId)
+            emit chunkVisibilityChanged(visible, total, visibleTriangles, totalTriangles);
+    }, Qt::QueuedConnection);
     m_renderThread.setObjectName(QStringLiteral("Terrain3D.Render"));
     m_renderThread.start();
 }
@@ -57,6 +63,18 @@ Terrain3DViewWidget::~Terrain3DViewWidget()
 void Terrain3DViewWidget::setTerrainMesh(std::shared_ptr<const TerrainMesh> mesh)
 {
     m_mesh = std::move(mesh);
+    m_chunks.reset();
+    m_qualityController.reset();
+    m_frame = {};
+    requestRender();
+    update();
+}
+
+void Terrain3DViewWidget::setTerrainChunks(
+    std::shared_ptr<const QVector<TerrainMeshChunk>> chunks)
+{
+    m_chunks = std::move(chunks);
+    m_mesh.reset();
     m_qualityController.reset();
     m_frame = {};
     requestRender();
@@ -87,7 +105,7 @@ void Terrain3DViewWidget::clearCameraPose()
 
 void Terrain3DViewWidget::requestRender()
 {
-    if (!m_worker || !m_mesh || width() < 2 || height() < 2) return;
+    if (!m_worker || (!m_mesh && !m_chunks) || width() < 2 || height() < 2) return;
     const double qualityScale = m_qualityController.resolutionScale();
     QSize targetSize(qMax(2, qRound(width() * qualityScale)),
                      qMax(2, qRound(height() * qualityScale)));
@@ -100,13 +118,18 @@ void Terrain3DViewWidget::requestRender()
                            qMax(2, qFloor(targetSize.height() * scale)));
     }
     const auto mesh = m_mesh;
+    const auto chunks = m_chunks;
     const SoftwareRenderOptions options = m_options;
     const quint64 requestId = ++m_latestRequestId;
     if (m_renderPending.exchange(true)) return;
     TerrainRenderWorker *worker = m_worker;
-    const bool queued = QMetaObject::invokeMethod(worker, [worker, mesh, targetSize, options, requestId] {
-        worker->renderFrame(mesh, targetSize, options, requestId);
-    }, Qt::QueuedConnection);
+    const bool queued = QMetaObject::invokeMethod(worker,
+        [worker, mesh, chunks, targetSize, options, requestId] {
+            if (chunks)
+                worker->renderChunkFrame(chunks, targetSize, options, requestId);
+            else
+                worker->renderFrame(mesh, targetSize, options, requestId);
+        }, Qt::QueuedConnection);
     if (!queued) m_renderPending.store(false);
 }
 
@@ -125,8 +148,8 @@ void Terrain3DViewWidget::paintEvent(QPaintEvent *event)
 
     painter.setPen(QColor(160, 174, 192));
     painter.drawText(rect().adjusted(16, 16, -16, -16), Qt::AlignCenter,
-                     m_mesh ? QStringLiteral("Preparing terrain frame…")
-                            : QStringLiteral("3D terrain is not prepared"));
+                     hasTerrain() ? QStringLiteral("Preparing terrain frame…")
+                                  : QStringLiteral("3D terrain is not prepared"));
 }
 
 void Terrain3DViewWidget::resizeEvent(QResizeEvent *event)

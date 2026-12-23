@@ -18,14 +18,17 @@ public:
     ~Terrain3DViewWidget() override;
 
     void setTerrainMesh(std::shared_ptr<const TerrainMesh> mesh);
+    void setTerrainChunks(std::shared_ptr<const QVector<TerrainMeshChunk>> chunks);
     void setRenderOptions(const SoftwareRenderOptions &options);
     void setCameraPose(const TerrainCameraPose &pose);
     void clearCameraPose();
-    bool hasTerrain() const { return static_cast<bool>(m_mesh); }
+    bool hasTerrain() const { return static_cast<bool>(m_mesh) || static_cast<bool>(m_chunks); }
 
 signals:
     void renderFailed(const QString &reason);
     void renderPerformanceChanged(double averageRenderTimeMs, double resolutionScale);
+    void chunkVisibilityChanged(int visibleChunks, int totalChunks,
+                                qint64 visibleTriangles, qint64 totalTriangles);
 
 protected:
     void paintEvent(QPaintEvent *event) override;
@@ -37,6 +40,7 @@ private:
     QThread m_renderThread;
     TerrainRenderWorker *m_worker = nullptr;
     std::shared_ptr<const TerrainMesh> m_mesh;
+    std::shared_ptr<const QVector<TerrainMeshChunk>> m_chunks;
     SoftwareRenderOptions m_options;
     AdaptiveRenderQualityController m_qualityController;
     QImage m_frame;
