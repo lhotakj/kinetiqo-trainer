@@ -6,6 +6,7 @@
 #include "../src/terrain/terraincoverageplanner.h"
 #include "../src/terrain/roadgeometrybuilder.h"
 #include "../src/terrain/terrainscenebuilder.h"
+#include "../src/terrain/elevationmosaicbuilder.h"
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -299,6 +300,35 @@ int main(int argc, char **argv)
           combinedScene.triangleMaterials.constLast() ==
               static_cast<quint8>(Terrain3D::MeshMaterial::Road),
           "combined scene preserves distinct road material");
+
+
+    QVector<Terrain3D::TerrainTileData> mosaicTiles;
+    const QList<Terrain3D::TerrainTileKey> mosaicKeys = {
+        {1, 0, 0}, {1, 1, 0}, {1, 0, 1}, {1, 1, 1}
+    };
+    for (const Terrain3D::TerrainTileKey &key : mosaicKeys) {
+        Terrain3D::ElevationRaster tileRaster;
+        check(provider.decodeTile(pngBytes, key, &tileRaster, &error),
+              "mosaic fixture tile decodes");
+        mosaicTiles.append({key, tileRaster});
+    }
+    Terrain3D::ElevationRaster mosaic;
+    check(Terrain3D::ElevationMosaicBuilder::build(mosaicTiles, &mosaic, &error),
+          "complete 2 by 2 tile grid builds an elevation mosaic");
+    check(mosaic.width == 512 && mosaic.height == 512 && mosaic.isValid(),
+          "elevation mosaic has expected stitched dimensions");
+    check(mosaic.westLongitude == -180.0 && mosaic.eastLongitude == 180.0,
+          "mosaic geographic bounds span source tile grid");
+    check(mosaic.providerId == QStringLiteral("terrarium") &&
+          mosaic.nativeResolutionMeters == 0.0,
+          "mosaic preserves provenance without inventing native resolution");
+
+    QVector<Terrain3D::TerrainTileData> incompleteMosaicTiles = mosaicTiles;
+    incompleteMosaicTiles.removeLast();
+    Terrain3D::ElevationRaster rejectedMosaic;
+    check(!Terrain3D::ElevationMosaicBuilder::build(
+              incompleteMosaicTiles, &rejectedMosaic, &error),
+          "mosaic builder rejects incomplete tile rectangles");
 
     return 0;
 }
