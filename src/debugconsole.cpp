@@ -45,6 +45,7 @@ DebugConsole::DebugConsole(QWidget *host) : QWidget(host), m_home(host)
 
     m_output = new QPlainTextEdit(this);
     m_output->setReadOnly(true);
+    m_output->setLineWrapMode(QPlainTextEdit::NoWrap);
     m_output->setFont(mono);
     m_output->setFrameShape(QFrame::NoFrame);
     m_output->setAccessibleName(QStringLiteral("Debug console output"));
