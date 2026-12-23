@@ -113,6 +113,7 @@ private:
     QElapsedTimer m_terrainCameraClock;
     bool m_terrainReverse = false;
     bool m_activeTerrainSceneReady = false;
+    bool m_routeRefreshPending = false;
     int m_terrainLapIndex = -1;
     SpeechService m_speech;
     VoiceCoach m_voiceCoach;
