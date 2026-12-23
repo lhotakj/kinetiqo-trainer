@@ -73,7 +73,6 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
     QString datasetId;
     QString verticalDatum;
     ElevationRasterProjection projection = tiles.constFirst().raster.projection;
-    ElevationRasterProjection projection = tiles.constFirst().raster.projection;
 
     for (const TerrainTileData &tile : tiles) {
         const int tileCount = 1 << zoom;
