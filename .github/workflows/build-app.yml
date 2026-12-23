@@ -4,10 +4,10 @@ on:
   push:
     branches: [main, tts, android-store, gpx, 3d]
     tags: ["v*.*.*"]
+  # Draft PRs intentionally do not consume build capacity. Converting a PR
+  # from draft to ready-for-review triggers the full build matrix below.
   pull_request:
-    # Documentation-only changes are covered by documentation-validation.yml;
-    # avoid spending the full platform build matrix on them.
-    paths: ["platforms.yaml", "CMakeLists.txt", "version_app.txt", "version_builder.txt", "development/**", "src/**", "tests/**", "voice/**", "antplus-bridge/**", "packaging/**", "resources.qrc", "build.sh", "scripts/**", ".github/workflows/**", "docker/**", "rust-toolchain.toml", "antplus-bridge/Cargo.lock"]
+    types: [ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -61,9 +61,17 @@ jobs:
               "android-phone": "android_phone",
               "android-tv": "android_tv",
           }
+          # A ready-for-review PR is the release-quality gate: deliberately
+          # override the temporary implementation matrix and compile every
+          # supported target, regardless of platforms.yaml.
+          is_full_pr = (
+              "${{ github.event_name }}" == "pull_request"
+              and "${{ github.event.action }}" == "ready_for_review"
+              and "${{ github.event.pull_request.draft }}" == "false"
+          )
           enabled = {key: True for key in mapping}
           path = Path("platforms.yaml")
-          if path.exists():
+          if path.exists() and not is_full_pr:
               for line_number, raw_line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                   line = raw_line.split("#", 1)[0].strip()
                   if not line:

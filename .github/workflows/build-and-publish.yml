@@ -10,14 +10,10 @@ on:
       - "antplus-bridge/Cargo.lock"
       - "build.sh"
       - ".github/workflows/build-and-publish.yml"
+  # Skip expensive builder-image verification for draft PRs. When the PR is
+  # marked ready, verify both architectures as part of the full review gate.
   pull_request:
-    paths:
-      - "docker/**"
-      - "version_builder.txt"
-      - "rust-toolchain.toml"
-      - "antplus-bridge/Cargo.lock"
-      - "build.sh"
-      - ".github/workflows/build-and-publish.yml"
+    types: [ready_for_review]
   workflow_dispatch:
 
 concurrency:

@@ -5,6 +5,7 @@ on:
     branches-ignore:
       - "3d"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +17,7 @@ concurrency:
 
 jobs:
   validate-documentation:
-    if: github.ref != 'refs/heads/3d' && github.event.pull_request.head.ref != '3d'
+    if: github.ref != 'refs/heads/3d' && (github.event.pull_request.head.ref != '3d' || github.event.action == 'ready_for_review')
     name: Validate documentation coverage and links
     runs-on: ubuntu-latest
     steps:
