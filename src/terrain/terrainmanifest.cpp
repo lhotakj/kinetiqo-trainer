@@ -24,6 +24,7 @@ QString stateName(PreparationState state)
     case PreparationState::Ready: return QStringLiteral("ready");
     case PreparationState::Failed: return QStringLiteral("failed");
     case PreparationState::Cancelling: return QStringLiteral("cancelling");
+    case PreparationState::GeometryReady: return QStringLiteral("geometry-ready");
     }
     return QStringLiteral("not-ready");
 }
@@ -37,6 +38,7 @@ bool parseState(const QString &name, PreparationState *state)
     else if (name == QLatin1String("ready")) *state = PreparationState::Ready;
     else if (name == QLatin1String("failed")) *state = PreparationState::Failed;
     else if (name == QLatin1String("cancelling")) *state = PreparationState::Cancelling;
+    else if (name == QLatin1String("geometry-ready")) *state = PreparationState::GeometryReady;
     else return false;
     return true;
 }
