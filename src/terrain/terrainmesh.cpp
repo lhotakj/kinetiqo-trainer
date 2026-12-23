@@ -51,8 +51,13 @@ bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalSca
     if (ySamples.isEmpty() || ySamples.constLast() != raster.height - 1) ySamples.append(raster.height - 1);
 
     TerrainMesh built;
-    const int gridWidth = xSamples.size();
-    const int gridHeight = ySamples.size();
+    const int gridWidth = static_cast<int>(xSamples.size());
+    const int gridHeight = static_cast<int>(ySamples.size());
+    constexpr qint64 MaximumMeshGridSamples = 4LL * 1024LL * 1024LL;
+    if (static_cast<qint64>(gridWidth) * gridHeight > MaximumMeshGridSamples) {
+        if (error) *error = QStringLiteral("Terrain mesh exceeds the safe vertex budget; increase sample stride.");
+        return false;
+    }
     QVector<int> vertexMap(gridWidth * gridHeight, -1);
 
     built.minimum = QVector3D(std::numeric_limits<float>::max(),
@@ -71,7 +76,7 @@ bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalSca
             const QVector3D vertex(static_cast<float>(sx * raster.pixelSpacingMeters),
                                    static_cast<float>(sy * raster.pixelSpacingMeters),
                                    static_cast<float>(elevation * verticalScale));
-            vertexMap[gy * gridWidth + gx] = built.vertices.size();
+            vertexMap[gy * gridWidth + gx] = static_cast<int>(built.vertices.size());
             built.vertices.append(vertex);
             built.minimum.setX(qMin(built.minimum.x(), vertex.x()));
             built.minimum.setY(qMin(built.minimum.y(), vertex.y()));
