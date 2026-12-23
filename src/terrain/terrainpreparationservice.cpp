@@ -643,6 +643,10 @@ void TerrainPreparationService::onTileDownloaded(const QString &taskId,
 void TerrainPreparationService::onTileFailed(const QString &taskId,
                                               const QString &reason)
 {
+    qCritical().noquote() << QStringLiteral("[TERRAIN] Elevation task failed route=%1 task=%2 provider=%3 reason=%4")
+                              .arg(m_activeRouteId).arg(taskId)
+                              .arg(m_activeProvider ? m_activeProvider->providerId() : QStringLiteral("unknown"),
+                                   reason);
     if (!m_taskKeys.contains(taskId)) return;
     m_taskKeys.remove(taskId);
     if (fallbackToTerrarium(reason)) return;
@@ -829,6 +833,8 @@ void TerrainPreparationService::onOsmProgress(int completedQueries, int totalQue
 
 void TerrainPreparationService::onOsmFailed(const QString &reason)
 {
+    qCritical().noquote() << QStringLiteral("[TERRAIN] OpenStreetMap scenery acquisition failed route=%1 reason=%2")
+                              .arg(m_activeRouteId).arg(reason);
     if (m_activeRouteId <= 0) return;
     failActiveRoute(reason);
 }
@@ -1069,6 +1075,9 @@ void TerrainPreparationService::finishOsmSceneBuild(
 void TerrainPreparationService::failActiveRoute(const QString &reason)
 {
     if (m_activeRouteId <= 0) return;
+    qCritical().noquote() << QStringLiteral("[TERRAIN] Route preparation failed route=%1 stage=%2 progress=%3 reason=%4")
+                              .arg(m_activeRouteId).arg(m_activeManifest.currentStage)
+                              .arg(m_activeManifest.progressPercent).arg(reason);
     const qint64 failedRouteId = m_activeRouteId;
     ++m_processingGeneration;
     m_processingPool.clear();
