@@ -358,7 +358,12 @@ int main(int argc, char **argv)
         qDegreesToRadians(mercatorRaster.northLatitude)));
     const double southMercator = std::asinh(std::tan(
         qDegreesToRadians(mercatorRaster.southLatitude)));
-    const double middleMercator = (northMercator + southMercator) * 0.5;
+    // buildInRouteFrame samples row 128 of a 256-pixel tile. Raster
+    // coordinates span the first and last pixel centres, so use 128/255
+    // rather than an assumed exact half-way point between tile boundaries.
+    const double middleRowFraction = 128.0 / 255.0;
+    const double middleMercator = northMercator +
+        middleRowFraction * (southMercator - northMercator);
     const double middleLatitude = qRadiansToDegrees(std::atan(std::sinh(middleMercator)));
     const double expectedMiddleNorth = 6371008.8 *
         qDegreesToRadians(middleLatitude - mercatorRoute.points.constFirst().latitude);
