@@ -9652,7 +9652,8 @@ void MainWindow::refreshRoutes()
         QProgressBar *progress = nullptr;
         const bool activePreparation = preparation.state == Terrain3D::PreparationState::Preparing ||
             preparation.state == Terrain3D::PreparationState::Paused ||
-            preparation.state == Terrain3D::PreparationState::Queued;
+            preparation.state == Terrain3D::PreparationState::Queued ||
+            preparation.state == Terrain3D::PreparationState::GeometryReady;
         if (activePreparation) {
             progress = new QProgressBar(statusCell);
             progress->setRange(0, 100);
@@ -9700,6 +9701,14 @@ void MainWindow::refreshRoutes()
                         showAppError(this, QStringLiteral("Could not stop preparation"), actionError);
                 });
             break;
+        case Terrain3D::PreparationState::GeometryReady: {
+            statusLabel->setText(QStringLiteral("Geometry 95%"));
+            auto *waiting = makeStatusButton(QStringLiteral("Waiting"),
+                QStringLiteral("Terrain and road are built; mandatory Copernicus/OSM layers are not ready yet."),
+                [] {});
+            waiting->setEnabled(false);
+            break;
+        }
         case Terrain3D::PreparationState::Queued:
             statusLabel->setText(QStringLiteral("Queued"));
             makeStatusButton(QStringLiteral("Stop"), QStringLiteral("Remove this route from the preparation queue"),
