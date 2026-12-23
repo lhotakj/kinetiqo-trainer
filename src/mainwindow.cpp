@@ -11,6 +11,9 @@
 #include "gpximporter.h"
 #include "routeanalyzer.h"
 #include "routeprofilewidget.h"
+#include "terrain/terrainpreparationservice.h"
+#include "terrain/terrain3dviewwidget.h"
+#include "terrain/terraincameracontroller.h"
 #include <QLocale>
 #include <QJsonDocument>
 #include <QAbstractItemView>
