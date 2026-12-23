@@ -380,5 +380,18 @@ int main(int argc, char **argv)
     check(!perspectiveFrame.isNull(),
           "CPU renderer supports an explicit perspective route camera");
 
+
+    roadTerrain.pixelSpacingMeters = 111000.0;
+    Terrain3D::TerrainMesh routeLocalTerrain;
+    check(Terrain3D::TerrainMeshBuilder::buildInRouteFrame(
+              roadTerrain, roadRoute, 1.0, 1, &routeLocalTerrain, &error),
+          "terrain mesh transforms into the same route-local ENU frame as road geometry");
+    check(routeLocalTerrain.isValid() &&
+          routeLocalTerrain.minimum.x() < 0.0F &&
+          routeLocalTerrain.maximum.x() > 0.0F &&
+          routeLocalTerrain.minimum.y() < 0.0F &&
+          routeLocalTerrain.maximum.y() > 0.0F,
+          "route-local terrain bounds straddle the route origin");
+
     return 0;
 }
