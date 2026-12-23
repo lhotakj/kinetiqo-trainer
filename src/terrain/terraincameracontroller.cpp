@@ -38,7 +38,14 @@ bool validSettings(const TerrainCameraSettings &s)
            s.minimumPitchDegrees >= 5.0 && s.maximumPitchDegrees <= 85.0 &&
            s.minimumPitchDegrees <= s.maximumPitchDegrees &&
            std::isfinite(s.smoothingSeconds) && s.smoothingSeconds > 0.0 &&
-           s.smoothingSeconds <= 5.0;
+           s.smoothingSeconds <= 5.0 &&
+           std::isfinite(s.turnThresholdDegrees) && s.turnThresholdDegrees >= 0.0 &&
+           s.turnThresholdDegrees <= 120.0 &&
+           std::isfinite(s.turnHeightBoostMeters) && s.turnHeightBoostMeters >= 0.0 &&
+           s.turnHeightBoostMeters <= 20.0 &&
+           std::isfinite(s.turnFollowDistanceBoostMeters) &&
+           s.turnFollowDistanceBoostMeters >= 0.0 &&
+           s.turnFollowDistanceBoostMeters <= 50.0;
 }
 
 double smoothAngle(double from, double to, double alpha)
@@ -119,16 +126,41 @@ bool TerrainCameraController::poseForRoute(const GpxRoute &route, double routeDi
     const double climb = qBound(0.0, grade / 12.0, 1.0) * settings.climbPitchBoostDegrees;
     const double descent = qBound(0.0, -grade / 12.0, 1.0) * settings.descentPitchBoostDegrees;
 
+    double turnAngleDegrees = 0.0;
+    const double behindDistance = qMax(0.0, distance - settings.lookAheadMeters);
+    if (behindDistance < distance && lookDistance > distance) {
+        const RoutePosition behindPosition = RouteAnalyzer::positionAtDistance(route, behindDistance);
+        if (behindPosition.hasPosition) {
+            const QVector3D behind = localPoint(
+                behindPosition.latitude, behindPosition.longitude,
+                behindPosition.hasElevation ? behindPosition.elevationMeters : currentElevation,
+                originLatitude, originLongitude);
+            QVector3D incoming = current - behind;
+            incoming.setZ(0.0F);
+            if (incoming.lengthSquared() > 1e-8F) {
+                incoming.normalize();
+                const double dot = qBound(-1.0,
+                    static_cast<double>(QVector3D::dotProduct(incoming, direction)), 1.0);
+                turnAngleDegrees = qRadiansToDegrees(std::acos(dot));
+            }
+        }
+    }
+    const double turnFactor = qBound(0.0,
+        (turnAngleDegrees - settings.turnThresholdDegrees) / 60.0, 1.0);
+
     TerrainCameraPose result;
     result.target = look;
-    result.position = current - direction * static_cast<float>(settings.followDistanceMeters);
-    result.position.setZ(current.z() + static_cast<float>(settings.baseHeightMeters));
+    result.position = current - direction * static_cast<float>(
+        settings.followDistanceMeters + turnFactor * settings.turnFollowDistanceBoostMeters);
+    result.position.setZ(current.z() + static_cast<float>(
+        settings.baseHeightMeters + turnFactor * settings.turnHeightBoostMeters));
     result.yawDegrees = qRadiansToDegrees(std::atan2(direction.x(), direction.y()));
     result.pitchDegrees = qBound(settings.minimumPitchDegrees,
                                   42.0 + climb + descent,
                                   settings.maximumPitchDegrees);
     result.routeDistanceMeters = distance;
     result.gradePercent = grade;
+    result.turnAngleDegrees = turnAngleDegrees;
     result.valid = true;
     *pose = result;
     if (error) error->clear();
@@ -162,6 +194,7 @@ bool TerrainCameraController::updateForRoute(const GpxRoute &route,
         m_currentPose.pitchDegrees += (target.pitchDegrees - m_currentPose.pitchDegrees) * alpha;
         m_currentPose.routeDistanceMeters = target.routeDistanceMeters;
         m_currentPose.gradePercent = target.gradePercent;
+        m_currentPose.turnAngleDegrees = target.turnAngleDegrees;
         m_currentPose.valid = target.valid;
     }
     *pose = m_currentPose;
