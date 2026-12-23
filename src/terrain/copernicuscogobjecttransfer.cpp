@@ -172,10 +172,14 @@ void CopernicusCogObjectTransfer::requestRange()
             requestFull();
         }
     });
-    connect(m_reply, &QNetworkReply::downloadProgress, this,
-            [this, first, expectedChunkBytes](qint64 received, qint64) {
-        const int status = m_reply
-            ? m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() : 0;
+    QNetworkReply *rangeReply = m_reply;
+    connect(rangeReply, &QNetworkReply::downloadProgress, this,
+            [this, rangeReply, first, expectedChunkBytes](qint64 received, qint64) {
+        // A 200 response may have already been replaced by the full-GET
+        // fallback. Ignore late progress signals from that aborted reply.
+        if (m_reply != rangeReply) return;
+        const int status = rangeReply->attribute(
+            QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (received > m_maximumBytes ||
             (status != 200 && received > expectedChunkBytes)) {
             fail(QStringLiteral("Copernicus range response exceeded the requested byte window."));
@@ -184,9 +188,8 @@ void CopernicusCogObjectTransfer::requestRange()
         if (!m_cancelled && status != 200)
             emit progress(first + qMax<qint64>(0, received), m_totalBytes);
     });
-    QNetworkReply *reply = m_reply;
-    connect(reply, &QNetworkReply::finished, this,
-            [this, reply] { handleFinished(reply); });
+    connect(rangeReply, &QNetworkReply::finished, this,
+            [this, rangeReply] { handleFinished(rangeReply); });
 }
 
 void CopernicusCogObjectTransfer::requestFull()
