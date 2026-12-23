@@ -9,6 +9,7 @@
 #include "../src/terrain/terraincameracontroller.h"
 #include "../src/terrain/terrainassetcache.h"
 #include "../src/terrain/terraintiledownloadmanager.h"
+#include "../src/terrain/terrainrouteprocessor.h"
 #include <memory>
 #include "../src/terrain/elevationmosaicbuilder.h"
 #include "../src/terrain/terraintiledownloadmanager.h"
@@ -529,6 +530,22 @@ int main(int argc, char **argv)
     downloadManager.resume();
     check(!downloadManager.isPaused(), "tile downloader resumes queue dispatch");
     downloadManager.cancelAll();
+
+
+    Terrain3D::TerrainRouteBuildOptions routeBuildOptions;
+    routeBuildOptions.terrainSampleStride = 32;
+    routeBuildOptions.road = roadOptions;
+    Terrain3D::TerrainRouteBuildResult routeBuildResult;
+    check(Terrain3D::TerrainRouteProcessor::build(
+              roadRoute, mosaicTiles, routeBuildOptions, &routeBuildResult, &error),
+          "local route processor builds terrain, road and combined scene from tiles");
+    check(routeBuildResult.elevationMosaic.isValid() &&
+          routeBuildResult.terrainMesh.isValid() &&
+          routeBuildResult.roadGeometry.isValid() &&
+          routeBuildResult.sceneMesh.isValid(),
+          "route processor returns validated local scene assets");
+    check(routeBuildResult.gpxDemMismatchCount == 1,
+          "route processor preserves GPX/DEM mismatch diagnostics");
 
     return 0;
 }
