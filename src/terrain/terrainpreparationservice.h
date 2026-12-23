@@ -81,6 +81,7 @@ private:
     QHash<qint64, RoutePreparationStatus> m_statusByRoute;
     QHash<QString, TerrainTileKey> m_taskKeys;
     QHash<QString, qint64> m_taskReceivedBytes;
+    QHash<QString, qint64> m_taskTotalBytes;
     GpxRoute m_activeRoute;
     TerrainPreparationManifest m_activeManifest;
     QVector<TerrainTileData> m_activeTiles;
