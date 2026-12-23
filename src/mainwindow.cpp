@@ -10099,9 +10099,38 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
     summary->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#b8c5d6;background:transparent;border:0;").arg(metaFontPx));
     overviewLayout->addWidget(summary);
 
+    Terrain3D::TerrainMesh preparedScene;
+    QString terrainLoadError;
+    const bool terrainReady = m_terrainPreparation &&
+        m_terrainPreparation->loadSceneMesh(routeId, &preparedScene, &terrainLoadError);
+    auto *terrainView = new Terrain3D::Terrain3DViewWidget(overviewCard);
+    terrainView->setMinimumHeight(qMax(150, qRound(cardHeight * 0.30)));
+    if (terrainReady) {
+        terrainView->setTerrainMesh(
+            std::make_shared<const Terrain3D::TerrainMesh>(std::move(preparedScene)));
+    } else {
+        terrainView->setToolTip(terrainLoadError.isEmpty()
+            ? QStringLiteral("Prepare this route from the 3D column in the Routes library.")
+            : terrainLoadError);
+    }
+    overviewLayout->addWidget(terrainView, 7);
+
     auto *profile = new RouteProfileWidget(overviewCard);
-    profile->setMinimumHeight(qMax(170, qRound(cardHeight * 0.40)));
-    overviewLayout->addWidget(profile, 1);
+    profile->setCompact(true);
+    profile->setMinimumHeight(qMax(90, qRound(cardHeight * 0.20)));
+    overviewLayout->addWidget(profile, 3);
+
+    auto *routePositionSlider = new QSlider(Qt::Horizontal, overviewCard);
+    routePositionSlider->setRange(0, 1000);
+    routePositionSlider->setValue(0);
+    routePositionSlider->setFocusPolicy(Qt::StrongFocus);
+    routePositionSlider->setToolTip(QStringLiteral("Scrub route position to move the 3D camera"));
+    routePositionSlider->setFixedHeight(qMax(24, qRound(m.screenH * 0.032)));
+    routePositionSlider->setStyleSheet(QStringLiteral(
+        "QSlider::groove:horizontal{height:5px;background:rgba(255,255,255,35);border-radius:3px;}"
+        "QSlider::sub-page:horizontal{background:#65d8ff;border-radius:3px;}"
+        "QSlider::handle:horizontal{width:15px;margin:-6px 0;background:#e8f7ff;border:2px solid #65d8ff;border-radius:8px;}"));
+    overviewLayout->addWidget(routePositionSlider);
 
     auto *quality = new QLabel(route.hasElevation
         ? QStringLiteral("Elevation quality: %1% · Green = flat, Amber/Orange/Red = climb, Blue = descent · Click or hover profile to inspect")
@@ -10118,7 +10147,51 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
         return QStringLiteral("%1 m").arg(qRound(meters));
     };
 
-    const auto populatePreview = [&](const GpxRoute &shownRoute) {
+    GpxRoute previewRoute = route;
+    bool previewReverse = false;
+    Terrain3D::TerrainCameraSettings previewCameraSettings;
+    const auto updatePreviewCamera = [&] {
+        const double shownDistance = previewRoute.distanceMeters *
+            static_cast<double>(routePositionSlider->value()) / 1000.0;
+        profile->setProgress(shownDistance);
+        if (!terrainReady) return;
+        const double originalDistance = previewReverse
+            ? qMax(0.0, route.distanceMeters - shownDistance) : shownDistance;
+        Terrain3D::TerrainCameraPose pose;
+        QString cameraError;
+        if (!Terrain3D::TerrainCameraController::poseForRoute(
+                route, originalDistance, previewCameraSettings, &pose, &cameraError)) return;
+        if (previewReverse) {
+            const double yawRadians = qDegreesToRadians(pose.yawDegrees);
+            QVector3D direction(static_cast<float>(std::sin(yawRadians)),
+                                static_cast<float>(std::cos(yawRadians)), 0.0F);
+            direction.normalize();
+            QVector3D current = pose.position +
+                direction * static_cast<float>(previewCameraSettings.followDistanceMeters);
+            current.setZ(pose.position.z() -
+                         static_cast<float>(previewCameraSettings.baseHeightMeters));
+            direction = -direction;
+            pose.position = current -
+                direction * static_cast<float>(previewCameraSettings.followDistanceMeters);
+            pose.target = current +
+                direction * static_cast<float>(previewCameraSettings.lookAheadMeters);
+            pose.yawDegrees = qRadiansToDegrees(std::atan2(direction.x(), direction.y()));
+            pose.gradePercent = -pose.gradePercent;
+            const double climbBoost = qBound(-1.0, pose.gradePercent / 12.0, 1.0) *
+                                      previewCameraSettings.climbPitchBoostDegrees;
+            const double descentBoost = qBound(-1.0, -pose.gradePercent / 12.0, 1.0) *
+                                        previewCameraSettings.descentPitchBoostDegrees;
+            pose.pitchDegrees = qBound(previewCameraSettings.minimumPitchDegrees,
+                42.0 + climbBoost + descentBoost, previewCameraSettings.maximumPitchDegrees);
+        }
+        terrainView->setCameraPose(pose);
+    };
+    connect(routePositionSlider, &QSlider::valueChanged, &dialog,
+            [updatePreviewCamera](int) { updatePreviewCamera(); });
+
+    const auto populatePreview = [&](const GpxRoute &shownRoute, bool reverse) {
+        previewRoute = shownRoute;
+        previewReverse = reverse;
         const int climbCount = static_cast<int>(std::count_if(
             shownRoute.segments.cbegin(), shownRoute.segments.cend(), [](const RouteSegment &segment) {
                 return segment.kind == TerrainKind::GentleClimb || segment.kind == TerrainKind::Climb ||
@@ -10133,6 +10206,8 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
             .arg(climbCount)
             .arg(shownRoute.points.size()));
         profile->setRoute(shownRoute);
+        routePositionSlider->setValue(0);
+        updatePreviewCamera();
         segmentList->clear();
         for (const RouteSegment &segment : shownRoute.segments) {
             QString kind;
@@ -10226,7 +10301,7 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
     }
     repeatCombo->setCurrentIndex(qBound(0, initialOptions.repeatCount - 1, 5));
 
-    populatePreview(initialOptions.reverse ? RouteAnalyzer::reverseRoute(route) : route);
+    populatePreview(initialOptions.reverse ? RouteAnalyzer::reverseRoute(route) : route, initialOptions.reverse);
 
     setupGrid->addWidget(directionCombo, 0, 0);
     setupGrid->addWidget(modeCombo, 0, 1);
@@ -10236,9 +10311,9 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
 
     connect(directionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dialog, [&](int) {
         if (directionCombo->currentData().toBool()) {
-            populatePreview(RouteAnalyzer::reverseRoute(route));
+            populatePreview(RouteAnalyzer::reverseRoute(route), true);
         } else {
-            populatePreview(route);
+            populatePreview(route, false);
         }
     });
 
