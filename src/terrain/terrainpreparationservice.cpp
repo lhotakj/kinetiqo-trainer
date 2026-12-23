@@ -119,10 +119,9 @@ bool TerrainPreparationService::cancelRoute(qint64 routeId, QString *error)
     if (!m_queue.cancel(routeId, error)) return false;
     if (m_activeRouteId == routeId) {
         m_downloader.cancelAll();
+        QDir(QDir(m_rootDirectory).filePath(QStringLiteral("incoming"))).removeRecursively();
         m_taskKeys.clear();
         m_taskReceivedBytes.clear();
-        m_assetCache.removeRouteReferences(routeId);
-        QFile::remove(manifestPath(routeId));
         m_activeRouteId = 0;
         m_activeRoute = {};
         m_activeTiles.clear();
@@ -130,6 +129,8 @@ bool TerrainPreparationService::cancelRoute(qint64 routeId, QString *error)
         m_completedTiles = 0;
         m_processing = false;
     }
+    m_assetCache.removeRouteReferences(routeId, nullptr);
+    QFile::remove(manifestPath(routeId));
     RoutePreparationStatus cancelled;
     cancelled.state = PreparationState::NotReady;
     cancelled.stage = QStringLiteral("Preparation cancelled");
@@ -180,7 +181,7 @@ RoutePreparationStatus TerrainPreparationService::status(qint64 routeId) const
         manifest.routeRevision.size() > 0) {
         RoutePreparationStatus result;
         result.state = manifest.state == PreparationState::GeometryReady
-            ? PreparationState::Preparing : manifest.state;
+            ? PreparationState::NotReady : manifest.state;
         result.progressPercent = manifest.progressPercent;
         result.stage = manifest.currentStage;
         if (!manifest.validationErrors.isEmpty())
@@ -374,6 +375,7 @@ bool TerrainPreparationService::loadCachedTiles(
 {
     m_activeTiles.clear();
     m_completedTiles = 0;
+    if (!m_assetCache.removeRouteReferences(m_activeRouteId, nullptr)) return false;
     QVector<TerrainAssetRecord> retainedAssets;
     for (const TerrainTileKey &key : expectedKeys) {
         const QString expectedId = tileAssetId(key);
@@ -576,7 +578,7 @@ void TerrainPreparationService::buildActiveRoute()
     m_processing = false;
 
     RoutePreparationStatus geometryPrepared;
-    geometryPrepared.state = PreparationState::Preparing;
+    geometryPrepared.state = PreparationState::NotReady;
     geometryPrepared.progressPercent = 90;
     geometryPrepared.stage = m_activeManifest.currentStage;
     m_statusByRoute.insert(finishedRouteId, geometryPrepared);
