@@ -6,6 +6,8 @@
 #include <QJsonParseError>
 #include <QtMath>
 #include <cmath>
+#include <limits>
+#include <utility>
 
 namespace Terrain3D {
 namespace {
@@ -128,9 +130,14 @@ bool OsmFeatureParser::parse(const QByteArray &json, OsmFeatureSet *features,
         if (error) *error = QStringLiteral("OSM JSON parse failed: %1").arg(parseError.errorString());
         return false;
     }
-    const QJsonArray elements = document.object().value(QStringLiteral("elements")).toArray();
-    if (elements.isEmpty() || elements.size() > MaximumOsmElements) {
-        if (error) *error = QStringLiteral("OSM response element count is empty or exceeds the safety limit.");
+    const QJsonValue elementsValue = document.object().value(QStringLiteral("elements"));
+    if (!elementsValue.isArray()) {
+        if (error) *error = QStringLiteral("OSM response does not contain an elements array.");
+        return false;
+    }
+    const QJsonArray elements = elementsValue.toArray();
+    if (elements.size() > MaximumOsmElements) {
+        if (error) *error = QStringLiteral("OSM response element count exceeds the safety limit.");
         return false;
     }
 
@@ -224,6 +231,7 @@ bool OsmFeatureParser::parse(const QByteArray &json, OsmFeatureSet *features,
             addFeature(&parsed, id, OsmFeatureType::RoadMetadata, points, tags, closed);
     }
 
+    parsed.parsedSuccessfully = true;
     *features = std::move(parsed);
     if (error) error->clear();
     return true;
