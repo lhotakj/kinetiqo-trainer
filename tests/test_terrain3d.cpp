@@ -1,6 +1,7 @@
 #include "../src/terrain/elevationraster.h"
 #include "../src/terrain/softwarerenderer.h"
 #include "../src/terrain/terrainmesh.h"
+#include "../src/terrain/terrainmeshserializer.h"
 #include "../src/terrain/terrariumprovider.h"
 #include "../src/terrain/terrainmanifest.h"
 #include "../src/terrain/terraincoverageplanner.h"
@@ -643,6 +644,27 @@ int main(int argc, char **argv)
               &emptyOsmFeatures, &error) && emptyOsmFeatures.isValid() &&
           emptyOsmFeatures.features.isEmpty(),
           "OSM parser accepts a valid empty feature response");
+
+
+    QByteArray serializedMesh;
+    check(Terrain3D::TerrainMeshSerializer::serialize(mesh, &serializedMesh, &error),
+          "terrain scene mesh serializes");
+    Terrain3D::TerrainMesh restoredMesh;
+    check(Terrain3D::TerrainMeshSerializer::deserialize(
+              serializedMesh, &restoredMesh, &error),
+          "terrain scene mesh deserializes");
+    check(restoredMesh.vertices == mesh.vertices &&
+          restoredMesh.indices == mesh.indices &&
+          restoredMesh.triangleMaterials == mesh.triangleMaterials,
+          "terrain mesh serialization round-trips geometry and materials");
+    QByteArray corruptedMesh = serializedMesh;
+    corruptedMesh[0] = static_cast<char>(corruptedMesh.at(0) ^ 0x7f);
+    check(!Terrain3D::TerrainMeshSerializer::deserialize(
+              corruptedMesh, &restoredMesh, &error),
+          "terrain mesh deserializer rejects corrupted magic");
+    check(!Terrain3D::TerrainMeshSerializer::deserialize(
+              serializedMesh.left(20), &restoredMesh, &error),
+          "terrain mesh deserializer rejects truncated files");
 
     return 0;
 }
