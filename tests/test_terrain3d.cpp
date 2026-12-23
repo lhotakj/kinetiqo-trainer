@@ -547,5 +547,32 @@ int main(int argc, char **argv)
           restoredQueue.pendingCount() == 0,
           "preparation queue supports transactional cancel-all");
 
+
+    GpxRoute turnRoute;
+    turnRoute.distanceMeters = 200.0;
+    RoutePoint turnStart;
+    turnStart.latitude = 0.0;
+    turnStart.longitude = 0.0;
+    turnStart.distanceMeters = 0.0;
+    turnStart.trackSegment = 0;
+    RoutePoint turnCorner;
+    turnCorner.latitude = 0.0;
+    turnCorner.longitude = 0.001;
+    turnCorner.distanceMeters = 100.0;
+    turnCorner.trackSegment = 0;
+    RoutePoint turnEnd;
+    turnEnd.latitude = 0.001;
+    turnEnd.longitude = 0.001;
+    turnEnd.distanceMeters = 200.0;
+    turnEnd.trackSegment = 0;
+    turnRoute.points = {turnStart, turnCorner, turnEnd};
+    Terrain3D::TerrainCameraPose turnPose;
+    check(Terrain3D::TerrainCameraController::poseForRoute(
+              turnRoute, 100.0, cameraSettings, &turnPose, &error),
+          "camera pose handles a route with a sharp turn");
+    check(turnPose.turnAngleDegrees > 45.0 &&
+          turnPose.position.z() > cameraSettings.baseHeightMeters,
+          "sharp turns trigger additional camera height and distance");
+
     return 0;
 }
