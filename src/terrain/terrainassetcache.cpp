@@ -100,6 +100,7 @@ bool TerrainAssetCache::open(QString *error)
         return false;
     }
 
+    query.finish();
     if (error) error->clear();
     return true;
 }
@@ -209,6 +210,7 @@ bool TerrainAssetCache::readAsset(const QString &sha256, QByteArray *bytes,
         return false;
     }
     const QString relative = query.value(0).toString();
+    query.finish();
     const QString absolute = QDir(m_rootDirectory).filePath(relative);
     QFile file(absolute);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -230,9 +232,12 @@ bool TerrainAssetCache::assetExists(const QString &sha256) const
 {
     if (!isOpen() || !validHash(sha256)) return false;
     QSqlQuery query(m_database);
-    query.prepare(QStringLiteral("SELECT 1 FROM terrain_assets WHERE sha256=:hash"));
+    query.prepare(QStringLiteral("SELECT relative_path FROM terrain_assets WHERE sha256=:hash"));
     query.bindValue(QStringLiteral(":hash"), sha256);
-    return query.exec() && query.next();
+    if (!query.exec() || !query.next()) return false;
+    const QString relative = query.value(0).toString();
+    query.finish();
+    return QFileInfo::isFile(QDir(m_rootDirectory).filePath(relative));
 }
 
 bool TerrainAssetCache::addRouteReference(qint64 routeId, const QString &sha256,
@@ -240,6 +245,10 @@ bool TerrainAssetCache::addRouteReference(qint64 routeId, const QString &sha256,
 {
     if (!isOpen() || routeId <= 0 || !validHash(sha256)) {
         if (error) *error = QStringLiteral("Terrain asset reference parameters are invalid.");
+        return false;
+    }
+    if (!assetExists(sha256)) {
+        if (error) *error = QStringLiteral("Cannot reference an asset that is not indexed and present.");
         return false;
     }
     QSqlQuery query(m_database);
@@ -251,10 +260,7 @@ bool TerrainAssetCache::addRouteReference(qint64 routeId, const QString &sha256,
         if (error) *error = query.lastError().text();
         return false;
     }
-    if (!assetExists(sha256)) {
-        if (error) *error = QStringLiteral("Cannot reference an asset that is not indexed.");
-        return false;
-    }
+    query.finish();
     if (error) error->clear();
     return true;
 }
@@ -352,6 +358,8 @@ bool TerrainAssetCache::evictToLimit(qint64 maximumBytes,
             if (!invalidatedRouteIds->contains(routeId)) invalidatedRouteIds->append(routeId);
         }
 
+            candidate.finish();
+        references.finish();
         const QString absolute = QDir(m_rootDirectory).filePath(candidatePath);
         if (QFileInfo::exists(absolute) && !QFile::remove(absolute)) {
             if (error) *error = QStringLiteral("Could not remove evicted terrain asset file: %1").arg(candidatePath);
