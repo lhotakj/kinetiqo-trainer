@@ -45,4 +45,33 @@ bool TerrainRouteProcessor::build(const GpxRoute &route,
     return true;
 }
 
+bool TerrainRouteProcessor::buildFromRaster(
+    const GpxRoute &route, const ElevationRaster &raster,
+    const TerrainRouteBuildOptions &options,
+    TerrainRouteBuildResult *result, QString *error)
+{
+    if (!result || !route.isValid() || !raster.isValid() ||
+        !std::isfinite(options.verticalScale) || options.verticalScale <= 0.0 ||
+        options.terrainSampleStride < 1) {
+        if (error) *error = QStringLiteral("Single-raster route processing inputs are invalid.");
+        return false;
+    }
+
+    TerrainRouteBuildResult built;
+    built.elevationMosaic = raster;
+    if (!TerrainMeshBuilder::buildInRouteFrame(
+            raster, route, options.verticalScale, options.terrainSampleStride,
+            &built.terrainMesh, error) ||
+        !RoadGeometryBuilder::build(
+            route, raster, options.road, &built.roadGeometry, error) ||
+        !TerrainSceneBuilder::combine(
+            built.terrainMesh, built.roadGeometry, &built.sceneMesh, error))
+        return false;
+
+    built.gpxDemMismatchCount = built.roadGeometry.gpxDemMismatchCount;
+    *result = std::move(built);
+    if (error) error->clear();
+    return true;
+}
+
 } // namespace Terrain3D

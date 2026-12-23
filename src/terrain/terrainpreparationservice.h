@@ -7,6 +7,7 @@
 #include "terrainrouteprocessor.h"
 #include "terraintiledownloadmanager.h"
 #include "terrariumprovider.h"
+#include "copernicusglo30provider.h"
 
 #include <QObject>
 #include <QThreadPool>
@@ -57,6 +58,8 @@ signals:
 private:
     void processNextRoute();
     void beginRoute(qint64 routeId);
+    bool startTerrainPlan(const TerrainCoveragePlan &plan, QString *error = nullptr);
+    bool fallbackToTerrarium(const QString &reason);
     void onTileDownloaded(const QString &taskId, const QString &path,
                           const QString &downloadSha256, qint64 sizeBytes);
     void onTileFailed(const QString &taskId, const QString &reason);
@@ -78,6 +81,9 @@ private:
     TerrainPreparationQueue m_queue;
     TerrainTileDownloadManager m_downloader;
     std::shared_ptr<TerrariumProvider> m_terrarium;
+    std::shared_ptr<CopernicusGlo30Provider> m_copernicus;
+    std::shared_ptr<const ITerrainProvider> m_activeProvider;
+    GeographicBounds m_activeCoverageBounds;
     QHash<qint64, RoutePreparationStatus> m_statusByRoute;
     QHash<QString, TerrainTileKey> m_taskKeys;
     QHash<QString, qint64> m_taskReceivedBytes;

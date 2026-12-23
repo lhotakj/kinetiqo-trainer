@@ -3,6 +3,7 @@
 #include "../routerepository.h"
 #include "terrainmeshserializer.h"
 #include "terraincoverageplanner.h"
+#include "copernicusglo30cogadapter.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -23,7 +24,7 @@ namespace {
 constexpr int TerrariumPreparationZoom = 12;
 constexpr double RouteCorridorHalfWidthMeters = 1000.0;
 constexpr qint64 DefaultTerrainCacheLimitBytes = 2LL * 1024LL * 1024LL * 1024LL;
-constexpr auto ProcessingVersion = "terrain-3d-impl-2";
+constexpr auto ProcessingVersion = "terrain-3d-impl-3";
 
 void replaceAsset(TerrainPreparationManifest *manifest,
                   const TerrainAssetRecord &asset)
@@ -46,7 +47,8 @@ TerrainPreparationService::TerrainPreparationService(RouteRepository *routeRepos
       m_rootDirectory(QDir(applicationDataDirectory).filePath(QStringLiteral("terrain3d"))),
       m_assetCache(m_rootDirectory),
       m_queue(QDir(m_rootDirectory).filePath(QStringLiteral("preparation-queue.json"))),
-      m_terrarium(std::make_shared<TerrariumProvider>())
+      m_terrarium(std::make_shared<TerrariumProvider>()),
+      m_copernicus(std::make_shared<CopernicusGlo30Provider>())
 {
     m_processingPool.setMaxThreadCount(1);
     connect(&m_downloader, &TerrainTileDownloadManager::taskCompleted,
@@ -366,66 +368,122 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
     }
 
     TerrainCoveragePlan plan;
-    if (!TerrainCoveragePlanner::build(m_activeRoute, RouteCorridorHalfWidthMeters,
-                                       TerrariumPreparationZoom, *m_terrarium,
-                                       &plan, &error)) {
-        failActiveRoute(error);
-        return;
+    // Until the geographic mosaic stage supports multiple native COG cells,
+    // use GLO-30 only when the complete padded corridor lies in one geocell.
+    // Multi-cell routes continue on the complete Terrarium XYZ coverage.
+    if (TerrainCoveragePlanner::build(m_activeRoute, RouteCorridorHalfWidthMeters,
+                                      0, *m_copernicus, &plan, nullptr) &&
+        plan.elevationTiles.size() == 1) {
+        m_activeProvider = m_copernicus;
+    } else {
+        m_activeProvider = m_terrarium;
+        if (!TerrainCoveragePlanner::build(m_activeRoute, RouteCorridorHalfWidthMeters,
+                                           TerrariumPreparationZoom, *m_terrarium,
+                                           &plan, &error)) {
+            failActiveRoute(error);
+            return;
+        }
     }
+    if (!startTerrainPlan(plan, &error)) failActiveRoute(error);
+}
+
+
+bool TerrainPreparationService::startTerrainPlan(const TerrainCoveragePlan &plan,
+                                                   QString *error)
+{
+    if (!m_activeProvider || !plan.isValid()) {
+        if (error) *error = QStringLiteral("Terrain provider or coverage plan is invalid.");
+        return false;
+    }
+    m_activeCoverageBounds = plan.bounds;
     m_totalTiles = plan.elevationTiles.size();
-    if (m_totalTiles <= 0) {
-        failActiveRoute(QStringLiteral("Terrain provider returned no coverage tiles."));
-        return;
+    m_completedTiles = 0;
+    if (m_totalTiles <= 0 || !loadCachedTiles(plan.elevationTiles)) {
+        if (error) *error = QStringLiteral("Cached terrain assets could not be decoded.");
+        return false;
     }
 
-    if (!loadCachedTiles(plan.elevationTiles)) {
-        failActiveRoute(QStringLiteral("Cached terrain assets could not be decoded."));
-        return;
-    }
-
-    m_activeManifest.currentStage = QStringLiteral("Downloading missing elevation tiles");
+    m_activeManifest.currentStage =
+        m_activeProvider->providerId() == QLatin1String("copernicus-glo30")
+            ? QStringLiteral("Downloading Copernicus GLO-30 COG")
+            : QStringLiteral("Downloading Terrarium fallback elevation tiles");
     m_activeManifest.progressPercent = 10 + (m_completedTiles * 60 / m_totalTiles);
     m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
-    m_activeManifest.saveAtomically(manifestPath(routeId), nullptr);
-    RoutePreparationStatus status;
-    status.state = PreparationState::Preparing;
-    status.progressPercent = m_activeManifest.progressPercent;
-    status.stage = m_activeManifest.currentStage;
-    m_statusByRoute.insert(routeId, status);
-    publishStatus(routeId, status);
+    if (!m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), error))
+        return false;
+    RoutePreparationStatus preparing;
+    preparing.state = PreparationState::Preparing;
+    preparing.progressPercent = m_activeManifest.progressPercent;
+    preparing.stage = m_activeManifest.currentStage;
+    m_statusByRoute.insert(m_activeRouteId, preparing);
+    publishStatus(m_activeRouteId, preparing);
 
     if (m_completedTiles == m_totalTiles) {
         buildActiveRoute();
-        return;
+        if (error) error->clear();
+        return true;
     }
 
-    const QString incomingDirectory = QDir(m_rootDirectory).filePath(
-        QStringLiteral("incoming"));
+    const QString incomingDirectory =
+        QDir(m_rootDirectory).filePath(QStringLiteral("incoming"));
     if (!QDir().mkpath(incomingDirectory)) {
-        failActiveRoute(QStringLiteral("Could not create terrain download staging directory."));
-        return;
+        if (error) *error = QStringLiteral("Could not create terrain download staging directory.");
+        return false;
     }
     for (const TerrainTileKey &key : plan.elevationTiles) {
         const bool loaded = std::any_of(m_activeTiles.cbegin(), m_activeTiles.cend(),
             [&](const TerrainTileData &tile) { return tile.key == key; });
         if (loaded) continue;
-
         const QString taskId = taskIdForTile(key);
-        const QString destination = QDir(incomingDirectory).filePath(
-            QStringLiteral("%1.png").arg(taskId));
+        const QString suffix = m_activeProvider->providerId() ==
+            QLatin1String("copernicus-glo30") ? QStringLiteral(".tif")
+                                              : QStringLiteral(".png");
         TerrainTileDownload task;
         task.taskId = taskId;
-        task.provider = m_terrarium;
+        task.provider = m_activeProvider;
         task.tileKey = key;
-        task.destinationPath = destination;
+        task.destinationPath = QDir(incomingDirectory).filePath(taskId + suffix);
         task.maximumRetries = 3;
         m_taskKeys.insert(taskId, key);
-        if (!m_downloader.enqueue(task, &error)) {
-            failActiveRoute(error);
-            return;
-        }
+        if (!m_downloader.enqueue(task, error)) return false;
     }
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), m_queue.isPaused());
+    if (error) error->clear();
+    return true;
+}
+
+bool TerrainPreparationService::fallbackToTerrarium(const QString &reason)
+{
+    if (!m_activeProvider ||
+        m_activeProvider->providerId() != QLatin1String("copernicus-glo30"))
+        return false;
+
+    m_downloader.cancelAll();
+    m_taskKeys.clear();
+    m_taskReceivedBytes.clear();
+    m_taskTotalBytes.clear();
+    m_activeTiles.clear();
+    m_activeProvider = m_terrarium;
+    TerrainCoveragePlan fallbackPlan;
+    QString error;
+    if (!TerrainCoveragePlanner::build(m_activeRoute, RouteCorridorHalfWidthMeters,
+                                       TerrariumPreparationZoom, *m_terrarium,
+                                       &fallbackPlan, &error)) {
+        failActiveRoute(QStringLiteral("Copernicus GLO-30 failed (%1); Terrarium fallback planning failed (%2).")
+                            .arg(reason, error));
+        return true;
+    }
+    RoutePreparationStatus fallbackStatus;
+    fallbackStatus.state = PreparationState::Preparing;
+    fallbackStatus.progressPercent = 8;
+    fallbackStatus.stage = QStringLiteral("Copernicus unavailable; switching to Terrarium: %1")
+                               .arg(reason);
+    m_statusByRoute.insert(m_activeRouteId, fallbackStatus);
+    publishStatus(m_activeRouteId, fallbackStatus);
+    if (!startTerrainPlan(fallbackPlan, &error))
+        failActiveRoute(QStringLiteral("Copernicus GLO-30 failed (%1); Terrarium fallback failed (%2).")
+                            .arg(reason, error));
+    return true;
 }
 
 bool TerrainPreparationService::loadCachedTiles(
@@ -446,7 +504,12 @@ bool TerrainPreparationService::loadCachedTiles(
         QByteArray bytes;
         if (!m_assetCache.readAsset(asset->sha256, &bytes, nullptr)) continue;
         ElevationRaster raster;
-        if (!m_terrarium->decodeTile(bytes, key, &raster, nullptr)) continue;
+        if (!m_activeProvider->decodeTile(bytes, key, &raster, nullptr)) continue;
+        if (m_activeProvider->providerId() == QLatin1String("copernicus-glo30")) {
+            ElevationSourceSelection selection;
+            if (!ElevationSourceResolver::select(&raster, nullptr, m_activeCoverageBounds,
+                                                  &selection, nullptr)) continue;
+        }
         m_activeTiles.append({key, raster});
         retainedAssets.append(*asset);
         if (!m_assetCache.addRouteReference(m_activeRouteId, asset->sha256, nullptr))
@@ -477,15 +540,25 @@ void TerrainPreparationService::onTileDownloaded(const QString &taskId,
 
     ElevationRaster raster;
     QString error;
-    if (!m_terrarium->decodeTile(bytes, key, &raster, &error)) {
+    if (!m_activeProvider || !m_activeProvider->decodeTile(bytes, key, &raster, &error)) {
+        if (fallbackToTerrarium(error)) return;
         failActiveRoute(error);
         return;
     }
+    if (m_activeProvider->providerId() == QLatin1String("copernicus-glo30")) {
+        ElevationSourceSelection selection;
+        if (!ElevationSourceResolver::select(&raster, nullptr, m_activeCoverageBounds,
+                                              &selection, &error)) {
+            if (fallbackToTerrarium(error)) return;
+            failActiveRoute(error);
+            return;
+        }
+    }
     TerrainAssetMetadata metadata;
-    metadata.providerId = m_terrarium->providerId();
-    metadata.datasetId = m_terrarium->datasetId();
-    metadata.licenceUrl = m_terrarium->licenceUrl();
-    metadata.attribution = m_terrarium->attribution();
+    metadata.providerId = m_activeProvider->providerId();
+    metadata.datasetId = m_activeProvider->datasetId();
+    metadata.licenceUrl = m_activeProvider->licenceUrl();
+    metadata.attribution = m_activeProvider->attribution();
     QString sha256;
     QString relativePath;
     if (!m_assetCache.storeAsset(bytes, metadata, &sha256, &relativePath, &error) ||
@@ -526,6 +599,7 @@ void TerrainPreparationService::onTileFailed(const QString &taskId,
 {
     if (!m_taskKeys.contains(taskId)) return;
     m_taskKeys.remove(taskId);
+    if (fallbackToTerrarium(reason)) return;
     failActiveRoute(reason);
 }
 
@@ -575,6 +649,8 @@ void TerrainPreparationService::buildActiveRoute()
     publishStatus(m_activeRouteId, building);
 
     const qint64 routeId = m_activeRouteId;
+    const bool singleCopernicusRaster = m_activeProvider &&
+        m_activeProvider->providerId() == QLatin1String("copernicus-glo30");
     const quint64 generation = ++m_processingGeneration;
     GpxRoute route = m_activeRoute;
     QVector<TerrainTileData> tiles = std::move(m_activeTiles);
@@ -584,12 +660,14 @@ void TerrainPreparationService::buildActiveRoute()
     QPointer<TerrainPreparationService> guard(this);
 
     m_processingPool.start(QRunnable::create(
-        [guard, routeId, generation, route = std::move(route),
+        [guard, routeId, generation, singleCopernicusRaster, route = std::move(route),
          tiles = std::move(tiles), options]() mutable {
             TerrainRouteBuildResult result;
             QString error;
-            bool success = TerrainRouteProcessor::build(
-                route, tiles, options, &result, &error);
+            bool success = singleCopernicusRaster && tiles.size() == 1
+                ? TerrainRouteProcessor::buildFromRaster(
+                    route, tiles.constFirst().raster, options, &result, &error)
+                : TerrainRouteProcessor::build(route, tiles, options, &result, &error);
             QByteArray sceneBytes;
             int mismatchCount = 0;
             if (success) {
@@ -767,14 +845,18 @@ QString TerrainPreparationService::routeRevision(const GpxRoute &route) const
 
 QString TerrainPreparationService::tileAssetId(const TerrainTileKey &key) const
 {
-    return QStringLiteral("terrarium-z%1-x%2-y%3")
-        .arg(key.zoom).arg(key.x).arg(key.y);
+    const QString provider = m_activeProvider ? m_activeProvider->providerId()
+                                               : QStringLiteral("terrarium");
+    return QStringLiteral("%1-z%2-x%3-y%4")
+        .arg(provider).arg(key.zoom).arg(key.x).arg(key.y);
 }
 
 QString TerrainPreparationService::taskIdForTile(const TerrainTileKey &key) const
 {
-    return QStringLiteral("route%1-z%2-x%3-y%4")
-        .arg(m_activeRouteId).arg(key.zoom).arg(key.x).arg(key.y);
+    const QString provider = m_activeProvider ? m_activeProvider->providerId()
+                                               : QStringLiteral("terrarium");
+    return QStringLiteral("route%1-%2-z%3-x%4-y%5")
+        .arg(m_activeRouteId).arg(provider).arg(key.zoom).arg(key.x).arg(key.y);
 }
 
 } // namespace Terrain3D
