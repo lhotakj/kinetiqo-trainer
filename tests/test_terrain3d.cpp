@@ -1296,6 +1296,11 @@ int main(int argc, char **argv)
 
     Terrain3D::RoadGeometryOptions roadOptions;
     roadOptions.gpxDemMismatchWarningMeters = 50.0;
+    Terrain3D::RoadGeometry fullWorldRoadGeometry;
+    check(Terrain3D::RoadGeometryBuilder::build(
+              roadRoute, mosaic, roadOptions, &fullWorldRoadGeometry, &error) &&
+          fullWorldRoadGeometry.isValid(),
+          "full-world mosaic covers positive longitudes without false antimeridian wrapping");
     Terrain3D::RoadGeometry roadGeometry;
     check(Terrain3D::RoadGeometryBuilder::build(
               roadRoute, roadTerrain, roadOptions, &roadGeometry, &error),
