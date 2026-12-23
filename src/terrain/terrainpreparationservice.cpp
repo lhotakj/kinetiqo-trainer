@@ -155,6 +155,21 @@ bool TerrainPreparationService::cancelRoute(qint64 routeId, QString *error)
     return true;
 }
 
+bool TerrainPreparationService::deleteRouteAssets(qint64 routeId, QString *error)
+{
+    if (!m_initialized && !initialize(error)) return false;
+    if (m_activeRouteId == routeId ||
+        m_queue.pendingRouteIds().contains(routeId)) {
+        if (!cancelRoute(routeId, error)) return false;
+    } else {
+        if (!m_assetCache.removeRouteReferences(routeId, error)) return false;
+        QFile::remove(manifestPath(routeId));
+        m_statusByRoute.remove(routeId);
+    }
+    if (error) error->clear();
+    return true;
+}
+
 bool TerrainPreparationService::pause(QString *error)
 {
     if (!m_initialized && !initialize(error)) return false;
