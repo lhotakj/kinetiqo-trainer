@@ -322,6 +322,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/terrainscenebuilder.cpp src/terrain/terrainscenebuilder.h
         src/terrain/terraincameracontroller.cpp src/terrain/terraincameracontroller.h
         src/terrain/elevationmosaicbuilder.cpp src/terrain/elevationmosaicbuilder.h
+        src/routeanalyzer.cpp src/routeanalyzer.h
     )
     target_link_libraries(test-terrain-3d PRIVATE Qt6::Core Qt6::Gui)
     add_test(NAME terrain-3d COMMAND test-terrain-3d)
