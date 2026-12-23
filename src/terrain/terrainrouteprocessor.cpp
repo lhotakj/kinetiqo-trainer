@@ -2,6 +2,7 @@
 
 #include "terrainscenebuilder.h"
 
+#include <cmath>
 #include <utility>
 #include <cmath>
 
