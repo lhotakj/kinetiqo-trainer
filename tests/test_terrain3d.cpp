@@ -721,10 +721,13 @@ int main(int argc, char **argv)
 
     Terrain3D::TerrainTileData badDatum = geoEast;
     badDatum.raster.verticalDatum = QStringLiteral("unknown");
+    mosaicDiagnostics.sourceCount = 99;
     check(!Terrain3D::GeographicElevationMosaicBuilder::build(
               {geoWest, badDatum}, twoCellBounds, &mixedResolutionMosaic,
-              nullptr, &error),
-          "geographic mosaic rejects mixed or unknown vertical datums");
+              &mosaicDiagnostics, &error) &&
+          mosaicDiagnostics.sourceCount == 0 &&
+          mosaicDiagnostics.reconciledOverlapSamples == 0,
+          "geographic mosaic rejects mixed or unknown vertical datums and clears stale diagnostics");
     Terrain3D::TerrainTileData seamMismatch = geoEast;
     seamMismatch.raster.elevationsMeters[0] = 160.0F;
     seamMismatch.raster.elevationsMeters[2] = 180.0F;

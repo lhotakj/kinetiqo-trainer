@@ -113,6 +113,9 @@ bool GeographicElevationMosaicBuilder::build(
     GeographicElevationMosaicDiagnostics *diagnostics,
     QString *error)
 {
+    // Diagnostics are output parameters: never leave stale success data behind
+    // when a caller reuses the structure for a later failed build.
+    if (diagnostics) *diagnostics = {};
     if (!mosaic || rasters.isEmpty() || !requestedBounds.isValid() ||
         rasters.size() > MaximumGeographicSources) {
         if (error) *error = QStringLiteral("Geographic mosaic inputs are empty, invalid, or exceed the source limit.");
