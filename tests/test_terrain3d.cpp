@@ -486,6 +486,20 @@ int main(int argc, char **argv)
           "cache eviction removes an unprotected shared asset to meet limit");
     check(invalidatedRoutes.contains(101) && invalidatedRoutes.contains(202),
           "cache eviction reports every route invalidated by shared asset removal");
+
+    const QByteArray cleanupBytes("route-exclusive cache cleanup fixture");
+    QString cleanupHash, cleanupPath;
+    check(assetCache.storeAsset(cleanupBytes, cacheMetadata,
+              &cleanupHash, &cleanupPath, &error) &&
+          assetCache.addRouteReference(303, cleanupHash, &error) &&
+          assetCache.addRouteReference(404, cleanupHash, &error),
+          "route cleanup fixture is shared by two routes");
+    check(assetCache.removeRouteReferencesAndPrune(303, &error) &&
+          assetCache.assetExists(cleanupHash),
+          "route cleanup preserves an asset still referenced by another route");
+    check(assetCache.removeRouteReferencesAndPrune(404, &error) &&
+          !assetCache.assetExists(cleanupHash),
+          "route cleanup deletes a cache asset after its final reference is removed");
     assetCache.close();
 
 
