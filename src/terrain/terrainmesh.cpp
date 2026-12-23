@@ -12,7 +12,7 @@ namespace Terrain3D {
 
 bool TerrainMesh::isValid() const
 {
-    if (vertices.size() < 4 || indices.size() < 6 || indices.size() % 3 != 0 ||
+    if (vertices.size() < 3 || indices.size() < 3 || indices.size() % 3 != 0 ||
         (!triangleMaterials.isEmpty() && triangleMaterials.size() != indices.size() / 3)) return false;
     for (const QVector3D &vertex : vertices) {
         if (!std::isfinite(vertex.x()) || !std::isfinite(vertex.y()) ||
@@ -22,7 +22,7 @@ bool TerrainMesh::isValid() const
         if (index >= static_cast<quint32>(vertices.size())) return false;
     }
     for (quint8 material : triangleMaterials) {
-        if (material > static_cast<quint8>(MeshMaterial::Road)) return false;
+        if (material > static_cast<quint8>(MeshMaterial::Landmark)) return false;
     }
     return std::isfinite(minimum.x()) && std::isfinite(minimum.y()) &&
            std::isfinite(minimum.z()) && std::isfinite(maximum.x()) &&

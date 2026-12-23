@@ -19,6 +19,8 @@
 #include "../src/terrain/copernicusglo30provider.h"
 #include "../src/terrain/copernicuscogobjecttransfer.h"
 #include "../src/terrain/geographicelevationmosaicbuilder.h"
+#include "../src/terrain/osmfeaturedownloader.h"
+#include "../src/terrain/osmscenebuilder.h"
 
 #include <tiffio.h>
 #include <vector>
@@ -38,6 +40,7 @@
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSet>
 
 #include <QCoreApplication>
 #include <QImage>
@@ -238,6 +241,66 @@ bool waitForCogTransfer(Terrain3D::CopernicusCogObjectTransfer &transfer,
     if (!completed) transfer.cancel();
     return completed;
 }
+#endif
+
+
+#ifdef KINETIQO_TERRAIN_TESTING
+class TestOverpassHttpServer final {
+public:
+    QByteArray responseBody;
+    int postRequests = 0;
+    QByteArray receivedBody;
+    QTcpServer server;
+
+    bool start()
+    {
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+            while (QTcpSocket *socket = server.nextPendingConnection()) {
+                auto *buffer = new QByteArray;
+                QObject::connect(socket, &QObject::destroyed, &server,
+                                 [buffer] { delete buffer; });
+                QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                                 [this, socket, buffer] {
+                    *buffer += socket->readAll();
+                    const qsizetype headerEnd = buffer->indexOf("\r\n\r\n");
+                    if (headerEnd < 0 || socket->property("requestHandled").toBool())
+                        return;
+                    const QByteArray header = buffer->left(headerEnd);
+                    const QList<QByteArray> lines = header.split('\n');
+                    const QList<QByteArray> requestLine = lines.value(0).trimmed().split(' ');
+                    qint64 contentLength = 0;
+                    for (const QByteArray &line : lines) {
+                        if (line.trimmed().toLower().startsWith("content-length:"))
+                            contentLength = line.mid(line.indexOf(':') + 1).trimmed().toLongLong();
+                    }
+                    const qsizetype bodyStart = headerEnd + 4;
+                    if (contentLength < 0 || contentLength > 1024 * 1024 ||
+                        buffer->size() < bodyStart + contentLength) return;
+                    socket->setProperty("requestHandled", true);
+                    if (requestLine.value(0) == "POST") {
+                        ++postRequests;
+                        receivedBody = buffer->mid(bodyStart, contentLength);
+                    }
+                    QByteArray response = "HTTP/1.1 200 OK\r\n";
+                    response += "Content-Type: application/json\r\n";
+                    response += "Content-Length: " + QByteArray::number(responseBody.size()) + "\r\n";
+                    response += "Connection: close\r\n\r\n";
+                    response += responseBody;
+                    socket->write(response);
+                    socket->flush();
+                    socket->disconnectFromHost();
+                });
+            }
+        });
+        return server.listen(QHostAddress::LocalHost, 0);
+    }
+
+    QString url() const
+    {
+        return QStringLiteral("http://127.0.0.1:%1/api/interpreter")
+            .arg(server.serverPort());
+    }
+};
 #endif
 
 void check(bool condition, const char *message)
@@ -1300,14 +1363,133 @@ int main(int argc, char **argv)
     Terrain3D::GeographicBounds wrappedOsmBounds = ordinaryOsmBounds;
     wrappedOsmBounds.westLongitude = 179.0;
     wrappedOsmBounds.eastLongitude = -179.0;
-    check(Terrain3D::OsmFeatureParser::queriesForBounds(wrappedOsmBounds).size() == 2,
-          "OSM query planner splits antimeridian bounds into two requests");
+    check(Terrain3D::OsmFeatureParser::queriesForBounds(wrappedOsmBounds).size() == 4,
+          "OSM query planner splits antimeridian bounds into bounded query cells");
+    Terrain3D::GeographicBounds wideOsmBounds;
+    wideOsmBounds.westLongitude = 0.0;
+    wideOsmBounds.eastLongitude = 2.0;
+    wideOsmBounds.southLatitude = 0.0;
+    wideOsmBounds.northLatitude = 2.0;
+    const QStringList wideOsmQueries =
+        Terrain3D::OsmFeatureParser::queriesForBounds(wideOsmBounds);
+    check(wideOsmQueries.size() == 16 && wideOsmQueries.size() <= 64 &&
+          wideOsmQueries.constFirst().contains(QStringLiteral("out body")),
+          "OSM query planner partitions large route bounds into bounded Overpass cells");
     Terrain3D::OsmFeatureSet emptyOsmFeatures;
     check(Terrain3D::OsmFeatureParser::parse(QByteArray("{\"elements\":[]}"),
               &emptyOsmFeatures, &error) && emptyOsmFeatures.isValid() &&
           emptyOsmFeatures.features.isEmpty(),
           "OSM parser accepts a valid empty feature response");
 
+#ifdef KINETIQO_TERRAIN_TESTING
+    TestOverpassHttpServer overpassServer;
+    overpassServer.responseBody = QByteArray(
+        "{\"elements\":[{\"type\":\"node\",\"id\":9001,\"lat\":50.0,\"lon\":14.0,"
+        "\"tags\":{\"historic\":\"castle\"}}]}");
+    check(overpassServer.start(), "local Overpass HTTP server starts");
+    Terrain3D::OsmFeatureDownloader osmDownloader;
+    QEventLoop osmLoop;
+    QTimer osmTimeout;
+    osmTimeout.setSingleShot(true);
+    QByteArray downloadedOsmJson;
+    QString osmDownloadError;
+    bool osmDownloadCompleted = false;
+    QObject::connect(&osmDownloader, &Terrain3D::OsmFeatureDownloader::completed,
+                     &osmLoop, [&](const QByteArray &json) {
+        downloadedOsmJson = json;
+        osmDownloadCompleted = true;
+        osmLoop.quit();
+    });
+    QObject::connect(&osmDownloader, &Terrain3D::OsmFeatureDownloader::failed,
+                     &osmLoop, [&](const QString &reason) {
+        osmDownloadError = reason;
+        osmLoop.quit();
+    });
+    QObject::connect(&osmTimeout, &QTimer::timeout, &osmLoop, &QEventLoop::quit);
+    osmTimeout.start(30000);
+    osmDownloader.start({QStringLiteral("[out:json];out body;")},
+                        {overpassServer.url()});
+    osmLoop.exec();
+    osmTimeout.stop();
+    check(osmDownloadCompleted && osmDownloadError.isEmpty() &&
+          overpassServer.postRequests == 1 &&
+          overpassServer.receivedBody.startsWith("data="),
+          "OSM downloader submits a bounded Overpass POST and receives JSON");
+    Terrain3D::OsmFeatureSet downloadedFeatures;
+    check(Terrain3D::OsmFeatureParser::parse(downloadedOsmJson,
+              &downloadedFeatures, &error) &&
+          downloadedFeatures.features.size() == 1 &&
+          downloadedFeatures.features.constFirst().type ==
+              Terrain3D::OsmFeatureType::Landmark,
+          "OSM downloader merges valid Overpass response elements for the feature parser");
+#endif
+
+
+    Terrain3D::OsmFeatureSet sceneryFeatures;
+    sceneryFeatures.parsedSuccessfully = true;
+    Terrain3D::OsmFeature buildingScenery;
+    buildingScenery.osmId = 7001;
+    buildingScenery.type = Terrain3D::OsmFeatureType::Building;
+    buildingScenery.closed = true;
+    buildingScenery.heightMeters = 12.5;
+    buildingScenery.points = {{49.989, 14.009}, {49.989, 14.011},
+                              {49.991, 14.011}, {49.991, 14.009}};
+    sceneryFeatures.features.append(buildingScenery);
+    Terrain3D::OsmFeature waterScenery;
+    waterScenery.osmId = 7002;
+    waterScenery.type = Terrain3D::OsmFeatureType::Water;
+    waterScenery.closed = true;
+    waterScenery.points = {{49.992, 14.006}, {49.992, 14.008},
+                           {49.994, 14.008}, {49.994, 14.006}};
+    sceneryFeatures.features.append(waterScenery);
+    Terrain3D::OsmFeature vegetationScenery;
+    vegetationScenery.osmId = 7003;
+    vegetationScenery.type = Terrain3D::OsmFeatureType::Vegetation;
+    vegetationScenery.closed = true;
+    vegetationScenery.points = {{49.986, 14.012}, {49.986, 14.014},
+                                {49.988, 14.014}, {49.988, 14.012}};
+    sceneryFeatures.features.append(vegetationScenery);
+    Terrain3D::OsmFeature landmarkScenery;
+    landmarkScenery.osmId = 7004;
+    landmarkScenery.type = Terrain3D::OsmFeatureType::Landmark;
+    landmarkScenery.points = {{49.990, 14.013}};
+    sceneryFeatures.features.append(landmarkScenery);
+    Terrain3D::OsmFeature bridgeScenery;
+    bridgeScenery.osmId = 7005;
+    bridgeScenery.type = Terrain3D::OsmFeatureType::BridgeOrTunnel;
+    bridgeScenery.points = {{49.990, 14.006}, {49.990, 14.014}};
+    bridgeScenery.tags.insert(QStringLiteral("bridge"), QStringLiteral("yes"));
+    sceneryFeatures.features.append(bridgeScenery);
+
+    TerrainMesh osmSceneryMesh;
+    Terrain3D::OsmSceneBuildDiagnostics osmSceneDiagnostics;
+    check(Terrain3D::OsmSceneBuilder::build(
+              sceneryFeatures, completeCopernicusRaster, copernicusRoute,
+              &osmSceneryMesh, &osmSceneDiagnostics, &error) &&
+          osmSceneryMesh.isValid() &&
+          osmSceneDiagnostics.buildings == 1 &&
+          osmSceneDiagnostics.waterFeatures == 1 &&
+          osmSceneDiagnostics.vegetationAreas == 1 &&
+          osmSceneDiagnostics.landmarks == 1 &&
+          osmSceneDiagnostics.bridges == 1,
+          "OSM scenery builder creates DEM-draped buildings, water, vegetation, landmarks and bridges");
+    QSet<quint8> osmMaterials;
+    for (quint8 material : osmSceneryMesh.triangleMaterials)
+        osmMaterials.insert(material);
+    check(osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Building)) &&
+          osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Water)) &&
+          osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Vegetation)) &&
+          osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Landmark)) &&
+          osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Road)),
+          "OSM scenery retains distinct renderer materials");
+    TerrainMesh completeOsmScene;
+    check(Terrain3D::TerrainSceneBuilder::append(
+              copernicusBuildResult.sceneMesh, osmSceneryMesh,
+              &completeOsmScene, &error) &&
+          completeOsmScene.isValid() &&
+          completeOsmScene.vertices.size() >
+              copernicusBuildResult.sceneMesh.vertices.size(),
+          "OSM scenery overlays are appended to the terrain and GPX road scene");
 
     QByteArray serializedMesh;
     check(Terrain3D::TerrainMeshSerializer::serialize(mesh, &serializedMesh, &error),

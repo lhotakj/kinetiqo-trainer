@@ -9,6 +9,8 @@
 #include "terraintiledownloadmanager.h"
 #include "terrariumprovider.h"
 #include "copernicusglo30provider.h"
+#include "osmfeaturedownloader.h"
+#include "osmscenebuilder.h"
 
 #include <QObject>
 #include <QThreadPool>
@@ -67,7 +69,16 @@ private:
     void onTileProgress(const QString &taskId, qint64 received, qint64 total);
     void buildActiveRoute();
     void finishActiveRouteBuild(bool success, QByteArray sceneBytes,
-                                int gpxDemMismatchCount, const QString &error);
+                                int gpxDemMismatchCount, ElevationRaster elevationRaster,
+                                const QString &error);
+    void startOsmFeaturePreparation();
+    void onOsmDownloaded(const QByteArray &mergedJson);
+    void onOsmFailed(const QString &reason);
+    void onOsmProgress(int completedQueries, int totalQueries);
+    void finishOsmSceneBuild(bool success, QByteArray overlayBytes,
+                             QByteArray finalSceneBytes,
+                             const OsmSceneBuildDiagnostics &diagnostics,
+                             int featureCount, const QString &error);
     void failActiveRoute(const QString &reason);
     void publishStatus(qint64 routeId, const RoutePreparationStatus &status);
     QString manifestPath(qint64 routeId) const;
@@ -81,6 +92,7 @@ private:
     TerrainAssetCache m_assetCache;
     TerrainPreparationQueue m_queue;
     TerrainTileDownloadManager m_downloader;
+    OsmFeatureDownloader m_osmDownloader;
     std::shared_ptr<TerrariumProvider> m_terrarium;
     std::shared_ptr<CopernicusGlo30Provider> m_copernicus;
     std::shared_ptr<const ITerrainProvider> m_activeProvider;
@@ -92,6 +104,9 @@ private:
     GpxRoute m_activeRoute;
     TerrainPreparationManifest m_activeManifest;
     QVector<TerrainTileData> m_activeTiles;
+    ElevationRaster m_activeElevationRaster;
+    TerrainMesh m_activeBaseSceneMesh;
+    int m_gpxDemMismatchCount = 0;
     qint64 m_activeRouteId = 0;
     int m_totalTiles = 0;
     int m_completedTiles = 0;

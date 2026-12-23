@@ -52,4 +52,61 @@ bool TerrainSceneBuilder::combine(const TerrainMesh &terrain, const RoadGeometry
     return true;
 }
 
+
+bool TerrainSceneBuilder::append(const TerrainMesh &base, const TerrainMesh &overlay,
+                                 TerrainMesh *scene, QString *error)
+{
+    if (!scene || !base.isValid()) {
+        if (error) *error = QStringLiteral("Base terrain scene or output target is invalid.");
+        return false;
+    }
+    if (overlay.vertices.isEmpty() && overlay.indices.isEmpty()) {
+        *scene = base;
+        if (error) error->clear();
+        return true;
+    }
+    if (!overlay.isValid() ||
+        static_cast<quint64>(base.vertices.size()) +
+            static_cast<quint64>(overlay.vertices.size()) >
+                std::numeric_limits<quint32>::max()) {
+        if (error) *error = QStringLiteral("Overlay geometry is invalid or too large.");
+        return false;
+    }
+
+    TerrainMesh combined = base;
+    if (combined.triangleMaterials.isEmpty())
+        combined.triangleMaterials.fill(static_cast<quint8>(MeshMaterial::Terrain),
+                                        combined.triangleCount());
+    const quint32 offset = static_cast<quint32>(combined.vertices.size());
+    combined.vertices.reserve(combined.vertices.size() + overlay.vertices.size());
+    combined.indices.reserve(combined.indices.size() + overlay.indices.size());
+    combined.triangleMaterials.reserve(combined.triangleMaterials.size() +
+                                         overlay.triangleCount());
+    for (const QVector3D &vertex : overlay.vertices) {
+        combined.vertices.append(vertex);
+        combined.minimum.setX(qMin(combined.minimum.x(), vertex.x()));
+        combined.minimum.setY(qMin(combined.minimum.y(), vertex.y()));
+        combined.minimum.setZ(qMin(combined.minimum.z(), vertex.z()));
+        combined.maximum.setX(qMax(combined.maximum.x(), vertex.x()));
+        combined.maximum.setY(qMax(combined.maximum.y(), vertex.y()));
+        combined.maximum.setZ(qMax(combined.maximum.z(), vertex.z()));
+    }
+    for (quint32 index : overlay.indices) combined.indices.append(offset + index);
+    if (overlay.triangleMaterials.isEmpty()) {
+        for (int i = 0; i < overlay.triangleCount(); ++i)
+            combined.triangleMaterials.append(static_cast<quint8>(MeshMaterial::Terrain));
+    } else {
+        for (quint8 material : overlay.triangleMaterials)
+            combined.triangleMaterials.append(material);
+    }
+    if (!combined.isValid()) {
+        if (error) *error = QStringLiteral("Combined terrain and OSM scene failed validation.");
+        return false;
+    }
+    *scene = std::move(combined);
+    if (error) error->clear();
+    return true;
+}
+
+
 } // namespace Terrain3D

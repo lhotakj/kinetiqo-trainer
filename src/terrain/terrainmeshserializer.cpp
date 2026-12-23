@@ -70,8 +70,8 @@ bool TerrainMeshSerializer::deserialize(const QByteArray &bytes, TerrainMesh *me
            >> minX >> minY >> minZ >> maxX >> maxY >> maxZ;
 
     if (stream.status() != QDataStream::Ok || magic != Magic ||
-        version != FormatVersion || vertexCount < 4 ||
-        vertexCount > MaximumVertices || indexCount < 6 ||
+        version != FormatVersion || vertexCount < 3 ||
+        vertexCount > MaximumVertices || indexCount < 3 ||
         indexCount > MaximumIndices || indexCount % 3 != 0 ||
         (materialCount != 0 && materialCount != indexCount / 3)) {
         if (error) *error = QStringLiteral("Terrain mesh header is invalid or unsupported.");

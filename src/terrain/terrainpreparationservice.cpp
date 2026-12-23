@@ -5,6 +5,9 @@
 #include "terraincoverageplanner.h"
 #include "copernicusglo30cogadapter.h"
 #include "geographicelevationmosaicbuilder.h"
+#include "osmfeatureparser.h"
+#include "osmscenebuilder.h"
+#include "terrainscenebuilder.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -26,7 +29,7 @@ constexpr int TerrariumPreparationZoom = 12;
 constexpr int MaximumCopernicusGeocellsPerRoute = 16;
 constexpr double RouteCorridorHalfWidthMeters = 1000.0;
 constexpr qint64 DefaultTerrainCacheLimitBytes = 2LL * 1024LL * 1024LL * 1024LL;
-constexpr auto ProcessingVersion = "terrain-3d-impl-4";
+constexpr auto ProcessingVersion = "terrain-3d-impl-5";
 
 void replaceAsset(TerrainPreparationManifest *manifest,
                   const TerrainAssetRecord &asset)
@@ -63,6 +66,12 @@ TerrainPreparationService::TerrainPreparationService(RouteRepository *routeRepos
             this, [this](int, int, bool) {
         emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), m_queue.isPaused());
     });
+    connect(&m_osmDownloader, &OsmFeatureDownloader::completed,
+            this, &TerrainPreparationService::onOsmDownloaded);
+    connect(&m_osmDownloader, &OsmFeatureDownloader::failed,
+            this, &TerrainPreparationService::onOsmFailed);
+    connect(&m_osmDownloader, &OsmFeatureDownloader::progress,
+            this, &TerrainPreparationService::onOsmProgress);
 }
 
 TerrainPreparationService::~TerrainPreparationService()
@@ -72,6 +81,7 @@ TerrainPreparationService::~TerrainPreparationService()
     ++m_processingGeneration;
     QObject::disconnect(&m_downloader, nullptr, this, nullptr);
     m_downloader.cancelAll();
+    m_osmDownloader.cancel();
     m_processingPool.clear();
     m_processingPool.waitForDone();
 }
@@ -110,8 +120,7 @@ bool TerrainPreparationService::prepareRoute(qint64 routeId, QString *error)
             *error = QStringLiteral("Route is invalid or does not contain enough points.");
         return false;
     }
-    if (isRouteReady(routeId) ||
-        status(routeId).state == PreparationState::GeometryReady) {
+    if (isRouteReady(routeId)) {
         if (error) error->clear();
         return true;
     }
@@ -142,6 +151,7 @@ bool TerrainPreparationService::cancelRoute(qint64 routeId, QString *error)
         m_processingPool.clear();
         m_buildingScene = false;
         m_downloader.cancelAll();
+        m_osmDownloader.cancel();
         QDir(QDir(m_rootDirectory).filePath(QStringLiteral("incoming"))).removeRecursively();
         m_taskKeys.clear();
         m_taskReceivedBytes.clear();
@@ -149,6 +159,9 @@ bool TerrainPreparationService::cancelRoute(qint64 routeId, QString *error)
         m_activeRouteId = 0;
         m_activeRoute = {};
         m_activeTiles.clear();
+        m_activeElevationRaster = {};
+        m_activeBaseSceneMesh = {};
+        m_gpxDemMismatchCount = 0;
         m_totalTiles = 0;
         m_completedTiles = 0;
         m_processing = false;
@@ -187,6 +200,7 @@ bool TerrainPreparationService::pause(QString *error)
     if (!m_queue.setPaused(true, error)) return false;
     m_paused = true;
     m_downloader.pause();
+    m_osmDownloader.pause();
     if (m_activeRouteId > 0) {
         m_activeManifest.state = PreparationState::Paused;
         m_activeManifest.currentStage = QStringLiteral("Paused");
@@ -209,11 +223,16 @@ bool TerrainPreparationService::resume(QString *error)
     if (!m_queue.setPaused(false, error)) return false;
     m_paused = false;
     m_downloader.resume();
+    m_osmDownloader.resume();
     if (m_activeRouteId > 0) {
         m_activeManifest.state = PreparationState::Preparing;
-        m_activeManifest.currentStage = m_taskKeys.isEmpty()
-            ? QStringLiteral("Building terrain and road geometry")
-            : QStringLiteral("Downloading missing elevation tiles");
+        m_activeManifest.currentStage = m_osmDownloader.isActive()
+            ? QStringLiteral("Downloading OpenStreetMap scenery")
+            : (!m_taskKeys.isEmpty()
+                ? QStringLiteral("Downloading missing elevation tiles")
+                : (m_activeBaseSceneMesh.isValid()
+                    ? QStringLiteral("Preparing OpenStreetMap scenery")
+                    : QStringLiteral("Building terrain and road geometry")));
         m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
         m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), nullptr);
         RoutePreparationStatus preparing;
@@ -222,8 +241,11 @@ bool TerrainPreparationService::resume(QString *error)
         preparing.stage = m_activeManifest.currentStage;
         m_statusByRoute.insert(m_activeRouteId, preparing);
         publishStatus(m_activeRouteId, preparing);
-        if (m_taskKeys.isEmpty() && m_completedTiles >= m_totalTiles)
-            buildActiveRoute();
+        if (m_taskKeys.isEmpty() && m_completedTiles >= m_totalTiles &&
+            !m_buildingScene && !m_osmDownloader.isActive()) {
+            if (m_activeBaseSceneMesh.isValid()) startOsmFeaturePreparation();
+            else buildActiveRoute();
+        }
     }
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), false);
     processNextRoute();
@@ -276,7 +298,7 @@ bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
     }
     const auto it = std::find_if(manifest.assets.cbegin(), manifest.assets.cend(),
         [](const TerrainAssetRecord &asset) {
-            return asset.assetId == QStringLiteral("terrain-scene-v1");
+            return asset.assetId == QStringLiteral("terrain-scene-v2");
         });
     if (it == manifest.assets.cend()) {
         if (error) *error = QStringLiteral("Prepared route manifest has no scene mesh asset.");
@@ -305,6 +327,9 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
 {
     m_activeRouteId = routeId;
     m_activeTiles.clear();
+    m_activeElevationRaster = {};
+    m_activeBaseSceneMesh = {};
+    m_gpxDemMismatchCount = 0;
     m_taskKeys.clear();
     m_taskReceivedBytes.clear();
     m_taskTotalBytes.clear();
@@ -354,7 +379,9 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
         m_activeManifest.assets.erase(
             std::remove_if(m_activeManifest.assets.begin(), m_activeManifest.assets.end(),
                 [](const TerrainAssetRecord &asset) {
-                    return asset.assetId == QStringLiteral("terrain-scene-v1");
+                    return asset.assetId == QStringLiteral("terrain-scene-v2") ||
+                           asset.assetId == QStringLiteral("osm-feature-data-v1") ||
+                           asset.assetId == QStringLiteral("osm-scene-v1");
                 }), m_activeManifest.assets.end());
         m_assetCache.removeRouteReferences(routeId, nullptr);
     }
@@ -669,8 +696,10 @@ void TerrainPreparationService::buildActiveRoute()
             }
             QByteArray sceneBytes;
             int mismatchCount = 0;
+            ElevationRaster elevationRaster;
             if (success) {
                 mismatchCount = result.gpxDemMismatchCount;
+                elevationRaster = result.elevationMosaic;
                 success = TerrainMeshSerializer::serialize(
                     result.sceneMesh, &sceneBytes, &error);
             }
@@ -678,18 +707,20 @@ void TerrainPreparationService::buildActiveRoute()
             QMetaObject::invokeMethod(guard.data(),
                 [guard, routeId, generation, success,
                  sceneBytes = std::move(sceneBytes), mismatchCount,
+                 elevationRaster = std::move(elevationRaster),
                  error = std::move(error)]() mutable {
                     if (!guard || guard->m_activeRouteId != routeId ||
                         guard->m_processingGeneration != generation) return;
                     guard->finishActiveRouteBuild(
-                        success, std::move(sceneBytes), mismatchCount, error);
+                        success, std::move(sceneBytes), mismatchCount,
+                        std::move(elevationRaster), error);
                 }, Qt::QueuedConnection);
         }));
 }
 
 void TerrainPreparationService::finishActiveRouteBuild(
     bool success, QByteArray sceneBytes, int gpxDemMismatchCount,
-    const QString &buildError)
+    ElevationRaster elevationRaster, const QString &buildError)
 {
     m_buildingScene = false;
     if (m_activeRouteId <= 0) return;
@@ -700,23 +731,211 @@ void TerrainPreparationService::finishActiveRouteBuild(
     }
 
     QString error;
+    if (!elevationRaster.isValid() ||
+        !TerrainMeshSerializer::deserialize(sceneBytes, &m_activeBaseSceneMesh, &error)) {
+        failActiveRoute(error.isEmpty()
+            ? QStringLiteral("Terrain build did not return a valid elevation raster.")
+            : error);
+        return;
+    }
+    m_activeElevationRaster = std::move(elevationRaster);
+    m_gpxDemMismatchCount = gpxDemMismatchCount;
+    m_activeManifest.state = PreparationState::GeometryReady;
+    m_activeManifest.currentStage = QStringLiteral(
+        "Terrain and GPX road geometry ready; acquiring OpenStreetMap scenery");
+    m_activeManifest.progressPercent = 84;
+    m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
+    if (!m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), &error)) {
+        failActiveRoute(error);
+        return;
+    }
+    startOsmFeaturePreparation();
+}
+
+void TerrainPreparationService::startOsmFeaturePreparation()
+{
+    if (m_activeRouteId <= 0 || !m_activeElevationRaster.isValid() ||
+        !m_activeBaseSceneMesh.isValid() || m_osmDownloader.isActive()) return;
+    const QStringList queries = OsmFeatureParser::queriesForBounds(m_activeCoverageBounds);
+    if (queries.isEmpty()) {
+        failActiveRoute(QStringLiteral(
+            "OpenStreetMap corridor could not be split into a bounded set of Overpass queries."));
+        return;
+    }
+    m_activeManifest.state = PreparationState::Preparing;
+    m_activeManifest.currentStage = QStringLiteral(
+        "Downloading OpenStreetMap buildings, water, vegetation and landmarks (%1 query cells)")
+        .arg(queries.size());
+    m_activeManifest.progressPercent = 85;
+    m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
+    QString error;
+    if (!m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), &error)) {
+        failActiveRoute(error);
+        return;
+    }
+    RoutePreparationStatus preparing;
+    preparing.state = PreparationState::Preparing;
+    preparing.progressPercent = 85;
+    preparing.stage = m_activeManifest.currentStage;
+    m_statusByRoute.insert(m_activeRouteId, preparing);
+    publishStatus(m_activeRouteId, preparing);
+    m_osmDownloader.start(queries);
+    if (m_paused) m_osmDownloader.pause();
+}
+
+void TerrainPreparationService::onOsmProgress(int completedQueries, int totalQueries)
+{
+    if (m_activeRouteId <= 0 || totalQueries <= 0) return;
+    const int progress = 85 + (completedQueries * 5 / totalQueries);
+    m_activeManifest.progressPercent = qBound(85, progress, 90);
+    m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
+    m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), nullptr);
+    RoutePreparationStatus preparing;
+    preparing.state = PreparationState::Preparing;
+    preparing.progressPercent = m_activeManifest.progressPercent;
+    preparing.stage = QStringLiteral("Downloading OpenStreetMap scenery (%1/%2 query cells)")
+                          .arg(completedQueries).arg(totalQueries);
+    m_statusByRoute.insert(m_activeRouteId, preparing);
+    publishStatus(m_activeRouteId, preparing);
+}
+
+void TerrainPreparationService::onOsmFailed(const QString &reason)
+{
+    if (m_activeRouteId <= 0) return;
+    failActiveRoute(reason);
+}
+
+void TerrainPreparationService::onOsmDownloaded(const QByteArray &mergedJson)
+{
+    if (m_activeRouteId <= 0 || mergedJson.isEmpty()) return;
+    QString error;
+    TerrainAssetMetadata osmMetadata;
+    osmMetadata.providerId = QStringLiteral("openstreetmap-overpass");
+    osmMetadata.datasetId = QStringLiteral("OpenStreetMap route corridor features");
+    osmMetadata.licenceUrl = QStringLiteral("https://www.openstreetmap.org/copyright");
+    osmMetadata.attribution = QStringLiteral("© OpenStreetMap contributors");
+    QString osmHash, osmPath;
+    if (!m_assetCache.storeAsset(mergedJson, osmMetadata, &osmHash, &osmPath, &error) ||
+        !m_assetCache.addRouteReference(m_activeRouteId, osmHash, &error)) {
+        failActiveRoute(error);
+        return;
+    }
+    TerrainAssetRecord osmAsset;
+    osmAsset.assetId = QStringLiteral("osm-feature-data-v1");
+    osmAsset.relativePath = osmPath;
+    osmAsset.sha256 = osmHash;
+    osmAsset.sizeBytes = mergedJson.size();
+    osmAsset.providerId = osmMetadata.providerId;
+    osmAsset.datasetId = osmMetadata.datasetId;
+    osmAsset.licenceUrl = osmMetadata.licenceUrl;
+    osmAsset.attribution = osmMetadata.attribution;
+    osmAsset.mandatory = true;
+    replaceAsset(&m_activeManifest, osmAsset);
+
+    m_activeManifest.currentStage = QStringLiteral("Parsing OSM and building scenery geometry");
+    m_activeManifest.progressPercent = 91;
+    m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
+    if (!m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), &error)) {
+        failActiveRoute(error);
+        return;
+    }
+
+    m_buildingScene = true;
+    const qint64 routeId = m_activeRouteId;
+    const quint64 generation = ++m_processingGeneration;
+    const GpxRoute route = m_activeRoute;
+    const ElevationRaster terrain = m_activeElevationRaster;
+    const TerrainMesh baseScene = m_activeBaseSceneMesh;
+    QPointer<TerrainPreparationService> guard(this);
+    m_processingPool.start(QRunnable::create(
+        [guard, routeId, generation, route, terrain, baseScene, mergedJson]() mutable {
+            OsmFeatureSet features;
+            OsmSceneBuildDiagnostics diagnostics;
+            TerrainMesh overlay;
+            TerrainMesh finalScene;
+            QByteArray overlayBytes;
+            QByteArray finalBytes;
+            QString buildError;
+            bool success = OsmFeatureParser::parse(mergedJson, &features, &buildError) &&
+                OsmSceneBuilder::build(features, terrain, route, &overlay,
+                                       &diagnostics, &buildError) &&
+                TerrainSceneBuilder::append(baseScene, overlay, &finalScene, &buildError);
+            if (success && !overlay.vertices.isEmpty())
+                success = TerrainMeshSerializer::serialize(overlay, &overlayBytes, &buildError);
+            if (success)
+                success = TerrainMeshSerializer::serialize(finalScene, &finalBytes, &buildError);
+            if (!guard) return;
+            QMetaObject::invokeMethod(guard.data(),
+                [guard, routeId, generation, success,
+                 overlayBytes = std::move(overlayBytes),
+                 finalBytes = std::move(finalBytes), diagnostics,
+                 featureCount = features.features.size(),
+                 buildError = std::move(buildError)]() mutable {
+                    if (!guard || guard->m_activeRouteId != routeId ||
+                        guard->m_processingGeneration != generation) return;
+                    guard->finishOsmSceneBuild(
+                        success, std::move(overlayBytes), std::move(finalBytes),
+                        diagnostics, featureCount, buildError);
+                }, Qt::QueuedConnection);
+        }));
+}
+
+void TerrainPreparationService::finishOsmSceneBuild(
+    bool success, QByteArray overlayBytes, QByteArray finalSceneBytes,
+    const OsmSceneBuildDiagnostics &diagnostics, int featureCount,
+    const QString &buildError)
+{
+    m_buildingScene = false;
+    if (m_activeRouteId <= 0) return;
+    if (!success) {
+        failActiveRoute(buildError);
+        return;
+    }
+
+    QString error;
+    if (!overlayBytes.isEmpty()) {
+        TerrainAssetMetadata overlayMetadata;
+        overlayMetadata.providerId = QStringLiteral("openstreetmap-overpass");
+        overlayMetadata.datasetId = QStringLiteral("osm-scene-v1");
+        overlayMetadata.licenceUrl = QStringLiteral("https://www.openstreetmap.org/copyright");
+        overlayMetadata.attribution = QStringLiteral("© OpenStreetMap contributors");
+        QString overlayHash, overlayPath;
+        if (!m_assetCache.storeAsset(overlayBytes, overlayMetadata,
+                                     &overlayHash, &overlayPath, &error) ||
+            !m_assetCache.addRouteReference(m_activeRouteId, overlayHash, &error)) {
+            failActiveRoute(error);
+            return;
+        }
+        TerrainAssetRecord overlayAsset;
+        overlayAsset.assetId = QStringLiteral("osm-scene-v1");
+        overlayAsset.relativePath = overlayPath;
+        overlayAsset.sha256 = overlayHash;
+        overlayAsset.sizeBytes = overlayBytes.size();
+        overlayAsset.providerId = overlayMetadata.providerId;
+        overlayAsset.datasetId = overlayMetadata.datasetId;
+        overlayAsset.licenceUrl = overlayMetadata.licenceUrl;
+        overlayAsset.attribution = overlayMetadata.attribution;
+        overlayAsset.mandatory = true;
+        replaceAsset(&m_activeManifest, overlayAsset);
+    }
+
     TerrainAssetMetadata sceneMetadata;
     sceneMetadata.providerId = QStringLiteral("kinetiqo");
-    sceneMetadata.datasetId = QStringLiteral("terrain-scene-v1");
+    sceneMetadata.datasetId = QStringLiteral("terrain-scene-v2");
     sceneMetadata.licenceUrl = QStringLiteral("https://kinetiqo.org");
     sceneMetadata.attribution = QStringLiteral(
-        "Derived scene geometry; source attribution is recorded on its elevation assets.");
+        "Derived terrain and GPX road geometry with © OpenStreetMap contributors scenery.");
     QString sceneHash, scenePath;
-    if (!m_assetCache.storeAsset(sceneBytes, sceneMetadata, &sceneHash, &scenePath, &error) ||
+    if (!m_assetCache.storeAsset(finalSceneBytes, sceneMetadata, &sceneHash, &scenePath, &error) ||
         !m_assetCache.addRouteReference(m_activeRouteId, sceneHash, &error)) {
         failActiveRoute(error);
         return;
     }
     TerrainAssetRecord sceneAsset;
-    sceneAsset.assetId = QStringLiteral("terrain-scene-v1");
+    sceneAsset.assetId = QStringLiteral("terrain-scene-v2");
     sceneAsset.relativePath = scenePath;
     sceneAsset.sha256 = sceneHash;
-    sceneAsset.sizeBytes = sceneBytes.size();
+    sceneAsset.sizeBytes = finalSceneBytes.size();
     sceneAsset.providerId = sceneMetadata.providerId;
     sceneAsset.datasetId = sceneMetadata.datasetId;
     sceneAsset.licenceUrl = sceneMetadata.licenceUrl;
@@ -724,22 +943,17 @@ void TerrainPreparationService::finishActiveRouteBuild(
     sceneAsset.mandatory = true;
     replaceAsset(&m_activeManifest, sceneAsset);
 
-    m_activeManifest.currentStage = QStringLiteral("Validating offline terrain and road assets");
-    m_activeManifest.progressPercent = 95;
+    m_activeManifest.currentStage = QStringLiteral("Validating mandatory offline terrain and OSM assets");
+    m_activeManifest.progressPercent = 96;
     m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
     if (!m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), &error) ||
         !m_activeManifest.validateMandatoryAssets(m_rootDirectory, &error)) {
         failActiveRoute(error);
         return;
     }
-
-    // Geometry is only one part of the MVP. Do not mark the route 3D Ready
-    // until Copernicus fallback/coverage validation and mandatory OSM layers
-    // (buildings, water, landmarks and land-cover) are also prepared.
-    m_activeManifest.state = PreparationState::GeometryReady;
-    m_activeManifest.currentStage = QStringLiteral(
-        "Terrain and road prepared; awaiting mandatory geographic features");
-    m_activeManifest.progressPercent = 95;
+    m_activeManifest.state = PreparationState::Ready;
+    m_activeManifest.currentStage = QStringLiteral("3D Ready");
+    m_activeManifest.progressPercent = 100;
     m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
     if (!m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), &error)) {
         failActiveRoute(error);
@@ -751,20 +965,24 @@ void TerrainPreparationService::finishActiveRouteBuild(
                                    {m_activeRouteId}, &invalidatedRoutes, &error)) {
         qWarning() << "[TERRAIN] Cache eviction warning:" << error;
     }
-    for (qint64 routeId : invalidatedRoutes) {
-        QFile::remove(manifestPath(routeId));
+    for (qint64 invalidatedRouteId : invalidatedRoutes) {
+        QFile::remove(manifestPath(invalidatedRouteId));
         RoutePreparationStatus invalidated;
         invalidated.state = PreparationState::NotReady;
         invalidated.stage = QStringLiteral("Cached terrain was evicted");
-        m_statusByRoute.insert(routeId, invalidated);
-        publishStatus(routeId, invalidated);
+        m_statusByRoute.insert(invalidatedRouteId, invalidated);
+        publishStatus(invalidatedRouteId, invalidated);
     }
 
     const qint64 finishedRouteId = m_activeRouteId;
+    const int mismatchCount = m_gpxDemMismatchCount;
     m_queue.complete(finishedRouteId, nullptr);
     m_activeRouteId = 0;
     m_activeRoute = {};
     m_activeTiles.clear();
+    m_activeElevationRaster = {};
+    m_activeBaseSceneMesh = {};
+    m_gpxDemMismatchCount = 0;
     m_taskKeys.clear();
     m_taskReceivedBytes.clear();
     m_taskTotalBytes.clear();
@@ -772,17 +990,21 @@ void TerrainPreparationService::finishActiveRouteBuild(
     m_completedTiles = 0;
     m_processing = false;
 
-    RoutePreparationStatus geometryPrepared;
-    geometryPrepared.state = PreparationState::GeometryReady;
-    geometryPrepared.progressPercent = 95;
-    geometryPrepared.stage = m_activeManifest.currentStage;
-    if (gpxDemMismatchCount > 0) {
-        geometryPrepared.error = QStringLiteral(
-            "%1 GPX/DEM elevation mismatches require review.")
-            .arg(gpxDemMismatchCount);
+    RoutePreparationStatus ready;
+    ready.state = PreparationState::Ready;
+    ready.progressPercent = 100;
+    ready.stage = QStringLiteral("3D Ready");
+    if (mismatchCount > 0) {
+        ready.error = QStringLiteral("%1 GPX/DEM elevation mismatches require review.")
+                          .arg(mismatchCount);
     }
-    m_statusByRoute.insert(finishedRouteId, geometryPrepared);
-    publishStatus(finishedRouteId, geometryPrepared);
+    ready.stage += QStringLiteral(" — %1 OSM features (%2 buildings, %3 water, %4 vegetation, %5 landmarks)")
+                       .arg(featureCount).arg(diagnostics.buildings)
+                       .arg(diagnostics.waterFeatures).arg(diagnostics.vegetationAreas)
+                       .arg(diagnostics.landmarks);
+    m_statusByRoute.insert(finishedRouteId, ready);
+    publishStatus(finishedRouteId, ready);
+    emit routeReady(finishedRouteId);
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), m_queue.isPaused());
     processNextRoute();
 }
@@ -801,10 +1023,14 @@ void TerrainPreparationService::failActiveRoute(const QString &reason)
     m_activeManifest.saveAtomically(manifestPath(failedRouteId), nullptr);
     m_queue.fail(failedRouteId, nullptr);
     m_downloader.cancelAll();
+    m_osmDownloader.cancel();
     QDir(QDir(m_rootDirectory).filePath(QStringLiteral("incoming"))).removeRecursively();
     m_activeRouteId = 0;
     m_activeRoute = {};
     m_activeTiles.clear();
+    m_activeElevationRaster = {};
+    m_activeBaseSceneMesh = {};
+    m_gpxDemMismatchCount = 0;
     m_taskKeys.clear();
     m_taskReceivedBytes.clear();
     m_taskTotalBytes.clear();

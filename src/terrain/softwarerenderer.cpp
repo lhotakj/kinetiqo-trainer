@@ -88,8 +88,8 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         maxElevation = mesh.maximum.z();
     } else {
         for (qsizetype triangle = 0; triangle < mesh.triangleCount(); ++triangle) {
-            if (mesh.triangleMaterials.at(triangle) ==
-                static_cast<quint8>(MeshMaterial::Road)) continue;
+            if (mesh.triangleMaterials.at(triangle) !=
+                static_cast<quint8>(MeshMaterial::Terrain)) continue;
             const qsizetype indexOffset = triangle * 3;
             for (qsizetype corner = 0; corner < 3; ++corner) {
                 const float elevation = mesh.vertices.at(
@@ -204,13 +204,36 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         if (normal.z() < 0.0F) normal = -normal;
         const double illumination = qMax(0.0, QVector3D::dotProduct(normal, light));
         const double averageElevation = (a.elevation + b.elevation + c.elevation) / 3.0;
-        const bool isRoad = !mesh.triangleMaterials.isEmpty() &&
-            mesh.triangleMaterials.at(i / 3) == static_cast<quint8>(MeshMaterial::Road);
-        const QColor color = isRoad
-            ? terrainColor(averageElevation, minElevation, maxElevation,
-                           options.roadColor, options.roadColor, illumination)
-            : terrainColor(averageElevation, minElevation, maxElevation,
-                           options.lowland, options.highland, illumination);
+        const quint8 material = mesh.triangleMaterials.isEmpty()
+            ? static_cast<quint8>(MeshMaterial::Terrain)
+            : mesh.triangleMaterials.at(i / 3);
+        QColor color;
+        switch (static_cast<MeshMaterial>(material)) {
+        case MeshMaterial::Terrain:
+            color = terrainColor(averageElevation, minElevation, maxElevation,
+                                 options.lowland, options.highland, illumination);
+            break;
+        case MeshMaterial::Road:
+            color = terrainColor(averageElevation, minElevation, maxElevation,
+                                 options.roadColor, options.roadColor, illumination);
+            break;
+        case MeshMaterial::Building:
+            color = terrainColor(averageElevation, minElevation, maxElevation,
+                                 QColor(145, 133, 120), QColor(180, 166, 150), illumination);
+            break;
+        case MeshMaterial::Water:
+            color = terrainColor(averageElevation, minElevation, maxElevation,
+                                 QColor(48, 112, 174), QColor(75, 156, 210), illumination);
+            break;
+        case MeshMaterial::Vegetation:
+            color = terrainColor(averageElevation, minElevation, maxElevation,
+                                 QColor(55, 112, 63), QColor(91, 151, 83), illumination);
+            break;
+        case MeshMaterial::Landmark:
+            color = terrainColor(averageElevation, minElevation, maxElevation,
+                                 QColor(184, 137, 65), QColor(226, 184, 104), illumination);
+            break;
+        }
         rasterizeTriangle(&image, &depthBuffer, a, b, c, color);
     }
     return image;

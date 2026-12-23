@@ -12,6 +12,8 @@ public:
     // IDs so shading can keep the road legible over the height field.
     static bool combine(const TerrainMesh &terrain, const RoadGeometry &road,
                         TerrainMesh *scene, QString *error = nullptr);
+    static bool append(const TerrainMesh &base, const TerrainMesh &overlay,
+                       TerrainMesh *scene, QString *error = nullptr);
 };
 
 } // namespace Terrain3D

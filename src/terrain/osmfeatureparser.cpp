@@ -241,16 +241,38 @@ bool OsmFeatureParser::parse(const QByteArray &json, OsmFeatureSet *features,
 
 QStringList OsmFeatureParser::queriesForBounds(const GeographicBounds &bounds)
 {
+    constexpr double MaximumQuerySpanDegrees = 0.5;
+    constexpr int MaximumQueriesPerRoute = 64;
     if (!bounds.isValid()) return {};
-    if (bounds.westLongitude <= bounds.eastLongitude)
-        return {queryForBbox(bbox(bounds.southLatitude, bounds.westLongitude,
-                                  bounds.northLatitude, bounds.eastLongitude))};
-    return {
-        queryForBbox(bbox(bounds.southLatitude, bounds.westLongitude,
-                          bounds.northLatitude, 180.0)),
-        queryForBbox(bbox(bounds.southLatitude, -180.0,
-                          bounds.northLatitude, bounds.eastLongitude))
+
+    QStringList queries;
+    auto appendSegment = [&](double west, double east) {
+        const double latitudeSpan = qMax(0.0, bounds.northLatitude - bounds.southLatitude);
+        const double longitudeSpan = qMax(0.0, east - west);
+        const int latitudeCells = qMax(1, qCeil(latitudeSpan / MaximumQuerySpanDegrees));
+        const int longitudeCells = qMax(1, qCeil(longitudeSpan / MaximumQuerySpanDegrees));
+        if (static_cast<qint64>(queries.size()) +
+            static_cast<qint64>(latitudeCells) * longitudeCells >
+                MaximumQueriesPerRoute) return false;
+        for (int latitudeCell = 0; latitudeCell < latitudeCells; ++latitudeCell) {
+            const double south = bounds.southLatitude +
+                latitudeCell * MaximumQuerySpanDegrees;
+            const double north = qMin(bounds.northLatitude,
+                                      south + MaximumQuerySpanDegrees);
+            for (int longitudeCell = 0; longitudeCell < longitudeCells; ++longitudeCell) {
+                const double cellWest = west + longitudeCell * MaximumQuerySpanDegrees;
+                const double cellEast = qMin(east, cellWest + MaximumQuerySpanDegrees);
+                queries.append(queryForBbox(bbox(south, cellWest, north, cellEast)));
+            }
+        }
+        return true;
     };
+
+    const bool success = bounds.westLongitude <= bounds.eastLongitude
+        ? appendSegment(bounds.westLongitude, bounds.eastLongitude)
+        : appendSegment(bounds.westLongitude, 180.0) &&
+          appendSegment(-180.0, bounds.eastLongitude);
+    return success ? queries : QStringList{};
 }
 
 } // namespace Terrain3D
