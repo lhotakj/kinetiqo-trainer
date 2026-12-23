@@ -3543,12 +3543,12 @@ private:
         if (m_routeMode && m_hasTerrainScene) {
             m_terrainView->show();
             m_routeProfile->show();
-            m_rightLayout->setStretch(m_terrainView, 7);
-            m_rightLayout->setStretch(m_routeProfile, 3);
+            m_rightLayout->setStretchFactor(m_terrainView, 7);
+            m_rightLayout->setStretchFactor(m_routeProfile, 3);
         } else if (m_routeMode) {
             m_terrainView->hide();
             m_routeProfile->show();
-            m_rightLayout->setStretch(m_routeProfile, 1);
+            m_rightLayout->setStretchFactor(m_routeProfile, 1);
         } else {
             m_terrainView->hide();
             m_routeProfile->hide();
