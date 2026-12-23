@@ -96,6 +96,7 @@ bool TerrainAssetCache::open(QString *error)
             "CREATE INDEX IF NOT EXISTS idx_terrain_assets_lru "
             "ON terrain_assets(last_access_utc)"))) {
         if (error) *error = query.lastError().text();
+        query.finish();
         close();
         return false;
     }
@@ -278,6 +279,7 @@ bool TerrainAssetCache::removeRouteReferences(qint64 routeId, QString *error)
         if (error) *error = query.lastError().text();
         return false;
     }
+    query.finish();
     if (error) error->clear();
     return true;
 }
@@ -375,7 +377,12 @@ bool TerrainAssetCache::evictToLimit(qint64 maximumBytes,
         QSqlQuery deleteAsset(m_database);
         deleteAsset.prepare(QStringLiteral("DELETE FROM terrain_assets WHERE sha256=:hash"));
         deleteAsset.bindValue(QStringLiteral(":hash"), candidateHash);
-        if (!deleteReferences.exec() || !deleteAsset.exec() || !m_database.commit()) {
+        const bool referencesDeleted = deleteReferences.exec();
+        const bool assetDeleted = referencesDeleted && deleteAsset.exec();
+        deleteReferences.finish();
+        deleteAsset.finish();
+        const bool committed = assetDeleted && m_database.commit();
+        if (!committed) {
             const QString message = deleteAsset.lastError().isValid()
                 ? deleteAsset.lastError().text() : m_database.lastError().text();
             m_database.rollback();
