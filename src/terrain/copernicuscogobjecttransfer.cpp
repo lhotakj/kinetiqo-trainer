@@ -45,7 +45,14 @@ void CopernicusCogObjectTransfer::start(const QUrl &url,
         fail(QStringLiteral("Copernicus transfer is already active."));
         return;
     }
-    if (!url.isValid() || url.scheme() != QLatin1String("https") ||
+    bool secureUrl = url.scheme() == QLatin1String("https");
+#ifdef KINETIQO_TERRAIN_TESTING
+    secureUrl = secureUrl ||
+        (url.scheme() == QLatin1String("http") &&
+         (url.host() == QLatin1String("127.0.0.1") ||
+          url.host() == QLatin1String("localhost")));
+#endif
+    if (!url.isValid() || !secureUrl ||
         url.host().isEmpty() || destinationPath.trimmed().isEmpty() ||
         maximumBytes <= 0 || maximumBytes > 128LL * 1024LL * 1024LL ||
         maximumRetries < 0 || maximumRetries > 10) {

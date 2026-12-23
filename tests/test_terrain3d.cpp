@@ -30,6 +30,13 @@
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QEventLoop>
+#include <QTimer>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QHostAddress>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #include <QCoreApplication>
 #include <QImage>
@@ -99,6 +106,138 @@ bool writeCopernicusFixture(const QString &path, bool tiled, uint16_t geographic
     TIFFClose(tiff);
     return ok;
 }
+
+
+#ifdef KINETIQO_TERRAIN_TESTING
+class TestCogHttpServer final {
+public:
+    QByteArray payload;
+    bool ignoreRanges = false;
+    int headRequests = 0;
+    int rangeRequests = 0;
+    int fullRequests = 0;
+    int conditionalRangeRequests = 0;
+    QVector<qint64> rangeStarts;
+    QTcpServer server;
+
+    bool start()
+    {
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [this] {
+            while (QTcpSocket *socket = server.nextPendingConnection()) {
+                auto *buffer = new QByteArray;
+                QObject::connect(socket, &QObject::destroyed, &server,
+                                 [buffer] { delete buffer; });
+                QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                                 [this, socket, buffer] {
+                    *buffer += socket->readAll();
+                    const qsizetype headerEnd = buffer->indexOf("\r\n\r\n");
+                    if (headerEnd < 0 || socket->property("requestHandled").toBool())
+                        return;
+                    socket->setProperty("requestHandled", true);
+                    const QList<QByteArray> lines = buffer->left(headerEnd).split('\n');
+                    const QList<QByteArray> requestLine = lines.value(0).trimmed().split(' ');
+                    const QByteArray method = requestLine.value(0);
+                    QByteArray rangeHeader;
+                    bool hasIfMatch = false;
+                    for (const QByteArray &line : lines) {
+                        const QByteArray lower = line.trimmed().toLower();
+                        if (lower.startsWith("range:"))
+                            rangeHeader = line.mid(line.indexOf(':') + 1).trimmed();
+                        if (lower.startsWith("if-match:"))
+                            hasIfMatch = true;
+                    }
+
+                    QByteArray responseBody;
+                    QByteArray statusLine("HTTP/1.1 200 OK\r\n");
+                    QByteArray contentRange;
+                    qint64 responseLength = payload.size();
+                    if (method == "HEAD") {
+                        ++headRequests;
+                    } else if (!rangeHeader.isEmpty()) {
+                        ++rangeRequests;
+                        if (hasIfMatch) ++conditionalRangeRequests;
+                        if (ignoreRanges) {
+                            responseBody = payload;
+                        } else {
+                            const QByteArray value = rangeHeader.mid(6);
+                            const int dash = value.indexOf('-');
+                            bool firstOk = false, lastOk = false;
+                            const qint64 first = value.left(dash).toLongLong(&firstOk);
+                            const qint64 last = value.mid(dash + 1).toLongLong(&lastOk);
+                            if (!firstOk || !lastOk || first < 0 || last < first ||
+                                last >= payload.size()) {
+                                statusLine = "HTTP/1.1 416 Range Not Satisfiable\r\n";
+                                responseBody.clear();
+                                responseLength = 0;
+                            } else {
+                                rangeStarts.append(first);
+                                responseBody = payload.mid(first, last - first + 1);
+                                responseLength = responseBody.size();
+                                contentRange = "Content-Range: bytes " +
+                                    QByteArray::number(first) + "-" +
+                                    QByteArray::number(last) + "/" +
+                                    QByteArray::number(payload.size()) + "\r\n";
+                                statusLine = "HTTP/1.1 206 Partial Content\r\n";
+                            }
+                        }
+                    } else {
+                        ++fullRequests;
+                        responseBody = payload;
+                    }
+
+                    QByteArray response = statusLine;
+                    response += "Content-Length: " + QByteArray::number(responseLength) + "\r\n";
+                    response += "Accept-Ranges: bytes\r\n";
+                    response += "ETag: \"test-cog-v1\"\r\n";
+                    response += "Last-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\n";
+                    response += contentRange;
+                    response += "Connection: close\r\n\r\n";
+                    socket->write(response);
+                    if (method != "HEAD" && !responseBody.isEmpty())
+                        socket->write(responseBody);
+                    socket->flush();
+                    socket->disconnectFromHost();
+                });
+            }
+        });
+        return server.listen(QHostAddress::LocalHost, 0);
+    }
+
+    QUrl url() const
+    {
+        return QUrl(QStringLiteral("http://127.0.0.1:%1/copernicus.tif")
+                        .arg(server.serverPort()));
+    }
+};
+
+bool waitForCogTransfer(Terrain3D::CopernicusCogObjectTransfer &transfer,
+                        const QUrl &url, const QString &destination,
+                        QString *sha256, QString *failure)
+{
+    QEventLoop loop;
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    bool completed = false;
+    QObject::connect(&transfer, &Terrain3D::CopernicusCogObjectTransfer::completed,
+                     &loop, [&](const QString &, const QString &hash, qint64) {
+        completed = true;
+        if (sha256) *sha256 = hash;
+        loop.quit();
+    });
+    QObject::connect(&transfer, &Terrain3D::CopernicusCogObjectTransfer::failed,
+                     &loop, [&](const QString &reason) {
+        if (failure) *failure = reason;
+        loop.quit();
+    });
+    QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+    timeout.start(30000);
+    transfer.start(url, destination, 128LL * 1024LL * 1024LL, 2);
+    loop.exec();
+    timeout.stop();
+    if (!completed) transfer.cancel();
+    return completed;
+}
+#endif
 
 void check(bool condition, const char *message)
 {
@@ -239,6 +378,92 @@ int main(int argc, char **argv)
               QByteArray("bytes 0-16777216/16777216"),
               &rangeFirst, &rangeLast, &rangeTotal),
           "Copernicus range parser rejects ranges beyond object length");
+
+
+#ifdef KINETIQO_TERRAIN_TESTING
+    TestCogHttpServer rangedServer;
+    rangedServer.payload.resize(9 * 1024 * 1024);
+    for (qsizetype i = 0; i < rangedServer.payload.size(); ++i)
+        rangedServer.payload[i] = static_cast<char>((i * 31) & 0xff);
+    check(rangedServer.start(), "local HTTP server starts for Copernicus range tests");
+    QTemporaryDir cogTransferDirectory;
+    check(cogTransferDirectory.isValid(), "temporary COG transfer directory is available");
+    const QString rangedPath = cogTransferDirectory.filePath(QStringLiteral("ranged.tif"));
+    Terrain3D::CopernicusCogObjectTransfer rangedTransfer;
+    QString transferHash, transferFailure;
+    check(waitForCogTransfer(rangedTransfer, rangedServer.url(), rangedPath,
+                             &transferHash, &transferFailure),
+          "Copernicus transfer completes from validated HTTP byte ranges");
+    QFile rangedFile(rangedPath);
+    check(rangedFile.open(QIODevice::ReadOnly) &&
+          rangedFile.readAll() == rangedServer.payload,
+          "ranged Copernicus transfer publishes the exact object bytes");
+    check(rangedServer.rangeRequests == 3 && rangedServer.fullRequests == 0 &&
+          rangedServer.conditionalRangeRequests == 3,
+          "Copernicus transfer uses conditional 4 MiB ranges and no full GET");
+    check(transferHash == QString::fromLatin1(
+              QCryptographicHash::hash(rangedServer.payload,
+                                       QCryptographicHash::Sha256).toHex()),
+          "Copernicus transfer computes the complete-object SHA-256");
+
+    TestCogHttpServer resumeServer;
+    resumeServer.payload = rangedServer.payload;
+    check(resumeServer.start(), "local HTTP server starts for COG resume test");
+    const QString resumePath = cogTransferDirectory.filePath(QStringLiteral("resume.tif"));
+    Terrain3D::CopernicusCogObjectTransfer interruptedTransfer;
+    QEventLoop interruptedLoop;
+    QTimer resumePoll;
+    resumePoll.setInterval(5);
+    bool interruptedAtBoundary = false;
+    QObject::connect(&resumePoll, &QTimer::timeout, &interruptedLoop, [&] {
+        QFile metadata(resumePath + QStringLiteral(".partial.json"));
+        if (!metadata.open(QIODevice::ReadOnly)) return;
+        const QJsonObject state = QJsonDocument::fromJson(metadata.readAll()).object();
+        if (state.value(QStringLiteral("next_offset")).toVariant().toLongLong() >=
+            4LL * 1024LL * 1024LL) {
+            interruptedAtBoundary = true;
+            interruptedTransfer.cancel();
+            interruptedLoop.quit();
+        }
+    });
+    QTimer::singleShot(30000, &interruptedLoop, &QEventLoop::quit);
+    resumePoll.start();
+    interruptedTransfer.start(resumeServer.url(), resumePath,
+                               128LL * 1024LL * 1024LL, 2);
+    interruptedLoop.exec();
+    resumePoll.stop();
+    check(interruptedAtBoundary,
+          "Copernicus transfer persists the first complete range for resume");
+    resumeServer.rangeStarts.clear();
+    Terrain3D::CopernicusCogObjectTransfer resumedTransfer;
+    check(waitForCogTransfer(resumedTransfer, resumeServer.url(), resumePath,
+                             &transferHash, &transferFailure),
+          "Copernicus transfer resumes a validated partial object");
+    check(!resumeServer.rangeStarts.isEmpty() &&
+          resumeServer.rangeStarts.constFirst() == 4LL * 1024LL * 1024LL,
+          "Copernicus resume starts at the persisted next byte offset");
+    QFile resumedFile(resumePath);
+    check(resumedFile.open(QIODevice::ReadOnly) &&
+          resumedFile.readAll() == resumeServer.payload,
+          "resumed Copernicus transfer reconstructs the exact complete object");
+
+    TestCogHttpServer ignoredRangeServer;
+    ignoredRangeServer.payload = rangedServer.payload;
+    ignoredRangeServer.ignoreRanges = true;
+    check(ignoredRangeServer.start(), "local HTTP server starts for ignored-Range fallback test");
+    const QString fallbackPath = cogTransferDirectory.filePath(QStringLiteral("fallback.tif"));
+    Terrain3D::CopernicusCogObjectTransfer fallbackTransfer;
+    check(waitForCogTransfer(fallbackTransfer, ignoredRangeServer.url(), fallbackPath,
+                             &transferHash, &transferFailure),
+          "Copernicus transfer falls back when the server ignores Range");
+    check(ignoredRangeServer.rangeRequests == 1 &&
+          ignoredRangeServer.fullRequests == 1,
+          "ignored HTTP Range response is aborted and replaced by one full GET");
+    QFile fallbackFile(fallbackPath);
+    check(fallbackFile.open(QIODevice::ReadOnly) &&
+          fallbackFile.readAll() == ignoredRangeServer.payload,
+          "bounded Copernicus full-object fallback publishes exact bytes");
+#endif
 
     Terrain3D::CopernicusGlo30Provider copernicusProvider;
     Terrain3D::GeographicBounds oneDegreeBounds;
