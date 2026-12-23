@@ -68,6 +68,7 @@
 #include <QTimer>
 #include <QTransform>
 #include <memory>
+#include <utility>
 #include <QVariant>
 #include <QFrame>
 #include <QDialog>
