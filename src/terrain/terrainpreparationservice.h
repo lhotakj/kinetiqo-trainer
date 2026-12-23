@@ -5,6 +5,7 @@
 #include "terrainmanifest.h"
 #include "terrainpreparationqueue.h"
 #include "terrainrouteprocessor.h"
+#include "terraincoverageplanner.h"
 #include "terraintiledownloadmanager.h"
 #include "terrariumprovider.h"
 #include "copernicusglo30provider.h"
