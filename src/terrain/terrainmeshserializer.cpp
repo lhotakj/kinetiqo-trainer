@@ -8,7 +8,8 @@
 namespace Terrain3D {
 namespace {
 constexpr quint32 Magic = 0x4B54334D; // KT3M
-constexpr quint16 FormatVersion = 1;
+constexpr quint16 LegacyFormatVersion = 1;
+constexpr quint16 FormatVersion = 2;
 constexpr quint32 MaximumVertices = 4U * 1024U * 1024U;
 constexpr quint32 MaximumIndices = 12U * 1024U * 1024U;
 constexpr quint64 HeaderSizeBytes = 42ULL;
@@ -70,7 +71,7 @@ bool TerrainMeshSerializer::deserialize(const QByteArray &bytes, TerrainMesh *me
            >> minX >> minY >> minZ >> maxX >> maxY >> maxZ;
 
     if (stream.status() != QDataStream::Ok || magic != Magic ||
-        version != FormatVersion || vertexCount < 3 ||
+        (version != LegacyFormatVersion && version != FormatVersion) || vertexCount < 3 ||
         vertexCount > MaximumVertices || indexCount < 3 ||
         indexCount > MaximumIndices || indexCount % 3 != 0 ||
         (materialCount != 0 && materialCount != indexCount / 3)) {
@@ -102,9 +103,16 @@ bool TerrainMeshSerializer::deserialize(const QByteArray &bytes, TerrainMesh *me
         parsed.indices.append(index);
     }
     parsed.triangleMaterials.reserve(static_cast<qsizetype>(materialCount));
+    const quint8 maximumMaterial = version == LegacyFormatVersion
+        ? static_cast<quint8>(MeshMaterial::Road)
+        : static_cast<quint8>(MeshMaterial::Landmark);
     for (quint32 i = 0; i < materialCount; ++i) {
         quint8 material = 0;
         stream >> material;
+        if (material > maximumMaterial) {
+            if (error) *error = QStringLiteral("Terrain mesh material is unsupported by its format version.");
+            return false;
+        }
         parsed.triangleMaterials.append(material);
     }
 

@@ -1476,6 +1476,14 @@ int main(int argc, char **argv)
     QSet<quint8> osmMaterials;
     for (quint8 material : osmSceneryMesh.triangleMaterials)
         osmMaterials.insert(material);
+    QByteArray serializedOsmMesh;
+    TerrainMesh restoredOsmMesh;
+    check(Terrain3D::TerrainMeshSerializer::serialize(
+              osmSceneryMesh, &serializedOsmMesh, &error) &&
+          Terrain3D::TerrainMeshSerializer::deserialize(
+              serializedOsmMesh, &restoredOsmMesh, &error) &&
+          restoredOsmMesh.triangleMaterials == osmSceneryMesh.triangleMaterials,
+          "terrain mesh format v2 round-trips the extended OSM material palette");
     check(osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Building)) &&
           osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Water)) &&
           osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Vegetation)) &&
