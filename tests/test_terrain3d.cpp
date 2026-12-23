@@ -670,7 +670,7 @@ int main(int argc, char **argv)
     check(Terrain3D::OsmFeatureParser::queriesForBounds(wrappedOsmBounds).size() == 2,
           "OSM query planner splits antimeridian bounds into two requests");
     Terrain3D::OsmFeatureSet emptyOsmFeatures;
-    check(Terrain3D::OsmFeatureParser::parse(QByteArray("{\\"elements\\":[]}"),
+    check(Terrain3D::OsmFeatureParser::parse(QByteArray("{\"elements\":[]}"),
               &emptyOsmFeatures, &error) && emptyOsmFeatures.isValid() &&
           emptyOsmFeatures.features.isEmpty(),
           "OSM parser accepts a valid empty feature response");
