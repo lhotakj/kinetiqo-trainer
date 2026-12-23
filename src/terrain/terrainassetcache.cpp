@@ -237,7 +237,7 @@ bool TerrainAssetCache::assetExists(const QString &sha256) const
     if (!query.exec() || !query.next()) return false;
     const QString relative = query.value(0).toString();
     query.finish();
-    return QFileInfo::isFile(QDir(m_rootDirectory).filePath(relative));
+    return QFileInfo(QDir(m_rootDirectory).filePath(relative)).isFile();
 }
 
 bool TerrainAssetCache::addRouteReference(qint64 routeId, const QString &sha256,
