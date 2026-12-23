@@ -1,4 +1,5 @@
 #include "terrainmesh.h"
+#include "../route.h"
 
 #include <QtGlobal>
 #include <algorithm>
@@ -114,5 +115,80 @@ bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalSca
     if (error) error->clear();
     return true;
 }
+
+
+bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
+                                            const GpxRoute &route,
+                                            double verticalScale, int sampleStride,
+                                            TerrainMesh *mesh, QString *error)
+{
+    if (!route.isValid() || !std::isfinite(raster.westLongitude) ||
+        !std::isfinite(raster.eastLongitude) ||
+        !std::isfinite(raster.northLatitude) ||
+        !std::isfinite(raster.southLatitude) ||
+        raster.northLatitude <= raster.southLatitude) {
+        if (error) *error = QStringLiteral("Route or geographic elevation bounds are invalid.");
+        return false;
+    }
+
+    TerrainMesh built;
+    if (!build(raster, verticalScale, sampleStride, &built, error)) return false;
+
+    constexpr double EarthRadiusMeters = 6371008.8;
+    constexpr double DegreesToRadians = 0.01745329251994329577;
+    const double originLatitude = route.points.constFirst().latitude;
+    const double originLongitude = route.points.constFirst().longitude;
+    const double originCosine = std::cos(originLatitude * DegreesToRadians);
+    double longitudeSpan = raster.eastLongitude - raster.westLongitude;
+    if (longitudeSpan < 0.0) longitudeSpan += 360.0;
+    if (longitudeSpan <= 0.0 || longitudeSpan > 360.0) {
+        if (error) *error = QStringLiteral("Elevation raster longitude bounds are invalid.");
+        return false;
+    }
+
+    built.minimum = QVector3D(std::numeric_limits<float>::max(),
+                              std::numeric_limits<float>::max(),
+                              std::numeric_limits<float>::max());
+    built.maximum = QVector3D(std::numeric_limits<float>::lowest(),
+                              std::numeric_limits<float>::lowest(),
+                              std::numeric_limits<float>::lowest());
+    for (QVector3D &vertex : built.vertices) {
+        const int sampleX = qBound(0, qRound(vertex.x() / raster.pixelSpacingMeters),
+                                   raster.width - 1);
+        const int sampleY = qBound(0, qRound(vertex.y() / raster.pixelSpacingMeters),
+                                   raster.height - 1);
+        double longitude = raster.westLongitude +
+            static_cast<double>(sampleX) / (raster.width - 1) * longitudeSpan;
+        while (longitude > 180.0) longitude -= 360.0;
+        while (longitude < -180.0) longitude += 360.0;
+        double deltaLongitude = longitude - originLongitude;
+        while (deltaLongitude > 180.0) deltaLongitude -= 360.0;
+        while (deltaLongitude < -180.0) deltaLongitude += 360.0;
+        const double latitude = raster.northLatitude -
+            static_cast<double>(sampleY) / (raster.height - 1) *
+                (raster.northLatitude - raster.southLatitude);
+        const float east = static_cast<float>(
+            EarthRadiusMeters * originCosine * deltaLongitude * DegreesToRadians);
+        const float north = static_cast<float>(
+            EarthRadiusMeters * (latitude - originLatitude) * DegreesToRadians);
+        vertex.setX(east);
+        vertex.setY(north);
+        built.minimum.setX(qMin(built.minimum.x(), east));
+        built.minimum.setY(qMin(built.minimum.y(), north));
+        built.minimum.setZ(qMin(built.minimum.z(), vertex.z()));
+        built.maximum.setX(qMax(built.maximum.x(), east));
+        built.maximum.setY(qMax(built.maximum.y(), north));
+        built.maximum.setZ(qMax(built.maximum.z(), vertex.z()));
+    }
+
+    if (!built.isValid()) {
+        if (error) *error = QStringLiteral("Route-local terrain mesh failed validation.");
+        return false;
+    }
+    *mesh = std::move(built);
+    if (error) error->clear();
+    return true;
+}
+
 
 } // namespace Terrain3D
