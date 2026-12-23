@@ -93,6 +93,7 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/terrain/terrainscenebuilder.h src/terrain/terrainscenebuilder.cpp
     src/terrain/terraincameracontroller.h src/terrain/terraincameracontroller.cpp
     src/terrain/elevationmosaicbuilder.h src/terrain/elevationmosaicbuilder.cpp
+    src/terrain/terraintiledownloadmanager.h src/terrain/terraintiledownloadmanager.cpp
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h
     src/garminconnectuploader.cpp src/garminconnectuploader.h
