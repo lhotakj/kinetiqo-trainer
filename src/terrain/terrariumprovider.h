@@ -21,7 +21,7 @@ public:
                     ElevationRaster *raster, QString *error = nullptr) const override;
 
     static constexpr int TileSizePixels = 256;
-    static constexpr int MaximumZoom = 18;
+    static constexpr int MaximumZoom = 15;
 
 private:
     QString m_baseUrl;
