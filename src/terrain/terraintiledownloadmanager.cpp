@@ -59,6 +59,11 @@ void TerrainTileDownloadManager::pause()
 {
     if (m_paused) return;
     m_paused = true;
+    // QNetworkReply has no explicit pause operation. A small read buffer
+    // applies back-pressure to active transfers until resume() lifts it.
+    for (QNetworkReply *reply : m_active.keys()) {
+        if (reply) reply->setReadBufferSize(64 * 1024);
+    }
     emit queueChanged(m_pending.size(), m_active.size(), m_paused);
 }
 
@@ -66,6 +71,9 @@ void TerrainTileDownloadManager::resume()
 {
     if (!m_paused) return;
     m_paused = false;
+    for (QNetworkReply *reply : m_active.keys()) {
+        if (reply) reply->setReadBufferSize(0);
+    }
     emit queueChanged(m_pending.size(), m_active.size(), m_paused);
     startNext();
 }
