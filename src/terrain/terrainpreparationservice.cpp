@@ -62,6 +62,10 @@ TerrainPreparationService::TerrainPreparationService(RouteRepository *routeRepos
 
 TerrainPreparationService::~TerrainPreparationService()
 {
+    // Shutdown is a checkpoint, not a user cancellation: preserve the active
+    // route ID and manifest so initialization can resume it on next launch.
+    ++m_processingGeneration;
+    QObject::disconnect(&m_downloader, nullptr, this, nullptr);
     m_downloader.cancelAll();
     m_processingPool.clear();
     m_processingPool.waitForDone();
