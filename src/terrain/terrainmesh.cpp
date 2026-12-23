@@ -103,9 +103,44 @@ bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalSca
             const int b = vertexMap[gy * gridWidth + gx + 1];
             const int c = vertexMap[(gy + 1) * gridWidth + gx];
             const int d = vertexMap[(gy + 1) * gridWidth + gx + 1];
-            if (a < 0 || b < 0 || c < 0 || d < 0) continue;
-            built.indices << static_cast<quint32>(a) << static_cast<quint32>(c) << static_cast<quint32>(b)
-                          << static_cast<quint32>(b) << static_cast<quint32>(c) << static_cast<quint32>(d);
+            const int validCount = (a >= 0) + (b >= 0) + (c >= 0) + (d >= 0);
+            if (validCount < 3) continue;
+
+            // Keep a valid triangular part of a cell when exactly one sample
+            // is NoData. Dropping the entire quad creates conspicuous holes
+            // around isolated invalid samples and at provider tile seams.
+            if (validCount == 3) {
+                if (a < 0) built.indices << static_cast<quint32>(b)
+                                         << static_cast<quint32>(c)
+                                         << static_cast<quint32>(d);
+                else if (b < 0) built.indices << static_cast<quint32>(a)
+                                              << static_cast<quint32>(c)
+                                              << static_cast<quint32>(d);
+                else if (c < 0) built.indices << static_cast<quint32>(a)
+                                              << static_cast<quint32>(d)
+                                              << static_cast<quint32>(b);
+                else built.indices << static_cast<quint32>(a)
+                                   << static_cast<quint32>(c)
+                                   << static_cast<quint32>(b);
+                built.triangleMaterials << static_cast<quint8>(MeshMaterial::Terrain);
+                continue;
+            }
+
+            // With four valid samples choose the shorter 3D diagonal to
+            // reduce stretched triangles on steep or irregular terrain.
+            const float diagonalBC = (built.vertices.at(b) - built.vertices.at(c)).lengthSquared();
+            const float diagonalAD = (built.vertices.at(a) - built.vertices.at(d)).lengthSquared();
+            if (diagonalBC <= diagonalAD) {
+                built.indices << static_cast<quint32>(a) << static_cast<quint32>(c)
+                              << static_cast<quint32>(b)
+                              << static_cast<quint32>(b) << static_cast<quint32>(c)
+                              << static_cast<quint32>(d);
+            } else {
+                built.indices << static_cast<quint32>(a) << static_cast<quint32>(c)
+                              << static_cast<quint32>(d)
+                              << static_cast<quint32>(a) << static_cast<quint32>(d)
+                              << static_cast<quint32>(b);
+            }
             built.triangleMaterials << static_cast<quint8>(MeshMaterial::Terrain)
                                     << static_cast<quint8>(MeshMaterial::Terrain);
         }

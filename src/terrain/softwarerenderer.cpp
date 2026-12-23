@@ -17,6 +17,13 @@ struct ProjectedVertex {
     bool visible = true;
 };
 
+struct CameraVertex {
+    double x = 0.0;
+    double y = 0.0;
+    double depth = 0.0;
+    double elevation = 0.0;
+};
+
 QColor terrainColor(double elevation, double minElevation, double maxElevation,
                     const QColor &lowland, const QColor &highland, double illumination)
 {
@@ -38,6 +45,49 @@ double edge(double ax, double ay, double bx, double by, double px, double py)
     return (px - ax) * (by - ay) - (py - ay) * (bx - ax);
 }
 
+QVector<CameraVertex> clipAgainstNearPlane(const QVector<CameraVertex> &input,
+                                            double nearPlane)
+{
+    QVector<CameraVertex> output;
+    if (input.size() < 3) return output;
+    output.reserve(input.size() + 1);
+    CameraVertex previous = input.constLast();
+    bool previousInside = previous.depth >= nearPlane;
+    for (const CameraVertex &current : input) {
+        const bool currentInside = current.depth >= nearPlane;
+        if (currentInside != previousInside) {
+            const double denominator = current.depth - previous.depth;
+            if (qAbs(denominator) > 1e-12) {
+                const double t = qBound(0.0,
+                    (nearPlane - previous.depth) / denominator, 1.0);
+                output.append({
+                    previous.x + (current.x - previous.x) * t,
+                    previous.y + (current.y - previous.y) * t,
+                    nearPlane,
+                    previous.elevation + (current.elevation - previous.elevation) * t
+                });
+            }
+        }
+        if (currentInside) output.append(current);
+        previous = current;
+        previousInside = currentInside;
+    }
+    return output;
+}
+
+ProjectedVertex projectCameraVertex(const CameraVertex &vertex,
+                                    const QSize &size, double focalLength)
+{
+    const double inverseDepth = 1.0 / vertex.depth;
+    return {
+        size.width() * 0.5 + vertex.x * focalLength * inverseDepth,
+        size.height() * 0.5 - vertex.y * focalLength * inverseDepth,
+        inverseDepth,
+        vertex.elevation,
+        true
+    };
+}
+
 void rasterizeTriangle(QImage *image, QVector<float> *depthBuffer,
                        const ProjectedVertex &a, const ProjectedVertex &b,
                        const ProjectedVertex &c, const QColor &color)
@@ -47,10 +97,22 @@ void rasterizeTriangle(QImage *image, QVector<float> *depthBuffer,
     const double area = edge(a.x, a.y, b.x, b.y, c.x, c.y);
     if (qAbs(area) < 1e-9) return;
 
-    const int minX = qBound(0, qFloor(qMin(a.x, qMin(b.x, c.x))), width - 1);
-    const int maxX = qBound(0, qCeil(qMax(a.x, qMax(b.x, c.x))), width - 1);
-    const int minY = qBound(0, qFloor(qMin(a.y, qMin(b.y, c.y))), height - 1);
-    const int maxY = qBound(0, qCeil(qMax(a.y, qMax(b.y, c.y))), height - 1);
+    const double triangleMinX = qMin(a.x, qMin(b.x, c.x));
+    const double triangleMaxX = qMax(a.x, qMax(b.x, c.x));
+    const double triangleMinY = qMin(a.y, qMin(b.y, c.y));
+    const double triangleMaxY = qMax(a.y, qMax(b.y, c.y));
+    if (triangleMaxX < 0.0 || triangleMinX > width - 1.0 ||
+        triangleMaxY < 0.0 || triangleMinY > height - 1.0) return;
+    // Clamp in floating point before conversion to int. Perspective-clipped
+    // triangles can project to very large screen coordinates near the eye.
+    const int minX = static_cast<int>(std::floor(qBound(0.0, triangleMinX,
+                                                        static_cast<double>(width - 1))));
+    const int maxX = static_cast<int>(std::ceil(qBound(0.0, triangleMaxX,
+                                                       static_cast<double>(width - 1))));
+    const int minY = static_cast<int>(std::floor(qBound(0.0, triangleMinY,
+                                                        static_cast<double>(height - 1))));
+    const int maxY = static_cast<int>(std::ceil(qBound(0.0, triangleMaxY,
+                                                       static_cast<double>(height - 1))));
     for (int y = minY; y <= maxY; ++y) {
         QRgb *line = reinterpret_cast<QRgb *>(image->scanLine(y));
         for (int x = minX; x <= maxX; ++x) {
@@ -104,7 +166,10 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         }
     }
     QVector<ProjectedVertex> projected;
+    QVector<CameraVertex> cameraSpace;
     projected.reserve(mesh.vertices.size());
+    double focalLength = 0.0;
+    constexpr double NearPlaneMeters = 0.1;
 
     if (options.usePerspectiveCamera) {
         const auto finiteVector = [](const QVector3D &v) {
@@ -122,25 +187,16 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         right.normalize();
         QVector3D cameraUp = QVector3D::crossProduct(right, forward);
         cameraUp.normalize();
-        const double focalLength = 0.5 * size.height() /
+        focalLength = 0.5 * size.height() /
             std::tan(qDegreesToRadians(options.fieldOfViewDegrees) * 0.5);
-        constexpr double NearPlaneMeters = 0.1;
+        cameraSpace.reserve(mesh.vertices.size());
         for (const QVector3D &vertex : mesh.vertices) {
             const QVector3D relative = vertex - options.cameraPosition;
-            const double depth = QVector3D::dotProduct(relative, forward);
-            if (depth <= NearPlaneMeters) {
-                projected.append({0.0, 0.0, 0.0, vertex.z(), false});
-                continue;
-            }
-            const double cameraX = QVector3D::dotProduct(relative, right);
-            const double cameraY = QVector3D::dotProduct(relative, cameraUp);
-            const double inverseDepth = 1.0 / depth;
-            projected.append({
-                size.width() * 0.5 + cameraX * focalLength * inverseDepth,
-                size.height() * 0.5 - cameraY * focalLength * inverseDepth,
-                inverseDepth,
-                vertex.z(),
-                true
+            cameraSpace.append({
+                QVector3D::dotProduct(relative, right),
+                QVector3D::dotProduct(relative, cameraUp),
+                QVector3D::dotProduct(relative, forward),
+                vertex.z()
             });
         }
     } else {
@@ -191,19 +247,20 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
     light.normalize();
 
     for (qsizetype i = 0; i + 2 < mesh.indices.size(); i += 3) {
-        const ProjectedVertex &a = projected.at(mesh.indices.at(i));
-        const ProjectedVertex &b = projected.at(mesh.indices.at(i + 1));
-        const ProjectedVertex &c = projected.at(mesh.indices.at(i + 2));
-        if (!a.visible || !b.visible || !c.visible) continue;
-        const QVector3D va = mesh.vertices.at(mesh.indices.at(i));
-        const QVector3D vb = mesh.vertices.at(mesh.indices.at(i + 1));
-        const QVector3D vc = mesh.vertices.at(mesh.indices.at(i + 2));
+        const quint32 ia = mesh.indices.at(i);
+        const quint32 ib = mesh.indices.at(i + 1);
+        const quint32 ic = mesh.indices.at(i + 2);
+        const QVector3D va = mesh.vertices.at(ia);
+        const QVector3D vb = mesh.vertices.at(ib);
+        const QVector3D vc = mesh.vertices.at(ic);
         QVector3D normal = QVector3D::crossProduct(vb - va, vc - va);
         if (normal.lengthSquared() < 1e-10F) continue;
         normal.normalize();
         if (normal.z() < 0.0F) normal = -normal;
         const double illumination = qMax(0.0, QVector3D::dotProduct(normal, light));
-        const double averageElevation = (a.elevation + b.elevation + c.elevation) / 3.0;
+        const double averageElevation = (static_cast<double>(va.z()) +
+                                         static_cast<double>(vb.z()) +
+                                         static_cast<double>(vc.z())) / 3.0;
         const quint8 material = mesh.triangleMaterials.isEmpty()
             ? static_cast<quint8>(MeshMaterial::Terrain)
             : mesh.triangleMaterials.at(i / 3);
@@ -234,7 +291,29 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
                                  QColor(184, 137, 65), QColor(226, 184, 104), illumination);
             break;
         }
-        rasterizeTriangle(&image, &depthBuffer, a, b, c, color);
+        if (options.usePerspectiveCamera) {
+            // Clip each triangle in camera space instead of discarding the
+            // entire face when only one vertex crosses the near plane.
+            const QVector<CameraVertex> clipped = clipAgainstNearPlane(
+                {cameraSpace.at(ia), cameraSpace.at(ib), cameraSpace.at(ic)},
+                NearPlaneMeters);
+            if (clipped.size() < 3) continue;
+            const ProjectedVertex first = projectCameraVertex(
+                clipped.constFirst(), size, focalLength);
+            for (qsizetype corner = 1; corner + 1 < clipped.size(); ++corner) {
+                const ProjectedVertex second = projectCameraVertex(
+                    clipped.at(corner), size, focalLength);
+                const ProjectedVertex third = projectCameraVertex(
+                    clipped.at(corner + 1), size, focalLength);
+                rasterizeTriangle(&image, &depthBuffer, first, second, third, color);
+            }
+        } else {
+            const ProjectedVertex &a = projected.at(ia);
+            const ProjectedVertex &b = projected.at(ib);
+            const ProjectedVertex &c = projected.at(ic);
+            if (!a.visible || !b.visible || !c.visible) continue;
+            rasterizeTriangle(&image, &depthBuffer, a, b, c, color);
+        }
     }
     return image;
 }

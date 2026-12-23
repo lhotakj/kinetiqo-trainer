@@ -475,9 +475,30 @@ int main(int argc, char **argv)
     check(hasTerrainPixel, "CPU renderer rasterizes terrain pixels");
 
     noDataRaster.pixelSpacingMeters = 30.0;
-    Terrain3D::TerrainMesh invalidMesh;
-    check(!Terrain3D::TerrainMeshBuilder::build(noDataRaster, 1.0, 1, &invalidMesh, &error),
-          "mesh builder rejects insufficient valid terrain cells");
+    Terrain3D::TerrainMesh noDataMesh;
+    check(Terrain3D::TerrainMeshBuilder::build(
+              noDataRaster, 1.0, 1, &noDataMesh, &error) &&
+          noDataMesh.isValid() && noDataMesh.triangleCount() == 1,
+          "mesh builder preserves the valid triangle beside one NoData corner");
+
+    for (int missingCorner = 0; missingCorner < 4; ++missingCorner) {
+        Terrain3D::ElevationRaster cornerNoData = raster;
+        cornerNoData.validSamples[missingCorner] = 0;
+        Terrain3D::TerrainMesh cornerMesh;
+        check(Terrain3D::TerrainMeshBuilder::build(
+                  cornerNoData, 1.0, 1, &cornerMesh, &error) &&
+              cornerMesh.isValid() && cornerMesh.triangleCount() == 1,
+              QStringLiteral("mesh builder triangulates a cell with missing corner %1")
+                  .arg(missingCorner));
+    }
+
+    Terrain3D::TerrainMesh mostlyMissingMesh;
+    Terrain3D::ElevationRaster mostlyMissing = raster;
+    mostlyMissing.validSamples[1] = 0;
+    mostlyMissing.validSamples[2] = 0;
+    check(!Terrain3D::TerrainMeshBuilder::build(
+              mostlyMissing, 1.0, 1, &mostlyMissingMesh, &error),
+          "mesh builder rejects a cell with fewer than three valid elevation samples");
 
 
     Terrain3D::TerrariumProvider provider;
@@ -1372,6 +1393,34 @@ int main(int argc, char **argv)
         combinedScene, QSize(160, 120), perspectiveOptions);
     check(!perspectiveFrame.isNull(),
           "CPU renderer supports an explicit perspective route camera");
+
+    Terrain3D::TerrainMesh nearPlaneFixture;
+    nearPlaneFixture.vertices = {
+        QVector3D(-1.0F, 0.05F, 0.0F), // behind the 0.1 m near plane
+        QVector3D(-1.0F, 2.0F, -1.0F),
+        QVector3D(1.0F, 2.0F, -1.0F)
+    };
+    nearPlaneFixture.indices = {0, 1, 2};
+    nearPlaneFixture.triangleMaterials = {
+        static_cast<quint8>(Terrain3D::MeshMaterial::Terrain)};
+    nearPlaneFixture.minimum = QVector3D(-1.0F, 0.05F, -1.0F);
+    nearPlaneFixture.maximum = QVector3D(1.0F, 2.0F, 0.0F);
+    Terrain3D::SoftwareRenderOptions nearPlaneOptions;
+    nearPlaneOptions.usePerspectiveCamera = true;
+    nearPlaneOptions.cameraPosition = QVector3D(0.0F, 0.0F, 0.0F);
+    nearPlaneOptions.cameraTarget = QVector3D(0.0F, 1.0F, 0.0F);
+    nearPlaneOptions.cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
+    const QImage clippedNearPlaneFrame = Terrain3D::SoftwareTerrainRenderer::render(
+        nearPlaneFixture, QSize(160, 120), nearPlaneOptions);
+    int clippedTrianglePixels = 0;
+    if (!clippedNearPlaneFrame.isNull()) {
+        for (int y = 0; y < clippedNearPlaneFrame.height(); ++y)
+            for (int x = 0; x < clippedNearPlaneFrame.width(); ++x)
+                if (clippedNearPlaneFrame.pixelColor(x, y) != nearPlaneOptions.background)
+                    ++clippedTrianglePixels;
+    }
+    check(clippedTrianglePixels > 100,
+          "perspective renderer clips a triangle crossing the near plane instead of dropping the whole polygon");
 
 
     roadTerrain.pixelSpacingMeters = 111000.0;
