@@ -80,6 +80,9 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/routerepository.h src/routerepository.cpp
     src/routerideengine.h src/routerideengine.cpp
     src/routeprofilewidget.h src/routeprofilewidget.cpp
+    src/terrain/elevationraster.h src/terrain/elevationraster.cpp
+    src/terrain/terrainmesh.h src/terrain/terrainmesh.cpp
+    src/terrain/softwarerenderer.h src/terrain/softwarerenderer.cpp
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h
     src/garminconnectuploader.cpp src/garminconnectuploader.h
@@ -295,6 +298,15 @@ if(BUILD_TESTING AND NOT ANDROID)
     )
     target_link_libraries(test-gpx-route PRIVATE Qt6::Core Qt6::Gui Qt6::Xml Qt6::Sql)
     add_test(NAME gpx-route COMMAND test-gpx-route)
+
+    add_executable(test-terrain-3d
+        tests/test_terrain3d.cpp
+        src/terrain/elevationraster.cpp src/terrain/elevationraster.h
+        src/terrain/terrainmesh.cpp src/terrain/terrainmesh.h
+        src/terrain/softwarerenderer.cpp src/terrain/softwarerenderer.h
+    )
+    target_link_libraries(test-terrain-3d PRIVATE Qt6::Core Qt6::Gui)
+    add_test(NAME terrain-3d COMMAND test-terrain-3d)
 
     add_executable(test-fit-importer
         tests/test_fitimporter.cpp
