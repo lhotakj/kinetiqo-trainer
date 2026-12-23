@@ -8,9 +8,7 @@
 #include <QSaveFile>
 #include <QTimer>
 #include <QUrl>
-#include <QImage>
 #include <algorithm>
-#include <cmath>
 #include <utility>
 
 namespace Terrain3D {
@@ -24,6 +22,7 @@ bool TerrainTileDownloadManager::enqueue(const TerrainTileDownload &task,
                                           QString *error)
 {
     if (task.taskId.trimmed().isEmpty() || !task.provider ||
+        task.provider->licenceUrl().isEmpty() || task.provider->attribution().isEmpty() ||
         task.destinationPath.trimmed().isEmpty() ||
         task.maximumRetries < 0 || task.maximumRetries > 10) {
         if (error) *error = QStringLiteral("Terrain tile download task is invalid.");
@@ -97,7 +96,13 @@ void TerrainTileDownloadManager::startNext()
         QNetworkReply *reply = m_network.get(request);
         m_active.insert(reply, task);
         connect(reply, &QNetworkReply::downloadProgress, this,
-                [this, task](qint64 received, qint64 total) {
+                [this, task, reply](qint64 received, qint64 total) {
+            constexpr qint64 MaximumTileBytes = 8LL * 1024LL * 1024LL;
+            if (received > MaximumTileBytes) {
+                m_oversizedReplies.insert(reply);
+                reply->abort();
+                return;
+            }
             if (task.generation == m_generation)
                 emit taskProgress(task.request.taskId, received, total);
         });
@@ -113,6 +118,7 @@ void TerrainTileDownloadManager::finishReply(QNetworkReply *reply,
                                                const QueuedTask &task)
 {
     m_active.remove(reply);
+    const bool oversized = m_oversizedReplies.remove(reply);
     if (task.generation != m_generation) {
         reply->deleteLater();
         emit queueChanged(m_pending.size(), m_active.size(), m_paused);
@@ -120,6 +126,13 @@ void TerrainTileDownloadManager::finishReply(QNetworkReply *reply,
         return;
     }
 
+    if (oversized) {
+        reply->deleteLater();
+        retryOrFail(task, QStringLiteral("Terrain tile response exceeds the 8 MiB safety limit."),
+                    false);
+        startNext();
+        return;
+    }
     const int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QNetworkReply::NetworkError networkError = reply->error();
     const QString networkErrorText = reply->errorString();
