@@ -72,7 +72,8 @@ struct CentrelinePoint {
 bool RoadGeometry::isValid() const
 {
     if (vertices.size() < 4 || indices.size() < 6 || indices.size() % 3 != 0 ||
-        routeDistanceAtVertexMeters.size() != vertices.size()) return false;
+        routeDistanceAtVertexMeters.size() != vertices.size() ||
+        elevationSourceByPoint.size() * 2 != vertices.size()) return false;
     for (const QVector3D &vertex : vertices) {
         if (!std::isfinite(vertex.x()) || !std::isfinite(vertex.y()) ||
             !std::isfinite(vertex.z())) return false;
@@ -180,11 +181,12 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
     built.gpxDemMismatchCount = mismatchCount;
     built.minimumRouteDistanceMeters = centreline.constFirst().distance;
     built.maximumRouteDistanceMeters = centreline.constLast().distance;
-    built.vertices.reserve(centreline.size() * 2);
-    built.routeDistanceAtVertexMeters.reserve(centreline.size() * 2);
-    built.indices.reserve(qMax(0, centreline.size() - 1) * 6);
+    const int pointCount = static_cast<int>(centreline.size());
+    built.vertices.reserve(pointCount * 2);
+    built.routeDistanceAtVertexMeters.reserve(pointCount * 2);
+    built.indices.reserve(qMax(0, pointCount - 1) * 6);
 
-    for (int i = 0; i < centreline.size(); ++i) {
+    for (int i = 0; i < pointCount; ++i) {
         const CentrelinePoint &point = centreline.at(i);
         int previousIndex = i - 1;
         int nextIndex = i + 1;
@@ -223,7 +225,7 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
         built.routeDistanceAtVertexMeters.append(point.distance);
     }
 
-    for (int i = 0; i + 1 < centreline.size(); ++i) {
+    for (int i = 0; i + 1 < pointCount; ++i) {
         const CentrelinePoint &next = centreline.at(i + 1);
         if (next.segmentBreak || next.trackSegment != centreline.at(i).trackSegment) continue;
         const quint32 leftA = static_cast<quint32>(i * 2);
