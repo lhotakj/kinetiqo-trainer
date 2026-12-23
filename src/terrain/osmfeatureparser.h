@@ -3,6 +3,7 @@
 #include "terrainprovider.h"
 
 #include <QHash>
+#include <QStringList>
 #include <QVector>
 
 namespace Terrain3D {
