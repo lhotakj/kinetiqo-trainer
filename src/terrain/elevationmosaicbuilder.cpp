@@ -72,13 +72,14 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
     QString providerId;
     QString datasetId;
     QString verticalDatum;
+    ElevationRasterProjection projection = tiles.constFirst().raster.projection;
 
     for (const TerrainTileData &tile : tiles) {
         const int tileCount = 1 << zoom;
         if (tile.key.zoom != zoom || tile.key.x < 0 || tile.key.x >= tileCount ||
             tile.key.y < 0 || tile.key.y >= tileCount ||
             !tile.raster.isValid() || tile.raster.width != 256 ||
-            tile.raster.height != 256) {
+            tile.raster.height != 256 || tile.raster.projection != projection) {
             if (error) *error = QStringLiteral("Elevation mosaic contains an invalid or mixed-zoom tile.");
             return false;
         }
@@ -117,6 +118,19 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
     orderedRows.reserve(rows.size());
     for (int row : rows) orderedRows.append(row);
     std::sort(orderedRows.begin(), orderedRows.end());
+    const int tileCount = 1 << zoom;
+    for (int i = 1; i < orderedColumns.size(); ++i) {
+        if (orderedColumns.at(i) != (orderedColumns.at(0) + i) % tileCount) {
+            if (error) *error = QStringLiteral("Elevation tile columns are not geographically contiguous.");
+            return false;
+        }
+    }
+    for (int i = 1; i < orderedRows.size(); ++i) {
+        if (orderedRows.at(i) != orderedRows.at(0) + i) {
+            if (error) *error = QStringLiteral("Elevation tile rows are not geographically contiguous.");
+            return false;
+        }
+    }
     const qsizetype expectedTiles = static_cast<qsizetype>(orderedColumns.size()) *
                                     orderedRows.size();
     if (expectedTiles != tiles.size()) {
@@ -132,6 +146,7 @@ bool ElevationMosaicBuilder::build(const QVector<TerrainTileData> &tiles,
     }
 
     ElevationRaster built;
+    built.projection = projection;
     built.width = static_cast<int>(width);
     built.height = static_cast<int>(height);
     built.elevationsMeters.resize(width * height);
