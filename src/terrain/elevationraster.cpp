@@ -88,6 +88,9 @@ bool ElevationRaster::decodeTerrarium(const QImage &image, ElevationRaster *rast
     ElevationRaster decoded;
     decoded.width = image.width();
     decoded.height = image.height();
+    // Terrarium decoding normalizes XYZ tile bounds to the first and last
+    // pixel centres; they are not GeoTIFF cell-footprint bounds.
+    decoded.boundsDescribePixelArea = false;
     const qsizetype count = static_cast<qsizetype>(decoded.width) * decoded.height;
     decoded.elevationsMeters.resize(count);
     decoded.validSamples.resize(count);

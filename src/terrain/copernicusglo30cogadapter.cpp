@@ -431,7 +431,6 @@ bool CopernicusGlo30CogAdapter::decodeCog(const QByteArray &bytes,
         decoded.horizontalCrsCode = 4326;
         decoded.horizontalUnits = QStringLiteral("degree");
         decoded.pixelIsArea = pixelIsArea;
-        decoded.boundsDescribePixelArea = pixelIsArea;
         decoded.hasGeoTransform = true;
         decoded.geoTransform = {originX, pixelX, 0.0, originY, 0.0, -pixelY};
 
