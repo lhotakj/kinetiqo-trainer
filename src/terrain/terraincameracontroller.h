@@ -15,6 +15,9 @@ struct TerrainCameraSettings {
     double minimumPitchDegrees = 28.0;
     double maximumPitchDegrees = 62.0;
     double smoothingSeconds = 0.35;
+    double turnThresholdDegrees = 30.0;
+    double turnHeightBoostMeters = 1.5;
+    double turnFollowDistanceBoostMeters = 3.0;
 };
 
 struct TerrainCameraPose {
@@ -24,6 +27,7 @@ struct TerrainCameraPose {
     double pitchDegrees = 42.0;
     double routeDistanceMeters = 0.0;
     double gradePercent = 0.0;
+    double turnAngleDegrees = 0.0;
     bool valid = false;
 };
 
