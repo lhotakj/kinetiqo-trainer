@@ -18,6 +18,7 @@ struct TerrainCameraSettings {
     double turnThresholdDegrees = 30.0;
     double turnHeightBoostMeters = 1.5;
     double turnFollowDistanceBoostMeters = 3.0;
+    bool reverseDirection = false;
 };
 
 struct TerrainCameraPose {
