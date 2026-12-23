@@ -61,6 +61,7 @@ private:
     QQueue<QueuedTask> m_pending;
     QHash<QNetworkReply *, QueuedTask> m_active;
     QSet<QString> m_taskIds;
+    QSet<QNetworkReply *> m_oversizedReplies;
     int m_maximumConcurrent = 3;
     bool m_paused = false;
     quint64 m_generation = 1;
