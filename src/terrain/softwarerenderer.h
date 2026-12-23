@@ -17,6 +17,11 @@ struct SoftwareRenderOptions {
     QColor lowland = QColor(73, 112, 82);
     QColor highland = QColor(151, 145, 112);
     QColor roadColor = QColor(68, 74, 82);
+    bool usePerspectiveCamera = false;
+    QVector3D cameraPosition;
+    QVector3D cameraTarget;
+    QVector3D cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
+    double fieldOfViewDegrees = 55.0;
     QVector3D lightDirection = QVector3D(-0.35F, -0.45F, 0.82F);
 };
 
