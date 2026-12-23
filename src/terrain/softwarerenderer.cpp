@@ -85,7 +85,11 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
     projected.reserve(mesh.vertices.size());
 
     if (options.usePerspectiveCamera) {
-        if (!std::isfinite(options.fieldOfViewDegrees) ||
+        const auto finiteVector = [](const QVector3D &v) {
+            return std::isfinite(v.x()) && std::isfinite(v.y()) && std::isfinite(v.z());
+        };
+        if (!finiteVector(options.cameraPosition) || !finiteVector(options.cameraTarget) ||
+            !finiteVector(options.cameraUp) || !std::isfinite(options.fieldOfViewDegrees) ||
             options.fieldOfViewDegrees < 20.0 || options.fieldOfViewDegrees > 100.0)
             return {};
         QVector3D forward = options.cameraTarget - options.cameraPosition;
