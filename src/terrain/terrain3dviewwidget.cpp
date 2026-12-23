@@ -53,6 +53,22 @@ void Terrain3DViewWidget::setRenderOptions(const SoftwareRenderOptions &options)
     requestRender();
 }
 
+void Terrain3DViewWidget::setCameraPose(const TerrainCameraPose &pose)
+{
+    if (!pose.valid) return;
+    m_options.usePerspectiveCamera = true;
+    m_options.cameraPosition = pose.position;
+    m_options.cameraTarget = pose.target;
+    m_options.cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
+    requestRender();
+}
+
+void Terrain3DViewWidget::clearCameraPose()
+{
+    m_options.usePerspectiveCamera = false;
+    requestRender();
+}
+
 void Terrain3DViewWidget::requestRender()
 {
     if (!m_worker || !m_mesh || width() < 2 || height() < 2) return;
