@@ -59,3 +59,48 @@ duration_join:
   - "og"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "La oss starte med {segment} i {distance}."
+  - "Vi setter i gang med {segment} på {distance}."
+  - "Starter med {segment} i {distance}."
+route_start_climb:
+  - "La oss starte med {segment} i {distance} med {grade} prosent i snitt."
+  - "Vi setter i gang med {segment} på {distance} med {grade} prosent."
+  - "Starter med {segment} i {distance} med {grade} prosent i gjennomsnitt."
+route_climb_gentle:
+  - "Lett stigning om {approach} i {distance} på {grade} prosent."
+  - "En mild motbakke kommer om {approach}, {distance} på {grade} prosent."
+route_climb_moderate:
+  - "Stigning om {approach} i {distance} på {grade} prosent."
+  - "Gjør deg klar for en bakke om {approach}, {distance} med {grade} prosent i snitt."
+route_climb_hard:
+  - "Hard stigning om {approach} i {distance} på {grade} prosent."
+  - "En tung bakke kommer om {approach}, {distance} med {grade} prosent i snitt."
+route_climb_steep:
+  - "Bratt stigning om {approach} i {distance} på {grade} prosent!"
+  - "Hold ut, en bratt {grade} prosent bakke i {distance} starter om {approach}."
+route_descent:
+  - "Utforbakke i {distance} på {grade} prosent."
+  - "Bra jobbet, utfor i {distance} på {grade} prosent."
+route_flat:
+  - "Flatt parti i {distance}."
+  - "Veien flater ut i {distance}."
+route_summit:
+  - "Toppen om {distance}."
+  - "Nesten på toppen, {distance} igjen."
+route_segment_flat:
+  - "et flatt parti"
+route_segment_gentle_climb:
+  - "en lett stigning"
+route_segment_climb:
+  - "en stigning"
+route_segment_hard_climb:
+  - "en hard stigning"
+route_segment_steep_climb:
+  - "en bratt stigning"
+route_segment_descent:
+  - "en utforbakke"
+route_distance_m:
+  - "{value} meter"
+route_distance_km:
+  - "{value} kilometer"

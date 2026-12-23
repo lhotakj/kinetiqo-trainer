@@ -59,3 +59,48 @@ duration_join:
   - "и"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "Да започнем с {segment} за {distance}."
+  - "Тръгваме с {segment} за {distance}."
+  - "Започваме с {segment} за {distance}."
+route_start_climb:
+  - "Да започнем с {segment} за {distance} със среден наклон {grade} процента."
+  - "Тръгваме с {segment} за {distance} при {grade} процента."
+  - "Започваме с {segment} за {distance} с {grade} процента средно."
+route_climb_gentle:
+  - "Леко изкачване след {approach} за {distance} при {grade} процента."
+  - "Следва плавно изкачване след {approach}, {distance} при {grade} процента."
+route_climb_moderate:
+  - "Изкачване след {approach} за {distance} при {grade} процента."
+  - "Приготви се за изкачване след {approach}, {distance} с {grade} процента."
+route_climb_hard:
+  - "Трудно изкачване след {approach} за {distance} при {grade} процента."
+  - "Силно изкачване идва след {approach}, {distance} при {grade} процента."
+route_climb_steep:
+  - "Стръмно изкачване след {approach} за {distance} при {grade} процента!"
+  - "Дръж се, стръмен баир от {grade} процента за {distance} започва след {approach}."
+route_descent:
+  - "Спускане за {distance} при {grade} процента."
+  - "Добра работа, спускане от {distance} при {grade} процента."
+route_flat:
+  - "Равен участък за {distance}."
+  - "Пътят се изравнява за {distance}."
+route_summit:
+  - "Връх след {distance}."
+  - "Почти на върха, остават {distance}."
+route_segment_flat:
+  - "равен участък"
+route_segment_gentle_climb:
+  - "леко изкачване"
+route_segment_climb:
+  - "изкачване"
+route_segment_hard_climb:
+  - "трудно изкачване"
+route_segment_steep_climb:
+  - "стръмно изкачване"
+route_segment_descent:
+  - "спускане"
+route_distance_m:
+  - "{value} метра"
+route_distance_km:
+  - "{value} километра"

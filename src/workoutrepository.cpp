@@ -12,6 +12,7 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include <QDebug>
+#include <QSet>
 
 WorkoutRepository::WorkoutRepository()
     : m_connectionName("kinetiqo-" + QUuid::createUuid().toString(QUuid::WithoutBraces))
@@ -143,12 +144,45 @@ bool WorkoutRepository::initialize(QString *error)
         "distance_meters REAL NOT NULL DEFAULT 0, "
         "samples_json TEXT NOT NULL DEFAULT '[]', "
         "laps_json TEXT NOT NULL DEFAULT '[]', "
+        "route_id INTEGER NOT NULL DEFAULT 0, "
+        "route_name TEXT NOT NULL DEFAULT '', "
+        "route_distance_meters REAL NOT NULL DEFAULT 0, "
+        "route_completed_distance_meters REAL NOT NULL DEFAULT 0, "
+        "route_ascent_meters REAL NOT NULL DEFAULT 0, "
+        "route_descent_meters REAL NOT NULL DEFAULT 0, "
         "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "
         "FOREIGN KEY(workout_id) REFERENCES workouts(id) ON DELETE CASCADE)"
     };
     for (const QString &statement : statements) {
         if (!query.exec(statement)) { if (error) *error = query.lastError().text(); return false; }
     }
+
+    // Add route metadata to existing activity databases without rebuilding or
+    // replacing any user data. The migration is idempotent on every startup.
+    QSet<QString> activityColumns;
+    if (!query.exec(QStringLiteral("PRAGMA table_info(activities)"))) {
+        if (error) *error = query.lastError().text();
+        return false;
+    }
+    while (query.next()) activityColumns.insert(query.value(1).toString());
+    const QList<QPair<QString, QString>> routeColumns = {
+        {QStringLiteral("route_id"), QStringLiteral("INTEGER NOT NULL DEFAULT 0")},
+        {QStringLiteral("route_name"), QStringLiteral("TEXT NOT NULL DEFAULT ''")},
+        {QStringLiteral("route_distance_meters"), QStringLiteral("REAL NOT NULL DEFAULT 0")},
+        {QStringLiteral("route_completed_distance_meters"), QStringLiteral("REAL NOT NULL DEFAULT 0")},
+        {QStringLiteral("route_ascent_meters"), QStringLiteral("REAL NOT NULL DEFAULT 0")},
+        {QStringLiteral("route_descent_meters"), QStringLiteral("REAL NOT NULL DEFAULT 0")}
+    };
+    for (const auto &column : routeColumns) {
+        if (activityColumns.contains(column.first)) continue;
+        const QString alter = QStringLiteral("ALTER TABLE activities ADD COLUMN %1 %2")
+            .arg(column.first, column.second);
+        if (!query.exec(alter)) {
+            if (error) *error = query.lastError().text();
+            return false;
+        }
+    }
+
     query.prepare("INSERT OR IGNORE INTO settings(key, value) VALUES('ftp', '200')");
     if (!query.exec()) { if (error) *error = query.lastError().text(); return false; }
     
@@ -412,6 +446,12 @@ RecordedActivity activityFromQuery(const QSqlQuery &q)
     a.distanceMeters = q.value(20).toDouble();
     a.samples = RecordedActivity::samplesFromJson(q.value(21).toString());
     a.laps = RecordedActivity::lapsFromJson(q.value(22).toString());
+    a.routeId = q.value(23).toLongLong();
+    a.routeName = q.value(24).toString();
+    a.routeDistanceMeters = q.value(25).toDouble();
+    a.routeCompletedDistanceMeters = q.value(26).toDouble();
+    a.routeAscentMeters = q.value(27).toDouble();
+    a.routeDescentMeters = q.value(28).toDouble();
     return a;
 }
 } // namespace
@@ -424,8 +464,9 @@ bool WorkoutRepository::addActivity(const RecordedActivity &activity, qint64 *in
         "workout_id,workout_name,started_at,ended_at,duration_seconds,elapsed_seconds,"
         "ftp_watts,avg_power_watts,max_power_watts,normalized_power_watts,intensity_factor,"
         "tss,total_work_kj,avg_heart_rate,max_heart_rate,avg_cadence,max_cadence,"
-        "avg_speed_kmh,max_speed_kmh,distance_meters,samples_json,laps_json) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+        "avg_speed_kmh,max_speed_kmh,distance_meters,samples_json,laps_json,"
+        "route_id,route_name,route_distance_meters,route_completed_distance_meters,route_ascent_meters,route_descent_meters) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
     q.addBindValue(activity.workoutId);
     q.addBindValue(nonNullText(activity.workoutName));
     q.addBindValue(activity.startedAtSec);
@@ -448,6 +489,12 @@ bool WorkoutRepository::addActivity(const RecordedActivity &activity, qint64 *in
     q.addBindValue(activity.distanceMeters);
     q.addBindValue(QString::fromUtf8(QJsonDocument(activity.samplesToJson()).toJson(QJsonDocument::Compact)));
     q.addBindValue(QString::fromUtf8(QJsonDocument(activity.lapsToJson()).toJson(QJsonDocument::Compact)));
+    q.addBindValue(activity.routeId);
+    q.addBindValue(nonNullText(activity.routeName));
+    q.addBindValue(activity.routeDistanceMeters);
+    q.addBindValue(activity.routeCompletedDistanceMeters);
+    q.addBindValue(activity.routeAscentMeters);
+    q.addBindValue(activity.routeDescentMeters);
     if (!q.exec()) {
         const QString err = q.lastError().text();
         qCritical() << "[DB] Failed to save activity for workout" << activity.workoutName << ":" << err;
@@ -474,7 +521,8 @@ QList<RecordedActivity> WorkoutRepository::activities(QString *error) const
             "SELECT id,workout_id,COALESCE(workout_name,''),started_at,ended_at,duration_seconds,elapsed_seconds,"
             "ftp_watts,avg_power_watts,max_power_watts,normalized_power_watts,intensity_factor,"
             "tss,total_work_kj,avg_heart_rate,max_heart_rate,avg_cadence,max_cadence,"
-            "avg_speed_kmh,max_speed_kmh,distance_meters,'[]','[]' "
+            "avg_speed_kmh,max_speed_kmh,distance_meters,'[]','[]',"
+            "route_id,route_name,route_distance_meters,route_completed_distance_meters,route_ascent_meters,route_descent_meters "
             "FROM activities ORDER BY started_at DESC, id DESC")) {
         const QString err = q.lastError().text();
         qCritical() << "[DB] Failed to list activities:" << err;
@@ -524,7 +572,8 @@ bool WorkoutRepository::activityById(qint64 activityId, RecordedActivity *activi
         "SELECT id,workout_id,COALESCE(workout_name,''),started_at,ended_at,duration_seconds,elapsed_seconds,"
         "ftp_watts,avg_power_watts,max_power_watts,normalized_power_watts,intensity_factor,"
         "tss,total_work_kj,avg_heart_rate,max_heart_rate,avg_cadence,max_cadence,"
-        "avg_speed_kmh,max_speed_kmh,distance_meters,samples_json,laps_json "
+        "avg_speed_kmh,max_speed_kmh,distance_meters,samples_json,laps_json,"
+        "route_id,route_name,route_distance_meters,route_completed_distance_meters,route_ascent_meters,route_descent_meters "
         "FROM activities WHERE id=?");
     q.addBindValue(activityId);
     if (!q.exec() || !q.next()) {
@@ -542,7 +591,8 @@ bool WorkoutRepository::latestActivityForWorkout(qint64 workoutId, RecordedActiv
         "SELECT id,workout_id,COALESCE(workout_name,''),started_at,ended_at,duration_seconds,elapsed_seconds,"
         "ftp_watts,avg_power_watts,max_power_watts,normalized_power_watts,intensity_factor,"
         "tss,total_work_kj,avg_heart_rate,max_heart_rate,avg_cadence,max_cadence,"
-        "avg_speed_kmh,max_speed_kmh,distance_meters,samples_json,laps_json "
+        "avg_speed_kmh,max_speed_kmh,distance_meters,samples_json,laps_json,"
+        "route_id,route_name,route_distance_meters,route_completed_distance_meters,route_ascent_meters,route_descent_meters "
         "FROM activities WHERE workout_id=? ORDER BY ended_at DESC, id DESC LIMIT 1");
     q.addBindValue(workoutId);
     if (!q.exec() || !q.next()) {

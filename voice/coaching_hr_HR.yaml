@@ -59,3 +59,48 @@ duration_join:
   - "i"
 duration_plural_rule:
   - "slavic_east"
+route_start:
+  - "Krenimo s dionicom {segment} u duljini {distance}."
+  - "Počinjemo s dionicom {segment} za {distance}."
+  - "Krećemo, slijedi {segment} za {distance}."
+route_start_climb:
+  - "Krenimo s dionicom {segment} u duljini {distance} s prosjekom {grade} posto."
+  - "Počinjemo s dionicom {segment} za {distance} na {grade} posto."
+  - "Krećemo, slijedi {segment} za {distance} s {grade} posto prosjeka."
+route_climb_gentle:
+  - "Blagi uspon za {approach} u duljini {distance} na {grade} posto."
+  - "Dolazi lagani uspon za {approach}, {distance} na {grade} posto."
+route_climb_moderate:
+  - "Uspon za {approach} u duljini {distance} na {grade} posto."
+  - "Pripremi se za uspon za {approach}, {distance} s prosjekom {grade} posto."
+route_climb_hard:
+  - "Težak uspon za {approach} u duljini {distance} na {grade} posto."
+  - "Jak uspon dolazi za {approach}, {distance} na {grade} posto."
+route_climb_steep:
+  - "Strm uspon za {approach} u duljini {distance} na {grade} posto!"
+  - "Drži se, strm uspon od {grade} posto za {distance} počinje za {approach}."
+route_descent:
+  - "Spust za {distance} na {grade} posto."
+  - "Odlično, spust {distance} na {grade} posto."
+route_flat:
+  - "Ravna dionica za {distance}."
+  - "Cesta se ravna za {distance}."
+route_summit:
+  - "Vrh za {distance}."
+  - "Skoro si na vrhu, još {distance}."
+route_segment_flat:
+  - "ravnica"
+route_segment_gentle_climb:
+  - "blagi uspon"
+route_segment_climb:
+  - "uspon"
+route_segment_hard_climb:
+  - "težak uspon"
+route_segment_steep_climb:
+  - "strm uspon"
+route_segment_descent:
+  - "spust"
+route_distance_m:
+  - "{value} metara"
+route_distance_km:
+  - "{value} kilometara"

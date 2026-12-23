@@ -59,3 +59,48 @@ duration_join:
   - "en"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "Laten we beginnen met {segment} voor {distance}."
+  - "We trappen af met {segment} over {distance}."
+  - "Starten met {segment} voor {distance}."
+route_start_climb:
+  - "Laten we beginnen met {segment} voor {distance} met gemiddeld {grade} procent."
+  - "We trappen af met {segment} over {distance} aan {grade} procent."
+  - "Starten met {segment} voor {distance} met {grade} procent gemiddeld."
+route_climb_gentle:
+  - "Lichte klim over {approach} voor {distance} aan {grade} procent."
+  - "Er komt een milde klim aan over {approach}, {distance} aan {grade} procent."
+route_climb_moderate:
+  - "Klim over {approach} voor {distance} aan {grade} procent."
+  - "Maak je klaar voor een klim over {approach}, {distance} aan {grade} procent."
+route_climb_hard:
+  - "Zware klim over {approach} voor {distance} aan {grade} procent."
+  - "Een stevige klim komt eraan over {approach}, {distance} aan {grade} procent."
+route_climb_steep:
+  - "Steile klim over {approach} voor {distance} aan {grade} procent!"
+  - "Blijf sterk, een steile klim van {grade} procent voor {distance} begint over {approach}."
+route_descent:
+  - "Afdaling voor {distance} aan {grade} procent."
+  - "Goed werk, een afdaling van {distance} aan {grade} procent."
+route_flat:
+  - "Vlak stuk voor {distance}."
+  - "De weg wordt vlak voor {distance}."
+route_summit:
+  - "Top over {distance}."
+  - "Bijna boven, nog {distance} te gaan."
+route_segment_flat:
+  - "een vlak stuk"
+route_segment_gentle_climb:
+  - "een lichte klim"
+route_segment_climb:
+  - "een klim"
+route_segment_hard_climb:
+  - "een zware klim"
+route_segment_steep_climb:
+  - "een steile klim"
+route_segment_descent:
+  - "een afdaling"
+route_distance_m:
+  - "{value} meter"
+route_distance_km:
+  - "{value} kilometer"

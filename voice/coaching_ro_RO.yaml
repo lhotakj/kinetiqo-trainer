@@ -59,3 +59,48 @@ duration_join:
   - "și"
 duration_plural_rule:
   - "romanian"
+route_start:
+  - "Să începem cu {segment} pentru {distance}."
+  - "Dăm startul cu {segment} pe {distance}."
+  - "Începem cu {segment} pentru {distance}."
+route_start_climb:
+  - "Să începem cu {segment} pentru {distance} cu o medie de {grade} la sută."
+  - "Dăm startul cu {segment} pe {distance} la {grade} la sută."
+  - "Începem cu {segment} pentru {distance} cu {grade} la sută medie."
+route_climb_gentle:
+  - "Urcare ușoară în {approach} pentru {distance} la {grade} la sută."
+  - "Urmează o urcare blândă în {approach}, {distance} la {grade} la sută."
+route_climb_moderate:
+  - "Urcare în {approach} pentru {distance} la {grade} la sută."
+  - "Pregătește-te pentru o urcare în {approach}, {distance} la {grade} la sută."
+route_climb_hard:
+  - "Urcare grea în {approach} pentru {distance} la {grade} la sută."
+  - "O urcare puternică vine în {approach}, {distance} la {grade} la sută."
+route_climb_steep:
+  - "Urcare abruptă în {approach} pentru {distance} la {grade} la sută!"
+  - "Fii tare, o pantă abruptă de {grade} la sută pe {distance} începe în {approach}."
+route_descent:
+  - "Coborâre pentru {distance} la {grade} la sută."
+  - "Bună treabă, coborâre de {distance} la {grade} la sută."
+route_flat:
+  - "Porțiune plată pentru {distance}."
+  - "Drumul se nivelează pentru {distance}."
+route_summit:
+  - "Vârf în {distance}."
+  - "Aproape sus, mai sunt {distance}."
+route_segment_flat:
+  - "o porțiune plată"
+route_segment_gentle_climb:
+  - "o urcare ușoară"
+route_segment_climb:
+  - "o urcare"
+route_segment_hard_climb:
+  - "o urcare grea"
+route_segment_steep_climb:
+  - "o urcare abruptă"
+route_segment_descent:
+  - "o coborâre"
+route_distance_m:
+  - "{value} metri"
+route_distance_km:
+  - "{value} kilometri"

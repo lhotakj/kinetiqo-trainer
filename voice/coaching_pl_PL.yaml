@@ -86,3 +86,48 @@ duration_join:
   - "i"
 duration_plural_rule:
   - "slavic"
+route_start:
+  - "Zacznijmy od odcinka {segment} na dystansie {distance}."
+  - "Ruszamy z odcinkiem {segment} przez {distance}."
+  - "Na początek {segment} przez {distance}."
+route_start_climb:
+  - "Zacznijmy od odcinka {segment} na {distance} ze średnią {grade} procent."
+  - "Ruszamy z odcinkiem {segment} przez {distance} o nachyleniu {grade} procent."
+  - "Na początek {segment} przez {distance} ze średnim nachyleniem {grade} procent."
+route_climb_gentle:
+  - "Za {approach} łagodny podjazd {distance} o nachyleniu {grade} procent."
+  - "Przed tobą za {approach} lekki podjazd {distance}, {grade} procent."
+route_climb_moderate:
+  - "Za {approach} podjazd {distance} o nachyleniu {grade} procent."
+  - "Przygotuj się na podjazd za {approach}, {distance} ze średnią {grade} procent."
+route_climb_hard:
+  - "Za {approach} trudny podjazd {distance} o nachyleniu {grade} procent."
+  - "Mocny podjazd za {approach}, {distance} ze średnią {grade} procent."
+route_climb_steep:
+  - "Za {approach} stromy podjazd {distance} o nachyleniu {grade} procent!"
+  - "Trzymaj się, za {approach} stromy podjazd {grade} procent na {distance}."
+route_descent:
+  - "Zjazd przez {distance} o nachyleniu {grade} procent."
+  - "Dobra robota, zjazd {distance} przy {grade} procent."
+route_flat:
+  - "Płaski odcinek przez {distance}."
+  - "Droga się wypłaszcza na {distance}."
+route_summit:
+  - "Szczyt za {distance}."
+  - "Prawie na górze, zostało {distance}."
+route_segment_flat:
+  - "płaski odcinek"
+route_segment_gentle_climb:
+  - "łagodny podjazd"
+route_segment_climb:
+  - "podjazd"
+route_segment_hard_climb:
+  - "trudny podjazd"
+route_segment_steep_climb:
+  - "stromy podjazd"
+route_segment_descent:
+  - "zjazd"
+route_distance_m:
+  - "{value} metrów"
+route_distance_km:
+  - "{value} kilometrów"

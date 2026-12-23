@@ -103,6 +103,11 @@ struct ActivitySample {
     QList<double> rrIntervalsMs;
     double respirationRateBrpm = 0.0;
     bool hasRespirationRate = false;
+    double latitude = 0.0;
+    double longitude = 0.0;
+    double elevationMeters = 0.0;
+    bool hasPosition = false;
+    bool hasElevation = false;
 
     QJsonObject toJson() const {
         return {{"ts", static_cast<double>(timestampSec)},
@@ -119,7 +124,9 @@ struct ActivitySample {
                 {"hc", hasCadence},
                 {"hh", hasHeartRate},
                 {"rr", [&] { QJsonArray a; for (double v : rrIntervalsMs) a.append(v); return a; }()},
-                {"resp", respirationRateBrpm}, {"hresp", hasRespirationRate}};
+                {"resp", respirationRateBrpm}, {"hresp", hasRespirationRate},
+                {"lat", latitude}, {"lon", longitude}, {"ele", elevationMeters},
+                {"hpos", hasPosition}, {"hele", hasElevation}};
     }
     static ActivitySample fromJson(const QJsonObject &o) {
         ActivitySample s;
@@ -139,6 +146,11 @@ struct ActivitySample {
         for (const auto &v : o.value("rr").toArray()) if (v.isDouble() && v.toDouble() >= 250.0 && v.toDouble() <= 2500.0) s.rrIntervalsMs.append(v.toDouble());
         s.respirationRateBrpm = o.value("resp").toDouble();
         s.hasRespirationRate = o.value("hresp").toBool();
+        s.latitude = o.value("lat").toDouble();
+        s.longitude = o.value("lon").toDouble();
+        s.elevationMeters = o.value("ele").toDouble();
+        s.hasPosition = o.value("hpos").toBool();
+        s.hasElevation = o.value("hele").toBool();
         return s;
     }
 };
@@ -217,6 +229,14 @@ struct RecordedActivity {
     double avgSpeedKmh = 0.0;
     double maxSpeedKmh = 0.0;
     double distanceMeters = 0.0;
+    // Route metadata is stored as a snapshot so historical activities remain
+    // understandable even after the source route is renamed or deleted.
+    qint64 routeId = 0;
+    QString routeName;
+    double routeDistanceMeters = 0.0;
+    double routeCompletedDistanceMeters = 0.0;
+    double routeAscentMeters = 0.0;
+    double routeDescentMeters = 0.0;
     QList<ActivitySample> samples;
     QList<ActivityLap> laps;
 
@@ -243,5 +263,71 @@ struct RecordedActivity {
         for (const auto &v : array)
             if (v.isObject()) result.append(ActivityLap::fromJson(v.toObject()));
         return result;
+    }
+    QJsonObject toJson() const {
+        return {
+            {"workoutId", static_cast<double>(workoutId)},
+            {"workoutName", workoutName},
+            {"startedAtSec", static_cast<double>(startedAtSec)},
+            {"endedAtSec", static_cast<double>(endedAtSec)},
+            {"durationSeconds", durationSeconds},
+            {"elapsedSeconds", elapsedSeconds},
+            {"ftpWatts", ftpWatts},
+            {"avgPowerWatts", avgPowerWatts},
+            {"maxPowerWatts", maxPowerWatts},
+            {"normalizedPowerWatts", normalizedPowerWatts},
+            {"intensityFactor", intensityFactor},
+            {"tss", tss},
+            {"totalWorkKj", totalWorkKj},
+            {"avgHeartRate", avgHeartRate},
+            {"maxHeartRate", maxHeartRate},
+            {"avgCadence", avgCadence},
+            {"maxCadence", maxCadence},
+            {"avgSpeedKmh", avgSpeedKmh},
+            {"maxSpeedKmh", maxSpeedKmh},
+            {"distanceMeters", distanceMeters},
+            {"routeId", static_cast<double>(routeId)},
+            {"routeName", routeName},
+            {"routeDistanceMeters", routeDistanceMeters},
+            {"routeCompletedDistanceMeters", routeCompletedDistanceMeters},
+            {"routeAscentMeters", routeAscentMeters},
+            {"routeDescentMeters", routeDescentMeters},
+            {"samples", samplesToJson()},
+            {"laps", lapsToJson()}
+        };
+    }
+    static RecordedActivity fromJson(const QJsonObject &o) {
+        RecordedActivity a;
+        a.workoutId = static_cast<qint64>(o.value("workoutId").toDouble());
+        a.workoutName = o.value("workoutName").toString();
+        a.startedAtSec = static_cast<qint64>(o.value("startedAtSec").toDouble());
+        a.endedAtSec = static_cast<qint64>(o.value("endedAtSec").toDouble());
+        a.durationSeconds = o.value("durationSeconds").toInt();
+        a.elapsedSeconds = o.value("elapsedSeconds").toInt();
+        a.ftpWatts = o.value("ftpWatts").toInt(200);
+        a.avgPowerWatts = o.value("avgPowerWatts").toDouble();
+        a.maxPowerWatts = o.value("maxPowerWatts").toDouble();
+        a.normalizedPowerWatts = o.value("normalizedPowerWatts").toDouble();
+        a.intensityFactor = o.value("intensityFactor").toDouble();
+        a.tss = o.value("tss").toDouble();
+        a.totalWorkKj = o.value("totalWorkKj").toDouble();
+        a.avgHeartRate = o.value("avgHeartRate").toInt();
+        a.maxHeartRate = o.value("maxHeartRate").toInt();
+        a.avgCadence = o.value("avgCadence").toInt();
+        a.maxCadence = o.value("maxCadence").toInt();
+        a.avgSpeedKmh = o.value("avgSpeedKmh").toDouble();
+        a.maxSpeedKmh = o.value("maxSpeedKmh").toDouble();
+        a.distanceMeters = o.value("distanceMeters").toDouble();
+        a.routeId = static_cast<qint64>(o.value("routeId").toDouble());
+        a.routeName = o.value("routeName").toString();
+        a.routeDistanceMeters = o.value("routeDistanceMeters").toDouble();
+        a.routeCompletedDistanceMeters = o.value("routeCompletedDistanceMeters").toDouble();
+        a.routeAscentMeters = o.value("routeAscentMeters").toDouble();
+        a.routeDescentMeters = o.value("routeDescentMeters").toDouble();
+        for (const auto &v : o.value("samples").toArray())
+            if (v.isObject()) a.samples.append(ActivitySample::fromJson(v.toObject()));
+        for (const auto &v : o.value("laps").toArray())
+            if (v.isObject()) a.laps.append(ActivityLap::fromJson(v.toObject()));
+        return a;
     }
 };

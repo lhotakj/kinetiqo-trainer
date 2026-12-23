@@ -59,3 +59,48 @@ duration_join:
   - "y"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "Empecemos con {segment} durante {distance}."
+  - "Arrancamos con {segment} por {distance}."
+  - "Comenzamos con {segment} durante {distance}."
+route_start_climb:
+  - "Empecemos con {segment} durante {distance} al {grade} por ciento de media."
+  - "Arrancamos con {segment} por {distance} al {grade} por ciento."
+  - "Comenzamos con {segment} durante {distance} con una media del {grade} por ciento."
+route_climb_gentle:
+  - "Subida suave en {approach} durante {distance} al {grade} por ciento."
+  - "Llega una subida ligera en {approach}, {distance} al {grade} por ciento."
+route_climb_moderate:
+  - "Subida en {approach} durante {distance} al {grade} por ciento."
+  - "Prepárate para un puerto en {approach}, {distance} al {grade} por ciento."
+route_climb_hard:
+  - "Subida dura en {approach} durante {distance} al {grade} por ciento."
+  - "Viene una subida exigente en {approach}, {distance} al {grade} por ciento."
+route_climb_steep:
+  - "¡Subida muy empinada en {approach} durante {distance} al {grade} por ciento!"
+  - "Aguanta fuerte, en {approach} empieza una rampa del {grade} por ciento durante {distance}."
+route_descent:
+  - "Descenso durante {distance} al {grade} por ciento."
+  - "Buen trabajo, descenso de {distance} al {grade} por ciento."
+route_flat:
+  - "Tramo llano durante {distance}."
+  - "La carretera se aplana durante {distance}."
+route_summit:
+  - "Cima en {distance}."
+  - "Casi arriba, faltan {distance}."
+route_segment_flat:
+  - "un tramo llano"
+route_segment_gentle_climb:
+  - "una subida suave"
+route_segment_climb:
+  - "una subida"
+route_segment_hard_climb:
+  - "una subida dura"
+route_segment_steep_climb:
+  - "una subida muy empinada"
+route_segment_descent:
+  - "un descenso"
+route_distance_m:
+  - "{value} metros"
+route_distance_km:
+  - "{value} kilómetros"

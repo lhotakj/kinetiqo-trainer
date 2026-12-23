@@ -98,15 +98,37 @@ fn fec_target_power_payload(watts: u16) -> [u8; 8] {
     ]
 }
 
+fn fec_track_resistance_payload(grade_percent: f64, rolling_resistance: f64) -> [u8; 8] {
+    let safe_grade = if grade_percent.is_finite() {
+        grade_percent.clamp(-200.0, 200.0)
+    } else {
+        0.0
+    };
+    let raw_grade = ((safe_grade + 200.0) * 100.0).round() as u16;
+    let crr = if rolling_resistance.is_finite() && (0.0..=0.0127).contains(&rolling_resistance) {
+        (rolling_resistance / 0.00005).round() as u8
+    } else {
+        0xFF
+    };
+    [
+        0x33, 0xFF, 0xFF, 0xFF, 0xFF,
+        (raw_grade & 0xFF) as u8,
+        (raw_grade >> 8) as u8,
+        crr,
+    ]
+}
+
 fn telemetry_json(data: DeviceData) -> Value {
     match data {
         DeviceData::Power(p) => json!({
             "power": p.instantaneous_power,
             "cadence": p.cadence,
-            "heartRate": null
+            "heartRate": null,
+            "speed": null
         }),
         DeviceData::FitnessEquipment(fe) => json!({
             "power": fe.instantaneous_power,
+            "speed": fe.speed_kmh(),
             "cadence": fe.cadence,
             "heartRate": fe.heart_rate
         }),
@@ -609,6 +631,30 @@ impl AntEngine {
         Ok(channels.len())
     }
 
+    async fn set_track_resistance(&mut self, grade_percent: f64) -> Result<usize, String> {
+        let channels: Vec<u8> = self.slots.iter().enumerate().filter_map(|(idx, slot)| {
+            match slot {
+                ChannelSlot::Paired(p)
+                    if p.id.device_type == DeviceType::FitnessEquipment.as_u8() => Some(idx as u8),
+                _ => None,
+            }
+        }).collect();
+        if channels.is_empty() {
+            return Err("No paired ANT+ FE-C fitness equipment is connected".to_string());
+        }
+        let payload = fec_track_resistance_payload(grade_percent, 0.004);
+        for channel in &channels {
+            let mut message = Vec::with_capacity(9);
+            message.push(*channel);
+            message.extend_from_slice(&payload);
+            self.device.send(AntMessage::new(MessageId::AcknowledgedData, message)).await
+                .map_err(|e| format!("Failed to send ANT+ FE-C track resistance: {e}"))?;
+        }
+        log_line(LogLevel::Info, "INFO",
+                 &format!("Sent ANT+ FE-C simulated grade {grade_percent:.2}% to {} trainer channel(s)", channels.len()));
+        Ok(channels.len())
+    }
+
     async fn disconnect_device(&mut self, wanted: Option<DeviceId>, reason: &str) {
         let matching_channels: Vec<(usize, DeviceId)> = self
             .slots
@@ -910,6 +956,17 @@ async fn run(key: [u8; 8], preferred_adapter: Option<String>) -> Result<(), Stri
                             log_line(LogLevel::Warn, "WARN", &err);
                             emit(json!({"type": "error", "text": err}));
                         }
+                    },
+                    "setTrackResistance" => {
+                        let grade = command["gradePercent"].as_f64().unwrap_or(0.0);
+                        if !grade.is_finite() || !(-20.0..=25.0).contains(&grade) {
+                            let err = "ANT+ FE-C simulated grade must be between -20% and +25%".to_string();
+                            log_line(LogLevel::Warn, "WARN", &err);
+                            emit(json!({"type": "error", "text": err}));
+                        } else if let Err(err) = engine.set_track_resistance(grade).await {
+                            log_line(LogLevel::Warn, "WARN", &err);
+                            emit(json!({"type": "error", "text": err}));
+                        }
                     }
                     "disconnect" => {
                         let wanted = command
@@ -1140,6 +1197,14 @@ mod tests {
         let after = [0x04, 0xff, 0x00, 0x00, 0x00, 0x04, 0x11, 0x64];
         assert_eq!(rollover.parse(&before), vec![1000.0]);
         assert_eq!(rollover.parse(&after), vec![1000.0]);
+    }
+
+    #[test]
+    fn encodes_fec_track_resistance_grade_and_rolling_resistance() {
+        assert_eq!(fec_track_resistance_payload(0.0, 0.004), [0x33, 0xFF, 0xFF, 0xFF, 0xFF, 0x20, 0x4E, 80]);
+        assert_eq!(fec_track_resistance_payload(5.0, 0.004), [0x33, 0xFF, 0xFF, 0xFF, 0xFF, 0x14, 0x50, 80]);
+        assert_eq!(fec_track_resistance_payload(-5.0, 0.004), [0x33, 0xFF, 0xFF, 0xFF, 0xFF, 0x2C, 0x4C, 80]);
+        assert_eq!(&fec_track_resistance_payload(999.0, 0.004)[5..7], &[0x40, 0x9C]);
     }
 
     #[test]

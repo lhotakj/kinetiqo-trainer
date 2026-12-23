@@ -1,4 +1,5 @@
 #include "voicecoach.h"
+#include "routerideengine.h"
 
 #include <QDebug>
 #include <QJsonArray>
@@ -94,7 +95,9 @@ bool VoiceCoach::loadPhrases(const QByteArray &yaml, QString *error)
     const QStringList allowed{QStringLiteral("{seconds}"), QStringLiteral("{watts}"),
                               QStringLiteral("{duration}"), QStringLiteral("{hours}"),
                               QStringLiteral("{avg_watts}"), QStringLiteral("{max_watts}"),
-                              QStringLiteral("{cadence}"), QStringLiteral("{value}")};
+                              QStringLiteral("{cadence}"), QStringLiteral("{value}"),
+                              QStringLiteral("{segment}"), QStringLiteral("{distance}"),
+                              QStringLiteral("{grade}"), QStringLiteral("{approach}")};
     for (auto it = parsed.cbegin(); it != parsed.cend(); ++it) {
         for (const auto &text : it.value()) {
             for (const auto &needed : placeholders.value(it.key())) {
@@ -226,6 +229,9 @@ void VoiceCoach::reset()
     m_warning = false;
     m_nearEnd = false;
     m_finishAnnounced = false;
+    m_routeLastSegment = -1;
+    m_routeAnnouncedUpcoming = -1;
+    m_routeAnnouncedSummit = -1;
 }
 
 void VoiceCoach::cancel()
@@ -496,5 +502,182 @@ void VoiceCoach::observe(const WorkoutSnapshot &s, const Workout &workout,
             }
         }
     }
+    poll(nowMs);
+}
+
+void VoiceCoach::observeRoute(const RouteRideSnapshot &snapshot, const GpxRoute &route,
+                              bool enabled, qint64 nowMs)
+{
+    m_enabled = enabled;
+    if (!enabled) {
+        if (m_running) cancel();
+        m_running = false;
+        return;
+    }
+    if (snapshot.state != RouteRideSnapshot::State::Running) {
+        m_running = false;
+        poll(nowMs);
+        return;
+    }
+    m_running = true;
+
+    const auto isClimb = [](TerrainKind kind) {
+        return kind == TerrainKind::GentleClimb || kind == TerrainKind::Climb ||
+               kind == TerrainKind::HardClimb || kind == TerrainKind::SteepClimb;
+    };
+    const auto formatDistance = [this](double meters) {
+        if (meters >= 1000.0) {
+            const QString val = QString::number(meters / 1000.0, 'f', 1);
+            const QString tmpl = fill(QStringLiteral("route_distance_km"), {{QStringLiteral("value"), val}});
+            return tmpl.isEmpty() ? QStringLiteral("%1 kilometers").arg(val) : tmpl;
+        }
+        const QString val = QString::number(qMax(50, qRound(meters / 50.0) * 50));
+        const QString tmpl = fill(QStringLiteral("route_distance_m"), {{QStringLiteral("value"), val}});
+        return tmpl.isEmpty() ? QStringLiteral("%1 meters").arg(val) : tmpl;
+    };
+    const auto segmentLabel = [this](TerrainKind kind) {
+        QString key;
+        QString fallback;
+        switch (kind) {
+        case TerrainKind::GentleClimb:
+            key = QStringLiteral("route_segment_gentle_climb");
+            fallback = QStringLiteral("a gentle climb");
+            break;
+        case TerrainKind::Climb:
+            key = QStringLiteral("route_segment_climb");
+            fallback = QStringLiteral("a climb");
+            break;
+        case TerrainKind::HardClimb:
+            key = QStringLiteral("route_segment_hard_climb");
+            fallback = QStringLiteral("a hard climb");
+            break;
+        case TerrainKind::SteepClimb:
+            key = QStringLiteral("route_segment_steep_climb");
+            fallback = QStringLiteral("a steep climb");
+            break;
+        case TerrainKind::Descent:
+            key = QStringLiteral("route_segment_descent");
+            fallback = QStringLiteral("a descent");
+            break;
+        default:
+            key = QStringLiteral("route_segment_flat");
+            fallback = QStringLiteral("a flat section");
+            break;
+        }
+        const QString localized = fill(key, {});
+        return localized.isEmpty() ? fallback : localized;
+    };
+    const auto climbKey = [](TerrainKind kind) {
+        switch (kind) {
+        case TerrainKind::GentleClimb: return QStringLiteral("route_climb_gentle");
+        case TerrainKind::Climb: return QStringLiteral("route_climb_moderate");
+        case TerrainKind::HardClimb: return QStringLiteral("route_climb_hard");
+        case TerrainKind::SteepClimb: return QStringLiteral("route_climb_steep");
+        default: return QStringLiteral("route_climb_moderate");
+        }
+    };
+
+    if (!m_started) {
+        m_started = true;
+        if (snapshot.currentSegmentIndex >= 0 && snapshot.currentSegmentIndex < route.segments.size()) {
+            m_routeLastSegment = snapshot.currentSegmentIndex;
+            const RouteSegment &seg = route.segments.at(snapshot.currentSegmentIndex);
+            const QHash<QString, QString> vals{
+                {QStringLiteral("segment"), segmentLabel(seg.kind)},
+                {QStringLiteral("distance"), formatDistance(seg.lengthMeters())},
+                {QStringLiteral("grade"), QString::number(seg.averageGradePercent, 'f', 1)}
+            };
+            if (isClimb(seg.kind)) {
+                QString text = fill(QStringLiteral("route_start_climb"), vals);
+                if (text.isEmpty()) {
+                    text = QStringLiteral("Let's start with %1 for %2 with %3 percent average.")
+                        .arg(vals.value(QStringLiteral("segment")),
+                             vals.value(QStringLiteral("distance")),
+                             vals.value(QStringLiteral("grade")));
+                }
+                enqueue({Kind::Segment, text, nowMs + 15000, snapshot.currentSegmentIndex}, nowMs);
+            } else {
+                QString text = fill(QStringLiteral("route_start"), vals);
+                if (text.isEmpty()) {
+                    text = QStringLiteral("Let's start with %1 for %2.")
+                        .arg(vals.value(QStringLiteral("segment")),
+                             vals.value(QStringLiteral("distance")));
+                }
+                enqueue({Kind::Segment, text, nowMs + 15000, snapshot.currentSegmentIndex}, nowMs);
+            }
+        }
+        poll(nowMs);
+        return;
+    }
+
+    if (!route.hasElevation) {
+        poll(nowMs);
+        return;
+    }
+
+    if (snapshot.currentSegmentIndex >= 0 && snapshot.currentSegmentIndex < route.segments.size() &&
+        snapshot.currentSegmentIndex != m_routeLastSegment) {
+        m_routeLastSegment = snapshot.currentSegmentIndex;
+        const RouteSegment &seg = route.segments.at(snapshot.currentSegmentIndex);
+        const QHash<QString, QString> vals{
+            {QStringLiteral("segment"), segmentLabel(seg.kind)},
+            {QStringLiteral("distance"), formatDistance(seg.lengthMeters())},
+            {QStringLiteral("grade"), QString::number(seg.averageGradePercent, 'f', 1)},
+            {QStringLiteral("approach"), formatDistance(0)}
+        };
+        if (seg.kind == TerrainKind::Descent && seg.lengthMeters() >= 250.0) {
+            QString text = fill(QStringLiteral("route_descent"), vals);
+            if (text.isEmpty()) {
+                text = QStringLiteral("Descent for %1 at %2 percent.")
+                    .arg(vals.value(QStringLiteral("distance")),
+                         vals.value(QStringLiteral("grade")));
+            }
+            enqueue({Kind::Segment, text, nowMs + 15000, snapshot.currentSegmentIndex}, nowMs);
+        } else if (seg.kind == TerrainKind::Flat && seg.lengthMeters() >= 400.0) {
+            QString text = fill(QStringLiteral("route_flat"), vals);
+            if (text.isEmpty()) {
+                text = QStringLiteral("Flat section for %1.").arg(vals.value(QStringLiteral("distance")));
+            }
+            enqueue({Kind::Segment, text, nowMs + 15000, snapshot.currentSegmentIndex}, nowMs);
+        }
+    }
+
+    if (snapshot.currentSegmentIndex >= 0 && snapshot.currentSegmentIndex < route.segments.size()) {
+        const RouteSegment &seg = route.segments.at(snapshot.currentSegmentIndex);
+        const double remainingInSeg = seg.endDistanceMeters - snapshot.routePositionMeters;
+        if (isClimb(seg.kind) && seg.lengthMeters() >= 300.0 &&
+            remainingInSeg > 30.0 && remainingInSeg <= 160.0 &&
+            m_routeAnnouncedSummit != snapshot.currentSegmentIndex) {
+            m_routeAnnouncedSummit = snapshot.currentSegmentIndex;
+            const QString distStr = formatDistance(remainingInSeg);
+            QString text = fill(QStringLiteral("route_summit"), {{QStringLiteral("distance"), distStr}});
+            if (text.isEmpty()) text = QStringLiteral("Summit in %1.").arg(distStr);
+            enqueue({Kind::Milestone, text, nowMs + 12000, snapshot.currentSegmentIndex}, nowMs);
+        }
+    }
+
+    if (snapshot.nextSegmentIndex >= 0 && snapshot.nextSegmentIndex < route.segments.size() &&
+        snapshot.nextSegmentIndex != m_routeAnnouncedUpcoming &&
+        snapshot.distanceToNextSegmentMeters > 50.0 &&
+        snapshot.distanceToNextSegmentMeters <= 300.0) {
+        const RouteSegment &next = route.segments.at(snapshot.nextSegmentIndex);
+        if (isClimb(next.kind) && next.lengthMeters() >= 150.0) {
+            m_routeAnnouncedUpcoming = snapshot.nextSegmentIndex;
+            const QHash<QString, QString> vals{
+                {QStringLiteral("approach"), formatDistance(snapshot.distanceToNextSegmentMeters)},
+                {QStringLiteral("distance"), formatDistance(next.lengthMeters())},
+                {QStringLiteral("grade"), QString::number(next.averageGradePercent, 'f', 1)}
+            };
+            QString text = fill(climbKey(next.kind), vals);
+            if (text.isEmpty()) {
+                text = QStringLiteral("Climb ahead in %1 for %2 at %3 percent.")
+                    .arg(vals.value(QStringLiteral("approach")),
+                         vals.value(QStringLiteral("distance")),
+                         vals.value(QStringLiteral("grade")));
+            }
+            enqueue({Kind::Segment, text, nowMs + 15000, snapshot.nextSegmentIndex}, nowMs);
+        }
+    }
+
     poll(nowMs);
 }

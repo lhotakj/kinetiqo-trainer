@@ -26,8 +26,8 @@ inline QByteArray setIndoorBikeSimulationCommand(double gradePercent)
 {
     const qint16 windSpeed = 0;
     const qint16 grade = static_cast<qint16>(qBound(-4000, qRound(gradePercent * 100.0), 4000));
-    const quint8 crr = 40;
-    const quint8 cw = 51;
+    const quint8 crr = 40; // 0.0040 rolling resistance coefficient (0.0001 units).
+    const quint8 cw = 51;  // 0.51 kg/m wind resistance coefficient (0.01 units).
     QByteArray command;
     command.append(char(0x11));
     command.append(static_cast<char>(windSpeed & 0xff));

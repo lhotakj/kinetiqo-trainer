@@ -59,3 +59,48 @@ duration_join:
   - "és"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "Kezdjük egy {segment} szakasszal {distance} hosszan."
+  - "Indítsunk egy {segment} szakasszal {distance} távon."
+  - "Indulás, {segment} következik {distance} hosszan."
+route_start_climb:
+  - "Kezdjük egy {segment} szakasszal {distance} hosszan, {grade} százalékos átlaggal."
+  - "Indítsunk egy {segment} szakasszal {distance} távon, {grade} százalékkal."
+  - "Indulás, {segment} következik {distance} hosszan {grade} százalékos emelkedővel."
+route_climb_gentle:
+  - "Enyhe emelkedő {approach} múlva {distance} hosszan, {grade} százalékkal."
+  - "Kíméletes emelkedő jön {approach} múlva, {distance} és {grade} százalék."
+route_climb_moderate:
+  - "Emelkedő {approach} múlva {distance} hosszan, {grade} százalékkal."
+  - "Készülj az emelkedőre {approach} múlva, {distance} átlagosan {grade} százalékkal."
+route_climb_hard:
+  - "Kemény emelkedő {approach} múlva {distance} hosszan, {grade} százalékkal."
+  - "Erős kaptató jön {approach} múlva, {distance} és {grade} százalék."
+route_climb_steep:
+  - "Meredek emelkedő {approach} múlva {distance} hosszan, {grade} százalékkal!"
+  - "Tarts ki, {approach} múlva egy meredek {grade} százalékos fal jön {distance} hosszan."
+route_descent:
+  - "Lejtő {distance} hosszan, {grade} százalékkal."
+  - "Szép munka, {distance} lejtő {grade} százalékkal."
+route_flat:
+  - "Sík szakasz {distance} hosszan."
+  - "Az út kisimul {distance} hosszan."
+route_summit:
+  - "Csúcs {distance} múlva."
+  - "Majdnem fent vagy, még {distance}."
+route_segment_flat:
+  - "sík"
+route_segment_gentle_climb:
+  - "enyhe emelkedő"
+route_segment_climb:
+  - "emelkedő"
+route_segment_hard_climb:
+  - "kemény emelkedő"
+route_segment_steep_climb:
+  - "meredek emelkedő"
+route_segment_descent:
+  - "lejtő"
+route_distance_m:
+  - "{value} méter"
+route_distance_km:
+  - "{value} kilométer"

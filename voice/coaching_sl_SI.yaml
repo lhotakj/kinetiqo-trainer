@@ -59,3 +59,48 @@ duration_join:
   - "in"
 duration_plural_rule:
   - "slavic_east"
+route_start:
+  - "Začnimo z odsekom {segment} za {distance}."
+  - "Štartamo z odsekom {segment} na {distance}."
+  - "Začenjamo z odsekom {segment} za {distance}."
+route_start_climb:
+  - "Začnimo z odsekom {segment} za {distance} s povprečjem {grade} odstotkov."
+  - "Štartamo z odsekom {segment} na {distance} pri {grade} odstotkih."
+  - "Začenjamo z odsekom {segment} za {distance} s {grade} odstotki."
+route_climb_gentle:
+  - "Blag vzpon čez {approach} za {distance} pri {grade} odstotkih."
+  - "Prihaja lahek vzpon čez {approach}, {distance} pri {grade} odstotkih."
+route_climb_moderate:
+  - "Vzpon čez {approach} za {distance} pri {grade} odstotkih."
+  - "Pripravi se na vzpon čez {approach}, {distance} s povprečjem {grade} odstotkov."
+route_climb_hard:
+  - "Težek vzpon čez {approach} za {distance} pri {grade} odstotkih."
+  - "Močan vzpon prihaja čez {approach}, {distance} pri {grade} odstotkih."
+route_climb_steep:
+  - "Strm vzpon čez {approach} za {distance} pri {grade} odstotkih!"
+  - "Vztrajaj, strm klanec s {grade} odstotki za {distance} se začne čez {approach}."
+route_descent:
+  - "Spust za {distance} pri {grade} odstotkih."
+  - "Odlično, spust {distance} pri {grade} odstotkih."
+route_flat:
+  - "Raven odsek za {distance}."
+  - "Cesta se zravna za {distance}."
+route_summit:
+  - "Vrh čez {distance}."
+  - "Skoraj na vrhu, še {distance}."
+route_segment_flat:
+  - "ravnina"
+route_segment_gentle_climb:
+  - "blag vzpon"
+route_segment_climb:
+  - "vzpon"
+route_segment_hard_climb:
+  - "težek vzpon"
+route_segment_steep_climb:
+  - "strm vzpon"
+route_segment_descent:
+  - "spust"
+route_distance_m:
+  - "{value} metrov"
+route_distance_km:
+  - "{value} kilometrov"

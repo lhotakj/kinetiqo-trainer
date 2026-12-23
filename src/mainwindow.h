@@ -8,6 +8,8 @@
 #include "powermatch.h"
 #include "speechservice.h"
 #include "voicecoach.h"
+#include "routerepository.h"
+#include "routerideengine.h"
 #include <QMainWindow>
 #include <QPointer>
 
@@ -42,16 +44,33 @@ struct AmbientMorphSettings {
     }};
 };
 
+struct RouteRideOptions {
+    bool reverse = false;
+    bool simulationEnabled = true;
+    double gradeScalePercent = 100.0;
+    double maxUphillPercent = 15.0;
+    double maxDownhillPercent = -8.0;
+    int repeatCount = 1;
+};
+
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     explicit MainWindow(QWidget *parent = nullptr);
     MainWindow(QSplashScreen *startupSplash, QWidget *parent);
     QWidget *activeOverlayBlurTarget() const;
+protected:
+    void closeEvent(QCloseEvent *event) override;
 private:
+    void recoverInterruptedRide();
     void buildUi();
     void refreshWorkouts();
     void refreshActivities();
+    void refreshRoutes();
+    void importGpxRoute();
+    void openRoutePreview(qint64 routeId, const RouteRideOptions &initialOptions = {});
+    void startRouteRide(qint64 routeId, const RouteRideOptions &options = {});
+    void updateRouteRide(const RouteRideSnapshot &snapshot);
     void setLibrarySection(int section);
     void importWorkout();
     void editFtp();
@@ -85,6 +104,7 @@ private:
     QPointer<DebugConsole> m_debugConsole;
     Workout m_displayWorkout;
     WorkoutRepository m_repository;
+    RouteRepository m_routeRepository;
     SpeechService m_speech;
     VoiceCoach m_voiceCoach;
     QElapsedTimer m_voiceClock;
@@ -96,6 +116,12 @@ private:
     StravaSyncService m_stravaSync;
     IntervalsIcuSyncService m_intervalsSync;
     WorkoutEngine m_engine;
+    RouteRideEngine m_routeRideEngine;
+    GpxRoute m_activeRoute;
+    bool m_routeRideActive = false;
+    bool m_routeRideSimulationEnabled = true;
+    qint64 m_lastRouteId = 0;
+    RouteRideOptions m_lastRouteOptions;
     SensorManager m_sensors;
     PowerMatchController m_powerMatch;
     qint64 m_lastPowerMatchTickMs = 0;
@@ -107,13 +133,17 @@ private:
     QLabel *m_librarySectionTitle = nullptr;
     QStackedWidget *m_workoutsStack = nullptr;
     QStackedWidget *m_activitiesStack = nullptr;
+    QStackedWidget *m_routesStack = nullptr;
     QTableWidget *m_workoutTable = nullptr;
     QTableWidget *m_activityTable = nullptr;
+    QTableWidget *m_routeTable = nullptr;
     HomeLibraryCard *m_workoutsCard = nullptr;
     HomeLibraryCard *m_activitiesCard = nullptr;
+    HomeLibraryCard *m_routesCard = nullptr;
     QPushButton *m_libraryBackBtn = nullptr;
     QPushButton *m_quitBtn = nullptr;
     QPushButton *m_uploadWorkoutBtn = nullptr;
+    QPushButton *m_importRouteBtn = nullptr;
     QPushButton *m_integrationsBtn = nullptr;
     int m_librarySection = -1; // -1 = Home, 0 = Workouts, 1 = Activities.
     QLabel *m_sensorStatus = nullptr;

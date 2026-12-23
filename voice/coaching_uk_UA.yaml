@@ -59,3 +59,48 @@ duration_join:
   - "і"
 duration_plural_rule:
   - "slavic_east"
+route_start:
+  - "Почнемо з ділянки {segment} на {distance}."
+  - "Стартуємо з ділянки {segment} на {distance}."
+  - "Рушаємо, попереду {segment} на {distance}."
+route_start_climb:
+  - "Почнемо з ділянки {segment} на {distance} із середнім градієнтом {grade} відсотків."
+  - "Стартуємо з ділянки {segment} на {distance} під {grade} відсотків."
+  - "Рушаємо, попереду {segment} на {distance} із градієнтом {grade} відсотків."
+route_climb_gentle:
+  - "За {approach} легкий підйом {distance} під {grade} відсотків."
+  - "Попереду за {approach} плавний підйом {distance} на {grade} відсотках."
+route_climb_moderate:
+  - "За {approach} підйом {distance} під {grade} відсотків."
+  - "Готуйся до підйому за {approach}, {distance} із середнім градієнтом {grade} відсотків."
+route_climb_hard:
+  - "За {approach} важкий підйом {distance} під {grade} відсотків."
+  - "Сильний підйом починається за {approach}, {distance} на {grade} відсотках."
+route_climb_steep:
+  - "За {approach} крутий підйом {distance} під {grade} відсотків!"
+  - "Тримайся, за {approach} крутий підйом {grade} відсотків на {distance}."
+route_descent:
+  - "Спуск {distance} під {grade} відсотків."
+  - "Чудова робота, спуск {distance} на {grade} відсотках."
+route_flat:
+  - "Рівна ділянка на {distance}."
+  - "Дорога вирівнюється на {distance}."
+route_summit:
+  - "Вершина за {distance}."
+  - "Майже нагорі, залишилось {distance}."
+route_segment_flat:
+  - "рівнина"
+route_segment_gentle_climb:
+  - "легкий підйом"
+route_segment_climb:
+  - "підйом"
+route_segment_hard_climb:
+  - "важкий підйом"
+route_segment_steep_climb:
+  - "крутий підйом"
+route_segment_descent:
+  - "спуск"
+route_distance_m:
+  - "{value} метрів"
+route_distance_km:
+  - "{value} кілометрів"

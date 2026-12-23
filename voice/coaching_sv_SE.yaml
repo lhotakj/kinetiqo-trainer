@@ -59,3 +59,48 @@ duration_join:
   - "och"
 duration_plural_rule:
   - "standard"
+route_start:
+  - "Låt oss börja med {segment} i {distance}."
+  - "Vi drar igång med {segment} på {distance}."
+  - "Startar med {segment} i {distance}."
+route_start_climb:
+  - "Låt oss börja med {segment} i {distance} med {grade} procent i snitt."
+  - "Vi drar igång med {segment} på {distance} med {grade} procent."
+  - "Startar med {segment} i {distance} med {grade} procent i genomsnitt."
+route_climb_gentle:
+  - "Lätt stigning om {approach} i {distance} på {grade} procent."
+  - "En mild uppförsbacke kommer om {approach}, {distance} på {grade} procent."
+route_climb_moderate:
+  - "Stigning om {approach} i {distance} på {grade} procent."
+  - "Gör dig redo för en backe om {approach}, {distance} med {grade} procent i snitt."
+route_climb_hard:
+  - "Tuff stigning om {approach} i {distance} på {grade} procent."
+  - "En tung backe kommer om {approach}, {distance} med {grade} procent i snitt."
+route_climb_steep:
+  - "Brant stigning om {approach} i {distance} på {grade} procent!"
+  - "Håll i, en brant {grade} procent backe i {distance} börjar om {approach}."
+route_descent:
+  - "Nedförsbacke i {distance} på {grade} procent."
+  - "Bra jobbat, nedför i {distance} på {grade} procent."
+route_flat:
+  - "Platt parti i {distance}."
+  - "Vägen planar ut i {distance}."
+route_summit:
+  - "Toppen om {distance}."
+  - "Nästan uppe, {distance} kvar."
+route_segment_flat:
+  - "ett platt parti"
+route_segment_gentle_climb:
+  - "en lätt stigning"
+route_segment_climb:
+  - "en stigning"
+route_segment_hard_climb:
+  - "en tuff stigning"
+route_segment_steep_climb:
+  - "en brant stigning"
+route_segment_descent:
+  - "en nedförsbacke"
+route_distance_m:
+  - "{value} meter"
+route_distance_km:
+  - "{value} kilometer"
