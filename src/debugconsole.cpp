@@ -12,6 +12,7 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QTimer>
+#include <QStringList>
 #include <QTextCursor>
 #include <QVBoxLayout>
 
