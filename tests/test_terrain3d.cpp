@@ -13,6 +13,7 @@
 #include "../src/terrain/terrainrouteprocessor.h"
 #include "../src/terrain/terrainpreparationqueue.h"
 #include "../src/terrain/osmfeatureparser.h"
+#include "../src/terrain/terrainmeshserializer.h"
 #include "../src/terrain/elevationmosaicbuilder.h"
 
 #include <memory>
@@ -665,6 +666,29 @@ int main(int argc, char **argv)
     check(!Terrain3D::TerrainMeshSerializer::deserialize(
               serializedMesh.left(20), &restoredMesh, &error),
           "terrain mesh deserializer rejects truncated files");
+
+
+    QByteArray serializedScene;
+    check(Terrain3D::TerrainMeshSerializer::serialize(
+              combinedScene, &serializedScene, &error),
+          "combined terrain scene serializes to a bounded binary asset");
+    Terrain3D::TerrainMesh restoredScene;
+    check(Terrain3D::TerrainMeshSerializer::deserialize(
+              serializedScene, &restoredScene, &error),
+          "serialized terrain scene deserializes");
+    check(restoredScene.vertices == combinedScene.vertices &&
+          restoredScene.indices == combinedScene.indices &&
+          restoredScene.triangleMaterials == combinedScene.triangleMaterials,
+          "terrain scene round-trip preserves vertices indices and materials");
+    QByteArray corruptScene = serializedScene;
+    corruptScene[0] = static_cast<char>(corruptScene.at(0) ^ 0x7f);
+    check(!Terrain3D::TerrainMeshSerializer::deserialize(
+              corruptScene, &restoredScene, &error),
+          "terrain scene serializer rejects corrupted magic header");
+    check(!Terrain3D::TerrainMeshSerializer::deserialize(
+              serializedScene.left(serializedScene.size() - 1),
+              &restoredScene, &error),
+          "terrain scene serializer rejects truncated payload");
 
     return 0;
 }
