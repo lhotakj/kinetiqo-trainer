@@ -98,6 +98,7 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/terrain/terrainassetcache.h src/terrain/terrainassetcache.cpp
     src/terrain/terrainrouteprocessor.h src/terrain/terrainrouteprocessor.cpp
     src/terrain/terrainpreparationqueue.h src/terrain/terrainpreparationqueue.cpp
+    src/terrain/terrainpreparationservice.h src/terrain/terrainpreparationservice.cpp
     src/terrain/osmfeatureparser.h src/terrain/osmfeatureparser.cpp
     src/terrain/terraintiledownloadmanager.h src/terrain/terraintiledownloadmanager.cpp
     src/workoutrepository.cpp src/workoutrepository.h
