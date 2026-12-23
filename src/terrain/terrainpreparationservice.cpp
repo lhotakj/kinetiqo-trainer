@@ -643,7 +643,7 @@ void TerrainPreparationService::onTileDownloaded(const QString &taskId,
 void TerrainPreparationService::onTileFailed(const QString &taskId,
                                               const QString &reason)
 {
-    qCritical().noquote() << QStringLiteral("[TERRAIN] Elevation task failed route=%1 task=%2 provider=%3 reason=%4")
+    qWarning().noquote() << QStringLiteral("[TERRAIN] Elevation task failed route=%1 task=%2 provider=%3 reason=%4")
                               .arg(m_activeRouteId).arg(taskId)
                               .arg(m_activeProvider ? m_activeProvider->providerId() : QStringLiteral("unknown"),
                                    reason);
