@@ -30,19 +30,29 @@ struct TerrainAssetRecord {
     QString attribution;
     double nativeResolutionMeters = 0.0;
     bool mandatory = true;
+    bool hasGeographicCoverage = false;
+    double westLongitude = 0.0;
+    double eastLongitude = 0.0;
+    double southLatitude = 0.0;
+    double northLatitude = 0.0;
 
     QJsonObject toJson() const;
     static TerrainAssetRecord fromJson(const QJsonObject &object);
 };
 
 struct TerrainPreparationManifest {
-    static constexpr int CurrentSchemaVersion = 1;
+    static constexpr int CurrentSchemaVersion = 2;
 
     int schemaVersion = CurrentSchemaVersion;
     qint64 routeId = 0;
     QString routeRevision;
     QString processingVersion;
     double corridorWidthMeters = 1000.0;
+    bool hasCorridorBounds = false;
+    double corridorWestLongitude = 0.0;
+    double corridorEastLongitude = 0.0;
+    double corridorSouthLatitude = 0.0;
+    double corridorNorthLatitude = 0.0;
     PreparationState state = PreparationState::NotReady;
     QString currentStage;
     int progressPercent = 0;

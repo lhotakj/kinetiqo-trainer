@@ -440,6 +440,11 @@ bool TerrainPreparationService::startTerrainPlan(const TerrainCoveragePlan &plan
         return false;
     }
     m_activeCoverageBounds = plan.bounds;
+    m_activeManifest.hasCorridorBounds = true;
+    m_activeManifest.corridorWestLongitude = plan.bounds.westLongitude;
+    m_activeManifest.corridorEastLongitude = plan.bounds.eastLongitude;
+    m_activeManifest.corridorSouthLatitude = plan.bounds.southLatitude;
+    m_activeManifest.corridorNorthLatitude = plan.bounds.northLatitude;
     m_totalTiles = plan.elevationTiles.size();
     m_completedTiles = 0;
     if (m_totalTiles <= 0 || !loadCachedTiles(plan.elevationTiles)) {
@@ -550,7 +555,13 @@ bool TerrainPreparationService::loadCachedTiles(
         ElevationRaster raster;
         if (!m_activeProvider->decodeTile(bytes, key, &raster, nullptr)) continue;
         m_activeTiles.append({key, raster});
-        retainedAssets.append(*asset);
+        TerrainAssetRecord retained = *asset;
+        retained.hasGeographicCoverage = true;
+        retained.westLongitude = raster.westLongitude;
+        retained.eastLongitude = raster.eastLongitude;
+        retained.southLatitude = raster.southLatitude;
+        retained.northLatitude = raster.northLatitude;
+        retainedAssets.append(retained);
         if (!m_assetCache.addRouteReference(m_activeRouteId, asset->sha256, nullptr))
             return false;
         ++m_completedTiles;
@@ -606,6 +617,11 @@ void TerrainPreparationService::onTileDownloaded(const QString &taskId,
     asset.licenceUrl = metadata.licenceUrl;
     asset.attribution = metadata.attribution;
     asset.nativeResolutionMeters = raster.nativeResolutionMeters;
+    asset.hasGeographicCoverage = true;
+    asset.westLongitude = raster.westLongitude;
+    asset.eastLongitude = raster.eastLongitude;
+    asset.southLatitude = raster.southLatitude;
+    asset.northLatitude = raster.northLatitude;
     replaceAsset(&m_activeManifest, asset);
     m_activeTiles.append({key, raster});
     ++m_completedTiles;
@@ -841,6 +857,11 @@ void TerrainPreparationService::onOsmDownloaded(const QByteArray &mergedJson)
     osmAsset.datasetId = osmMetadata.datasetId;
     osmAsset.licenceUrl = osmMetadata.licenceUrl;
     osmAsset.attribution = osmMetadata.attribution;
+    osmAsset.hasGeographicCoverage = true;
+    osmAsset.westLongitude = m_activeCoverageBounds.westLongitude;
+    osmAsset.eastLongitude = m_activeCoverageBounds.eastLongitude;
+    osmAsset.southLatitude = m_activeCoverageBounds.southLatitude;
+    osmAsset.northLatitude = m_activeCoverageBounds.northLatitude;
     osmAsset.mandatory = true;
     replaceAsset(&m_activeManifest, osmAsset);
 
@@ -927,6 +948,11 @@ void TerrainPreparationService::finishOsmSceneBuild(
         overlayAsset.datasetId = overlayMetadata.datasetId;
         overlayAsset.licenceUrl = overlayMetadata.licenceUrl;
         overlayAsset.attribution = overlayMetadata.attribution;
+        overlayAsset.hasGeographicCoverage = true;
+        overlayAsset.westLongitude = m_activeCoverageBounds.westLongitude;
+        overlayAsset.eastLongitude = m_activeCoverageBounds.eastLongitude;
+        overlayAsset.southLatitude = m_activeCoverageBounds.southLatitude;
+        overlayAsset.northLatitude = m_activeCoverageBounds.northLatitude;
         overlayAsset.mandatory = true;
         replaceAsset(&m_activeManifest, overlayAsset);
     }
@@ -952,6 +978,11 @@ void TerrainPreparationService::finishOsmSceneBuild(
     sceneAsset.datasetId = sceneMetadata.datasetId;
     sceneAsset.licenceUrl = sceneMetadata.licenceUrl;
     sceneAsset.attribution = sceneMetadata.attribution;
+    sceneAsset.hasGeographicCoverage = true;
+    sceneAsset.westLongitude = m_activeCoverageBounds.westLongitude;
+    sceneAsset.eastLongitude = m_activeCoverageBounds.eastLongitude;
+    sceneAsset.southLatitude = m_activeCoverageBounds.southLatitude;
+    sceneAsset.northLatitude = m_activeCoverageBounds.northLatitude;
     sceneAsset.mandatory = true;
     replaceAsset(&m_activeManifest, sceneAsset);
 
@@ -971,12 +1002,13 @@ void TerrainPreparationService::finishOsmSceneBuild(
     m_activeManifest.currentStage = QStringLiteral("Validating mandatory offline terrain and OSM assets");
     m_activeManifest.progressPercent = 96;
     m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
-    if (!m_activeManifest.saveAtomically(manifestPath(m_activeRouteId), &error) ||
+    m_activeManifest.state = PreparationState::Ready;
+    TerrainMesh verifiedFinalScene;
+    if (!TerrainMeshSerializer::deserialize(finalSceneBytes, &verifiedFinalScene, &error) ||
         !m_activeManifest.validateMandatoryAssets(m_rootDirectory, &error)) {
         failActiveRoute(error);
         return;
     }
-    m_activeManifest.state = PreparationState::Ready;
     m_activeManifest.currentStage = QStringLiteral("3D Ready");
     m_activeManifest.progressPercent = 100;
     m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();

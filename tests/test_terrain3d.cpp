@@ -852,7 +852,7 @@ int main(int argc, char **argv)
     manifest.routeId = 42;
     manifest.routeRevision = QStringLiteral("route-sha256");
     manifest.processingVersion = QStringLiteral("terrain-v1");
-    manifest.state = Terrain3D::PreparationState::Ready;
+    manifest.state = Terrain3D::PreparationState::Preparing;
     manifest.progressPercent = 100;
     manifest.updatedAt = QDateTime::currentDateTimeUtc();
     Terrain3D::TerrainAssetRecord assetRecord;
@@ -873,7 +873,7 @@ int main(int argc, char **argv)
     check(Terrain3D::TerrainPreparationManifest::load(
               manifestPath, &restoredManifest, &error), "manifest loads from disk");
     check(restoredManifest.routeId == 42 &&
-          restoredManifest.state == Terrain3D::PreparationState::Ready &&
+          restoredManifest.state == Terrain3D::PreparationState::Preparing &&
           restoredManifest.assets.size() == 1, "manifest round-trips route and asset state");
     check(restoredManifest.validateMandatoryAssets(assetRoot, &error),
           "manifest validates mandatory asset size and checksum");
@@ -898,6 +898,68 @@ int main(int argc, char **argv)
     restoredManifest.assets[0].relativePath = QStringLiteral("../outside.bin");
     check(!restoredManifest.validateMandatoryAssets(assetRoot, &error),
           "manifest rejects path traversal in asset references");
+
+    QDir().mkpath(assetRoot + QStringLiteral("/coverage"));
+    auto writeCoverageAsset = [&](const QString &name, const QByteArray &bytes) {
+        const QString relativePath = QStringLiteral("coverage/") + name;
+        QFile file(QDir(assetRoot).filePath(relativePath));
+        check(file.open(QIODevice::WriteOnly), "coverage fixture asset opens");
+        check(file.write(bytes) == bytes.size(), "coverage fixture asset writes");
+        file.close();
+        Terrain3D::TerrainAssetRecord record;
+        record.assetId = name;
+        record.relativePath = relativePath;
+        record.sha256 = QString::fromLatin1(
+            QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+        record.sizeBytes = bytes.size();
+        record.mandatory = true;
+        record.hasGeographicCoverage = true;
+        record.westLongitude = 14.0;
+        record.eastLongitude = 14.1;
+        record.southLatitude = 49.9;
+        record.northLatitude = 50.0;
+        return record;
+    };
+    Terrain3D::TerrainPreparationManifest readyCoverageManifest;
+    readyCoverageManifest.routeId = 43;
+    readyCoverageManifest.routeRevision = QStringLiteral("route-coverage-sha");
+    readyCoverageManifest.processingVersion = QStringLiteral("terrain-v2");
+    readyCoverageManifest.state = Terrain3D::PreparationState::Ready;
+    readyCoverageManifest.hasCorridorBounds = true;
+    readyCoverageManifest.corridorWestLongitude = 14.0;
+    readyCoverageManifest.corridorEastLongitude = 14.1;
+    readyCoverageManifest.corridorSouthLatitude = 49.9;
+    readyCoverageManifest.corridorNorthLatitude = 50.0;
+    auto elevationCoverageAsset = writeCoverageAsset(
+        QStringLiteral("elevation.bin"), QByteArray("elevation"));
+    elevationCoverageAsset.assetId = QStringLiteral("copernicus-glo30-z0-x1-y1");
+    elevationCoverageAsset.providerId = QStringLiteral("copernicus-glo30");
+    elevationCoverageAsset.datasetId = QStringLiteral("COP-DEM_GLO-30-DGED");
+    elevationCoverageAsset.licenceUrl = QStringLiteral("https://example.test/copernicus-license");
+    elevationCoverageAsset.attribution = QStringLiteral("Copernicus DEM");
+    readyCoverageManifest.assets.append(elevationCoverageAsset);
+    auto osmCoverageAsset = writeCoverageAsset(
+        QStringLiteral("osm.json"), QByteArray("{\"elements\":[]}"));
+    osmCoverageAsset.assetId = QStringLiteral("osm-feature-data-v1");
+    osmCoverageAsset.providerId = QStringLiteral("openstreetmap-overpass");
+    osmCoverageAsset.datasetId = QStringLiteral("OpenStreetMap route corridor features");
+    osmCoverageAsset.licenceUrl = QStringLiteral("https://www.openstreetmap.org/copyright");
+    osmCoverageAsset.attribution = QStringLiteral("© OpenStreetMap contributors");
+    readyCoverageManifest.assets.append(osmCoverageAsset);
+    auto finalSceneCoverageAsset = writeCoverageAsset(
+        QStringLiteral("scene.bin"), QByteArray("serialized-scene"));
+    finalSceneCoverageAsset.assetId = QStringLiteral("terrain-scene-v2");
+    finalSceneCoverageAsset.providerId = QStringLiteral("kinetiqo");
+    finalSceneCoverageAsset.datasetId = QStringLiteral("terrain-scene-v2");
+    finalSceneCoverageAsset.licenceUrl = QStringLiteral("https://kinetiqo.org");
+    finalSceneCoverageAsset.attribution =
+        QStringLiteral("Derived scene with © OpenStreetMap contributors.");
+    readyCoverageManifest.assets.append(finalSceneCoverageAsset);
+    check(readyCoverageManifest.validateMandatoryAssets(assetRoot, &error),
+          "3D Ready manifest requires and validates elevation, attributed OSM data, final scene and corridor coverage");
+    readyCoverageManifest.assets[1].westLongitude = 13.9;
+    check(!readyCoverageManifest.validateMandatoryAssets(assetRoot, &error),
+          "3D Ready manifest rejects OSM assets that do not cover the requested route corridor");
 
 
     GpxRoute ordinaryRoute;

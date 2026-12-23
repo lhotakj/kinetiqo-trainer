@@ -55,6 +55,25 @@ bool safeRelativePath(const QString &path)
            !clean.startsWith(QStringLiteral("..\\"));
 }
 
+bool validGeographicBounds(double west, double east, double south, double north)
+{
+    return std::isfinite(west) && std::isfinite(east) &&
+           std::isfinite(south) && std::isfinite(north) &&
+           west >= -180.0 && west <= 180.0 &&
+           east >= -180.0 && east <= 180.0 &&
+           south >= -90.0 && north <= 90.0 && south < north;
+}
+
+bool sameGeographicBounds(double westA, double eastA, double southA, double northA,
+                          double westB, double eastB, double southB, double northB)
+{
+    constexpr double Tolerance = 1e-8;
+    return std::abs(westA - westB) <= Tolerance &&
+           std::abs(eastA - eastB) <= Tolerance &&
+           std::abs(southA - southB) <= Tolerance &&
+           std::abs(northA - northB) <= Tolerance;
+}
+
 QString sha256ForFile(const QString &path, QString *error)
 {
     QFile file(path);
@@ -89,7 +108,12 @@ QJsonObject TerrainAssetRecord::toJson() const
         {QStringLiteral("licenceUrl"), licenceUrl},
         {QStringLiteral("attribution"), attribution},
         {QStringLiteral("nativeResolutionMeters"), nativeResolutionMeters},
-        {QStringLiteral("mandatory"), mandatory}
+        {QStringLiteral("mandatory"), mandatory},
+        {QStringLiteral("hasGeographicCoverage"), hasGeographicCoverage},
+        {QStringLiteral("coverageWestLongitude"), westLongitude},
+        {QStringLiteral("coverageEastLongitude"), eastLongitude},
+        {QStringLiteral("coverageSouthLatitude"), southLatitude},
+        {QStringLiteral("coverageNorthLatitude"), northLatitude}
     };
 }
 
@@ -106,6 +130,11 @@ TerrainAssetRecord TerrainAssetRecord::fromJson(const QJsonObject &object)
     record.attribution = object.value(QStringLiteral("attribution")).toString();
     record.nativeResolutionMeters = object.value(QStringLiteral("nativeResolutionMeters")).toDouble();
     record.mandatory = object.value(QStringLiteral("mandatory")).toBool(true);
+    record.hasGeographicCoverage = object.value(QStringLiteral("hasGeographicCoverage")).toBool(false);
+    record.westLongitude = object.value(QStringLiteral("coverageWestLongitude")).toDouble();
+    record.eastLongitude = object.value(QStringLiteral("coverageEastLongitude")).toDouble();
+    record.southLatitude = object.value(QStringLiteral("coverageSouthLatitude")).toDouble();
+    record.northLatitude = object.value(QStringLiteral("coverageNorthLatitude")).toDouble();
     return record;
 }
 
@@ -121,6 +150,11 @@ QJsonObject TerrainPreparationManifest::toJson() const
         {QStringLiteral("routeRevision"), routeRevision},
         {QStringLiteral("processingVersion"), processingVersion},
         {QStringLiteral("corridorWidthMeters"), corridorWidthMeters},
+        {QStringLiteral("hasCorridorBounds"), hasCorridorBounds},
+        {QStringLiteral("corridorWestLongitude"), corridorWestLongitude},
+        {QStringLiteral("corridorEastLongitude"), corridorEastLongitude},
+        {QStringLiteral("corridorSouthLatitude"), corridorSouthLatitude},
+        {QStringLiteral("corridorNorthLatitude"), corridorNorthLatitude},
         {QStringLiteral("state"), stateName(state)},
         {QStringLiteral("currentStage"), currentStage},
         {QStringLiteral("progressPercent"), progressPercent},
@@ -139,17 +173,22 @@ bool TerrainPreparationManifest::fromJson(const QJsonObject &object,
         return false;
     }
     const int version = object.value(QStringLiteral("schemaVersion")).toInt(-1);
-    if (version != CurrentSchemaVersion) {
+    if (version != 1 && version != CurrentSchemaVersion) {
         if (error) *error = QStringLiteral("Unsupported terrain manifest schema version.");
         return false;
     }
 
     TerrainPreparationManifest parsed;
-    parsed.schemaVersion = version;
+    parsed.schemaVersion = CurrentSchemaVersion;
     parsed.routeId = static_cast<qint64>(object.value(QStringLiteral("routeId")).toDouble());
     parsed.routeRevision = object.value(QStringLiteral("routeRevision")).toString();
     parsed.processingVersion = object.value(QStringLiteral("processingVersion")).toString();
     parsed.corridorWidthMeters = object.value(QStringLiteral("corridorWidthMeters")).toDouble(1000.0);
+    parsed.hasCorridorBounds = object.value(QStringLiteral("hasCorridorBounds")).toBool(false);
+    parsed.corridorWestLongitude = object.value(QStringLiteral("corridorWestLongitude")).toDouble();
+    parsed.corridorEastLongitude = object.value(QStringLiteral("corridorEastLongitude")).toDouble();
+    parsed.corridorSouthLatitude = object.value(QStringLiteral("corridorSouthLatitude")).toDouble();
+    parsed.corridorNorthLatitude = object.value(QStringLiteral("corridorNorthLatitude")).toDouble();
     if (!parseState(object.value(QStringLiteral("state")).toString(), &parsed.state)) {
         if (error) *error = QStringLiteral("Terrain manifest contains an unknown preparation state.");
         return false;
@@ -174,7 +213,10 @@ bool TerrainPreparationManifest::fromJson(const QJsonObject &object,
     }
 
     if (parsed.routeId <= 0 || parsed.routeRevision.isEmpty() ||
-        !std::isfinite(parsed.corridorWidthMeters) || parsed.corridorWidthMeters <= 0.0) {
+        !std::isfinite(parsed.corridorWidthMeters) || parsed.corridorWidthMeters <= 0.0 ||
+        (parsed.hasCorridorBounds &&
+         !validGeographicBounds(parsed.corridorWestLongitude, parsed.corridorEastLongitude,
+                                parsed.corridorSouthLatitude, parsed.corridorNorthLatitude))) {
         if (error) *error = QStringLiteral("Terrain manifest route identity or corridor metadata is invalid.");
         return false;
     }
@@ -186,7 +228,11 @@ bool TerrainPreparationManifest::fromJson(const QJsonObject &object,
 bool TerrainPreparationManifest::saveAtomically(const QString &filePath, QString *error) const
 {
     if (routeId <= 0 || routeRevision.isEmpty() ||
-        !std::isfinite(corridorWidthMeters) || corridorWidthMeters <= 0.0) {
+        !std::isfinite(corridorWidthMeters) || corridorWidthMeters <= 0.0 ||
+        (hasCorridorBounds &&
+         !validGeographicBounds(corridorWestLongitude, corridorEastLongitude,
+                                corridorSouthLatitude, corridorNorthLatitude)) ||
+        (state == PreparationState::Ready && !hasCorridorBounds)) {
         if (error) *error = QStringLiteral("Cannot save a manifest with invalid route identity or corridor.");
         return false;
     }
@@ -203,6 +249,10 @@ bool TerrainPreparationManifest::saveAtomically(const QString &filePath, QString
     }
     if (!file.commit()) {
         if (error) *error = file.errorString();
+        return false;
+    }
+    if (state == PreparationState::Ready && (!hasOsmData || !hasFinalScene || !hasElevation)) {
+        if (error) *error = QStringLiteral("A 3D Ready manifest must include validated elevation coverage, attributed OSM data and a final scene.");
         return false;
     }
     if (error) error->clear();
@@ -240,6 +290,16 @@ bool TerrainPreparationManifest::validateMandatoryAssets(const QString &assetRoo
         return false;
     }
 
+    if (state == PreparationState::Ready &&
+        (!hasCorridorBounds ||
+         !validGeographicBounds(corridorWestLongitude, corridorEastLongitude,
+                                corridorSouthLatitude, corridorNorthLatitude))) {
+        if (error) *error = QStringLiteral("A ready route manifest has no valid geographic corridor coverage.");
+        return false;
+    }
+    bool hasOsmData = false;
+    bool hasFinalScene = false;
+    bool hasElevation = false;
     QSet<QString> mandatoryAssetIds;
     for (const TerrainAssetRecord &asset : assets) {
         if (!asset.mandatory) continue;
@@ -265,6 +325,48 @@ bool TerrainPreparationManifest::validateMandatoryAssets(const QString &assetRoo
             return false;
         }
         mandatoryAssetIds.insert(asset.assetId);
+        if (asset.hasGeographicCoverage &&
+            !validGeographicBounds(asset.westLongitude, asset.eastLongitude,
+                                   asset.southLatitude, asset.northLatitude)) {
+            if (error) *error = QStringLiteral("Mandatory terrain asset has invalid geographic coverage: %1").arg(asset.assetId);
+            return false;
+        }
+        const bool osmAsset = asset.assetId == QLatin1String("osm-feature-data-v1") ||
+            asset.assetId == QLatin1String("osm-scene-v1");
+        const bool finalSceneAsset = asset.assetId == QLatin1String("terrain-scene-v2");
+        if (state == PreparationState::Ready && (osmAsset || finalSceneAsset) &&
+            (!asset.hasGeographicCoverage ||
+             !sameGeographicBounds(asset.westLongitude, asset.eastLongitude,
+                                   asset.southLatitude, asset.northLatitude,
+                                   corridorWestLongitude, corridorEastLongitude,
+                                   corridorSouthLatitude, corridorNorthLatitude))) {
+            if (error) *error = QStringLiteral("Mandatory OSM or scene asset does not cover the route corridor: %1").arg(asset.assetId);
+            return false;
+        }
+        if (state == PreparationState::Ready && osmAsset &&
+            (asset.licenceUrl.isEmpty() || asset.attribution.trimmed().isEmpty())) {
+            if (error) *error = QStringLiteral("Mandatory OSM asset is missing licence or attribution metadata: %1").arg(asset.assetId);
+            return false;
+        }
+        if (state == PreparationState::Ready && finalSceneAsset) {
+            if (asset.attribution.trimmed().isEmpty() || asset.licenceUrl.isEmpty()) {
+                if (error) *error = QStringLiteral("Final scene is missing required source attribution.");
+                return false;
+            }
+            hasFinalScene = true;
+        }
+        if (state == PreparationState::Ready && asset.assetId == QLatin1String("osm-feature-data-v1"))
+            hasOsmData = true;
+        const bool elevationAsset =
+            asset.providerId == QLatin1String("copernicus-glo30") ||
+            asset.providerId == QLatin1String("terrarium");
+        if (state == PreparationState::Ready && elevationAsset &&
+            !asset.hasGeographicCoverage) {
+            if (error) *error = QStringLiteral("Mandatory elevation asset has no geographic coverage metadata: %1").arg(asset.assetId);
+            return false;
+        }
+        if (state == PreparationState::Ready && elevationAsset)
+            hasElevation = true;
         const QString path = QDir(root).filePath(asset.relativePath);
         const QFileInfo info(path);
         const QString canonical = info.canonicalFilePath();
