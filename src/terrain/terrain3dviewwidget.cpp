@@ -28,6 +28,17 @@ Terrain3DViewWidget::Terrain3DViewWidget(QWidget *parent)
             requestRender();
         }
     }, Qt::QueuedConnection);
+    connect(m_worker, &TerrainRenderWorker::renderFailed, this,
+            [this](const QString &reason, quint64 requestId) {
+        m_renderPending.store(false);
+        if (requestId != m_latestRequestId) {
+            requestRender();
+            return;
+        }
+        m_frame = {};
+        emit renderFailed(reason);
+        update();
+    }, Qt::QueuedConnection);
     m_renderThread.setObjectName(QStringLiteral("Terrain3D.Render"));
     m_renderThread.start();
 }
