@@ -65,6 +65,7 @@ endif()
 set(CMAKE_AUTORCC ON)
 set_property(SOURCE workouts/starter.qrc PROPERTY AUTORCC_OPTIONS "--no-zstd")
 set_property(SOURCE voice/coaching.qrc PROPERTY AUTORCC_OPTIONS "--no-zstd")
+# 3D terrain subsystem: CPU rendering is the guaranteed cross-platform baseline.
 qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/main.cpp
     resources.qrc
