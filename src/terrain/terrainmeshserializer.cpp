@@ -1,6 +1,7 @@
 #include "terrainmeshserializer.h"
 
 #include <QDataStream>
+#include <QIODevice>
 #include <limits>
 #include <utility>
 
