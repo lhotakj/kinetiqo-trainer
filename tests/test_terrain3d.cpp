@@ -18,6 +18,7 @@
 #include "../src/terrain/copernicusglo30cogadapter.h"
 #include "../src/terrain/copernicusglo30provider.h"
 #include "../src/terrain/copernicuscogobjecttransfer.h"
+#include "../src/terrain/geographicelevationmosaicbuilder.h"
 
 #include <tiffio.h>
 #include <vector>
@@ -464,6 +465,143 @@ int main(int argc, char **argv)
           fallbackFile.readAll() == ignoredRangeServer.payload,
           "bounded Copernicus full-object fallback publishes exact bytes");
 #endif
+
+
+    auto makeGeographicRaster = [](double west, double north, double pixelX,
+                                   double pixelY, const QVector<float> &values,
+                                   const QString &provider, const QString &dataset,
+                                   const QString &datum, double resolution) {
+        Terrain3D::ElevationRaster raster;
+        raster.width = 2;
+        raster.height = 2;
+        raster.projection = Terrain3D::ElevationRasterProjection::Geographic;
+        raster.elevationsMeters = values;
+        raster.validSamples.fill(1, 4);
+        raster.westLongitude = west;
+        raster.eastLongitude = west + pixelX;
+        raster.northLatitude = north;
+        raster.southLatitude = north - pixelY;
+        raster.geoTransform = {west, pixelX, 0.0, north, 0.0, -pixelY};
+        raster.hasGeoTransform = true;
+        raster.pixelIsArea = false;
+        raster.horizontalCrs = QStringLiteral("EPSG:4326");
+        raster.horizontalCrsCode = 4326;
+        raster.horizontalUnits = QStringLiteral("degree");
+        raster.verticalDatum = datum;
+        raster.providerId = provider;
+        raster.datasetId = dataset;
+        raster.pixelSpacingXmeters = pixelX * 1000.0;
+        raster.pixelSpacingYmeters = pixelY * 1000.0;
+        raster.pixelSpacingMeters = std::sqrt(
+            raster.pixelSpacingXmeters * raster.pixelSpacingYmeters);
+        raster.nativeResolutionMeters = resolution;
+        return raster;
+    };
+    Terrain3D::TerrainTileData geoWest;
+    geoWest.key = {0, 194, 39};
+    geoWest.raster = makeGeographicRaster(
+        10.0, 2.0, 1.0, 1.0, {100.0F, 110.0F, 120.0F, 130.0F},
+        QStringLiteral("copernicus-glo30"), QStringLiteral("COP-DEM_GLO-30-DGED"),
+        QStringLiteral("EGM2008"), 1000.0);
+    Terrain3D::TerrainTileData geoEast;
+    geoEast.key = {0, 195, 39};
+    geoEast.raster = makeGeographicRaster(
+        11.0, 2.0, 1.0, 1.0, {110.0F, 120.0F, 130.0F, 140.0F},
+        QStringLiteral("copernicus-glo30"), QStringLiteral("COP-DEM_GLO-30-DGED"),
+        QStringLiteral("EGM2008"), 1000.0);
+    Terrain3D::GeographicBounds twoCellBounds;
+    twoCellBounds.westLongitude = 10.0;
+    twoCellBounds.eastLongitude = 12.0;
+    twoCellBounds.southLatitude = 1.0;
+    twoCellBounds.northLatitude = 2.0;
+    Terrain3D::ElevationRaster geographicMosaic;
+    Terrain3D::GeographicElevationMosaicDiagnostics mosaicDiagnostics;
+    check(Terrain3D::GeographicElevationMosaicBuilder::build(
+              {geoWest, geoEast}, twoCellBounds, &geographicMosaic,
+              &mosaicDiagnostics, &error),
+          "geographic mosaic combines adjacent native Copernicus geocells");
+    check(geographicMosaic.width == 3 && geographicMosaic.height == 2 &&
+          geographicMosaic.elevationsMeters ==
+              QVector<float>({100.0F, 110.0F, 120.0F,
+                              120.0F, 130.0F, 140.0F}),
+          "geographic mosaic preserves native sample grid and reconciles the shared edge");
+    check(mosaicDiagnostics.sourceCount == 2 &&
+          mosaicDiagnostics.reconciledOverlapSamples == 2,
+          "geographic mosaic reports deterministic overlap seam reconciliation");
+
+    Terrain3D::TerrainTileData geoCoarse;
+    geoCoarse.key = {0, 194, 38};
+    geoCoarse.raster = makeGeographicRaster(
+        10.0, 2.0, 2.0, 1.0, {99.0F, 121.0F, 119.0F, 141.0F},
+        QStringLiteral("copernicus-glo30"), QStringLiteral("COP-DEM_GLO-30-DGED"),
+        QStringLiteral("EGM2008"), 2000.0);
+    Terrain3D::ElevationRaster mixedResolutionMosaic;
+    check(Terrain3D::GeographicElevationMosaicBuilder::build(
+              {geoWest, geoEast, geoCoarse}, twoCellBounds,
+              &mixedResolutionMosaic, &mosaicDiagnostics, &error) &&
+          mixedResolutionMosaic.width == 3 &&
+          mosaicDiagnostics.mixedResolutionSourceCount == 1 &&
+          mixedResolutionMosaic.elevationsMeters == geographicMosaic.elevationsMeters,
+          "mixed-resolution mosaic resamples coarse inputs but prefers finest native samples");
+
+    Terrain3D::TerrainTileData badDatum = geoEast;
+    badDatum.raster.verticalDatum = QStringLiteral("unknown");
+    check(!Terrain3D::GeographicElevationMosaicBuilder::build(
+              {geoWest, badDatum}, twoCellBounds, &mixedResolutionMosaic,
+              nullptr, &error),
+          "geographic mosaic rejects mixed or unknown vertical datums");
+    Terrain3D::TerrainTileData seamMismatch = geoEast;
+    seamMismatch.raster.elevationsMeters[0] = 160.0F;
+    seamMismatch.raster.elevationsMeters[2] = 180.0F;
+    check(!Terrain3D::GeographicElevationMosaicBuilder::build(
+              {geoWest, seamMismatch}, twoCellBounds, &mixedResolutionMosaic,
+              nullptr, &error),
+          "geographic mosaic rejects overlap discontinuities beyond the seam tolerance");
+
+    Terrain3D::TerrainTileData datelineWest = geoWest;
+    datelineWest.key = {0, 359, 39};
+    datelineWest.raster = makeGeographicRaster(
+        179.0, 2.0, 1.0, 1.0, {10.0F, 20.0F, 30.0F, 40.0F},
+        QStringLiteral("copernicus-glo30"), QStringLiteral("COP-DEM_GLO-30-DGED"),
+        QStringLiteral("EGM2008"), 1000.0);
+    Terrain3D::TerrainTileData datelineEast = geoEast;
+    datelineEast.key = {0, 0, 39};
+    datelineEast.raster = makeGeographicRaster(
+        -180.0, 2.0, 1.0, 1.0, {20.0F, 30.0F, 40.0F, 50.0F},
+        QStringLiteral("copernicus-glo30"), QStringLiteral("COP-DEM_GLO-30-DGED"),
+        QStringLiteral("EGM2008"), 1000.0);
+    Terrain3D::GeographicBounds datelineBounds;
+    datelineBounds.westLongitude = 179.0;
+    datelineBounds.eastLongitude = -179.0;
+    datelineBounds.southLatitude = 1.0;
+    datelineBounds.northLatitude = 2.0;
+    Terrain3D::ElevationRaster datelineMosaic;
+    check(Terrain3D::GeographicElevationMosaicBuilder::build(
+              {datelineWest, datelineEast}, datelineBounds,
+              &datelineMosaic, nullptr, &error) &&
+          datelineMosaic.width == 3 && datelineMosaic.westLongitude == 179.0 &&
+          datelineMosaic.eastLongitude == 181.0,
+          "geographic mosaic unwraps adjacent geocells across the antimeridian");
+
+    GpxRoute datelineRoute;
+    datelineRoute.distanceMeters = 100000.0;
+    RoutePoint datelineStart;
+    datelineStart.latitude = 1.5;
+    datelineStart.longitude = 179.5;
+    datelineStart.distanceMeters = 0.0;
+    datelineStart.trackSegment = 0;
+    RoutePoint datelineEnd = datelineStart;
+    datelineEnd.longitude = -179.5;
+    datelineEnd.distanceMeters = 100000.0;
+    datelineRoute.points = {datelineStart, datelineEnd};
+    Terrain3D::TerrainRouteBuildOptions datelineBuildOptions;
+    datelineBuildOptions.terrainSampleStride = 1;
+    Terrain3D::TerrainRouteBuildResult datelineBuildResult;
+    check(Terrain3D::TerrainRouteProcessor::buildFromRaster(
+              datelineRoute, datelineMosaic, datelineBuildOptions,
+              &datelineBuildResult, &error) &&
+          datelineBuildResult.sceneMesh.isValid(),
+          "route DEM sampling and route-local geometry work across the antimeridian");
 
     Terrain3D::CopernicusGlo30Provider copernicusProvider;
     Terrain3D::GeographicBounds oneDegreeBounds;

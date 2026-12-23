@@ -28,10 +28,11 @@ bool sampleDemAt(const ElevationRaster &raster, double latitude,
 
     double longitudeSpan = raster.eastLongitude - raster.westLongitude;
     double adjustedLongitude = longitude;
-    if (longitudeSpan < 0.0) {
-        longitudeSpan += 360.0;
-        if (adjustedLongitude < raster.westLongitude) adjustedLongitude += 360.0;
-    }
+    while (adjustedLongitude - raster.westLongitude > 180.0)
+        adjustedLongitude -= 360.0;
+    while (adjustedLongitude - raster.westLongitude < -180.0)
+        adjustedLongitude += 360.0;
+    if (longitudeSpan < 0.0) longitudeSpan += 360.0;
     if (longitudeSpan <= 0.0) return false;
     const double longitudeOffset = adjustedLongitude - raster.westLongitude;
     if (longitudeOffset < -1e-8 || longitudeOffset > longitudeSpan + 1e-8 ||
