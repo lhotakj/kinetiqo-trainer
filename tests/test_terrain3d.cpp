@@ -333,24 +333,6 @@ int main(int argc, char **argv)
           "mosaic builder rejects incomplete tile rectangles");
 
 
-    GpxRoute cameraRoute;
-    cameraRoute.distanceMeters = 200.0;
-    RoutePoint cameraA;
-    cameraA.latitude = 50.0; cameraA.longitude = 14.0;
-    cameraA.distanceMeters = 0.0; cameraA.hasElevation = true;
-    cameraA.filteredElevationMeters = 100.0;
-    RoutePoint cameraB;
-    cameraB.latitude = 50.0005; cameraB.longitude = 14.0005;
-    cameraB.distanceMeters = 100.0; cameraB.hasElevation = true;
-    cameraB.filteredElevationMeters = 112.0;
-    cameraB.hasGrade = true; cameraB.gradePercent = 12.0;
-    RoutePoint cameraC;
-    cameraC.latitude = 50.001; cameraC.longitude = 14.001;
-    cameraC.distanceMeters = 200.0; cameraC.hasElevation = true;
-    cameraC.filteredElevationMeters = 100.0;
-    cameraC.hasGrade = true; cameraC.gradePercent = -12.0;
-    cameraRoute.points = {cameraA, cameraB, cameraC};
-    Terrain3D::TerrainCameraPose cameraPose;
     Terrain3D::TerrainCameraSettings cameraSettings;
     check(Terrain3D::TerrainCameraController::poseForRoute(
               cameraRoute, 50.0, cameraSettings, &cameraPose, &error),
