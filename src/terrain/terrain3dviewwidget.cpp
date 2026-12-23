@@ -4,6 +4,7 @@
 #include <QPainter>
 #include <QPaintEvent>
 #include <QResizeEvent>
+#include <cmath>
 
 namespace Terrain3D {
 
@@ -54,7 +55,15 @@ void Terrain3DViewWidget::setRenderOptions(const SoftwareRenderOptions &options)
 void Terrain3DViewWidget::requestRender()
 {
     if (!m_worker || !m_mesh || width() < 2 || height() < 2) return;
-    const QSize targetSize = size();
+    QSize targetSize = size();
+    constexpr qint64 MaximumRenderPixels = 2LL * 1024LL * 1024LL;
+    const qint64 requestedPixels = static_cast<qint64>(targetSize.width()) * targetSize.height();
+    if (requestedPixels > MaximumRenderPixels) {
+        const double scale = std::sqrt(static_cast<double>(MaximumRenderPixels) /
+                                       static_cast<double>(requestedPixels));
+        targetSize = QSize(qMax(2, qFloor(targetSize.width() * scale)),
+                           qMax(2, qFloor(targetSize.height() * scale)));
+    }
     const auto mesh = m_mesh;
     const SoftwareRenderOptions options = m_options;
     const quint64 requestId = ++m_latestRequestId;
