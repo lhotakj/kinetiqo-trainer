@@ -143,8 +143,13 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         if (normal.z() < 0.0F) normal = -normal;
         const double illumination = qMax(0.0, QVector3D::dotProduct(normal, light));
         const double averageElevation = (a.elevation + b.elevation + c.elevation) / 3.0;
-        const QColor color = terrainColor(averageElevation, minElevation, maxElevation,
-                                          options.lowland, options.highland, illumination);
+        const bool isRoad = !mesh.triangleMaterials.isEmpty() &&
+            mesh.triangleMaterials.at(i / 3) == static_cast<quint8>(MeshMaterial::Road);
+        const QColor color = isRoad
+            ? terrainColor(averageElevation, minElevation, maxElevation,
+                           options.roadColor, options.roadColor, illumination)
+            : terrainColor(averageElevation, minElevation, maxElevation,
+                           options.lowland, options.highland, illumination);
         rasterizeTriangle(&image, &depthBuffer, a, b, c, color);
     }
     return image;
