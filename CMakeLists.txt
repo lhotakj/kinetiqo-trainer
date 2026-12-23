@@ -328,7 +328,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/terrainassetcache.cpp src/terrain/terrainassetcache.h
         src/routeanalyzer.cpp src/routeanalyzer.h
     )
-    target_link_libraries(test-terrain-3d PRIVATE Qt6::Core Qt6::Gui Qt6::Sql)
+    target_link_libraries(test-terrain-3d PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql)
     add_test(NAME terrain-3d COMMAND test-terrain-3d)
 
     add_executable(test-fit-importer
