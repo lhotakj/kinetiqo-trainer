@@ -1,0 +1,204 @@
+#include "terraintiledownloadmanager.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFileInfo>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QSaveFile>
+#include <QTimer>
+#include <QUrl>
+#include <QImage>
+#include <algorithm>
+#include <cmath>
+
+namespace Terrain3D {
+
+TerrainTileDownloadManager::TerrainTileDownloadManager(QObject *parent)
+    : QObject(parent)
+{
+}
+
+bool TerrainTileDownloadManager::enqueue(const TerrainTileDownload &task,
+                                          QString *error)
+{
+    if (task.taskId.trimmed().isEmpty() || !task.provider ||
+        task.destinationPath.trimmed().isEmpty() ||
+        task.maximumRetries < 0 || task.maximumRetries > 10) {
+        if (error) *error = QStringLiteral("Terrain tile download task is invalid.");
+        return false;
+    }
+    const QUrl url = task.provider->tileUrl(task.tileKey);
+    if (!url.isValid() || url.scheme() != QLatin1String("https") || url.host().isEmpty()) {
+        if (error) *error = QStringLiteral("Terrain provider returned an invalid or non-HTTPS tile URL.");
+        return false;
+    }
+    if (m_taskIds.contains(task.taskId)) {
+        if (error) *error = QStringLiteral("Terrain tile task ID is already queued or active.");
+        return false;
+    }
+
+    QueuedTask queued;
+    queued.request = task;
+    queued.generation = m_generation;
+    m_pending.enqueue(std::move(queued));
+    m_taskIds.insert(task.taskId);
+    if (error) error->clear();
+    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+    startNext();
+    return true;
+}
+
+void TerrainTileDownloadManager::setMaximumConcurrentDownloads(int maximum)
+{
+    m_maximumConcurrent = qBound(1, maximum, 8);
+    startNext();
+}
+
+void TerrainTileDownloadManager::pause()
+{
+    if (m_paused) return;
+    m_paused = true;
+    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+}
+
+void TerrainTileDownloadManager::resume()
+{
+    if (!m_paused) return;
+    m_paused = false;
+    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+    startNext();
+}
+
+void TerrainTileDownloadManager::cancelAll()
+{
+    ++m_generation;
+    m_pending.clear();
+    m_taskIds.clear();
+    const auto replies = m_active.keys();
+    for (QNetworkReply *reply : replies) {
+        if (reply) reply->abort();
+    }
+    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+}
+
+void TerrainTileDownloadManager::startNext()
+{
+    if (m_paused) return;
+    while (m_active.size() < m_maximumConcurrent && !m_pending.isEmpty()) {
+        QueuedTask task = m_pending.dequeue();
+        if (task.generation != m_generation) continue;
+        const QUrl url = task.request.provider->tileUrl(task.request.tileKey);
+        QNetworkRequest request(url);
+        request.setHeader(QNetworkRequest::UserAgentHeader,
+                          QStringLiteral("KinetiqoTrainer/3D-Terrain"));
+        request.setTransferTimeout(30000);
+        QNetworkReply *reply = m_network.get(request);
+        m_active.insert(reply, task);
+        connect(reply, &QNetworkReply::downloadProgress, this,
+                [this, task](qint64 received, qint64 total) {
+            if (task.generation == m_generation)
+                emit taskProgress(task.request.taskId, received, total);
+        });
+        connect(reply, &QNetworkReply::finished, this, [this, reply, task] {
+            finishReply(reply, task);
+        });
+        emit taskStarted(task.request.taskId, url);
+    }
+    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+}
+
+void TerrainTileDownloadManager::finishReply(QNetworkReply *reply,
+                                               const QueuedTask &task)
+{
+    m_active.remove(reply);
+    if (task.generation != m_generation) {
+        reply->deleteLater();
+        emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+        startNext();
+        return;
+    }
+
+    const int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QNetworkReply::NetworkError networkError = reply->error();
+    const QString networkErrorText = reply->errorString();
+    const QByteArray bytes = reply->readAll();
+    reply->deleteLater();
+
+    if (networkError != QNetworkReply::NoError || statusCode != 200) {
+        const bool retryable = statusCode == 0 || statusCode == 408 ||
+                               statusCode == 429 || statusCode >= 500;
+        const QString reason = QStringLiteral("Terrain tile request failed (HTTP %1): %2")
+                                   .arg(statusCode).arg(networkErrorText);
+        retryOrFail(task, reason, retryable);
+        startNext();
+        return;
+    }
+    constexpr qsizetype MaximumTileBytes = 8 * 1024 * 1024;
+    if (bytes.isEmpty() || bytes.size() > MaximumTileBytes) {
+        retryOrFail(task, QStringLiteral("Terrain tile response is empty or exceeds 8 MiB."),
+                    false);
+        startNext();
+        return;
+    }
+
+    ElevationRaster decoded;
+    QString decodeError;
+    if (!task.request.provider->decodeTile(bytes, task.request.tileKey,
+                                            &decoded, &decodeError)) {
+        retryOrFail(task, QStringLiteral("Downloaded terrain tile failed validation: %1")
+                              .arg(decodeError), false);
+        startNext();
+        return;
+    }
+
+    const QFileInfo destinationInfo(task.request.destinationPath);
+    if (!QDir().mkpath(destinationInfo.absolutePath())) {
+        retryOrFail(task, QStringLiteral("Could not create terrain cache directory."),
+                    true);
+        startNext();
+        return;
+    }
+    QSaveFile file(task.request.destinationPath);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
+        !file.commit()) {
+        const QString reason = file.errorString();
+        file.cancelWriting();
+        retryOrFail(task, QStringLiteral("Could not atomically store terrain tile: %1")
+                              .arg(reason), true);
+        startNext();
+        return;
+    }
+
+    const QString sha256 = QString::fromLatin1(
+        QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+    m_taskIds.remove(task.request.taskId);
+    emit taskCompleted(task.request.taskId, task.request.destinationPath,
+                       sha256, bytes.size());
+    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+    startNext();
+}
+
+void TerrainTileDownloadManager::retryOrFail(const QueuedTask &task,
+                                              const QString &reason,
+                                              bool retryable)
+{
+    if (task.generation != m_generation) return;
+    if (retryable && task.attempts < task.request.maximumRetries) {
+        QueuedTask retry = task;
+        ++retry.attempts;
+        const int delayMs = qMin(30000, 1000 * (1 << qMin(retry.attempts - 1, 5)));
+        QTimer::singleShot(delayMs, this, [this, retry] {
+            if (retry.generation != m_generation) return;
+            m_pending.enqueue(retry);
+            emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+            startNext();
+        });
+        return;
+    }
+    m_taskIds.remove(task.request.taskId);
+    emit taskFailed(task.request.taskId, reason);
+    emit queueChanged(m_pending.size(), m_active.size(), m_paused);
+}
+
+} // namespace Terrain3D
