@@ -1557,7 +1557,7 @@ int main(int argc, char **argv)
     bridgeScenery.tags.insert(QStringLiteral("bridge"), QStringLiteral("yes"));
     sceneryFeatures.features.append(bridgeScenery);
 
-    TerrainMesh osmSceneryMesh;
+    Terrain3D::TerrainMesh osmSceneryMesh;
     Terrain3D::OsmSceneBuildDiagnostics osmSceneDiagnostics;
     check(Terrain3D::OsmSceneBuilder::build(
               sceneryFeatures, completeCopernicusRaster, copernicusRoute,
@@ -1573,7 +1573,7 @@ int main(int argc, char **argv)
     for (quint8 material : osmSceneryMesh.triangleMaterials)
         osmMaterials.insert(material);
     QByteArray serializedOsmMesh;
-    TerrainMesh restoredOsmMesh;
+    Terrain3D::TerrainMesh restoredOsmMesh;
     check(Terrain3D::TerrainMeshSerializer::serialize(
               osmSceneryMesh, &serializedOsmMesh, &error) &&
           Terrain3D::TerrainMeshSerializer::deserialize(
@@ -1586,7 +1586,7 @@ int main(int argc, char **argv)
           osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Landmark)) &&
           osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Road)),
           "OSM scenery retains distinct renderer materials");
-    TerrainMesh completeOsmScene;
+    Terrain3D::TerrainMesh completeOsmScene;
     check(Terrain3D::TerrainSceneBuilder::append(
               copernicusBuildResult.sceneMesh, osmSceneryMesh,
               &completeOsmScene, &error) &&
