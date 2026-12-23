@@ -34,11 +34,13 @@ QHash<QString, QString> parseTags(const QJsonValue &value)
     return tags;
 }
 
-bool isPolygonType(OsmFeatureType type)
+int minimumPointsFor(OsmFeatureType type, bool closed)
 {
-    return type == OsmFeatureType::Building ||
-           type == OsmFeatureType::Water ||
-           type == OsmFeatureType::Vegetation;
+    if (type == OsmFeatureType::Building || type == OsmFeatureType::Vegetation ||
+        (type == OsmFeatureType::Water && closed)) return 3;
+    if (type == OsmFeatureType::Water || type == OsmFeatureType::RoadMetadata ||
+        type == OsmFeatureType::BridgeOrTunnel) return 2;
+    return 1;
 }
 
 bool isLandmark(const QHash<QString, QString> &tags)
@@ -74,7 +76,7 @@ void addFeature(OsmFeatureSet *set, qint64 id, OsmFeatureType type,
                 const QVector<OsmCoordinate> &points,
                 const QHash<QString, QString> &tags, bool closed)
 {
-    if (points.size() < (isPolygonType(type) ? 3 : 1)) return;
+    if (points.size() < minimumPointsFor(type, closed)) return;
     OsmFeature feature;
     feature.osmId = id;
     feature.type = type;
