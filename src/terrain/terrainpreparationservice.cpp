@@ -324,8 +324,8 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
         if (loaded) continue;
 
         const QString taskId = taskIdForTile(key);
-        const QString destination = QDir(m_rootDirectory).filePath(
-            QStringLiteral("incoming/%1.png").arg(taskId));
+        const QString destination = QDir(incomingDirectory).filePath(
+            QStringLiteral("%1.png").arg(taskId));
         TerrainTileDownload task;
         task.taskId = taskId;
         task.provider = m_terrarium;
@@ -557,6 +557,7 @@ void TerrainPreparationService::failActiveRoute(const QString &reason)
     m_activeManifest.saveAtomically(manifestPath(failedRouteId), nullptr);
     m_queue.fail(failedRouteId, nullptr);
     m_downloader.cancelAll();
+    QDir(QDir(m_rootDirectory).filePath(QStringLiteral("incoming"))).removeRecursively();
     m_activeRouteId = 0;
     m_activeRoute = {};
     m_activeTiles.clear();
