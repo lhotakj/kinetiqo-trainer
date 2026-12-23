@@ -621,7 +621,7 @@ void CopernicusCogObjectTransfer::fail(const QString &reason)
     }
     if (m_partialFile.isOpen()) m_partialFile.close();
     m_requestKind = RequestKind::None;
-    qCritical().noquote() << QStringLiteral("[TERRAIN-NET] Copernicus transfer failed url=%1 reason=%2")
+    qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Copernicus transfer failed url=%1 reason=%2")
                               .arg(m_url.adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment).toString(), reason);
     emit failed(reason);
 }
