@@ -1,6 +1,8 @@
 #include "osmfeaturedownloader.h"
 
 #include <QJsonDocument>
+#include <QDebug>
+#include <QSslError>
 #include <QJsonObject>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -137,6 +139,22 @@ void OsmFeatureDownloader::requestCurrentQuery()
     m_currentBody.clear();
     m_reply = m_network.post(request, body);
     QNetworkReply *reply = m_reply;
+    const QString requestUrl = endpoint.toString();
+    qInfo().noquote() << QStringLiteral("[TERRAIN-NET] Overpass request started query=%1/%2 endpoint=%3 attempt=%4")
+                         .arg(m_queryIndex + 1).arg(m_queries.size())
+                         .arg(requestUrl).arg(m_attempts + 1);
+    connect(reply, &QNetworkReply::sslErrors, this,
+            [requestUrl](const QList<QSslError> &errors) {
+        QStringList details;
+        for (const QSslError &error : errors) details.append(error.errorString());
+        qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Overpass TLS errors endpoint=%1 errors=%2")
+                                .arg(requestUrl, details.join(QStringLiteral("; ")));
+    });
+    connect(reply, &QNetworkReply::errorOccurred, this,
+            [requestUrl](QNetworkReply::NetworkError error) {
+        qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Overpass network error endpoint=%1 code=%2")
+                                .arg(requestUrl).arg(static_cast<int>(error));
+    });
     connect(reply, &QNetworkReply::readyRead, this,
             [this, reply] { if (m_reply == reply) drainReply(reply); });
     connect(reply, &QNetworkReply::finished, this,
@@ -171,11 +189,17 @@ void OsmFeatureDownloader::handleFinished(QNetworkReply *reply)
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const auto networkError = reply->error();
     const QString networkErrorText = reply->errorString();
+    const QString responseUrl = reply->url().toString();
+    qInfo().noquote() << QStringLiteral("[TERRAIN-NET] Overpass response query=%1/%2 http=%3 networkError=%4 errorText=%5 bytes=%6 endpoint=%7")
+                         .arg(m_queryIndex + 1).arg(m_queries.size()).arg(status)
+                         .arg(static_cast<int>(networkError)).arg(networkErrorText)
+                         .arg(m_currentBody.size()).arg(responseUrl);
     reply->deleteLater();
 
     if (networkError != QNetworkReply::NoError || status != 200) {
-        retryCurrent(QStringLiteral("Overpass query %1 failed (HTTP %2): %3")
-                         .arg(m_queryIndex + 1).arg(status).arg(networkErrorText));
+        retryCurrent(QStringLiteral("Overpass query %1 failed (HTTP %2, QNetworkReply error %3): %4 [endpoint=%5]")
+                         .arg(m_queryIndex + 1).arg(status)
+                         .arg(static_cast<int>(networkError)).arg(networkErrorText, responseUrl));
         return;
     }
 
@@ -226,6 +250,10 @@ void OsmFeatureDownloader::retryCurrent(const QString &reason)
         return;
     }
     ++m_attempts;
+    qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Overpass retry query=%1/%2 attempt=%3/%4 nextEndpoint=%5 reason=%6")
+                            .arg(m_queryIndex + 1).arg(m_queries.size())
+                            .arg(m_attempts + 1).arg(MaximumAttempts)
+                            .arg(m_endpoints.at((m_endpointIndex + 1) % m_endpoints.size()), reason);
     m_endpointIndex = (m_endpointIndex + 1) % m_endpoints.size();
     const int delayMs = qMin(30000, 1000 * (1 << qMin(m_attempts - 1, 4)));
     QTimer::singleShot(delayMs, this, &OsmFeatureDownloader::requestCurrentQuery);
