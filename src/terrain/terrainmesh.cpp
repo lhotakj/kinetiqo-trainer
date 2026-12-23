@@ -228,29 +228,35 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
             latitude = raster.northLatitude - verticalFraction *
                        (raster.northLatitude - raster.southLatitude);
         }
-        // PixelIsArea bounds describe the outer edge of the first/last cells.
-        // Shift normalized sample coordinates to pixel centres before mapping
-        // them into the route-local ENU frame, matching road DEM sampling.
+        // Raster bounds and sample positions are distinct for PixelIsArea
+        // GeoTIFFs. The row/column coordinates above are sample indices;
+        // convert those indices to their geographic pixel-centre locations
+        // before transforming to the route-local ENU frame.
         if (raster.boundsDescribePixelArea) {
-            longitude = raster.westLongitude +
-                (static_cast<double>(sampleX) + 0.5) / raster.width * longitudeSpan;
-            while (longitude > 180.0) longitude -= 360.0;
-            while (longitude < -180.0) longitude += 360.0;
-            deltaLongitude = longitude - originLongitude;
+            const double sampleXLongitude =
+                raster.westLongitude +
+                (static_cast<double>(sampleX) + 0.5) /
+                    raster.width * longitudeSpan;
+            double normalizedLongitude = sampleXLongitude;
+            while (normalizedLongitude > 180.0) normalizedLongitude -= 360.0;
+            while (normalizedLongitude < -180.0) normalizedLongitude += 360.0;
+            deltaLongitude = normalizedLongitude - originLongitude;
             while (deltaLongitude > 180.0) deltaLongitude -= 360.0;
             while (deltaLongitude < -180.0) deltaLongitude += 360.0;
-            const double areaFraction =
+            const double sampleYFraction =
                 (static_cast<double>(sampleY) + 0.5) / raster.height;
             if (raster.projection == ElevationRasterProjection::WebMercator) {
-                const double northMercator = std::asinh(std::tan(raster.northLatitude *
-                                                                  DegreesToRadians));
-                const double southMercator = std::asinh(std::tan(raster.southLatitude *
-                                                                  DegreesToRadians));
+                const double northMercator = std::asinh(std::tan(
+                    raster.northLatitude * DegreesToRadians));
+                const double southMercator = std::asinh(std::tan(
+                    raster.southLatitude * DegreesToRadians));
                 latitude = qRadiansToDegrees(std::atan(std::sinh(
-                    northMercator + areaFraction * (southMercator - northMercator))));
+                    northMercator + sampleYFraction *
+                    (southMercator - northMercator))));
             } else {
                 latitude = raster.northLatitude -
-                    areaFraction * (raster.northLatitude - raster.southLatitude);
+                    sampleYFraction *
+                    (raster.northLatitude - raster.southLatitude);
             }
         }
         const float east = static_cast<float>(
