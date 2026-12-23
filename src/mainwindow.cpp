@@ -10184,22 +10184,38 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
     QString terrainLoadError;
     const bool terrainReady = m_terrainPreparation &&
         m_terrainPreparation->loadSceneMesh(routeId, &preparedScene, &terrainLoadError);
-    auto *terrainView = new Terrain3D::Terrain3DViewWidget(overviewCard);
-    terrainView->setMinimumHeight(qMax(150, qRound(cardHeight * 0.30)));
+    auto *visualizationHost = new QWidget(overviewCard);
+    auto *visualizationLayout = new QHBoxLayout(visualizationHost);
+    visualizationLayout->setContentsMargins(0, 0, 0, 0);
+    visualizationLayout->setSpacing(qMax(8, qRound(m.screenH * 0.010)));
+    auto *terrainView = new Terrain3D::Terrain3DViewWidget(visualizationHost);
+    terrainView->setMinimumHeight(qMax(150, qRound(cardHeight * 0.42)));
+    auto *profile = new RouteProfileWidget(visualizationHost);
+    profile->setCompact(true);
+    profile->setMinimumHeight(qMax(90, qRound(cardHeight * 0.42)));
+    visualizationLayout->addWidget(terrainView, 7);
+    visualizationLayout->addWidget(profile, 3);
+    overviewLayout->addWidget(visualizationHost, 1);
+
+    bool previewTerrainAvailable = terrainReady;
     if (terrainReady) {
         terrainView->setTerrainMesh(
             std::make_shared<const Terrain3D::TerrainMesh>(std::move(preparedScene)));
     } else {
+        terrainView->hide();
+        visualizationLayout->setStretchFactor(profile, 1);
         terrainView->setToolTip(terrainLoadError.isEmpty()
             ? QStringLiteral("Prepare this route from the 3D column in the Routes library.")
             : terrainLoadError);
     }
-    overviewLayout->addWidget(terrainView, 7);
-
-    auto *profile = new RouteProfileWidget(overviewCard);
-    profile->setCompact(true);
-    profile->setMinimumHeight(qMax(90, qRound(cardHeight * 0.20)));
-    overviewLayout->addWidget(profile, 3);
+    connect(terrainView, &Terrain3D::Terrain3DViewWidget::renderFailed,
+            &dialog, [terrainView, profile, visualizationLayout,
+                      &previewTerrainAvailable](const QString &reason) {
+        previewTerrainAvailable = false;
+        qWarning() << "[TERRAIN] Route preview rendering failed; keeping 2D profile:" << reason;
+        terrainView->hide();
+        visualizationLayout->setStretchFactor(profile, 1);
+    });
 
     auto *routePositionSlider = new QSlider(Qt::Horizontal, overviewCard);
     routePositionSlider->setRange(0, 1000);
@@ -10235,7 +10251,7 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
         const double shownDistance = previewRoute.distanceMeters *
             static_cast<double>(routePositionSlider->value()) / 1000.0;
         profile->setProgress(shownDistance);
-        if (!terrainReady) return;
+        if (!previewTerrainAvailable) return;
         const double originalDistance = previewReverse
             ? qMax(0.0, route.distanceMeters - shownDistance) : shownDistance;
         previewCameraSettings.reverseDirection = previewReverse;
