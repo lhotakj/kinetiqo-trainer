@@ -27,6 +27,10 @@ struct ElevationRaster {
     double northLatitude = 0.0;
     double eastLongitude = 0.0;
     double southLatitude = 0.0;
+    // True when geographic bounds describe outer pixel-cell edges (GeoTIFF
+    // PixelIsArea); samples are offset half a pixel inward. False means bounds
+    // already refer to first/last sample centres (Terrarium / PixelIsPoint).
+    bool boundsDescribePixelArea = false;
     double nativeResolutionMeters = 0.0;
     QString providerId;
     QString datasetId;
