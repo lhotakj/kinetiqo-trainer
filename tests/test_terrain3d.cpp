@@ -11,10 +11,9 @@
 #include "../src/terrain/terraintiledownloadmanager.h"
 #include "../src/terrain/terrainrouteprocessor.h"
 #include "../src/terrain/terrainpreparationqueue.h"
-#include <memory>
 #include "../src/terrain/elevationmosaicbuilder.h"
-#include "../src/terrain/terraintiledownloadmanager.h"
-#include "../src/terrain/terraincameracontroller.h"
+
+#include <memory>
 
 #include <QBuffer>
 #include <QCryptographicHash>
@@ -27,22 +26,6 @@
 #include <QtGlobal>
 #include <cmath>
 
-
-namespace {
-class InsecureTestTerrainProvider final : public Terrain3D::ITerrainProvider {
-public:
-    QString providerId() const override { return QStringLiteral("test"); }
-    QString datasetId() const override { return QStringLiteral("test"); }
-    QString attribution() const override { return QStringLiteral("test"); }
-    QString licenceUrl() const override { return QStringLiteral("https://example.test/licence"); }
-    QVector<Terrain3D::TerrainTileKey> tilesForBounds(
-        const Terrain3D::GeographicBounds &, int) const override { return {}; }
-    QUrl tileUrl(const Terrain3D::TerrainTileKey &) const override
-    { return QUrl(QStringLiteral("http://example.test/tile.png")); }
-    bool decodeTile(const QByteArray &, const Terrain3D::TerrainTileKey &,
-                    Terrain3D::ElevationRaster *, QString *) const override { return false; }
-};
-}
 
 namespace {
 void check(bool condition, const char *message)
