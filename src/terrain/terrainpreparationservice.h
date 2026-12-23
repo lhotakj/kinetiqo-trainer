@@ -35,6 +35,7 @@ public:
     bool initialize(QString *error = nullptr);
     bool prepareRoute(qint64 routeId, QString *error = nullptr);
     bool cancelRoute(qint64 routeId, QString *error = nullptr);
+    bool deleteRouteAssets(qint64 routeId, QString *error = nullptr);
     bool pause(QString *error = nullptr);
     bool resume(QString *error = nullptr);
     bool isPaused() const { return m_paused; }
