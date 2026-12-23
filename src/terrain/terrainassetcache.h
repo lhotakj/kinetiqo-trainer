@@ -33,6 +33,7 @@ public:
     bool addRouteReference(qint64 routeId, const QString &sha256,
                            QString *error = nullptr);
     bool removeRouteReferences(qint64 routeId, QString *error = nullptr);
+    bool removeRouteReferencesAndPrune(qint64 routeId, QString *error = nullptr);
     qint64 storageUsageBytes(QString *error = nullptr) const;
 
     // Evicts least-recently-used assets until under the limit. Any route
