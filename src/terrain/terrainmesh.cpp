@@ -174,7 +174,6 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
         const double verticalFraction = static_cast<double>(sampleY) /
                                         (raster.height - 1);
         if (raster.projection == ElevationRasterProjection::WebMercator) {
-            constexpr double Pi = 3.14159265358979323846;
             const double northMercator = std::asinh(std::tan(raster.northLatitude *
                                                               DegreesToRadians));
             const double southMercator = std::asinh(std::tan(raster.southLatitude *
@@ -182,7 +181,6 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
             const double mercatorY = northMercator +
                                      verticalFraction * (southMercator - northMercator);
             latitude = qRadiansToDegrees(std::atan(std::sinh(mercatorY)));
-            Q_UNUSED(Pi);
         } else {
             latitude = raster.northLatitude - verticalFraction *
                        (raster.northLatitude - raster.southLatitude);
