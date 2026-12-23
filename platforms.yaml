@@ -1,6 +1,7 @@
-# Enable desktop coverage immediately; stage Android multi-ABI jobs after desktop CI is stable.
+# Keep the normal 3d push profile focused on Windows x64. The full supported
+# platform matrix is enabled by the ready-for-review PR gate.
 win64: true
-linux: true
-arm64: true
+linux: false
+arm64: false
 android-phone: false
 android-tv: false
