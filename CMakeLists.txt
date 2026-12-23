@@ -97,6 +97,7 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/terrain/terrainassetcache.h src/terrain/terrainassetcache.cpp
     src/terrain/terrainrouteprocessor.h src/terrain/terrainrouteprocessor.cpp
     src/terrain/terrainpreparationqueue.h src/terrain/terrainpreparationqueue.cpp
+    src/terrain/osmfeatureparser.h src/terrain/osmfeatureparser.cpp
     src/terrain/terraintiledownloadmanager.h src/terrain/terraintiledownloadmanager.cpp
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h
@@ -331,6 +332,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/terrainassetcache.cpp src/terrain/terrainassetcache.h
         src/terrain/terrainrouteprocessor.cpp src/terrain/terrainrouteprocessor.h
         src/terrain/terrainpreparationqueue.cpp src/terrain/terrainpreparationqueue.h
+        src/terrain/osmfeatureparser.cpp src/terrain/osmfeatureparser.h
         src/routeanalyzer.cpp src/routeanalyzer.h
     )
     target_link_libraries(test-terrain-3d PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql)
