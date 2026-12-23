@@ -2,6 +2,7 @@
 #include "../route.h"
 
 #include <QtGlobal>
+#include <QtMath>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -122,7 +123,12 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
                                             double verticalScale, int sampleStride,
                                             TerrainMesh *mesh, QString *error)
 {
-    if (!route.isValid() || !std::isfinite(raster.westLongitude) ||
+    if (!route.isValid() ||
+        !std::isfinite(route.points.constFirst().latitude) ||
+        !std::isfinite(route.points.constFirst().longitude) ||
+        qAbs(route.points.constFirst().latitude) > 90.0 ||
+        qAbs(route.points.constFirst().longitude) > 180.0 ||
+        !std::isfinite(raster.westLongitude) ||
         !std::isfinite(raster.eastLongitude) ||
         !std::isfinite(raster.northLatitude) ||
         !std::isfinite(raster.southLatitude) ||
