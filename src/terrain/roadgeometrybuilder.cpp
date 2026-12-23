@@ -27,14 +27,19 @@ bool sampleDemAt(const ElevationRaster &raster, double latitude,
         raster.northLatitude <= raster.southLatitude) return false;
 
     double longitudeSpan = raster.eastLongitude - raster.westLongitude;
-    double adjustedLongitude = longitude;
-    while (adjustedLongitude - raster.westLongitude > 180.0)
-        adjustedLongitude -= 360.0;
-    while (adjustedLongitude - raster.westLongitude < -180.0)
-        adjustedLongitude += 360.0;
     if (longitudeSpan < 0.0) longitudeSpan += 360.0;
-    if (longitudeSpan <= 0.0) return false;
-    const double longitudeOffset = adjustedLongitude - raster.westLongitude;
+    if (longitudeSpan <= 0.0 || longitudeSpan > 360.0 + 1e-8) return false;
+
+    // Normalize the point into the raster's eastward longitude interval.
+    // Do not fold a full-world raster at the 180-degree midpoint: doing so
+    // maps valid positive longitudes back outside a [-180, 180] mosaic.
+    const double rawLongitudeOffset = longitude - raster.westLongitude;
+    double longitudeOffset = std::fmod(rawLongitudeOffset, 360.0);
+    if (longitudeOffset < 0.0) longitudeOffset += 360.0;
+    if (longitudeSpan >= 360.0 - 1e-8 &&
+        rawLongitudeOffset >= -1e-8 && rawLongitudeOffset <= 360.0 + 1e-8) {
+        longitudeOffset = qBound(0.0, rawLongitudeOffset, 360.0);
+    }
     if (longitudeOffset < -1e-8 || longitudeOffset > longitudeSpan + 1e-8 ||
         latitude > raster.northLatitude + 1e-8 ||
         latitude < raster.southLatitude - 1e-8) return false;
