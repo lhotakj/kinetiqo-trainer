@@ -239,14 +239,25 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
     }
 
     const QString revision = routeRevision(m_activeRoute);
-    if (!TerrainPreparationManifest::load(manifestPath(routeId), &m_activeManifest, nullptr) ||
-        m_activeManifest.routeRevision != revision ||
+    const bool loadedManifest = TerrainPreparationManifest::load(
+        manifestPath(routeId), &m_activeManifest, nullptr);
+    if (!loadedManifest || m_activeManifest.routeRevision != revision ||
         m_activeManifest.processingVersion != QLatin1String(ProcessingVersion)) {
+        m_assetCache.removeRouteReferences(routeId, nullptr);
         m_activeManifest = {};
         m_activeManifest.routeId = routeId;
         m_activeManifest.routeRevision = revision;
         m_activeManifest.processingVersion = QString::fromLatin1(ProcessingVersion);
         m_activeManifest.corridorWidthMeters = RouteCorridorHalfWidthMeters;
+    } else {
+        // The scene mesh is rebuilt below unless the fully validated ready
+        // manifest returned early. Remove its old reference before replacement.
+        m_activeManifest.assets.erase(
+            std::remove_if(m_activeManifest.assets.begin(), m_activeManifest.assets.end(),
+                [](const TerrainAssetRecord &asset) {
+                    return asset.assetId == QStringLiteral("terrain-scene-v1");
+                }), m_activeManifest.assets.end());
+        m_assetCache.removeRouteReferences(routeId, nullptr);
     }
 
     if (m_activeManifest.state == PreparationState::Ready &&
@@ -257,7 +268,7 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
         RoutePreparationStatus ready{PreparationState::Ready, 100,
                                      QStringLiteral("3D Ready"), {}};
         m_statusByRoute.insert(routeId, ready);
-        publishStatus(finishedRouteId, ready);
+        publishStatus(routeId, ready);
         emit routeReady(routeId);
         processNextRoute();
         return;
@@ -268,7 +279,10 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
     m_activeManifest.progressPercent = 5;
     m_activeManifest.validationErrors.clear();
     m_activeManifest.updatedAt = QDateTime::currentDateTimeUtc();
-    m_activeManifest.saveAtomically(manifestPath(routeId), &error);
+    if (!m_activeManifest.saveAtomically(manifestPath(routeId), &error)) {
+        failActiveRoute(error);
+        return;
+    }
 
     TerrainCoveragePlan plan;
     if (!TerrainCoveragePlanner::build(m_activeRoute, RouteCorridorHalfWidthMeters,
@@ -305,7 +319,6 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
     }
 
     for (const TerrainTileKey &key : plan.elevationTiles) {
-        const QString assetId = tileAssetId(key);
         const bool loaded = std::any_of(m_activeTiles.cbegin(), m_activeTiles.cend(),
             [&](const TerrainTileData &tile) { return tile.key == key; });
         if (loaded) continue;
@@ -324,33 +337,35 @@ void TerrainPreparationService::beginRoute(qint64 routeId)
             failActiveRoute(error);
             return;
         }
-        Q_UNUSED(assetId);
     }
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), m_queue.isPaused());
 }
 
-bool TerrainPreparationService::loadCachedTiles()
+bool TerrainPreparationService::loadCachedTiles(
+    const QVector<TerrainTileKey> &expectedKeys)
 {
     m_activeTiles.clear();
     m_completedTiles = 0;
-    for (const TerrainAssetRecord &asset : std::as_const(m_activeManifest.assets)) {
-        if (!asset.assetId.startsWith(QStringLiteral("terrarium-z"))) continue;
+    QVector<TerrainAssetRecord> retainedAssets;
+    for (const TerrainTileKey &key : expectedKeys) {
+        const QString expectedId = tileAssetId(key);
+        const auto asset = std::find_if(m_activeManifest.assets.cbegin(),
+            m_activeManifest.assets.cend(), [&](const TerrainAssetRecord &record) {
+                return record.assetId == expectedId && record.mandatory;
+            });
+        if (asset == m_activeManifest.assets.cend()) continue;
+
         QByteArray bytes;
-        if (!m_assetCache.readAsset(asset.sha256, &bytes, nullptr)) continue;
-        const QStringList parts = asset.assetId.split(QLatin1Char('-'));
-        if (parts.size() != 4) continue;
-        bool zOk = false, xOk = false, yOk = false;
-        const int zoom = parts.at(1).mid(1).toInt(&zOk);
-        const int x = parts.at(2).mid(1).toInt(&xOk);
-        const int y = parts.at(3).mid(1).toInt(&yOk);
-        if (!zOk || !xOk || !yOk) continue;
-        const TerrainTileKey key{zoom, x, y};
+        if (!m_assetCache.readAsset(asset->sha256, &bytes, nullptr)) continue;
         ElevationRaster raster;
         if (!m_terrarium->decodeTile(bytes, key, &raster, nullptr)) continue;
         m_activeTiles.append({key, raster});
-        m_assetCache.addRouteReference(m_activeRouteId, asset.sha256, nullptr);
+        retainedAssets.append(*asset);
+        if (!m_assetCache.addRouteReference(m_activeRouteId, asset->sha256, nullptr))
+            return false;
         ++m_completedTiles;
     }
+    m_activeManifest.assets = std::move(retainedAssets);
     return true;
 }
 
@@ -525,7 +540,7 @@ void TerrainPreparationService::buildActiveRoute()
     ready.progressPercent = 100;
     ready.stage = QStringLiteral("3D Ready");
     m_statusByRoute.insert(finishedRouteId, ready);
-    publishStatus(ready);
+    publishStatus(finishedRouteId, ready);
     emit routeReady(finishedRouteId);
     emit queueChanged(m_queue.pendingCount(), m_queue.activeRouteId(), m_queue.isPaused());
     processNextRoute();
