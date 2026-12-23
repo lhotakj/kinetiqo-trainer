@@ -220,7 +220,7 @@ int main(int argc, char **argv)
 
     // Exercise both striped and tiled GeoTIFF decoding using synthetic
     // WGS84/EGM2008 fixtures; no third-party elevation data is redistributed.
-    CopernicusGlo30CogAdapter::registerTiffExtensions();
+    Terrain3D::CopernicusGlo30CogAdapter::registerTiffExtensions();
     const QString stripFixturePath = temporaryDirectory.filePath(QStringLiteral("copernicus-strip.tif"));
     check(writeCopernicusFixture(stripFixturePath, false),
           "striped Copernicus GeoTIFF fixture is written");
