@@ -2811,7 +2811,7 @@ public:
         m_routeMode = false;
         m_hasTerrainScene = false;
         if (m_terrainView) {
-            m_terrainView->setTerrainMesh({});
+            m_terrainView->setTerrainChunks({});
             m_terrainView->clearCameraPose();
             m_terrainView->hide();
         }
@@ -2908,10 +2908,10 @@ public:
 
     bool hasTerrainScene() const { return m_hasTerrainScene; }
 
-    void setTerrainScene(std::shared_ptr<const Terrain3D::TerrainMesh> mesh)
+    void setTerrainScene(std::shared_ptr<const QVector<Terrain3D::TerrainMeshChunk>> chunks)
     {
-        m_hasTerrainScene = static_cast<bool>(mesh);
-        if (m_terrainView) m_terrainView->setTerrainMesh(std::move(mesh));
+        m_hasTerrainScene = chunks && !chunks->isEmpty();
+        if (m_terrainView) m_terrainView->setTerrainChunks(std::move(chunks));
         updateTerrainLayout();
     }
 
@@ -2924,7 +2924,7 @@ public:
     {
         m_hasTerrainScene = false;
         if (m_terrainView) {
-            m_terrainView->setTerrainMesh({});
+            m_terrainView->setTerrainChunks({});
             m_terrainView->clearCameraPose();
         }
         updateTerrainLayout();
@@ -10221,10 +10221,10 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
     summary->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#b8c5d6;background:transparent;border:0;").arg(metaFontPx));
     overviewLayout->addWidget(summary);
 
-    Terrain3D::TerrainMesh preparedScene;
+    QVector<Terrain3D::TerrainMeshChunk> preparedChunks;
     QString terrainLoadError;
     const bool terrainReady = m_terrainPreparation &&
-        m_terrainPreparation->loadSceneMesh(routeId, &preparedScene, &terrainLoadError);
+        m_terrainPreparation->loadSceneChunks(routeId, &preparedChunks, &terrainLoadError);
     auto *visualizationHost = new QWidget(overviewCard);
     auto *visualizationLayout = new QHBoxLayout(visualizationHost);
     visualizationLayout->setContentsMargins(0, 0, 0, 0);
@@ -10240,8 +10240,8 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
 
     bool previewTerrainAvailable = terrainReady;
     if (terrainReady) {
-        terrainView->setTerrainMesh(
-            std::make_shared<const Terrain3D::TerrainMesh>(std::move(preparedScene)));
+        terrainView->setTerrainChunks(
+            std::make_shared<const QVector<Terrain3D::TerrainMeshChunk>>(std::move(preparedChunks)));
     } else {
         terrainView->hide();
         visualizationLayout->setStretchFactor(profile, 1);
@@ -10695,13 +10695,13 @@ void MainWindow::startRouteRide(qint64 routeId, const RouteRideOptions &options)
         m_activityPage->loadSession(routeSession, ftp, maxHr, weightKg,
                                     hrLineStyle, powerLineStyle, hrvLineStyle);
         m_activityPage->setRouteMode(route);
-        Terrain3D::TerrainMesh terrainScene;
+        QVector<Terrain3D::TerrainMeshChunk> terrainChunks;
         QString terrainSceneError;
         if (m_terrainPreparation &&
-            m_terrainPreparation->loadSceneMesh(routeId, &terrainScene, &terrainSceneError)) {
+            m_terrainPreparation->loadSceneChunks(routeId, &terrainChunks, &terrainSceneError)) {
             m_activeTerrainSceneReady = true;
             m_activityPage->setTerrainScene(
-                std::make_shared<const Terrain3D::TerrainMesh>(std::move(terrainScene)));
+                std::make_shared<const QVector<Terrain3D::TerrainMeshChunk>>(std::move(terrainChunks)));
         } else {
             m_activeTerrainSceneReady = false;
             m_activityPage->clearTerrainScene();

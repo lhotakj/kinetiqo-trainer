@@ -279,8 +279,8 @@ RoutePreparationStatus TerrainPreparationService::status(qint64 routeId) const
 
 bool TerrainPreparationService::isRouteReady(qint64 routeId) const
 {
-    TerrainMesh scene;
-    return const_cast<TerrainPreparationService *>(this)->loadSceneMesh(routeId, &scene, nullptr);
+    QVector<TerrainMeshChunk> chunks;
+    return const_cast<TerrainPreparationService *>(this)->loadSceneChunks(routeId, &chunks, nullptr);
 }
 
 

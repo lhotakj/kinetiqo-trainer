@@ -481,6 +481,23 @@ int main(int argc, char **argv)
     check(allChunks.visibleChunkIndices.size() == chunks.size(),
           "non-perspective rendering safely retains all chunks");
 
+    Terrain3D::TerrainRenderWorker chunkWorker;
+    auto chunkPayload = std::make_shared<const QVector<Terrain3D::TerrainMeshChunk>>(chunks);
+    QImage chunkFrame;
+    int reportedVisibleChunks = -1;
+    QObject::connect(&chunkWorker, &Terrain3D::TerrainRenderWorker::frameReady,
+                     [&chunkFrame](const QImage &image, quint64, qint64) {
+        chunkFrame = image;
+    });
+    QObject::connect(&chunkWorker, &Terrain3D::TerrainRenderWorker::chunkVisibilityReady,
+                     [&reportedVisibleChunks](int visible, int, qint64, qint64, quint64) {
+        reportedVisibleChunks = visible;
+    });
+    chunkWorker.renderChunkFrame(chunkPayload, QSize(160, 120),
+                                 Terrain3D::SoftwareRenderOptions{}, 1);
+    check(!chunkFrame.isNull() && reportedVisibleChunks == chunks.size(),
+          "chunk render worker renders immutable chunk payload and reports visibility");
+
     const QImage frame = Terrain3D::SoftwareTerrainRenderer::render(
         mesh, QSize(160, 120));
     check(!frame.isNull(), "CPU renderer returns a framebuffer");
