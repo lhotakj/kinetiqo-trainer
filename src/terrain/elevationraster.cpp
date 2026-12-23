@@ -1,6 +1,7 @@
 #include "elevationraster.h"
 
 #include <QtGlobal>
+#include <QtMath>
 #include <cmath>
 
 namespace Terrain3D {
