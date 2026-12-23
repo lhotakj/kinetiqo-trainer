@@ -143,6 +143,7 @@ bool TerrariumProvider::decodeTile(const QByteArray &bytes, const TerrainTileKey
         (static_cast<double>(count) * TileSizePixels);
 
     raster->projection = ElevationRasterProjection::WebMercator;
+    raster->projection = ElevationRasterProjection::WebMercator;
     raster->westLongitude = west;
     raster->eastLongitude = east;
     raster->northLatitude = north;
