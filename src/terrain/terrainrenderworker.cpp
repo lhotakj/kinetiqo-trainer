@@ -7,7 +7,15 @@ void TerrainRenderWorker::renderFrame(std::shared_ptr<const TerrainMesh> mesh,
                                       const SoftwareRenderOptions &options,
                                       quint64 requestId)
 {
-    const QImage frame = mesh ? SoftwareTerrainRenderer::render(*mesh, size, options) : QImage{};
+    if (!mesh) {
+        emit renderFailed(QStringLiteral("No terrain scene was supplied to the renderer."), requestId);
+        return;
+    }
+    const QImage frame = SoftwareTerrainRenderer::render(*mesh, size, options);
+    if (frame.isNull()) {
+        emit renderFailed(QStringLiteral("CPU terrain renderer returned an empty frame."), requestId);
+        return;
+    }
     emit frameReady(frame, requestId);
 }
 
