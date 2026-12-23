@@ -1,6 +1,8 @@
 #include "terraintiledownloadmanager.h"
 
 #include <QCryptographicHash>
+#include <QDebug>
+#include <QSslError>
 #include <QDir>
 #include <QFileInfo>
 #include <QNetworkReply>
@@ -154,6 +156,23 @@ void TerrainTileDownloadManager::startNext()
                           QStringLiteral("KinetiqoTrainer/3D-Terrain"));
         request.setTransferTimeout(30000);
         QNetworkReply *reply = m_network.get(request);
+        const QString requestUrl = url.adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment).toString();
+        qInfo().noquote() << QStringLiteral("[TERRAIN-NET] Tile request started task=%1 provider=%2 url=%3")
+                             .arg(task.request.taskId, task.request.provider->providerId(), requestUrl);
+        connect(reply, &QNetworkReply::sslErrors, this,
+                [task, requestUrl](const QList<QSslError> &errors) {
+            QStringList details;
+            for (const QSslError &error : errors) details.append(error.errorString());
+            qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Tile TLS errors task=%1 url=%2 errors=%3")
+                                    .arg(task.request.taskId, requestUrl,
+                                         details.join(QStringLiteral("; ")));
+        });
+        connect(reply, &QNetworkReply::errorOccurred, this,
+                [task, requestUrl](QNetworkReply::NetworkError error) {
+            qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Tile network error task=%1 url=%2 code=%3")
+                                    .arg(task.request.taskId, requestUrl)
+                                    .arg(static_cast<int>(error));
+        });
         m_active.insert(reply, task);
         connect(reply, &QNetworkReply::downloadProgress, this,
                 [this, task, reply](qint64 received, qint64 total) {
@@ -197,14 +216,21 @@ void TerrainTileDownloadManager::finishReply(QNetworkReply *reply,
     const int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QNetworkReply::NetworkError networkError = reply->error();
     const QString networkErrorText = reply->errorString();
+    const QString requestUrl = reply->url().adjusted(QUrl::RemoveQuery | QUrl::RemoveFragment).toString();
+    qInfo().noquote() << QStringLiteral("[TERRAIN-NET] Tile response task=%1 provider=%2 http=%3 networkError=%4 errorText=%5 url=%6")
+                         .arg(task.request.taskId, task.request.provider->providerId())
+                         .arg(statusCode).arg(static_cast<int>(networkError))
+                         .arg(networkErrorText, requestUrl);
     const QByteArray bytes = reply->readAll();
     reply->deleteLater();
 
     if (networkError != QNetworkReply::NoError || statusCode != 200) {
         const bool retryable = statusCode == 0 || statusCode == 408 ||
                                statusCode == 429 || statusCode >= 500;
-        const QString reason = QStringLiteral("Terrain tile request failed (HTTP %1): %2")
-                                   .arg(statusCode).arg(networkErrorText);
+        const QString reason = QStringLiteral("Terrain tile request failed (HTTP %1, QNetworkReply error %2): %3 [task=%4 provider=%5 url=%6]")
+                                   .arg(statusCode).arg(static_cast<int>(networkError))
+                                   .arg(networkErrorText, task.request.taskId,
+                                        task.request.provider->providerId(), requestUrl);
         retryOrFail(task, reason, retryable);
         startNext();
         return;
@@ -261,6 +287,9 @@ void TerrainTileDownloadManager::retryOrFail(const QueuedTask &task,
 {
     if (task.generation != m_generation) return;
     if (retryable && task.attempts < task.request.maximumRetries) {
+        qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Tile retry task=%1 attempt=%2/%3 reason=%4")
+                                .arg(task.request.taskId).arg(task.attempts + 1)
+                                .arg(task.request.maximumRetries).arg(reason);
         QueuedTask retry = task;
         ++retry.attempts;
         const int delayMs = qMin(30000, 1000 * (1 << qMin(retry.attempts - 1, 5)));
@@ -273,6 +302,8 @@ void TerrainTileDownloadManager::retryOrFail(const QueuedTask &task,
         return;
     }
     m_taskIds.remove(task.request.taskId);
+    qCritical().noquote() << QStringLiteral("[TERRAIN-NET] Tile permanently failed task=%1 reason=%2")
+                              .arg(task.request.taskId, reason);
     emit taskFailed(task.request.taskId, reason);
     emit queueChanged(m_pending.size(), activeCount(), m_paused);
 }
