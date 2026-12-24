@@ -271,6 +271,16 @@ jobs:
           path: dist/windows-x64/kinetiqo-trainer-windows-x64-*.zip
           if-no-files-found: error
           retention-days: 90
+      - name: Upload Windows test bundle with runtime dependencies
+        uses: actions/upload-artifact@v5
+        with:
+          name: kinetiqo-trainer-windows-x64-tests
+          path: |
+            dist/windows-x64/${{ needs.version.outputs.version }}/runtime/**
+            dist/windows-x64/${{ needs.version.outputs.version }}/tests/**
+            dist/windows-x64/${{ needs.version.outputs.version }}/reports/package-manifest.json
+          if-no-files-found: error
+          retention-days: 30
 
   android-phone:
     needs: [version, platforms, preflight]
