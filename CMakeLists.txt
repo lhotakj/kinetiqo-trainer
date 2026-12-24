@@ -605,7 +605,6 @@ if(BUILD_TESTING AND NOT ANDROID)
             strava-integration
             intervalsicuploader
             tv-navigation
-        terrain-3d
             gpx-route
             terrain-3d
         )

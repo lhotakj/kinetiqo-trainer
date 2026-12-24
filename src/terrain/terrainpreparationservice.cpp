@@ -301,16 +301,10 @@ bool TerrainPreparationService::loadSceneChunks(qint64 routeId,
     }
     TerrainPreparationManifest manifest;
     if (!TerrainPreparationManifest::load(manifestPath(routeId), &manifest, error) ||
-<<<<<<< HEAD
         manifest.state != PreparationState::Ready ||
-        manifest.processingVersion != QLatin1String(ProcessingVersion) ||
-        !manifest.validateMandatoryAssets(m_rootDirectory, error)) {
-        if (error && error->isEmpty()) *error = QStringLiteral("Route is not fully prepared for offline 3D.");
-=======
-        manifest.state != PreparationState::Ready) {
+        manifest.processingVersion != QLatin1String(ProcessingVersion)) {
         if (error && error->isEmpty())
             *error = QStringLiteral("Route is not fully prepared for offline 3D.");
->>>>>>> 69295f3701c5d4200b234a4bafac5f3e4d4c470f
         return false;
     }
     // Ignore cached chunk records during core-manifest validation: a missing
@@ -359,13 +353,8 @@ bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
     }
     TerrainPreparationManifest manifest;
     if (!TerrainPreparationManifest::load(manifestPath(routeId), &manifest, error) ||
-<<<<<<< HEAD
         manifest.state != PreparationState::Ready ||
-        manifest.processingVersion != QLatin1String(ProcessingVersion) ||
-        !manifest.validateMandatoryAssets(m_rootDirectory, error)) {
-=======
-        manifest.state != PreparationState::Ready) {
->>>>>>> 69295f3701c5d4200b234a4bafac5f3e4d4c470f
+        manifest.processingVersion != QLatin1String(ProcessingVersion)) {
         if (error && error->isEmpty())
             *error = QStringLiteral("Route does not have a fully validated offline 3D preparation.");
         return false;
