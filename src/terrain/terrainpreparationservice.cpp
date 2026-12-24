@@ -297,44 +297,35 @@ bool TerrainPreparationService::loadSceneChunks(qint64 routeId,
     if (!TerrainPreparationManifest::load(manifestPath(routeId), &manifest, error) ||
         manifest.state != PreparationState::Ready ||
         !manifest.validateMandatoryAssets(m_rootDirectory, error)) {
-        if (error && error->isEmpty()) *error = QStringLiteral("Route is not fully prepared for offline 3D.");
+        if (error && error->isEmpty())
+            *error = QStringLiteral("Route is not fully prepared for offline 3D.");
         return false;
     }
-    QVector<const TerrainAssetRecord *> assets;
-    for (const TerrainAssetRecord &asset : manifest.assets)
-        if (asset.mandatory && asset.assetId.startsWith(QStringLiteral("terrain-scene-chunk-v1:")))
-            assets.append(&asset);
-    std::sort(assets.begin(), assets.end(), [](const TerrainAssetRecord *a, const TerrainAssetRecord *b) {
-        return a->assetId < b->assetId;
-    });
-    QVector<TerrainMeshChunk> loaded;
-    if (!assets.isEmpty()) {
-        loaded.reserve(assets.size());
-        for (const TerrainAssetRecord *asset : std::as_const(assets)) {
-            QByteArray bytes;
-            TerrainMeshChunk chunk;
-            if (!m_assetCache.readAsset(asset->sha256, &bytes, error) ||
-                !TerrainMeshChunkSerializer::deserialize(bytes, &chunk, error)) return false;
-            loaded.append(std::move(chunk));
-        }
-    } else {
-        const auto it = std::find_if(manifest.assets.cbegin(), manifest.assets.cend(),
-            [](const TerrainAssetRecord &asset) { return asset.assetId == QStringLiteral("terrain-scene-v2"); });
-        if (it == manifest.assets.cend()) {
-            if (error) *error = QStringLiteral("Prepared route has no terrain scene asset.");
-            return false;
-        }
-        QByteArray bytes;
-        TerrainMesh mesh;
-        if (!m_assetCache.readAsset(it->sha256, &bytes, error) ||
-            !TerrainMeshSerializer::deserialize(bytes, &mesh, error) ||
-            !TerrainMeshChunker::build(mesh, 512.0, &loaded, error)) return false;
-    }
-    if (loaded.isEmpty()) {
-        if (error) *error = QStringLiteral("Prepared route contains no renderable terrain chunks.");
+
+    // The monolithic scene is the authoritative completeness reference.
+    // Persisted chunks remain an optional cache until their collection-level
+    // identity and geometry integrity can be proven.
+    const auto scene = std::find_if(manifest.assets.cbegin(), manifest.assets.cend(),
+        [](const TerrainAssetRecord &asset) {
+            return asset.assetId == QStringLiteral("terrain-scene-v2") && asset.mandatory;
+        });
+    if (scene == manifest.assets.cend()) {
+        if (error) *error = QStringLiteral("Prepared route has no mandatory terrain scene asset.");
         return false;
     }
-    *chunks = std::move(loaded);
+
+    QByteArray bytes;
+    TerrainMesh source;
+    QVector<TerrainMeshChunk> rebuilt;
+    if (!m_assetCache.readAsset(scene->sha256, &bytes, error) ||
+        !TerrainMeshSerializer::deserialize(bytes, &source, error) ||
+        !TerrainMeshChunker::build(source, 512.0, &rebuilt, error))
+        return false;
+    if (rebuilt.isEmpty()) {
+        if (error) *error = QStringLiteral("Authoritative terrain scene produced no renderable chunks.");
+        return false;
+    }
+    *chunks = std::move(rebuilt);
     if (error) error->clear();
     return true;
 }
@@ -355,112 +346,33 @@ bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
             *error = QStringLiteral("Route does not have a fully validated offline 3D preparation.");
         return false;
     }
-    const auto hasMandatoryAsset = [&manifest](const QString &assetId) {
-        return std::any_of(manifest.assets.cbegin(), manifest.assets.cend(),
-            [&](const TerrainAssetRecord &asset) {
-                return asset.assetId == assetId && asset.mandatory;
-            });
-    };
-    if (!hasMandatoryAsset(QStringLiteral("osm-feature-data-v1")) ||
-        !hasMandatoryAsset(QStringLiteral("terrain-scene-v2"))) {
+    const auto scene = std::find_if(manifest.assets.cbegin(), manifest.assets.cend(),
+        [](const TerrainAssetRecord &asset) {
+            return asset.assetId == QStringLiteral("terrain-scene-v2") && asset.mandatory;
+        });
+    const auto osm = std::find_if(manifest.assets.cbegin(), manifest.assets.cend(),
+        [](const TerrainAssetRecord &asset) {
+            return asset.assetId == QStringLiteral("osm-feature-data-v1") && asset.mandatory;
+        });
+    if (scene == manifest.assets.cend() || osm == manifest.assets.cend()) {
         if (error) *error = QStringLiteral(
             "Prepared route is missing mandatory OSM source data or its final scene asset.");
         return false;
     }
-    // Prefer independently addressable chunk assets. Older route manifests
-    // remain readable through the original monolithic scene record.
-    QVector<const TerrainAssetRecord *> chunkAssets;
-    for (const TerrainAssetRecord &asset : manifest.assets) {
-        if (asset.mandatory &&
-            asset.assetId.startsWith(QStringLiteral("terrain-scene-chunk-v1:")))
-            chunkAssets.append(&asset);
-    }
-    if (!chunkAssets.isEmpty()) {
-        std::sort(chunkAssets.begin(), chunkAssets.end(),
-            [](const TerrainAssetRecord *a, const TerrainAssetRecord *b) {
-                return a->assetId < b->assetId;
-            });
 
-        // Decode and validate the chunk set first, then allocate the final
-        // compatibility mesh once. This avoids repeated QVector growth while
-        // reconstructing large routes for legacy single-mesh consumers.
-        QVector<TerrainMeshChunk> decodedChunks;
-        decodedChunks.reserve(chunkAssets.size());
-        qsizetype totalVertices = 0;
-        qsizetype totalIndices = 0;
-        qsizetype totalMaterials = 0;
-        for (const TerrainAssetRecord *asset : std::as_const(chunkAssets)) {
-            QByteArray bytes;
-            TerrainMeshChunk chunk;
-            if (!m_assetCache.readAsset(asset->sha256, &bytes, error) ||
-                !TerrainMeshChunkSerializer::deserialize(bytes, &chunk, error))
-                return false;
-            if (chunk.mesh.vertices.size() >
-                    static_cast<qsizetype>(std::numeric_limits<quint32>::max()) -
-                        totalVertices ||
-                chunk.mesh.indices.size() >
-                    std::numeric_limits<qsizetype>::max() - totalIndices ||
-                chunk.mesh.triangleMaterials.size() >
-                    std::numeric_limits<qsizetype>::max() - totalMaterials) {
-                if (error) *error = QStringLiteral(
-                    "Prepared terrain chunks exceed the supported assembled mesh limits.");
-                return false;
-            }
-            totalVertices += chunk.mesh.vertices.size();
-            totalIndices += chunk.mesh.indices.size();
-            totalMaterials += chunk.mesh.triangleMaterials.size();
-            decodedChunks.append(std::move(chunk));
-        }
-
-        TerrainMesh assembled;
-        assembled.vertices.reserve(totalVertices);
-        assembled.indices.reserve(totalIndices);
-        assembled.triangleMaterials.reserve(totalMaterials);
-        bool firstVertex = true;
-        for (const TerrainMeshChunk &chunk : std::as_const(decodedChunks)) {
-            const quint32 vertexOffset = static_cast<quint32>(assembled.vertices.size());
-            for (const QVector3D &localVertex : chunk.mesh.vertices) {
-                const QVector3D worldVertex = localVertex + chunk.worldOrigin;
-                assembled.vertices.append(worldVertex);
-                if (firstVertex) {
-                    assembled.minimum = worldVertex;
-                    assembled.maximum = worldVertex;
-                    firstVertex = false;
-                } else {
-                    assembled.minimum.setX(qMin(assembled.minimum.x(), worldVertex.x()));
-                    assembled.minimum.setY(qMin(assembled.minimum.y(), worldVertex.y()));
-                    assembled.minimum.setZ(qMin(assembled.minimum.z(), worldVertex.z()));
-                    assembled.maximum.setX(qMax(assembled.maximum.x(), worldVertex.x()));
-                    assembled.maximum.setY(qMax(assembled.maximum.y(), worldVertex.y()));
-                    assembled.maximum.setZ(qMax(assembled.maximum.z(), worldVertex.z()));
-                }
-            }
-            for (quint32 index : chunk.mesh.indices)
-                assembled.indices.append(vertexOffset + index);
-            if (!chunk.mesh.triangleMaterials.isEmpty())
-                assembled.triangleMaterials.append(chunk.mesh.triangleMaterials);
-        }
-        if (!assembled.isValid()) {
-            if (error) *error = QStringLiteral(
-                "Prepared terrain chunks did not reconstruct a valid scene mesh.");
-            return false;
-        }
-        *mesh = std::move(assembled);
-        if (error) error->clear();
-        return true;
-    }
-
-    const auto it = std::find_if(manifest.assets.cbegin(), manifest.assets.cend(),
-        [](const TerrainAssetRecord &asset) {
-            return asset.assetId == QStringLiteral("terrain-scene-v2");
-        });
-    if (it == manifest.assets.cend()) {
-        if (error) *error = QStringLiteral("Prepared route manifest has no scene mesh asset.");
+    // Do not reconstruct from independently persisted chunks until collection
+    // completeness and manifest-to-payload identity are validated. Returning
+    // the monolithic scene preserves every source triangle and material.
+    QByteArray bytes;
+    TerrainMesh authoritative;
+    if (!m_assetCache.readAsset(scene->sha256, &bytes, error) ||
+        !TerrainMeshSerializer::deserialize(bytes, &authoritative, error) ||
+        !authoritative.isValid()) {
+        if (error && error->isEmpty())
+            *error = QStringLiteral("Authoritative terrain scene is invalid.");
         return false;
     }
-    QByteArray bytes;
-    if (!m_assetCache.readAsset(it->sha256, &bytes, error) ||
-        !TerrainMeshSerializer::deserialize(bytes, mesh, error)) return false;
+    *mesh = std::move(authoritative);
     if (error) error->clear();
     return true;
 }

@@ -428,6 +428,16 @@ int main(int argc, char **argv)
           "chunk grid uses floor semantics for negative and positive coordinates");
     check(foundDuplicatedSeamVertex,
           "chunk-local origins reconstruct shared boundary vertices without clipping");
+    QVector<int> allChunkIndices;
+    for (int i = 0; i < chunks.size(); ++i) allChunkIndices.append(i);
+    Terrain3D::TerrainMesh reconstructedPartition;
+    check(Terrain3D::TerrainMeshChunker::assemble(
+              chunks, allChunkIndices, &reconstructedPartition, &error) &&
+          reconstructedPartition.isValid() &&
+          reconstructedPartition.triangleCount() == partitionFixture.triangleCount() &&
+          reconstructedPartition.triangleMaterials == partitionFixture.triangleMaterials,
+          "assembling all spatial chunks preserves source triangle count and material order");
+
     QVector<Terrain3D::TerrainMeshChunk> invalidChunks;
     check(!Terrain3D::TerrainMeshChunker::build(
               partitionFixture, 0.0, &invalidChunks, &error),
