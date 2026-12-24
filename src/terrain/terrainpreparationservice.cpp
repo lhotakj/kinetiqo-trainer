@@ -295,12 +295,18 @@ bool TerrainPreparationService::loadSceneChunks(qint64 routeId,
     }
     TerrainPreparationManifest manifest;
     if (!TerrainPreparationManifest::load(manifestPath(routeId), &manifest, error) ||
-        manifest.state != PreparationState::Ready ||
-        !manifest.validateMandatoryAssets(m_rootDirectory, error)) {
+        manifest.state != PreparationState::Ready) {
         if (error && error->isEmpty())
             *error = QStringLiteral("Route is not fully prepared for offline 3D.");
         return false;
     }
+    // Ignore cached chunk records during core-manifest validation: a missing
+    // or corrupt chunk must not invalidate the mandatory monolithic fallback.
+    manifest.assets.erase(std::remove_if(manifest.assets.begin(), manifest.assets.end(),
+        [](const TerrainAssetRecord &asset) {
+            return asset.assetId.startsWith(QStringLiteral("terrain-scene-chunk-v1:"));
+        }), manifest.assets.end());
+    if (!manifest.validateMandatoryAssets(m_rootDirectory, error)) return false;
 
     // The monolithic scene is the authoritative completeness reference.
     // Persisted chunks remain an optional cache until their collection-level
@@ -340,12 +346,20 @@ bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
     }
     TerrainPreparationManifest manifest;
     if (!TerrainPreparationManifest::load(manifestPath(routeId), &manifest, error) ||
-        manifest.state != PreparationState::Ready ||
-        !manifest.validateMandatoryAssets(m_rootDirectory, error)) {
+        manifest.state != PreparationState::Ready) {
         if (error && error->isEmpty())
             *error = QStringLiteral("Route does not have a fully validated offline 3D preparation.");
         return false;
     }
+    // Persisted chunks are bypassed until collection integrity is proven.
+    // Exclude them from mandatory-asset validation so a corrupt cache entry
+    // cannot block the authoritative monolithic scene fallback.
+    manifest.assets.erase(std::remove_if(manifest.assets.begin(), manifest.assets.end(),
+        [](const TerrainAssetRecord &asset) {
+            return asset.assetId.startsWith(QStringLiteral("terrain-scene-chunk-v1:"));
+        }), manifest.assets.end());
+    if (!manifest.validateMandatoryAssets(m_rootDirectory, error)) return false;
+
     const auto scene = std::find_if(manifest.assets.cbegin(), manifest.assets.cend(),
         [](const TerrainAssetRecord &asset) {
             return asset.assetId == QStringLiteral("terrain-scene-v2") && asset.mandatory;
