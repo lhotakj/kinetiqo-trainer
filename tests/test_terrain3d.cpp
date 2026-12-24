@@ -28,6 +28,9 @@
 #include <tiffio.h>
 #include <vector>
 #include <iterator>
+#include <algorithm>
+#include <array>
+#include <map>
 
 #include <memory>
 
@@ -431,13 +434,41 @@ int main(int argc, char **argv)
     QVector<int> allChunkIndices;
     for (int i = 0; i < chunks.size(); ++i) allChunkIndices.append(i);
     Terrain3D::TerrainMesh reconstructedPartition;
+    auto triangleMaterialMultiset = [](const Terrain3D::TerrainMesh &value) {
+        using VertexKey = std::array<qint64, 3>;
+        using TriangleKey = std::array<qint64, 10>;
+        std::map<TriangleKey, int> result;
+        for (int triangle = 0; triangle < value.triangleCount(); ++triangle) {
+            std::array<VertexKey, 3> vertices{};
+            for (int corner = 0; corner < 3; ++corner) {
+                const QVector3D &point = value.vertices.at(
+                    static_cast<qsizetype>(value.indices.at(triangle * 3 + corner)));
+                vertices[corner] = {
+                    static_cast<qint64>(std::llround(static_cast<double>(point.x()) * 100.0)),
+                    static_cast<qint64>(std::llround(static_cast<double>(point.y()) * 100.0)),
+                    static_cast<qint64>(std::llround(static_cast<double>(point.z()) * 100.0))
+                };
+            }
+            std::sort(vertices.begin(), vertices.end());
+            TriangleKey key{};
+            key[0] = value.triangleMaterials.isEmpty()
+                ? -1 : static_cast<qint64>(value.triangleMaterials.at(triangle));
+            for (int vertex = 0; vertex < 3; ++vertex)
+                for (int axis = 0; axis < 3; ++axis)
+                    key[1 + vertex * 3 + axis] = vertices[vertex][axis];
+            ++result[key];
+        }
+        return result;
+    };
     check(Terrain3D::TerrainMeshChunker::assemble(
               chunks, allChunkIndices, &reconstructedPartition, &error) &&
           reconstructedPartition.isValid() &&
           reconstructedPartition.triangleCount() == partitionFixture.triangleCount() &&
           reconstructedPartition.triangleMaterials.size() ==
-              partitionFixture.triangleMaterials.size(),
-          "assembling all spatial chunks preserves source triangle count and material cardinality");
+              partitionFixture.triangleMaterials.size() &&
+          triangleMaterialMultiset(reconstructedPartition) ==
+              triangleMaterialMultiset(partitionFixture),
+          "assembling all spatial chunks preserves the world-space triangle/material multiset");
 
     QVector<Terrain3D::TerrainMeshChunk> invalidChunks;
     check(!Terrain3D::TerrainMeshChunker::build(
