@@ -71,6 +71,10 @@ private:
     double m_originLatitude = 0.0;
     double m_originLongitude = 0.0;
     QVector3D m_lastCameraPos;
+    QVector3D m_lastRawCameraPos;
+    QVector3D m_lastRawTargetPos;
+    QVector3D m_lastClampedTargetPos;
+    mutable int m_lastGroundChunkIdx = -1;
     bool m_hasCameraPos = false;
     QString m_qualityPreset = QStringLiteral("balanced");
     QString m_attributionText;

@@ -82,6 +82,8 @@ void Terrain3DViewWidget::setTerrainMesh(std::shared_ptr<const TerrainMesh> mesh
     m_chunks.reset();
     m_qualityController.reset();
     m_frame = {};
+    m_hasCameraPos = false;
+    m_lastGroundChunkIdx = -1;
     requestRender();
     update();
 }
@@ -93,6 +95,8 @@ void Terrain3DViewWidget::setTerrainChunks(
     m_mesh.reset();
     m_qualityController.reset();
     m_frame = {};
+    m_hasCameraPos = false;
+    m_lastGroundChunkIdx = -1;
     requestRender();
     update();
 }
@@ -166,21 +170,33 @@ bool Terrain3DViewWidget::sampleGroundOrRoadZ(double x, double y, float *zOut) c
     if (!zOut) return false;
     if (m_mesh) {
         float gz = 0.0F;
-        if (TerrainMesh::sampleTerrainSurfaceZ(m_mesh.get(), x, y, &gz)) {
-            *zOut = gz;
+        const bool hasGrid = TerrainMesh::sampleTerrainSurfaceZ(m_mesh.get(), x, y, &gz);
+        float mz = 0.0F;
+        const bool hasMesh = sampleMeshSurfaceZ(*m_mesh, QVector3D(), x, y, &mz);
+        if (hasGrid && hasMesh) {
+            *zOut = qMax(gz, mz);
             return true;
         }
-        return sampleMeshSurfaceZ(*m_mesh, QVector3D(), x, y, zOut);
+        if (hasGrid) { *zOut = gz; return true; }
+        if (hasMesh) { *zOut = mz; return true; }
+        return false;
     }
     if (m_chunks) {
         bool found = false;
         float bestZ = -1e9F;
-        for (const TerrainMeshChunk &chunk : *m_chunks) {
+        // Check the cached chunk from the previous frame first for O(1) locality.
+        const int n = m_chunks->size();
+        const int startIdx = (m_lastGroundChunkIdx >= 0 && m_lastGroundChunkIdx < n)
+            ? m_lastGroundChunkIdx : 0;
+        for (int step = 0; step < n; ++step) {
+            const int ci = (startIdx + step) % n;
+            const TerrainMeshChunk &chunk = m_chunks->at(ci);
             float cz = 0.0F;
             if (sampleMeshSurfaceZ(chunk.mesh, chunk.worldOrigin, x, y, &cz)) {
                 if (!found || cz > bestZ) {
                     bestZ = cz;
                     found = true;
+                    m_lastGroundChunkIdx = ci;
                 }
             }
         }
@@ -272,25 +288,38 @@ void Terrain3DViewWidget::setCameraPose(const TerrainCameraPose &pose)
     if (!pose.valid) return;
     QVector3D camPos = pose.position;
     QVector3D targetPos = pose.target;
-    // Anchor camera and target safely above the actual rendered terrain/road
-    // surface so DSM-vs-GPX elevation offsets can never place the viewer
-    // underneath the green terrain mesh looking at sky underneath the road.
-    float camGroundZ = 0.0F;
-    if (sampleGroundOrRoadZ(camPos.x(), camPos.y(), &camGroundZ)) {
-        const float minCamZ = camGroundZ + 2.6F;
-        if (camPos.z() < minCamZ || camPos.z() > camGroundZ + 24.0F)
-            camPos.setZ(camGroundZ + 3.2F);
-    }
-    float targetGroundZ = 0.0F;
-    if (sampleGroundOrRoadZ(targetPos.x(), targetPos.y(), &targetGroundZ)) {
-        const float minTargetZ = targetGroundZ + 1.0F;
-        if (targetPos.z() < minTargetZ || targetPos.z() > targetGroundZ + 20.0F)
-            targetPos.setZ(targetGroundZ + 1.4F);
-    }
-    // Pull camera smoothly forward/up if a flanking corner building blocks the sightline.
-    for (int attempt = 0; attempt < 4 && cameraHitsBuilding(camPos, targetPos); ++attempt) {
-        camPos = camPos * 0.65F + targetPos * 0.35F;
-        camPos.setZ(camPos.z() + 1.4F);
+    // Skip expensive full-chunk ground/building triangle scans on the UI thread
+    // when the camera moved less than 0.25 m since the last clamp.
+    const bool reuseClamp = m_hasCameraPos &&
+        (pose.position - m_lastRawCameraPos).lengthSquared() < (0.25F * 0.25F) &&
+        (pose.target - m_lastRawTargetPos).lengthSquared() < (0.5F * 0.5F);
+    if (reuseClamp) {
+        camPos = m_lastCameraPos;
+        targetPos = m_lastClampedTargetPos;
+    } else {
+        m_lastRawCameraPos = pose.position;
+        m_lastRawTargetPos = pose.target;
+        // Anchor camera and target safely above the actual rendered terrain/road
+        // surface so DSM-vs-GPX elevation offsets can never place the viewer
+        // underneath the green terrain mesh looking at sky underneath the road.
+        float camGroundZ = 0.0F;
+        if (sampleGroundOrRoadZ(camPos.x(), camPos.y(), &camGroundZ)) {
+            const float minCamZ = camGroundZ + 2.8F;
+            if (camPos.z() < minCamZ || camPos.z() > camGroundZ + 24.0F)
+                camPos.setZ(camGroundZ + 3.4F);
+        }
+        float targetGroundZ = 0.0F;
+        if (sampleGroundOrRoadZ(targetPos.x(), targetPos.y(), &targetGroundZ)) {
+            const float minTargetZ = targetGroundZ + 1.0F;
+            if (targetPos.z() < minTargetZ || targetPos.z() > targetGroundZ + 20.0F)
+                targetPos.setZ(targetGroundZ + 1.4F);
+        }
+        // Raise camera smoothly if a flanking corner building blocks the sightline,
+        // keeping camera XY strictly locked to the route instead of pushing off-road.
+        for (int attempt = 0; attempt < 4 && cameraHitsBuilding(camPos, targetPos); ++attempt) {
+            camPos.setZ(camPos.z() + 1.5F);
+        }
+        m_lastClampedTargetPos = targetPos;
     }
     m_lastCameraPos = camPos;
     m_hasCameraPos = true;
@@ -391,6 +420,8 @@ void Terrain3DViewWidget::applyQualityPresetPolicy()
 void Terrain3DViewWidget::clearCameraPose()
 {
     m_options.usePerspectiveCamera = false;
+    m_hasCameraPos = false;
+    m_lastGroundChunkIdx = -1;
     requestRender();
 }
 
@@ -433,7 +464,10 @@ void Terrain3DViewWidget::paintEvent(QPaintEvent *event)
         const QSize fitted = m_frame.size().scaled(size(), Qt::KeepAspectRatio);
         const QRect target(QPoint((width() - fitted.width()) / 2,
                                   (height() - fitted.height()) / 2), fitted);
+        if (m_frame.size() != target.size())
+            painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
         painter.drawImage(target, m_frame);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
         if (m_diagnosticsEnabled) {
             const double reduction = m_totalTriangles > 0 ? 100.0 * (1.0 - static_cast<double>(m_visibleTriangles) / m_totalTriangles) : 0.0;
             const QString overlay = QStringLiteral("Frame %1 ms | Chunks %2/%3 | Triangles %4/%5 (%6% reduced) | Scale %7%")

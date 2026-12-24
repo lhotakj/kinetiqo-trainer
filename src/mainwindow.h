@@ -103,6 +103,7 @@ private:
     AmbientMorphSettings loadMorphingSettings() const;
     bool saveMorphingSettings(const AmbientMorphSettings &settings, QString *error = nullptr);
     qint64 m_lastFinishedActivityId = 0;
+    std::function<bool(const QStringList &, QString *, bool *)> m_previewRideCommandHandler;
     QPointer<DebugConsole> m_debugConsole;
     Workout m_displayWorkout;
     WorkoutRepository m_repository;

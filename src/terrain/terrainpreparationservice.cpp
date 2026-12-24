@@ -32,7 +32,7 @@ constexpr int TerrariumPreparationZoom = 12;
 constexpr int MaximumCopernicusGeocellsPerRoute = 16;
 constexpr double RouteCorridorHalfWidthMeters = 1000.0;
 constexpr qint64 DefaultTerrainCacheLimitBytes = 2LL * 1024LL * 1024LL * 1024LL;
-constexpr auto ProcessingVersion = "terrain-3d-impl-11";
+constexpr auto ProcessingVersion = "terrain-3d-impl-17";
 
 void replaceAsset(TerrainPreparationManifest *manifest,
                   const TerrainAssetRecord &asset)
@@ -787,15 +787,18 @@ void TerrainPreparationService::buildActiveRoute()
     // Choose an adaptive stride that preserves high terrain detail (~30-60 m on
     // typical routes instead of ~480 m slabs) within a bounded grid budget.
     options.terrainSampleStride = 0; // 0 = auto-select in buildFromRaster/build
-    options.road.pavedWidthMeters = 4.6;
+    options.road.pavedWidthMeters = 5.0;
     options.road.twoWay = true;
     options.road.subdivideCurves = true;
-    options.road.curveSampleSpacingMeters = 2.5;
-    options.road.roadLiftMeters = 0.26;
+    options.road.curveSampleSpacingMeters = 1.5;
+    options.road.roadLiftMeters = 0.22;
     options.road.buildShoulders = true;
-    options.road.shoulderWidthMeters = 0.55;
+    options.road.shoulderWidthMeters = 0.65;
     options.road.buildEdgeLines = true;
+    options.road.edgeLineWidthMeters = 0.20;
     options.road.buildMarkings = true;
+    options.road.markingDashLengthMeters = 3.5;
+    options.road.markingGapLengthMeters = 4.5;
     options.road.buildDitches = true;
     options.road.ditchWidthMeters = 0.65;
     options.road.useSurfaceMaterials = true;

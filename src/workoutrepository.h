@@ -5,6 +5,7 @@
 #include <QSqlDatabase>
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 struct ActivityUploadState {
     QString status = QStringLiteral("none");
     QString remoteActivityId;
@@ -43,6 +44,8 @@ public:
     bool setFtp(int watts, QString *error = nullptr);
     QString settingValue(const QString &key, const QString &fallback = QString()) const;
     bool setSettingValue(const QString &key, const QString &value, QString *error = nullptr);
+    QStringList consoleHistory(int limit = 200) const;
+    bool appendConsoleHistory(const QString &command, int maxEntries = 200, QString *error = nullptr);
     bool setGarminPreferences(bool autoUpload, bool uploadPrivate, qint64 legalAcceptedAt, QString *error = nullptr);
     bool garminAutoUpload() const;
     bool garminUploadPrivate() const;

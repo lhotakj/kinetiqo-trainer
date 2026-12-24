@@ -9,12 +9,13 @@
 #include <limits>
 
 namespace Terrain3D {
+double minDistanceToRouteSq(double px, double py, const QVector<QVector2D> &routePts);
 namespace {
 constexpr double Pi = 3.14159265358979323846;
 constexpr double EarthRadiusMeters = 6371008.8;
 constexpr double DegreesToRadians = 0.01745329251994329577;
-constexpr qsizetype MaximumOsmSceneVertices = 2LL * 1024LL * 1024LL;
-constexpr qsizetype MaximumOsmSceneIndices = 6LL * 1024LL * 1024LL;
+constexpr qsizetype MaximumOsmSceneVertices = 3200000LL;
+constexpr qsizetype MaximumOsmSceneIndices = 9600000LL;
 constexpr int MaximumPolygonPoints = 512;
 
 struct LocalPoint {
@@ -333,26 +334,122 @@ bool bridgeHoleIntoOuter(QVector<LocalPoint> *outer, QVector<LocalPoint> hole)
     return true;
 }
 
+bool triNearRoute(const QVector3D &a, const QVector3D &b, const QVector3D &c,
+                  const QVector<QVector2D> &routeLocalPts, double padMeters)
+{
+    if (routeLocalPts.isEmpty()) return false;
+    const double minX = qMin(a.x(), qMin(b.x(), c.x())) - padMeters;
+    const double maxX = qMax(a.x(), qMax(b.x(), c.x())) + padMeters;
+    const double minY = qMin(a.y(), qMin(b.y(), c.y())) - padMeters;
+    const double maxY = qMax(a.y(), qMax(b.y(), c.y())) + padMeters;
+    for (const QVector2D &rp : routeLocalPts) {
+        if (rp.x() >= minX && rp.x() <= maxX && rp.y() >= minY && rp.y() <= maxY)
+            return true;
+    }
+    return false;
+}
+
+double distPointToSeg2DSq(double px, double py, double ax, double ay, double bx, double by)
+{
+    const double dx = bx - ax;
+    const double dy = by - ay;
+    const double lenSq = dx * dx + dy * dy;
+    const double t = lenSq > 1e-8
+        ? qBound(0.0, ((px - ax) * dx + (py - ay) * dy) / lenSq, 1.0) : 0.0;
+    const double cx = ax + dx * t - px;
+    const double cy = ay + dy * t - py;
+    return cx * cx + cy * cy;
+}
+
+bool pointInTriangle2D(double px, double py,
+                       double ax, double ay, double bx, double by, double cx, double cy)
+{
+    const double d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+    const double d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+    const double d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+    const bool hasNeg = (d1 < -1e-6) || (d2 < -1e-6) || (d3 < -1e-6);
+    const bool hasPos = (d1 > 1e-6) || (d2 > 1e-6) || (d3 > 1e-6);
+    return !(hasNeg && hasPos);
+}
+
+bool triOverlapsRoadCorridor(const QVector3D &a, const QVector3D &b, const QVector3D &c,
+                             const QVector<QVector2D> &routeLocalPts, double halfWidthMeters)
+{
+    if (routeLocalPts.isEmpty()) return false;
+    const double rSq = halfWidthMeters * halfWidthMeters;
+    const double cx = (static_cast<double>(a.x()) + b.x() + c.x()) / 3.0;
+    const double cy = (static_cast<double>(a.y()) + b.y() + c.y()) / 3.0;
+    const double samples[7][2] = {
+        {a.x(), a.y()}, {b.x(), b.y()}, {c.x(), c.y()},
+        {0.5 * (a.x() + b.x()), 0.5 * (a.y() + b.y())},
+        {0.5 * (b.x() + c.x()), 0.5 * (b.y() + c.y())},
+        {0.5 * (c.x() + a.x()), 0.5 * (c.y() + a.y())},
+        {cx, cy}
+    };
+    for (const auto &s : samples) {
+        if (minDistanceToRouteSq(s[0], s[1], routeLocalPts) < rSq) return true;
+    }
+    const double minX = qMin(a.x(), qMin(b.x(), c.x())) - halfWidthMeters;
+    const double maxX = qMax(a.x(), qMax(b.x(), c.x())) + halfWidthMeters;
+    const double minY = qMin(a.y(), qMin(b.y(), c.y())) - halfWidthMeters;
+    const double maxY = qMax(a.y(), qMax(b.y(), c.y())) + halfWidthMeters;
+    for (const QVector2D &rp : routeLocalPts) {
+        const double rx = rp.x(), ry = rp.y();
+        if (rx < minX || rx > maxX || ry < minY || ry > maxY) continue;
+        if (pointInTriangle2D(rx, ry, a.x(), a.y(), b.x(), b.y(), c.x(), c.y())) return true;
+        if (distPointToSeg2DSq(rx, ry, a.x(), a.y(), b.x(), b.y()) < rSq ||
+            distPointToSeg2DSq(rx, ry, b.x(), b.y(), c.x(), c.y()) < rSq ||
+            distPointToSeg2DSq(rx, ry, c.x(), c.y(), a.x(), a.y()) < rSq)
+            return true;
+    }
+    return false;
+}
+
 void appendDrapedSubdividedTriangle(
     TerrainMesh *mesh, MeshMaterial material,
     const QVector3D &a, const QVector3D &b, const QVector3D &c,
     const ElevationRaster &terrain, double originLatitude, double originLongitude,
-    const TerrainMesh *renderedTerrain, double surfaceOffset, int depth)
+    const TerrainMesh *renderedTerrain, double surfaceOffset, int depth,
+    const QVector<QVector2D> &routeLocalPts)
 {
     const double lenAB = std::hypot(b.x() - a.x(), b.y() - a.y());
     const double lenBC = std::hypot(c.x() - b.x(), c.y() - b.y());
     const double lenCA = std::hypot(a.x() - c.x(), a.y() - c.y());
     const double maxLen = qMax(lenAB, qMax(lenBC, lenCA));
     // Guard against corrupt coordinates while subdividing large forests/fields
-    // to roughly match native ~30 m DEM spacing without exploding vertex counts.
+    // to conform to curved hillsides instead of floating above roads/valleys.
     constexpr double MaxAllowedEdgeMeters = 2500.0;
     constexpr double SubdivideThresholdMeters = 36.0;
+    constexpr double NearRouteThresholdMeters = 28.0;
+    constexpr double RoadCorridorSplitMeters = 14.0;
     constexpr qsizetype SubdivideSoftVertexCap = 600000;
     constexpr qsizetype SubdivideSoftIndexCap = 1800000;
+    constexpr qsizetype HardSubdivideVertexCap = MaximumOsmSceneVertices - 250000;
+    constexpr qsizetype HardSubdivideIndexCap = MaximumOsmSceneIndices - 750000;
     if (depth == 0 && maxLen > MaxAllowedEdgeMeters) return;
-    if (depth < 3 && maxLen > SubdivideThresholdMeters &&
-        mesh->vertices.size() < SubdivideSoftVertexCap &&
-        mesh->indices.size() < SubdivideSoftIndexCap) {
+
+    const double cx = (static_cast<double>(a.x()) + b.x() + c.x()) / 3.0;
+    const double cy = (static_cast<double>(a.y()) + b.y() + c.y()) / 3.0;
+    const double avgTriZ = (static_cast<double>(a.z()) + b.z() + c.z()) / 3.0;
+    double centerGroundZ = avgTriZ - surfaceOffset;
+    const bool hasCenterGround = sampleLocalSurfaceZ(
+        terrain, originLatitude, originLongitude, renderedTerrain, cx, cy, &centerGroundZ);
+    const double centroidDeviation = hasCenterGround
+        ? (avgTriZ - (centerGroundZ + surfaceOffset)) : 0.0;
+
+    const bool nearRoute = triNearRoute(a, b, c, routeLocalPts, 65.0);
+    const bool overlapsRoad = nearRoute && triOverlapsRoadCorridor(a, b, c, routeLocalPts, 3.6);
+    const bool underSoftCap = mesh->vertices.size() < SubdivideSoftVertexCap &&
+                              mesh->indices.size() < SubdivideSoftIndexCap;
+    const bool underHardCap = mesh->vertices.size() < HardSubdivideVertexCap &&
+                              mesh->indices.size() < HardSubdivideIndexCap;
+    const bool needsRoadSplit = overlapsRoad && underHardCap && depth < 6 &&
+        maxLen > RoadCorridorSplitMeters;
+    const bool needsNearRouteSplit = nearRoute && underHardCap && depth < 4 &&
+        (maxLen > NearRouteThresholdMeters || qAbs(centroidDeviation) > 0.30);
+    const bool needsGeneralSplit = underSoftCap && depth < 3 &&
+        (maxLen > SubdivideThresholdMeters || qAbs(centroidDeviation) > 0.45);
+    if (needsRoadSplit || needsNearRouteSplit || needsGeneralSplit) {
         auto makeMid = [&](const QVector3D &p, const QVector3D &q) {
             const double mx = 0.5 * (p.x() + q.x());
             const double my = 0.5 * (p.y() + q.y());
@@ -365,12 +462,16 @@ void appendDrapedSubdividedTriangle(
         const QVector3D mAB = makeMid(a, b);
         const QVector3D mBC = makeMid(b, c);
         const QVector3D mCA = makeMid(c, a);
-        appendDrapedSubdividedTriangle(mesh, material, a, mAB, mCA, terrain, originLatitude, originLongitude, renderedTerrain, surfaceOffset, depth + 1);
-        appendDrapedSubdividedTriangle(mesh, material, mAB, b, mBC, terrain, originLatitude, originLongitude, renderedTerrain, surfaceOffset, depth + 1);
-        appendDrapedSubdividedTriangle(mesh, material, mCA, mBC, c, terrain, originLatitude, originLongitude, renderedTerrain, surfaceOffset, depth + 1);
-        appendDrapedSubdividedTriangle(mesh, material, mAB, mBC, mCA, terrain, originLatitude, originLongitude, renderedTerrain, surfaceOffset, depth + 1);
+        appendDrapedSubdividedTriangle(mesh, material, a, mAB, mCA, terrain, originLatitude, originLongitude, renderedTerrain, surfaceOffset, depth + 1, routeLocalPts);
+        appendDrapedSubdividedTriangle(mesh, material, mAB, b, mBC, terrain, originLatitude, originLongitude, renderedTerrain, surfaceOffset, depth + 1, routeLocalPts);
+        appendDrapedSubdividedTriangle(mesh, material, mCA, mBC, c, terrain, originLatitude, originLongitude, renderedTerrain, surfaceOffset, depth + 1, routeLocalPts);
+        appendDrapedSubdividedTriangle(mesh, material, mAB, mBC, mCA, terrain, originLatitude, originLongitude, renderedTerrain, surfaceOffset, depth + 1, routeLocalPts);
         return;
     }
+    // Safety guard: never allow any draped vegetation/field triangle to float
+    // over the road or intrude across the carriageway/shoulder corridor.
+    if (hasCenterGround && nearRoute && centroidDeviation > 0.45) return;
+    if (nearRoute && triOverlapsRoadCorridor(a, b, c, routeLocalPts, 3.15)) return;
     const quint32 ia = appendVertex(mesh, a);
     const quint32 ib = appendVertex(mesh, b);
     const quint32 ic = appendVertex(mesh, c);
@@ -381,7 +482,8 @@ bool appendPolygon(const OsmFeature &feature, const ElevationRaster &terrain,
                    double originLatitude, double originLongitude,
                    TerrainMesh *mesh, MeshMaterial material,
                    double surfaceOffset, double extrusionHeight,
-                   const TerrainMesh *renderedTerrain = nullptr)
+                   const TerrainMesh *renderedTerrain = nullptr,
+                   const QVector<QVector2D> &routeLocalPts = {})
 {
     if (!feature.closed || feature.points.size() < 3 ||
         feature.points.size() > MaximumPolygonPoints) return false;
@@ -427,9 +529,14 @@ bool appendPolygon(const OsmFeature &feature, const ElevationRaster &terrain,
                 for (const LocalPoint &p : b) maxB = qMax(maxB, p.x);
                 return maxA > maxB;
             });
+        QVector<QVector<LocalPoint>> keptHoles;
+        keptHoles.reserve(holeRings.size());
         for (const QVector<LocalPoint> &hole : std::as_const(holeRings)) {
-            if (!bridgeHoleIntoOuter(&points, hole)) return false;
+            if (bridgeHoleIntoOuter(&points, hole)) {
+                keptHoles.append(hole);
+            }
         }
+        holeRings = std::move(keptHoles);
     }
 
     const QVector<QVector<int>> triangles = triangulate(points);
@@ -451,7 +558,7 @@ bool appendPolygon(const OsmFeature &feature, const ElevationRaster &terrain,
                 QVector3D(static_cast<float>(p2.x), static_cast<float>(p2.y),
                           static_cast<float>(p2.z + surfaceOffset)),
                 terrain, originLatitude, originLongitude, renderedTerrain,
-                surfaceOffset, 0);
+                surfaceOffset, 0, routeLocalPts);
         }
         return true;
     }
@@ -582,6 +689,238 @@ bool appendRibbon(const OsmFeature &feature, const ElevationRaster &terrain,
             appendTriangle(mesh, aRight, bRB, bRight, MeshMaterial::Rock);
             appendTriangle(mesh, aRight, aRB, bRB, MeshMaterial::Rock);
             added = true;
+        }
+    }
+    return added;
+}
+
+void appendRailBox(TerrainMesh *mesh, const QVector3D &p0, const QVector3D &p1,
+                   double halfThickness, double zBotA, double zTopA,
+                   double zBotB, double zTopB, MeshMaterial mat)
+{
+    const double dx = p1.x() - p0.x();
+    const double dy = p1.y() - p0.y();
+    const double len = std::hypot(dx, dy);
+    if (len < 1e-4) return;
+    const float nx = static_cast<float>(-dy / len * halfThickness);
+    const float ny = static_cast<float>(dx / len * halfThickness);
+    const float zbA = static_cast<float>(zBotA);
+    const float ztA = static_cast<float>(zTopA);
+    const float zbB = static_cast<float>(zBotB);
+    const float ztB = static_cast<float>(zTopB);
+    const quint32 aBL = appendVertex(mesh, QVector3D(p0.x() + nx, p0.y() + ny, zbA));
+    const quint32 aBR = appendVertex(mesh, QVector3D(p0.x() - nx, p0.y() - ny, zbA));
+    const quint32 bBL = appendVertex(mesh, QVector3D(p1.x() + nx, p1.y() + ny, zbB));
+    const quint32 bBR = appendVertex(mesh, QVector3D(p1.x() - nx, p1.y() - ny, zbB));
+    const quint32 aTL = appendVertex(mesh, QVector3D(p0.x() + nx, p0.y() + ny, ztA));
+    const quint32 aTR = appendVertex(mesh, QVector3D(p0.x() - nx, p0.y() - ny, ztA));
+    const quint32 bTL = appendVertex(mesh, QVector3D(p1.x() + nx, p1.y() + ny, ztB));
+    const quint32 bTR = appendVertex(mesh, QVector3D(p1.x() - nx, p1.y() - ny, ztB));
+    // Left face, right face, top cap, and end caps (visible from every angle).
+    appendTriangle(mesh, aBL, bBL, bTL, mat);
+    appendTriangle(mesh, aBL, bTL, aTL, mat);
+    appendTriangle(mesh, aBR, bTR, bBR, mat);
+    appendTriangle(mesh, aBR, aTR, bTR, mat);
+    appendTriangle(mesh, aTL, bTL, bTR, mat);
+    appendTriangle(mesh, aTL, bTR, aTR, mat);
+    appendTriangle(mesh, aBL, aTL, aTR, mat);
+    appendTriangle(mesh, aBL, aTR, aBR, mat);
+    appendTriangle(mesh, bBL, bBR, bTR, mat);
+    appendTriangle(mesh, bBL, bTR, bTL, mat);
+}
+
+void appendRailPost(TerrainMesh *mesh, double cx, double cy, double zBot, double zTop,
+                    double halfW, MeshMaterial mat)
+{
+    const float w = static_cast<float>(halfW);
+    const float x = static_cast<float>(cx), y = static_cast<float>(cy);
+    const float zb = static_cast<float>(zBot), zt = static_cast<float>(zTop);
+    const quint32 v0 = appendVertex(mesh, QVector3D(x - w, y - w, zb));
+    const quint32 v1 = appendVertex(mesh, QVector3D(x + w, y - w, zb));
+    const quint32 v2 = appendVertex(mesh, QVector3D(x + w, y + w, zb));
+    const quint32 v3 = appendVertex(mesh, QVector3D(x - w, y + w, zb));
+    const quint32 t0 = appendVertex(mesh, QVector3D(x - w, y - w, zt));
+    const quint32 t1 = appendVertex(mesh, QVector3D(x + w, y - w, zt));
+    const quint32 t2 = appendVertex(mesh, QVector3D(x + w, y + w, zt));
+    const quint32 t3 = appendVertex(mesh, QVector3D(x - w, y + w, zt));
+    appendTriangle(mesh, v0, v1, t1, mat); appendTriangle(mesh, v0, t1, t0, mat);
+    appendTriangle(mesh, v1, v2, t2, mat); appendTriangle(mesh, v1, t2, t1, mat);
+    appendTriangle(mesh, v2, v3, t3, mat); appendTriangle(mesh, v2, t3, t2, mat);
+    appendTriangle(mesh, v3, v0, t0, mat); appendTriangle(mesh, v3, t0, t3, mat);
+    appendTriangle(mesh, t0, t1, t2, mat); appendTriangle(mesh, t0, t2, t3, mat);
+}
+
+bool projectOntoRoute(double px, double py, const QVector<QVector2D> &routePts,
+                      double maxDist, double *outX, double *outY,
+                      double *outTx = nullptr, double *outTy = nullptr)
+{
+    double bestSq = maxDist * maxDist;
+    bool found = false;
+    for (int i = 0; i + 1 < routePts.size(); ++i) {
+        const double ax = routePts.at(i).x(), ay = routePts.at(i).y();
+        const double bx = routePts.at(i + 1).x(), by = routePts.at(i + 1).y();
+        const double dx = bx - ax, dy = by - ay;
+        const double lenSq = dx * dx + dy * dy;
+        if (lenSq < 1e-8) continue;
+        const double t = qBound(0.0, ((px - ax) * dx + (py - ay) * dy) / lenSq, 1.0);
+        const double cx = ax + dx * t, cy = ay + dy * t;
+        const double dSq = (cx - px) * (cx - px) + (cy - py) * (cy - py);
+        if (dSq < bestSq) {
+            bestSq = dSq;
+            *outX = cx;
+            *outY = cy;
+            if (outTx && outTy) {
+                const double len = std::sqrt(lenSq);
+                *outTx = dx / len;
+                *outTy = dy / len;
+            }
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool appendBridge(const OsmFeature &feature, const ElevationRaster &terrain,
+                  double originLatitude, double originLongitude,
+                  TerrainMesh *mesh, double defaultWidth,
+                  const TerrainMesh *renderedTerrain = nullptr,
+                  const QVector<QVector2D> &routeLocalPts = {})
+{
+    if (feature.points.size() < 2 || feature.points.size() > 10000) return false;
+    const double baseHalfWidth = lineWidth(feature, defaultWidth) * 0.5;
+    // Match the adjacent road level (never elevate bridges into the sky).
+    constexpr double BridgeRoadLiftMeters = 0.30;
+    constexpr double CurbWidthMeters = 0.24;
+    constexpr double CurbHeightMeters = 0.18;
+    constexpr double RailHeightMeters = 0.98;
+    constexpr double RailPostSpacingMeters = 2.2;
+    constexpr double MaxSegmentLengthMeters = 8.0;
+    bool added = false;
+    for (int i = 0; i + 1 < feature.points.size(); ++i) {
+        LocalPoint startPt, endPt;
+        if (!toLocalPoint(feature.points.at(i), terrain, originLatitude,
+                          originLongitude, &startPt, renderedTerrain, false) ||
+            !toLocalPoint(feature.points.at(i + 1), terrain, originLatitude,
+                          originLongitude, &endPt, renderedTerrain, false)) continue;
+        double halfWidth = baseHalfWidth;
+        // Snap bridges that carry the hero GPX route onto the exact rendered
+        // road centerline and align curbs outside the ±2.50 m road edges so
+        // railings never cut into the asphalt lane.
+        if (routeLocalPts.size() >= 2) {
+            const double rawDx = endPt.x - startPt.x;
+            const double rawDy = endPt.y - startPt.y;
+            const double rawLen = std::hypot(rawDx, rawDy);
+            double sx = 0.0, sy = 0.0, ex = 0.0, ey = 0.0;
+            double rtx = 0.0, rty = 0.0;
+            if (rawLen >= 0.2 &&
+                projectOntoRoute(startPt.x, startPt.y, routeLocalPts, 6.0, &sx, &sy, &rtx, &rty) &&
+                projectOntoRoute(endPt.x, endPt.y, routeLocalPts, 6.0, &ex, &ey)) {
+                const double dot = qAbs((rawDx / rawLen) * rtx + (rawDy / rawLen) * rty);
+                if (dot >= 0.70 && std::hypot(ex - sx, ey - sy) >= 0.2) {
+                    startPt.x = sx; startPt.y = sy;
+                    endPt.x = ex; endPt.y = ey;
+                    sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, startPt.x, startPt.y, &startPt.z);
+                    sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, endPt.x, endPt.y, &endPt.z);
+                    halfWidth = qMax(halfWidth, 2.5 + 0.14);
+                }
+            }
+        }
+        const double totalDx = endPt.x - startPt.x;
+        const double totalDy = endPt.y - startPt.y;
+        const double totalLen = std::hypot(totalDx, totalDy);
+        if (totalLen < 0.2) continue;
+        const double ux = totalDx / totalLen;
+        const double uy = totalDy / totalLen;
+        const double px = -uy * halfWidth;
+        const double py = ux * halfWidth;
+        const double cx = -uy * (halfWidth + CurbWidthMeters);
+        const double cy = ux * (halfWidth + CurbWidthMeters);
+        const double railOffX = -uy * (halfWidth + CurbWidthMeters * 0.55);
+        const double railOffY = ux * (halfWidth + CurbWidthMeters * 0.55);
+
+        // Anchor bridge endpoints strictly to abutment ground + road lift so
+        // short bridges stay level across streams instead of rising or diving.
+        double startL = startPt.z, startR = startPt.z;
+        double endL = endPt.z, endR = endPt.z;
+        sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, startPt.x + px, startPt.y + py, &startL);
+        sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, startPt.x - px, startPt.y - py, &startR);
+        sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, endPt.x + px, endPt.y + py, &endL);
+        sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, endPt.x - px, endPt.y - py, &endR);
+        const double startDeckZ = qMax(startPt.z, qMax(startL, startR)) + BridgeRoadLiftMeters;
+        const double endDeckZ = qMax(endPt.z, qMax(endL, endR)) + BridgeRoadLiftMeters;
+
+        const int steps = qBound(1, qCeil(totalLen / MaxSegmentLengthMeters), 32);
+        for (int s = 0; s < steps; ++s) {
+            const double t0 = static_cast<double>(s) / steps;
+            const double t1 = static_cast<double>(s + 1) / steps;
+            const double ax = startPt.x + totalDx * t0, ay = startPt.y + totalDy * t0;
+            const double bx = startPt.x + totalDx * t1, by = startPt.y + totalDy * t1;
+            const double zaDeck = startDeckZ + (endDeckZ - startDeckZ) * t0;
+            const double zbDeck = startDeckZ + (endDeckZ - startDeckZ) * t1;
+            double zaGround = zaDeck, zbGround = zbDeck;
+            sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, ax, ay, &zaGround);
+            sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, bx, by, &zbGround);
+            const double zaBot = qMin(zaGround, zaDeck) - 1.8;
+            const double zbBot = qMin(zbGround, zbDeck) - 1.8;
+
+            // Level paved carriageway deck.
+            const quint32 aL = appendVertex(mesh, QVector3D(static_cast<float>(ax + px), static_cast<float>(ay + py), static_cast<float>(zaDeck)));
+            const quint32 aR = appendVertex(mesh, QVector3D(static_cast<float>(ax - px), static_cast<float>(ay - py), static_cast<float>(zaDeck)));
+            const quint32 bL = appendVertex(mesh, QVector3D(static_cast<float>(bx + px), static_cast<float>(by + py), static_cast<float>(zbDeck)));
+            const quint32 bR = appendVertex(mesh, QVector3D(static_cast<float>(bx - px), static_cast<float>(by - py), static_cast<float>(zbDeck)));
+            appendTriangle(mesh, aL, aR, bL, MeshMaterial::Road);
+            appendTriangle(mesh, aR, bR, bL, MeshMaterial::Road);
+
+            // Low concrete curbs + thin fascia descending cleanly to stream bank.
+            for (int side = -1; side <= 1; side += 2) {
+                const double ix = side * px, iy = side * py;
+                const double ox = side * cx, oy = side * cy;
+                const float azTop = static_cast<float>(zaDeck + CurbHeightMeters);
+                const float bzTop = static_cast<float>(zbDeck + CurbHeightMeters);
+                const quint32 iA = appendVertex(mesh, QVector3D(static_cast<float>(ax + ix), static_cast<float>(ay + iy), azTop));
+                const quint32 oA = appendVertex(mesh, QVector3D(static_cast<float>(ax + ox), static_cast<float>(ay + oy), azTop));
+                const quint32 iB = appendVertex(mesh, QVector3D(static_cast<float>(bx + ix), static_cast<float>(by + iy), bzTop));
+                const quint32 oB = appendVertex(mesh, QVector3D(static_cast<float>(bx + ox), static_cast<float>(by + oy), bzTop));
+                const quint32 iADeck = appendVertex(mesh, QVector3D(static_cast<float>(ax + ix), static_cast<float>(ay + iy), static_cast<float>(zaDeck)));
+                const quint32 iBDeck = appendVertex(mesh, QVector3D(static_cast<float>(bx + ix), static_cast<float>(by + iy), static_cast<float>(zbDeck)));
+                const quint32 oABot = appendVertex(mesh, QVector3D(static_cast<float>(ax + ox), static_cast<float>(ay + oy), static_cast<float>(zaBot)));
+                const quint32 oBBot = appendVertex(mesh, QVector3D(static_cast<float>(bx + ox), static_cast<float>(by + oy), static_cast<float>(zbBot)));
+                appendTriangle(mesh, iA, oA, iB, MeshMaterial::Rock);
+                appendTriangle(mesh, oA, oB, iB, MeshMaterial::Rock);
+                appendTriangle(mesh, iADeck, iA, iB, MeshMaterial::Rock);
+                appendTriangle(mesh, iADeck, iB, iBDeck, MeshMaterial::Rock);
+                appendTriangle(mesh, oA, oABot, oBBot, MeshMaterial::Rock);
+                appendTriangle(mesh, oA, oBBot, oB, MeshMaterial::Rock);
+            }
+            added = true;
+        }
+
+        // Open metal railings ("zábradlí") along both curbs: vertical posts +
+        // mid rail + top handrail.
+        const int postCount = qMax(2, qCeil(totalLen / RailPostSpacingMeters) + 1);
+        for (int side = -1; side <= 1; side += 2) {
+            const double rx = side * railOffX;
+            const double ry = side * railOffY;
+            const QVector3D rStart(static_cast<float>(startPt.x + rx), static_cast<float>(startPt.y + ry), 0.0F);
+            const QVector3D rEnd(static_cast<float>(endPt.x + rx), static_cast<float>(endPt.y + ry), 0.0F);
+            const double avgStart = startDeckZ + CurbHeightMeters;
+            const double avgEnd = endDeckZ + CurbHeightMeters;
+            // Follow exact sloped deck height from start abutment to end abutment.
+            appendRailBox(mesh, rStart, rEnd, 0.032,
+                          avgStart + RailHeightMeters - 0.07, avgStart + RailHeightMeters,
+                          avgEnd + RailHeightMeters - 0.07, avgEnd + RailHeightMeters,
+                          MeshMaterial::Rock);
+            appendRailBox(mesh, rStart, rEnd, 0.025,
+                          avgStart + RailHeightMeters * 0.50 - 0.03, avgStart + RailHeightMeters * 0.50 + 0.03,
+                          avgEnd + RailHeightMeters * 0.50 - 0.03, avgEnd + RailHeightMeters * 0.50 + 0.03,
+                          MeshMaterial::Rock);
+            for (int p = 0; p < postCount; ++p) {
+                const double tp = static_cast<double>(p) / (postCount - 1);
+                const double pxPos = startPt.x + totalDx * tp + rx;
+                const double pyPos = startPt.y + totalDy * tp + ry;
+                const double baseZ = (startDeckZ + (endDeckZ - startDeckZ) * tp) + CurbHeightMeters - 0.02;
+                appendRailPost(mesh, pxPos, pyPos, baseZ, baseZ + RailHeightMeters, 0.038, MeshMaterial::Rock);
+            }
         }
     }
     return added;
@@ -1170,7 +1509,7 @@ bool appendStreetOrRoundabout(const StreetPolyline &street,
     if (street.points.size() < 2) return false;
     constexpr double StreetLiftMeters = 0.20;
     const QVector<QVector2D> curvePts = smoothStreetPolyline(
-        street.points, street.isRoundabout, street.isRoundabout ? 2.5 : 6.0);
+        street.points, street.isRoundabout, street.isRoundabout ? 2.0 : 4.0);
     const int n = curvePts.size();
     const int segCount = street.isRoundabout ? n : (n - 1);
     if (n < 2) return false;
@@ -1709,13 +2048,58 @@ bool appendBuilding(const OsmFeature &feature, const ElevationRaster &terrain,
     return true;
 }
 
+struct WaterExclusionPoly {
+    QVector<QVector2D> outer;
+    QVector<QVector<QVector2D>> holes;
+    double minX = 0.0, maxX = 0.0, minY = 0.0, maxY = 0.0;
+};
+
+struct WaterExclusionRibbon {
+    QVector<QVector2D> points;
+    double halfWidth = 1.5;
+    double minX = 0.0, maxX = 0.0, minY = 0.0, maxY = 0.0;
+};
+
+bool isPointInOrNearWater(double px, double py,
+                          const QVector<WaterExclusionPoly> &waterPolys,
+                          const QVector<WaterExclusionRibbon> &waterRibbons,
+                          double padMeters)
+{
+    for (const WaterExclusionPoly &wp : waterPolys) {
+        if (px < wp.minX - padMeters || px > wp.maxX + padMeters ||
+            py < wp.minY - padMeters || py > wp.maxY + padMeters) continue;
+        // Allow trees on mapped islands inside lake/reservoir inner hole rings.
+        bool onIsland = false;
+        for (const auto &hole : wp.holes) {
+            if (pointInLocal2DRing(px, py, hole)) {
+                onIsland = true;
+                break;
+            }
+        }
+        if (onIsland) continue;
+        if (pointInLocal2DRing(px, py, wp.outer) ||
+            (padMeters > 0.0 && minDistanceToPolylineSq(px, py, wp.outer, true) < padMeters * padMeters))
+            return true;
+    }
+    for (const WaterExclusionRibbon &wr : waterRibbons) {
+        const double clr = wr.halfWidth + padMeters;
+        if (px < wr.minX - clr || px > wr.maxX + clr ||
+            py < wr.minY - clr || py > wr.maxY + clr) continue;
+        if (minDistanceToPolylineSq(px, py, wr.points, false) < clr * clr)
+            return true;
+    }
+    return false;
+}
+
 void populateVegetationStand(const OsmFeature &feature, const ElevationRaster &terrain,
                              double originLatitude, double originLongitude,
                              const TerrainMesh *renderedTerrain,
                              const QVector<QVector2D> &routeLocalPts,
                              const QVector<StreetPolyline> &streets,
                              const QVector<BuildingFootprint> &buildings,
-                             bool isForest, bool isScrub,
+                             const QVector<WaterExclusionPoly> &waterPolys,
+                             const QVector<WaterExclusionRibbon> &waterRibbons,
+                             bool isForest, bool isParkOrOrchard, bool isScrub,
                              TerrainMesh *mesh,
                              OsmSceneBuildDiagnostics *diag,
                              int maxTreesPerPolygon, int maxTotalTrees,
@@ -1772,56 +2156,99 @@ void populateVegetationStand(const OsmFeature &feature, const ElevationRaster &t
 
     quint64 rng = static_cast<quint64>(feature.osmId) ^ 0x9E3779B97F4A7C15ULL;
     if (rng == 0) rng = 0xD1B54A32D192ED03ULL;
-    const double spacing = isForest ? 12.0 : 10.5;
-    int placedInPoly = 0;
-    for (double y = minY + spacing * 0.5; y < maxY; y += spacing) {
-        for (double x = minX + spacing * 0.5; x < maxX; x += spacing) {
-            if (isForest && (placedInPoly >= maxTreesPerPolygon || diag->forestTrees >= maxTotalTrees))
-                return;
-            if (isScrub && diag->bushes >= maxTotalBushes) return;
+    const bool hasTrees = isForest || isParkOrOrchard;
+    const double spacing = isForest ? 6.5 : (isParkOrOrchard ? 11.0 : 8.5);
+    struct StandCandidate {
+        double px = 0.0;
+        double py = 0.0;
+        double routeDistSq = 0.0;
+        quint64 seed = 0;
+        double speciesRoll = 0.0;
+        double r1 = 0.0;
+        double r2 = 0.0;
+        double r3 = 0.0;
+    };
+    QVector<StandCandidate> candidates;
+    candidates.reserve(4096);
+    constexpr int MaxCandidatesPerPoly = 8000;
+    for (double y = minY + spacing * 0.5; y < maxY && candidates.size() < MaxCandidatesPerPoly; y += spacing) {
+        for (double x = minX + spacing * 0.5; x < maxX && candidates.size() < MaxCandidatesPerPoly; x += spacing) {
             // Organic multi-frequency clustering instead of rigid checkerboard rows.
             const double swirlX = std::sin(y * 0.041 + x * 0.017) * spacing * 0.25;
             const double swirlY = std::cos(x * 0.037 - y * 0.023) * spacing * 0.25;
             const double px = x + swirlX + (rngUnit(rng) - 0.5) * spacing * 0.85;
             const double py = y + swirlY + (rngUnit(rng) - 0.5) * spacing * 0.85;
             if (!insideStand(px, py)) continue;
+            if (isPointInOrNearWater(px, py, waterPolys, waterRibbons, hasTrees ? 3.5 : 2.0))
+                continue;
             const double dSq = minDistanceToRouteSq(px, py, routeLocalPts);
-            if (isForest && dSq < 7.5 * 7.5) continue;
-            if (isScrub && dSq < 5.0 * 5.0) continue;
-            if (!clearOfBuildingsAndStreets(px, py, isForest ? 4.5 : 3.5, isForest ? 3.5 : 2.5))
+            if (hasTrees && dSq < 7.5 * 7.5) continue;
+            if (!hasTrees && isScrub && dSq < 5.0 * 5.0) continue;
+            if (!clearOfBuildingsAndStreets(px, py, hasTrees ? 4.5 : 3.5, hasTrees ? 3.5 : 2.5))
                 continue;
-            double gz = 0.0;
-            if (!sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, px, py, &gz))
-                continue;
-
-            if (isForest) {
-                const quint64 treeSeed = nextRng(rng);
-                const double speciesRoll = rngUnit(rng);
-                if (speciesRoll < 0.55) {
-                    const double h = 10.5 + rngUnit(rng) * 9.5;
-                    const double r = 2.6 + rngUnit(rng) * 1.5;
-                    appendConiferTree(mesh, px, py, gz, h, r, treeSeed);
-                    ++diag->forestTrees;
-                } else if (speciesRoll < 0.88) {
-                    const double h = 9.0 + rngUnit(rng) * 7.0;
-                    const double r = 3.0 + rngUnit(rng) * 1.8;
-                    appendBroadleafTree(mesh, px, py, gz, h, r, treeSeed);
-                    ++diag->forestTrees;
-                } else if (diag->bushes < maxTotalBushes) {
-                    appendBushCluster(mesh, px, py, gz, 1.4 + rngUnit(rng) * 0.9, 1.5 + rngUnit(rng) * 1.0, treeSeed);
-                    ++diag->bushes;
-                }
-                if (diag->rocks < maxTotalRocks && rngUnit(rng) < 0.05) {
-                    appendRockBoulder(mesh, px + 2.2, py - 1.5, gz,
-                                      0.9 + rngUnit(rng) * 1.2, 0.8 + rngUnit(rng) * 1.1,
-                                      0.7 + rngUnit(rng) * 0.9, rngUnit(rng) * 6.28);
-                    ++diag->rocks;
-                }
-                ++placedInPoly;
-            } else if (isScrub && diag->bushes < maxTotalBushes) {
-                appendBushCluster(mesh, px, py, gz, 1.2 + rngUnit(rng) * 0.9, 1.3 + rngUnit(rng) * 1.0, nextRng(rng));
+            StandCandidate cand;
+            cand.px = px;
+            cand.py = py;
+            cand.routeDistSq = dSq;
+            cand.seed = nextRng(rng);
+            cand.speciesRoll = rngUnit(rng);
+            cand.r1 = rngUnit(rng);
+            cand.r2 = rngUnit(rng);
+            cand.r3 = rngUnit(rng);
+            candidates.append(cand);
+        }
+    }
+    // Prioritize candidates closest to the route so large forests always line
+    // the visible roadside instead of spending their cap hundreds of meters away.
+    std::sort(candidates.begin(), candidates.end(),
+              [](const StandCandidate &a, const StandCandidate &b) {
+                  return a.routeDistSq < b.routeDistSq;
+              });
+    int placedInPoly = 0;
+    for (const StandCandidate &c : std::as_const(candidates)) {
+        if (hasTrees && (placedInPoly >= maxTreesPerPolygon || diag->forestTrees >= maxTotalTrees))
+            return;
+        if (!hasTrees && isScrub && diag->bushes >= maxTotalBushes) return;
+        double gz = 0.0;
+        if (!sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, c.px, c.py, &gz))
+            continue;
+        if (isForest) {
+            if (c.speciesRoll < 0.55) {
+                const double h = 10.5 + c.r1 * 9.5;
+                const double r = 2.6 + c.r2 * 1.5;
+                appendConiferTree(mesh, c.px, c.py, gz, h, r, c.seed);
+                ++diag->forestTrees;
+            } else if (c.speciesRoll < 0.88) {
+                const double h = 9.0 + c.r1 * 7.0;
+                const double r = 3.0 + c.r2 * 1.8;
+                appendBroadleafTree(mesh, c.px, c.py, gz, h, r, c.seed);
+                ++diag->forestTrees;
+            } else if (diag->bushes < maxTotalBushes) {
+                appendBushCluster(mesh, c.px, c.py, gz, 1.4 + c.r1 * 0.9, 1.5 + c.r2 * 1.0, c.seed);
                 ++diag->bushes;
             }
+            if (diag->rocks < maxTotalRocks && c.r3 < 0.05) {
+                appendRockBoulder(mesh, c.px + 2.2, c.py - 1.5, gz,
+                                  0.9 + c.r1 * 1.2, 0.8 + c.r2 * 1.1,
+                                  0.7 + c.r1 * 0.9, c.r3 * 125.6);
+                ++diag->rocks;
+            }
+            ++placedInPoly;
+        } else if (isParkOrOrchard) {
+            if (c.speciesRoll < 0.25) {
+                appendConiferTree(mesh, c.px, c.py, gz, 9.5 + c.r1 * 7.5, 2.4 + c.r2 * 1.3, c.seed);
+                ++diag->forestTrees;
+            } else if (c.speciesRoll < 0.72) {
+                appendBroadleafTree(mesh, c.px, c.py, gz, 8.5 + c.r1 * 6.0, 2.8 + c.r2 * 1.6, c.seed);
+                ++diag->forestTrees;
+            } else if (diag->bushes < maxTotalBushes) {
+                appendBushCluster(mesh, c.px, c.py, gz, 1.3 + c.r1 * 0.8, 1.4 + c.r2 * 0.9, c.seed);
+                ++diag->bushes;
+            }
+            ++placedInPoly;
+        } else if (isScrub && diag->bushes < maxTotalBushes) {
+            appendBushCluster(mesh, c.px, c.py, gz, 1.2 + c.r1 * 0.9, 1.3 + c.r2 * 1.0, c.seed);
+            ++diag->bushes;
         }
     }
 }
@@ -1862,9 +2289,9 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
     // Use the same smooth curve approximation for road-vs-building clearance so
     // curved bends between sparse GPX points never intersect houses.
     const QVector<QVector2D> routeLocalPts = smoothStreetPolyline(routeRawPts, false, 3.0);
-    constexpr int MaxTreesPerPolygon = 260;
-    constexpr int MaxTotalTrees = 2400;
-    constexpr int MaxTotalBushes = 1200;
+    constexpr int MaxTreesPerPolygon = 900;
+    constexpr int MaxTotalTrees = 6000;
+    constexpr int MaxTotalBushes = 2000;
     constexpr int MaxTotalRocks = 400;
     // Soft headroom threshold so dense cities gracefully stop adding optional
     // scenery instead of failing the entire route preparation.
@@ -1930,11 +2357,66 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
         }
     }
 
+    QVector<WaterExclusionPoly> waterPolys;
+    QVector<WaterExclusionRibbon> waterRibbons;
+    // Pre-collect all water polygons & ribbons before Pass 2 so even mapped
+    // tree nodes/tree_rows appearing earlier in the JSON stay out of water.
+    for (const OsmFeature &feature : features.features) {
+        if (feature.type != OsmFeatureType::Water) continue;
+        if (feature.closed && feature.points.size() >= 3) {
+            WaterExclusionPoly wp;
+            wp.minX = wp.minY = std::numeric_limits<double>::max();
+            wp.maxX = wp.maxY = std::numeric_limits<double>::lowest();
+            wp.outer.reserve(feature.points.size());
+            for (const OsmCoordinate &c : feature.points) {
+                const double wx = EarthRadiusMeters * originCosine *
+                    longitudeDelta(c.longitude, originLongitude) * DegreesToRadians;
+                const double wy = EarthRadiusMeters * (c.latitude - originLatitude) * DegreesToRadians;
+                wp.minX = qMin(wp.minX, wx); wp.maxX = qMax(wp.maxX, wx);
+                wp.minY = qMin(wp.minY, wy); wp.maxY = qMax(wp.maxY, wy);
+                wp.outer.append(QVector2D(static_cast<float>(wx), static_cast<float>(wy)));
+            }
+            for (const auto &rawHole : feature.innerRings) {
+                QVector<QVector2D> h;
+                h.reserve(rawHole.size());
+                for (const OsmCoordinate &c : rawHole) {
+                    const double hx = EarthRadiusMeters * originCosine *
+                        longitudeDelta(c.longitude, originLongitude) * DegreesToRadians;
+                    const double hy = EarthRadiusMeters * (c.latitude - originLatitude) * DegreesToRadians;
+                    h.append(QVector2D(static_cast<float>(hx), static_cast<float>(hy)));
+                }
+                if (h.size() >= 3) wp.holes.append(std::move(h));
+            }
+            waterPolys.append(std::move(wp));
+        } else if (!feature.closed && feature.points.size() >= 2) {
+            const QString waterway = feature.tags.value(QStringLiteral("waterway"));
+            const double width = (waterway == QLatin1String("stream") ||
+                                  waterway == QLatin1String("ditch") ||
+                                  waterway == QLatin1String("drain")) ? 3.0 : 12.0;
+            WaterExclusionRibbon wr;
+            wr.halfWidth = lineWidth(feature, width) * 0.5;
+            wr.minX = wr.minY = std::numeric_limits<double>::max();
+            wr.maxX = wr.maxY = std::numeric_limits<double>::lowest();
+            wr.points.reserve(feature.points.size());
+            for (const OsmCoordinate &c : feature.points) {
+                const double wx = EarthRadiusMeters * originCosine *
+                    longitudeDelta(c.longitude, originLongitude) * DegreesToRadians;
+                const double wy = EarthRadiusMeters * (c.latitude - originLatitude) * DegreesToRadians;
+                wr.minX = qMin(wr.minX, wx); wr.maxX = qMax(wr.maxX, wx);
+                wr.minY = qMin(wr.minY, wy); wr.maxY = qMax(wr.maxY, wy);
+                wr.points.append(QVector2D(static_cast<float>(wx), static_cast<float>(wy)));
+            }
+            waterRibbons.append(std::move(wr));
+        }
+    }
+
     // Pass 2: buildings (with road-collision avoidance & foundation skirts),
     // water, fields, landmarks, bridges.
     QVector<BuildingFootprint> acceptedBuildings;
     QVector<const OsmFeature *> pendingForests;
+    QVector<const OsmFeature *> pendingParks;
     QVector<const OsmFeature *> pendingScrubs;
+    QVector<const OsmFeature *> pendingStreams;
     for (const OsmFeature &feature : features.features) {
         if (built.vertices.size() >= SoftVertexBudget ||
             built.indices.size() >= SoftIndexBudget) {
@@ -1968,6 +2450,8 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
                                       waterway == QLatin1String("drain")) ? 3.0 : 12.0;
                 added = appendWaterRibbon(feature, terrain, originLatitude, originLongitude,
                                           &built, width, renderedTerrain);
+                if (waterway == QLatin1String("stream") || waterway == QLatin1String("river"))
+                    pendingStreams.append(&feature);
             }
             if (added) ++result.waterFeatures;
             break;
@@ -1980,7 +2464,8 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
                 LocalPoint tp;
                 if (toLocalPoint(feature.points.constFirst(), terrain, originLatitude,
                                  originLongitude, &tp, renderedTerrain, false) &&
-                    minDistanceToRouteSq(tp.x, tp.y, routeLocalPts) >= 4.5 * 4.5) {
+                    minDistanceToRouteSq(tp.x, tp.y, routeLocalPts) >= 4.5 * 4.5 &&
+                    !isPointInOrNearWater(tp.x, tp.y, waterPolys, waterRibbons, 2.0)) {
                     const quint64 seed = static_cast<quint64>(qAbs(feature.osmId)) ^ 0x517CC1B727220A95ULL;
                     if ((seed & 3ULL) == 0ULL)
                         appendConiferTree(&built, tp.x, tp.y, tp.z, 11.0 + (seed % 6), 2.8, seed);
@@ -2006,6 +2491,7 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
                         const double px = a.x + (b.x - a.x) * t;
                         const double py = a.y + (b.y - a.y) * t;
                         if (minDistanceToRouteSq(px, py, routeLocalPts) < 5.0 * 5.0) continue;
+                        if (isPointInOrNearWater(px, py, waterPolys, waterRibbons, 2.0)) continue;
                         double gz = 0.0;
                         if (!sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, px, py, &gz)) continue;
                         const quint64 seed = static_cast<quint64>(qAbs(feature.osmId)) * 31ULL + static_cast<quint64>(i * 97 + k);
@@ -2032,16 +2518,19 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
                                   leisure == QLatin1String("garden"));
             const bool isForest = (landuse == QLatin1String("forest") ||
                                    natural == QLatin1String("wood"));
-            const bool isScrub = (natural == QLatin1String("scrub") ||
-                                  natural == QLatin1String("heath") ||
-                                  leisure == QLatin1String("park"));
+            const bool isParkOrOrchard = !isForest && (leisure == QLatin1String("park") ||
+                                                       landuse == QLatin1String("orchard"));
+            const bool isScrub = !isForest && !isParkOrOrchard &&
+                                 (natural == QLatin1String("scrub") ||
+                                  natural == QLatin1String("heath"));
             const MeshMaterial vegMat = isField ? MeshMaterial::Field : MeshMaterial::Vegetation;
             added = appendPolygon(feature, terrain, originLatitude, originLongitude,
-                                  &built, vegMat, 0.08, 0.0, renderedTerrain);
+                                  &built, vegMat, 0.05, 0.0, renderedTerrain, routeLocalPts);
             if (added) {
                 ++result.vegetationAreas;
                 if (isField) ++result.fields;
                 if (isForest) pendingForests.append(&feature);
+                else if (isParkOrOrchard) pendingParks.append(&feature);
                 else if (isScrub) pendingScrubs.append(&feature);
             }
             break;
@@ -2062,8 +2551,8 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
         case OsmFeatureType::BridgeOrTunnel:
             if (feature.tags.value(QStringLiteral("bridge")) != QLatin1String("no") &&
                 feature.tags.contains(QStringLiteral("bridge"))) {
-                added = appendRibbon(feature, terrain, originLatitude, originLongitude,
-                                     &built, MeshMaterial::Road, 5.0, 2.5, renderedTerrain);
+                added = appendBridge(feature, terrain, originLatitude, originLongitude,
+                                     &built, 5.0, renderedTerrain, routeLocalPts);
                 if (added) ++result.bridges;
             }
             break;
@@ -2097,6 +2586,10 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
               [&](const OsmFeature *a, const OsmFeature *b) {
                   return distFeatureToRouteSq(a) < distFeatureToRouteSq(b);
               });
+    std::sort(pendingParks.begin(), pendingParks.end(),
+              [&](const OsmFeature *a, const OsmFeature *b) {
+                  return distFeatureToRouteSq(a) < distFeatureToRouteSq(b);
+              });
     std::sort(pendingScrubs.begin(), pendingScrubs.end(),
               [&](const OsmFeature *a, const OsmFeature *b) {
                   return distFeatureToRouteSq(a) < distFeatureToRouteSq(b);
@@ -2107,8 +2600,20 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
             break;
         populateVegetationStand(*forest, terrain, originLatitude, originLongitude,
                                 renderedTerrain, routeLocalPts, streets, acceptedBuildings,
-                                true, false, &built, &result,
+                                waterPolys, waterRibbons,
+                                true, false, false, &built, &result,
                                 MaxTreesPerPolygon, MaxTotalTrees,
+                                MaxTotalBushes, MaxTotalRocks);
+    }
+    for (const OsmFeature *park : std::as_const(pendingParks)) {
+        if (built.vertices.size() >= SoftVertexBudget ||
+            built.indices.size() >= SoftIndexBudget)
+            break;
+        populateVegetationStand(*park, terrain, originLatitude, originLongitude,
+                                renderedTerrain, routeLocalPts, streets, acceptedBuildings,
+                                waterPolys, waterRibbons,
+                                false, true, false, &built, &result,
+                                qMin(300, MaxTreesPerPolygon), MaxTotalTrees,
                                 MaxTotalBushes, MaxTotalRocks);
     }
     for (const OsmFeature *scrub : std::as_const(pendingScrubs)) {
@@ -2117,23 +2622,98 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
             break;
         populateVegetationStand(*scrub, terrain, originLatitude, originLongitude,
                                 renderedTerrain, routeLocalPts, streets, acceptedBuildings,
-                                false, true, &built, &result,
+                                waterPolys, waterRibbons,
+                                false, false, true, &built, &result,
                                 MaxTreesPerPolygon, MaxTotalTrees,
                                 MaxTotalBushes, MaxTotalRocks);
     }
 
-    // Pass 4: Copernicus DSM canopy heuristic — when a DEM cell rises sharply
-    // (4.5–28 m) above its local 3x3 minimum outside buildings, roads and
-    // mapped forests, scatter modest procedural conifer/broadleaf trees to
-    // represent unmapped tree stands (tracked distinctly in dsmInferredTrees).
+    // Pass 3b: riparian tree corridors along streams/rivers (unmapped creekside
+    // woods like Bílý Halštrov beside the Vernéřov bridge).
+    if (!pendingStreams.isEmpty() && result.forestTrees < MaxTotalTrees &&
+        built.vertices.size() < SoftVertexBudget &&
+        built.indices.size() < SoftIndexBudget) {
+        std::sort(pendingStreams.begin(), pendingStreams.end(),
+                  [&](const OsmFeature *a, const OsmFeature *b) {
+                      return distFeatureToRouteSq(a) < distFeatureToRouteSq(b);
+                  });
+        constexpr int MaxRiparianTrees = 280;
+        int riparianPlaced = 0;
+        quint64 ripRng = 0x94D049BB133111EBULL;
+        for (const OsmFeature *stream : std::as_const(pendingStreams)) {
+            if (riparianPlaced >= MaxRiparianTrees || result.forestTrees >= MaxTotalTrees ||
+                built.vertices.size() >= SoftVertexBudget || built.indices.size() >= SoftIndexBudget)
+                break;
+            for (int i = 0; i + 1 < stream->points.size() && riparianPlaced < MaxRiparianTrees; ++i) {
+                LocalPoint a, b;
+                if (!toLocalPoint(stream->points.at(i), terrain, originLatitude, originLongitude, &a, renderedTerrain, true) ||
+                    !toLocalPoint(stream->points.at(i + 1), terrain, originLatitude, originLongitude, &b, renderedTerrain, true))
+                    continue;
+                const double dx = b.x - a.x, dy = b.y - a.y;
+                const double segLen = std::hypot(dx, dy);
+                if (segLen < 4.0) continue;
+                const double nx = -dy / segLen, ny = dx / segLen;
+                const int steps = qBound(1, qRound(segLen / 16.0), 12);
+                for (int s = 0; s < steps && riparianPlaced < MaxRiparianTrees; ++s) {
+                    if (built.vertices.size() >= SoftVertexBudget || built.indices.size() >= SoftIndexBudget)
+                        break;
+                    const double t = (static_cast<double>(s) + 0.5) / steps;
+                    const double mx = a.x + dx * t, my = a.y + dy * t;
+                    if (minDistanceToRouteSq(mx, my, routeLocalPts) > 220.0 * 220.0) continue;
+                    for (int bank = -1; bank <= 1; bank += 2) {
+                        const double offset = 5.5 + rngUnit(ripRng) * 9.5;
+                        const double px = mx + nx * bank * offset;
+                        const double py = my + ny * bank * offset;
+                        if (minDistanceToRouteSq(px, py, routeLocalPts) < 7.5 * 7.5) continue;
+                        if (isPointInOrNearWater(px, py, waterPolys, waterRibbons, 2.8)) continue;
+                        bool blocked = false;
+                        for (const StreetPolyline &st : std::as_const(streets)) {
+                            const double clr = st.halfWidth + 4.5;
+                            if (minDistanceToPolylineSq(px, py, st.points, st.isRoundabout) < clr * clr) {
+                                blocked = true; break;
+                            }
+                        }
+                        if (blocked) continue;
+                        for (const BuildingFootprint &bf : std::as_const(acceptedBuildings)) {
+                            if (px < bf.minX - 5.0 || px > bf.maxX + 5.0 ||
+                                py < bf.minY - 5.0 || py > bf.maxY + 5.0) continue;
+                            if (pointInLocal2DRing(px, py, bf.outer) ||
+                                minDistanceToPolylineSq(px, py, bf.outer, true) < 5.0 * 5.0) {
+                                blocked = true; break;
+                            }
+                        }
+                        if (blocked) continue;
+                        double gz = 0.0;
+                        if (!sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, px, py, &gz))
+                            continue;
+                        const quint64 seed = nextRng(ripRng);
+                        if (rngUnit(ripRng) < 0.25)
+                            appendConiferTree(&built, px, py, gz, 10.0 + rngUnit(ripRng) * 8.0, 2.5 + rngUnit(ripRng) * 1.3, seed);
+                        else
+                            appendBroadleafTree(&built, px, py, gz, 9.0 + rngUnit(ripRng) * 7.5, 2.9 + rngUnit(ripRng) * 1.7, seed);
+                        ++riparianPlaced;
+                        ++result.forestTrees;
+                        if (riparianPlaced >= MaxRiparianTrees || result.forestTrees >= MaxTotalTrees)
+                            break;
+                    }
+                }
+            }
+        }
+    }
+
+    // Pass 4: Copernicus DSM canopy heuristic — compare each cell against its
+    // opposing cardinal neighbor pairs (local plane prominence) so uniform
+    // hillsides never trigger false positives, while unmapped tree stands and
+    // windbreaks rising 2.2+ m above the local terrain plane receive trees.
     if (terrain.width >= 6 && terrain.height >= 6 &&
         result.forestTrees < MaxTotalTrees &&
         built.vertices.size() < SoftVertexBudget &&
         built.indices.size() < SoftIndexBudget) {
-        constexpr int MaxDsmInferredTrees = 240;
-        constexpr double DsmCanopyMinMeters = 4.5;
+        constexpr int MaxDsmInferredTrees = 500;
+        constexpr double DsmCanopyMinMeters = 3.5;
         constexpr double DsmCanopyMaxMeters = 28.0;
-        const int step = qMax(2, qMin(terrain.width, terrain.height) / 48);
+        constexpr double DsmProminenceMinMeters = 2.2;
+        const int step = qMax(2, qMin(terrain.width, terrain.height) / 72);
         quint64 dsmRng = 0x243F6A8885A308D3ULL;
         const double lonSpan = (terrain.eastLongitude >= terrain.westLongitude)
             ? (terrain.eastLongitude - terrain.westLongitude)
@@ -2155,6 +2735,21 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
                     }
                     const double spike = z - localMin;
                     if (spike < DsmCanopyMinMeters || spike > DsmCanopyMaxMeters) continue;
+                    if (!terrain.hasSample(rx - 2, ry) || !terrain.hasSample(rx + 2, ry) ||
+                        !terrain.hasSample(rx, ry - 2) || !terrain.hasSample(rx, ry + 2))
+                        continue;
+                    const float zW = terrain.elevationsMeters.at(ry * terrain.width + (rx - 2));
+                    const float zE = terrain.elevationsMeters.at(ry * terrain.width + (rx + 2));
+                    const float zN = terrain.elevationsMeters.at((ry - 2) * terrain.width + rx);
+                    const float zS = terrain.elevationsMeters.at((ry + 2) * terrain.width + rx);
+                    const double planeZ = 0.25 * (static_cast<double>(zW) + zE + zN + zS);
+                    const double prominence = static_cast<double>(z) - planeZ;
+                    int lowerCount = 0;
+                    if (z - zW >= 1.5F) ++lowerCount;
+                    if (z - zE >= 1.5F) ++lowerCount;
+                    if (z - zN >= 1.5F) ++lowerCount;
+                    if (z - zS >= 1.5F) ++lowerCount;
+                    if (prominence < DsmProminenceMinMeters || lowerCount < 2) continue;
                     const double fx = terrain.boundsDescribePixelArea
                         ? (rx + 0.5) / terrain.width : static_cast<double>(rx) / (terrain.width - 1);
                     const double fy = terrain.boundsDescribePixelArea
@@ -2164,6 +2759,7 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
                     const double px = EarthRadiusMeters * originCosine * longitudeDelta(lon, originLongitude) * DegreesToRadians;
                     const double py = EarthRadiusMeters * (lat - originLatitude) * DegreesToRadians;
                     if (minDistanceToRouteSq(px, py, routeLocalPts) < 11.0 * 11.0) continue;
+                    if (isPointInOrNearWater(px, py, waterPolys, waterRibbons, 5.0)) continue;
                     bool blocked = false;
                     for (const StreetPolyline &st : std::as_const(streets)) {
                         const double clr = st.halfWidth + 5.5;

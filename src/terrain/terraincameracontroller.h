@@ -7,17 +7,17 @@
 namespace Terrain3D {
 
 struct TerrainCameraSettings {
-    double lookAheadMeters = 35.0;
-    double followDistanceMeters = 18.0;
-    double baseHeightMeters = 7.0;
+    double lookAheadMeters = 18.0;
+    double followDistanceMeters = 10.5;
+    double baseHeightMeters = 4.2;
     double climbPitchBoostDegrees = 8.0;
     double descentPitchBoostDegrees = 5.0;
-    double minimumPitchDegrees = 28.0;
+    double minimumPitchDegrees = 20.0;
     double maximumPitchDegrees = 62.0;
-    double smoothingSeconds = 0.35;
+    double smoothingSeconds = 0.25;
     double turnThresholdDegrees = 30.0;
-    double turnHeightBoostMeters = 1.5;
-    double turnFollowDistanceBoostMeters = 3.0;
+    double turnHeightBoostMeters = 1.0;
+    double turnFollowDistanceBoostMeters = 0.5;
     bool reverseDirection = false;
 };
 

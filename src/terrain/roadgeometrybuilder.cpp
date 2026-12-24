@@ -172,7 +172,7 @@ QVector<CentrelinePoint> catmullRomSubdivide(const QVector<CentrelinePoint> &inp
                                               double targetSpacingMeters)
 {
     if (input.size() < 3 || targetSpacingMeters <= 0.2) return input;
-    constexpr int MaxSubdividedPoints = 40000;
+    constexpr int MaxSubdividedPoints = 64000;
     QVector<CentrelinePoint> out;
     out.reserve(qMin(MaxSubdividedPoints, input.size() * 8));
     for (int i = 0; i + 1 < input.size() && out.size() < MaxSubdividedPoints; ++i) {
@@ -181,7 +181,7 @@ QVector<CentrelinePoint> catmullRomSubdivide(const QVector<CentrelinePoint> &inp
         out.append(p1);
         if (p2.segmentBreak || p2.trackSegment != p1.trackSegment) continue;
         const double segLen = std::hypot(p2.x - p1.x, p2.y - p1.y);
-        const int steps = qBound(1, qCeil(segLen / targetSpacingMeters), 48);
+        const int steps = qBound(1, qCeil(segLen / targetSpacingMeters), 64);
         if (steps <= 1) continue;
         const bool hasPrev = (i > 0 && !p1.segmentBreak &&
                               input.at(i - 1).trackSegment == p1.trackSegment);
@@ -300,6 +300,33 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
         elevationSources.append(source);
     }
 
+    // Collapse consecutive duplicate/near-zero-length points inside the same
+    // track segment (common in real-world GPX exports) so spline subdivision
+    // and tangent calculation never encounter zero-length segments.
+    {
+        QVector<CentrelinePoint> filtered;
+        QVector<VisualElevationSource> filteredSources;
+        filtered.reserve(centreline.size());
+        filteredSources.reserve(elevationSources.size());
+        for (int i = 0; i < centreline.size(); ++i) {
+            const CentrelinePoint &pt = centreline.at(i);
+            if (!filtered.isEmpty() && !pt.segmentBreak &&
+                pt.trackSegment == filtered.constLast().trackSegment) {
+                const double step = std::hypot(pt.x - filtered.constLast().x,
+                                               pt.y - filtered.constLast().y);
+                if (step < 0.05) continue;
+            }
+            filtered.append(pt);
+            filteredSources.append(elevationSources.at(i));
+        }
+        if (filtered.size() < 2) {
+            if (error) *error = QStringLiteral("GPX route contains fewer than 2 distinct points for road geometry.");
+            return false;
+        }
+        centreline = std::move(filtered);
+        elevationSources = std::move(filteredSources);
+    }
+
     if (options.subdivideCurves && centreline.size() >= 3) {
         centreline = catmullRomSubdivide(
             centreline, qMax(1.0, options.curveSampleSpacingMeters));
@@ -366,6 +393,9 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
         return sampleRenderedTerrainZ(renderedTerrain, gx, gy, &rz) ? static_cast<double>(rz) : fallbackZ;
     };
 
+    double lastTangentX = 1.0;
+    double lastTangentY = 0.0;
+    bool hasLastTangent = false;
     for (int i = 0; i < pointCount; ++i) {
         const CentrelinePoint &point = centreline.at(i);
         int previousIndex = i - 1;
@@ -378,12 +408,32 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
         double tangentX = centreline.at(nextIndex).x - centreline.at(previousIndex).x;
         double tangentY = centreline.at(nextIndex).y - centreline.at(previousIndex).y;
         double tangentLength = std::hypot(tangentX, tangentY);
+        // Handle out-and-back 180-degree folds where next == prev by trying
+        // one-sided chords and finally reusing the last valid unit tangent.
+        if (tangentLength < 1e-6 && nextIndex != i) {
+            tangentX = centreline.at(nextIndex).x - point.x;
+            tangentY = centreline.at(nextIndex).y - point.y;
+            tangentLength = std::hypot(tangentX, tangentY);
+        }
+        if (tangentLength < 1e-6 && previousIndex != i) {
+            tangentX = point.x - centreline.at(previousIndex).x;
+            tangentY = point.y - centreline.at(previousIndex).y;
+            tangentLength = std::hypot(tangentX, tangentY);
+        }
+        if (tangentLength < 1e-6 && hasLastTangent) {
+            tangentX = lastTangentX;
+            tangentY = lastTangentY;
+            tangentLength = 1.0;
+        }
         if (tangentLength < 1e-6) {
             if (error) *error = QStringLiteral("Route contains a degenerate visual road segment at point %1.").arg(i);
             return false;
         }
         tangentX /= tangentLength;
         tangentY /= tangentLength;
+        lastTangentX = tangentX;
+        lastTangentY = tangentY;
+        hasLastTangent = true;
 
         const auto surfaceIt = options.surfaceByTrackSegment.constFind(point.trackSegment);
         const RoadSurfaceType surface = surfaceIt == options.surfaceByTrackSegment.cend()
@@ -416,14 +466,25 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
         const double leftY = point.y + perpendicularY * effHalfWidth;
         const double rightX = point.x - perpendicularX * effHalfWidth;
         const double rightY = point.y - perpendicularY * effHalfWidth;
-        // Strictly horizontal road cross-section: left, center and right sit at
-        // the exact same deck elevation (above the highest terrain sample across
-        // the carriageway so neither side dives underground on a side-slope).
-        // Sloped embankment mass below shoulders supports the lower side cleanly.
+        // Strictly horizontal road cross-section anchored to the graded centre/
+        // mean height (never spiking to the highest uphill corner), so the road
+        // blends naturally into the surrounding hillside instead of sitting high
+        // on a retaining wall.
         const double leftGroundZ = groundZAt(leftX, leftY, point.elevation);
         const double rightGroundZ = groundZAt(rightX, rightY, point.elevation);
         const double centerGroundZ = groundZAt(point.x, point.y, point.elevation);
-        const double deckGroundZ = qMax(centerGroundZ, qMax(leftGroundZ, rightGroundZ));
+        double deckGroundZ = qMax(centerGroundZ, 0.5 * (leftGroundZ + rightGroundZ));
+        if (hasRenderedTerrain) {
+            const auto checkMid = [&](int otherIdx) {
+                if (otherIdx == i) return;
+                const CentrelinePoint &other = centreline.at(otherIdx);
+                const double mx = 0.5 * (point.x + other.x);
+                const double my = 0.5 * (point.y + other.y);
+                deckGroundZ = qMax(deckGroundZ, groundZAt(mx, my, centerGroundZ));
+            };
+            checkMid(previousIndex);
+            checkMid(nextIndex);
+        }
         const float roadDeckZ = static_cast<float>(deckGroundZ + options.roadLiftMeters);
         built.vertices.append(QVector3D(static_cast<float>(leftX), static_cast<float>(leftY), roadDeckZ));
         built.vertices.append(QVector3D(static_cast<float>(rightX), static_cast<float>(rightY), roadDeckZ));
@@ -440,13 +501,13 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
             // Keep shoulder top nearly flush/horizontal with the road deck, then
             // build a solid sloped embankment batter descending into terrain on
             // the downhill side so roads on hillsides sit on real sculpted mass.
-            const float shoulderTopZ = static_cast<float>(deckGroundZ + qMax(0.0, options.roadLiftMeters * 0.72));
+            const float shoulderTopZ = static_cast<float>(deckGroundZ + qMax(0.0, options.roadLiftMeters * 0.65));
             const double lDrop = qMax(0.0, shoulderTopZ - lOutGround);
             const double rDrop = qMax(0.0, shoulderTopZ - rOutGround);
-            const double lBatter = qBound(0.9, lDrop * 1.6, 6.0);
-            const double rBatter = qBound(0.9, rDrop * 1.6, 6.0);
-            const float lFootZ = static_cast<float>(qMin(lOutGround, static_cast<double>(shoulderTopZ)) - 2.5);
-            const float rFootZ = static_cast<float>(qMin(rOutGround, static_cast<double>(shoulderTopZ)) - 2.5);
+            const double lBatter = qBound(1.8, lDrop * 3.2, 10.0);
+            const double rBatter = qBound(1.8, rDrop * 3.2, 10.0);
+            const float lFootZ = static_cast<float>(qMin(lOutGround, static_cast<double>(shoulderTopZ)) - 1.6);
+            const float rFootZ = static_cast<float>(qMin(rOutGround, static_cast<double>(shoulderTopZ)) - 1.6);
             built.shoulderVertices << QVector3D(static_cast<float>(lOutX), static_cast<float>(lOutY), shoulderTopZ)
                                    << QVector3D(static_cast<float>(leftX), static_cast<float>(leftY), shoulderTopZ)
                                    << QVector3D(static_cast<float>(rightX), static_cast<float>(rightY), shoulderTopZ)

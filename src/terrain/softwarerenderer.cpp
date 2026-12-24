@@ -3,12 +3,16 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QThread>
 #include <QVector>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <iterator>
 #include <mutex>
+#include <thread>
+#include <vector>
 #include <QtMath>
 
 namespace Terrain3D {
@@ -38,36 +42,34 @@ double edge(double ax, double ay, double bx, double by, double px, double py)
     return (px - ax) * (by - ay) - (py - ay) * (bx - ax);
 }
 
-QVector<CameraVertex> clipAgainstNearPlane(const QVector<CameraVertex> &input,
-                                            double nearPlane)
+int clipAgainstNearPlaneStack(const CameraVertex input[3], double nearPlane,
+                              CameraVertex output[6])
 {
-    QVector<CameraVertex> output;
-    if (input.size() < 3) return output;
-    output.reserve(input.size() + 1);
-    CameraVertex previous = input.constLast();
+    int outCount = 0;
+    CameraVertex previous = input[2];
     bool previousInside = previous.depth >= nearPlane;
-    for (const CameraVertex &current : input) {
+    for (int i = 0; i < 3; ++i) {
+        const CameraVertex &current = input[i];
         const bool currentInside = current.depth >= nearPlane;
         if (currentInside != previousInside) {
             const double denominator = current.depth - previous.depth;
-            if (qAbs(denominator) > 1e-12) {
-                const double t = qBound(0.0,
-                    (nearPlane - previous.depth) / denominator, 1.0);
-                output.append({
+            if (qAbs(denominator) > 1e-12 && outCount < 6) {
+                const double t = qBound(0.0, (nearPlane - previous.depth) / denominator, 1.0);
+                output[outCount++] = {
                     previous.x + (current.x - previous.x) * t,
                     previous.y + (current.y - previous.y) * t,
                     nearPlane,
                     previous.elevation + (current.elevation - previous.elevation) * t,
                     previous.u + (current.u - previous.u) * t,
                     previous.v + (current.v - previous.v) * t
-                });
+                };
             }
         }
-        if (currentInside) output.append(current);
+        if (currentInside && outCount < 6) output[outCount++] = current;
         previous = current;
         previousInside = currentInside;
     }
-    return output;
+    return outCount;
 }
 
 ProjectedVertex projectCameraVertex(const CameraVertex &vertex,
@@ -151,151 +153,243 @@ void computeWorldUv(const QVector3D &p, MeshMaterial material,
     *v = p.y() / scale;
 }
 
-void rasterizeTexturedTriangle(QImage *image, QVector<float> *depthBuffer,
-                               const ProjectedVertex &a, const ProjectedVertex &b,
-                               const ProjectedVertex &c,
-                               double ua, double va, double ub, double vb, double uc, double vc,
-                               const QImage &texture,
-                               double shadeR, double shadeG, double shadeB,
-                               double fogFactor, const QColor &fogColor,
-                               bool perspectiveCorrect)
+struct PreparedTri {
+    int minX = 0, maxX = 0, minY = 0, maxY = 0;
+    float za = 0.0F, zb = 0.0F, zc = 0.0F;
+    float dwaDx = 0.0F, dwaDy = 0.0F, dwbDx = 0.0F, dwbDy = 0.0F;
+    float wa0 = 0.0F, wb0 = 0.0F;
+    float uza = 0.0F, vza = 0.0F, uzb = 0.0F, vzb = 0.0F, uzc = 0.0F, vzc = 0.0F;
+    const uchar *texBits = nullptr;
+    qsizetype texStride = 0;
+    int tw = 0, th = 0;
+    bool pow2W = false, pow2H = false;
+    bool perspectiveCorrect = false;
+    bool useBilinear = false;
+    float depthBias = 1.0F;
+    float sR = 1.0F, sG = 1.0F, sB = 1.0F;
+    float fFog = 0.0F, invFog = 1.0F, fogR = 0.0F, fogG = 0.0F, fogB = 0.0F;
+    QRgb packedColor = 0;
+};
+
+bool prepareTriangle(int width, int height,
+                     const ProjectedVertex &a, const ProjectedVertex &b,
+                     const ProjectedVertex &c,
+                     double ua, double va, double ub, double vb, double uc, double vc,
+                     const QImage *texture, const uchar *texBits, qsizetype texStride,
+                     double shadeR, double shadeG, double shadeB,
+                     double fogFactor, const QColor &fogColor,
+                     QRgb packedColor, bool perspectiveCorrect,
+                     double minPixelExtent, float depthBias, PreparedTri *out)
 {
-    const int width = image->width();
-    const int height = image->height();
     if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(a.depth) ||
         !std::isfinite(b.x) || !std::isfinite(b.y) || !std::isfinite(b.depth) ||
         !std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.depth))
-        return;
+        return false;
     const double area = edge(a.x, a.y, b.x, b.y, c.x, c.y);
-    if (!std::isfinite(area) || qAbs(area) < 1e-9) return;
-    const double triangleMinX = qMin(a.x, qMin(b.x, c.x));
-    const double triangleMaxX = qMax(a.x, qMax(b.x, c.x));
-    const double triangleMinY = qMin(a.y, qMin(b.y, c.y));
-    const double triangleMaxY = qMax(a.y, qMax(b.y, c.y));
-    if (triangleMaxX < 0.0 || triangleMinX > width - 1.0 ||
-        triangleMaxY < 0.0 || triangleMinY > height - 1.0) return;
-    const int minX = static_cast<int>(std::floor(qBound(0.0, triangleMinX, static_cast<double>(width - 1))));
-    const int maxX = static_cast<int>(std::ceil(qBound(0.0, triangleMaxX, static_cast<double>(width - 1))));
-    const int minY = static_cast<int>(std::floor(qBound(0.0, triangleMinY, static_cast<double>(height - 1))));
-    const int maxY = static_cast<int>(std::ceil(qBound(0.0, triangleMaxY, static_cast<double>(height - 1))));
-    const int tw = texture.width();
-    const int th = texture.height();
-    const bool pow2W = (tw & (tw - 1)) == 0;
-    const bool pow2H = (th & (th - 1)) == 0;
-    const int maskW = tw - 1;
-    const int maskH = th - 1;
-    const double fr = fogColor.red();
-    const double fg = fogColor.green();
-    const double fb = fogColor.blue();
-    const double sR = qBound(0.22, shadeR, 1.28);
-    const double sG = qBound(0.22, shadeG, 1.28);
-    const double sB = qBound(0.22, shadeB, 1.28);
+    if (!std::isfinite(area) || qAbs(area) < 1e-9) return false;
+    const double triMinX = qMin(a.x, qMin(b.x, c.x));
+    const double triMaxX = qMax(a.x, qMax(b.x, c.x));
+    const double triMinY = qMin(a.y, qMin(b.y, c.y));
+    const double triMaxY = qMax(a.y, qMax(b.y, c.y));
+    if (triMaxX < 0.0 || triMinX > width - 1.0 ||
+        triMaxY < 0.0 || triMinY > height - 1.0) return false;
+    // Sub-pixel culling skips invisible distant speckles cleanly.
+    if ((triMaxX - triMinX) < minPixelExtent && (triMaxY - triMinY) < minPixelExtent)
+        return false;
 
-    const double uza = perspectiveCorrect ? ua * a.depth : ua;
-    const double vza = perspectiveCorrect ? va * a.depth : va;
-    const double uzb = perspectiveCorrect ? ub * b.depth : ub;
-    const double vzb = perspectiveCorrect ? vb * b.depth : vb;
-    const double uzc = perspectiveCorrect ? uc * c.depth : uc;
-    const double vzc = perspectiveCorrect ? vc * c.depth : vc;
+    PreparedTri t;
+    t.minX = static_cast<int>(std::floor(qBound(0.0, triMinX, static_cast<double>(width - 1))));
+    t.maxX = static_cast<int>(std::ceil(qBound(0.0, triMaxX, static_cast<double>(width - 1))));
+    t.minY = static_cast<int>(std::floor(qBound(0.0, triMinY, static_cast<double>(height - 1))));
+    t.maxY = static_cast<int>(std::ceil(qBound(0.0, triMaxY, static_cast<double>(height - 1))));
+    t.za = static_cast<float>(a.depth);
+    t.zb = static_cast<float>(b.depth);
+    t.zc = static_cast<float>(c.depth);
     const double invArea = 1.0 / area;
+    t.dwaDx = static_cast<float>((c.y - b.y) * invArea);
+    t.dwaDy = static_cast<float>((b.x - c.x) * invArea);
+    t.dwbDx = static_cast<float>((a.y - c.y) * invArea);
+    t.dwbDy = static_cast<float>((c.x - a.x) * invArea);
+    const double startPx = t.minX + 0.5;
+    const double startPy = t.minY + 0.5;
+    t.wa0 = static_cast<float>(edge(b.x, b.y, c.x, c.y, startPx, startPy) * invArea);
+    t.wb0 = static_cast<float>(edge(c.x, c.y, a.x, a.y, startPx, startPy) * invArea);
+    t.perspectiveCorrect = perspectiveCorrect;
+    t.depthBias = depthBias;
+    if (texture && texBits) {
+        t.texBits = texBits;
+        t.texStride = texStride;
+        t.tw = texture->width();
+        t.th = texture->height();
+        t.pow2W = (t.tw & (t.tw - 1)) == 0;
+        t.pow2H = (t.th & (t.th - 1)) == 0;
+        t.uza = static_cast<float>(perspectiveCorrect ? ua * a.depth : ua);
+        t.vza = static_cast<float>(perspectiveCorrect ? va * a.depth : va);
+        t.uzb = static_cast<float>(perspectiveCorrect ? ub * b.depth : ub);
+        t.vzb = static_cast<float>(perspectiveCorrect ? vb * b.depth : vb);
+        t.uzc = static_cast<float>(perspectiveCorrect ? uc * c.depth : uc);
+        t.vzc = static_cast<float>(perspectiveCorrect ? vc * c.depth : vc);
+        t.sR = static_cast<float>(qBound(0.22, shadeR, 1.28));
+        t.sG = static_cast<float>(qBound(0.22, shadeG, 1.28));
+        t.sB = static_cast<float>(qBound(0.22, shadeB, 1.28));
+        t.fFog = static_cast<float>(fogFactor);
+        t.invFog = 1.0F - t.fFog;
+        t.fogR = static_cast<float>(fogColor.red()) * t.fFog;
+        t.fogG = static_cast<float>(fogColor.green()) * t.fFog;
+        t.fogB = static_cast<float>(fogColor.blue()) * t.fFog;
+        const float maxDepthTri = qMax(t.za, qMax(t.zb, t.zc));
+        t.useBilinear = !perspectiveCorrect || (maxDepthTri > 0.0055F);
+    } else {
+        t.packedColor = packedColor;
+    }
+    *out = t;
+    return true;
+}
 
-    for (int y = minY; y <= maxY; ++y) {
-        QRgb *line = reinterpret_cast<QRgb *>(image->scanLine(y));
-        const double py = y + 0.5;
-        for (int x = minX; x <= maxX; ++x) {
-            const double px = x + 0.5;
-            const double wa = edge(b.x, b.y, c.x, c.y, px, py) * invArea;
-            const double wb = edge(c.x, c.y, a.x, a.y, px, py) * invArea;
-            const double wc = 1.0 - wa - wb;
-            if (wa < -1e-8 || wb < -1e-8 || wc < -1e-8) continue;
-            const float depth = static_cast<float>(wa * a.depth + wb * b.depth + wc * c.depth);
-            const int index = y * width + x;
-            if (depth <= depthBuffer->at(index)) continue;
-            (*depthBuffer)[index] = depth;
-            double u = wa * uza + wb * uzb + wc * uzc;
-            double v = wa * vza + wb * vzb + wc * vzc;
-            if (perspectiveCorrect && depth > 1e-8F) {
-                u /= depth;
-                v /= depth;
+void rasterizePreparedBand(const std::vector<PreparedTri> &tris,
+                           const std::vector<quint32> &bandIndices,
+                           uchar *fbBits, qsizetype fbStride, int width,
+                           float *depthPtr, int bandY0, int bandY1)
+{
+    for (quint32 ti : bandIndices) {
+        const PreparedTri &t = tris[ti];
+        const int yStart = qMax(t.minY, bandY0);
+        const int yEnd = qMin(t.maxY, bandY1);
+        const int dyOffset = yStart - t.minY;
+        float waRow = t.wa0 + t.dwaDy * static_cast<float>(dyOffset);
+        float wbRow = t.wb0 + t.dwbDy * static_cast<float>(dyOffset);
+        if (t.texBits) {
+            const int tw = t.tw, th = t.th;
+            const int maskW = tw - 1, maskH = th - 1;
+            const float fTw = static_cast<float>(tw), fTh = static_cast<float>(th);
+            for (int y = yStart; y <= yEnd; ++y, waRow += t.dwaDy, wbRow += t.dwbDy) {
+                QRgb *line = reinterpret_cast<QRgb *>(fbBits + static_cast<qsizetype>(y) * fbStride);
+                float *zRow = depthPtr + static_cast<qsizetype>(y) * width;
+                float wa = waRow;
+                float wb = wbRow;
+                for (int x = t.minX; x <= t.maxX; ++x, wa += t.dwaDx, wb += t.dwbDx) {
+                    const float wc = 1.0F - wa - wb;
+                    if (wa < -1e-5F || wb < -1e-5F || wc < -1e-5F) continue;
+                    const float depth = wa * t.za + wb * t.zb + wc * t.zc;
+                    const float testDepth = depth * t.depthBias;
+                    if (testDepth <= zRow[x]) continue;
+                    zRow[x] = testDepth;
+                    float u = wa * t.uza + wb * t.uzb + wc * t.uzc;
+                    float v = wa * t.vza + wb * t.vzb + wc * t.vzc;
+                    if (t.perspectiveCorrect && depth > 1e-8F) {
+                        const float invD = 1.0F / depth;
+                        u *= invD;
+                        v *= invD;
+                    }
+                    // Fast branchless fractional wrap avoids std::floor per pixel.
+                    int ui = static_cast<int>(u);
+                    if (u < 0.0F && static_cast<float>(ui) != u) --ui;
+                    u -= static_cast<float>(ui);
+                    int vi = static_cast<int>(v);
+                    if (v < 0.0F && static_cast<float>(vi) != v) --vi;
+                    v -= static_cast<float>(vi);
+                    float r, g, bl;
+                    if (t.useBilinear) {
+                        const float fx = u * fTw - 0.5F;
+                        const float fy = v * fTh - 0.5F;
+                        int ix = static_cast<int>(fx);
+                        if (fx < 0.0F && static_cast<float>(ix) != fx) --ix;
+                        int iy = static_cast<int>(fy);
+                        if (fy < 0.0F && static_cast<float>(iy) != fy) --iy;
+                        const float tx = fx - static_cast<float>(ix);
+                        const float ty = fy - static_cast<float>(iy);
+                        const int x0 = t.pow2W ? (ix & maskW) : ((ix % tw + tw) % tw);
+                        const int x1 = t.pow2W ? ((ix + 1) & maskW) : ((x0 + 1) % tw);
+                        const int y0 = t.pow2H ? (iy & maskH) : ((iy % th + th) % th);
+                        const int y1 = t.pow2H ? ((iy + 1) & maskH) : ((y0 + 1) % th);
+                        const QRgb *row0 = reinterpret_cast<const QRgb *>(t.texBits + static_cast<qsizetype>(y0) * t.texStride);
+                        const QRgb *row1 = reinterpret_cast<const QRgb *>(t.texBits + static_cast<qsizetype>(y1) * t.texStride);
+                        const QRgb c00 = row0[x0], c10 = row0[x1], c01 = row1[x0], c11 = row1[x1];
+                        const float w00 = (1.0F - tx) * (1.0F - ty);
+                        const float w10 = tx * (1.0F - ty);
+                        const float w01 = (1.0F - tx) * ty;
+                        const float w11 = tx * ty;
+                        r = (qRed(c00) * w00 + qRed(c10) * w10 + qRed(c01) * w01 + qRed(c11) * w11) * t.sR;
+                        g = (qGreen(c00) * w00 + qGreen(c10) * w10 + qGreen(c01) * w01 + qGreen(c11) * w11) * t.sG;
+                        bl = (qBlue(c00) * w00 + qBlue(c10) * w10 + qBlue(c01) * w01 + qBlue(c11) * w11) * t.sB;
+                    } else {
+                        const int ix = static_cast<int>(u * fTw);
+                        const int iy = static_cast<int>(v * fTh);
+                        const int txIdx = t.pow2W ? (ix & maskW) : ((ix % tw + tw) % tw);
+                        const int tyIdx = t.pow2H ? (iy & maskH) : ((iy % th + th) % th);
+                        const QRgb texel = reinterpret_cast<const QRgb *>(t.texBits + static_cast<qsizetype>(tyIdx) * t.texStride)[txIdx];
+                        r = qRed(texel) * t.sR;
+                        g = qGreen(texel) * t.sG;
+                        bl = qBlue(texel) * t.sB;
+                    }
+                    if (t.fFog > 0.0F) {
+                        r = r * t.invFog + t.fogR;
+                        g = g * t.invFog + t.fogG;
+                        bl = bl * t.invFog + t.fogB;
+                    }
+                    const int ir = r <= 0.0F ? 0 : (r >= 255.0F ? 255 : static_cast<int>(r + 0.5F));
+                    const int ig = g <= 0.0F ? 0 : (g >= 255.0F ? 255 : static_cast<int>(g + 0.5F));
+                    const int ib = bl <= 0.0F ? 0 : (bl >= 255.0F ? 255 : static_cast<int>(bl + 0.5F));
+                    line[x] = 0xFF000000U | (static_cast<QRgb>(ir) << 16) | (static_cast<QRgb>(ig) << 8) | static_cast<QRgb>(ib);
+                }
             }
-            u -= std::floor(u);
-            v -= std::floor(v);
-            // Bilinear texture filtering for smooth close-up asphalt, facades and grass.
-            const double fx = u * tw - 0.5;
-            const double fy = v * th - 0.5;
-            const int ix = static_cast<int>(std::floor(fx));
-            const int iy = static_cast<int>(std::floor(fy));
-            const double tx = fx - ix;
-            const double ty = fy - iy;
-            const int x0 = pow2W ? (ix & maskW) : ((ix % tw + tw) % tw);
-            const int x1 = pow2W ? ((ix + 1) & maskW) : ((x0 + 1) % tw);
-            const int y0 = pow2H ? (iy & maskH) : ((iy % th + th) % th);
-            const int y1 = pow2H ? ((iy + 1) & maskH) : ((y0 + 1) % th);
-            const QRgb *row0 = reinterpret_cast<const QRgb *>(texture.constScanLine(y0));
-            const QRgb *row1 = reinterpret_cast<const QRgb *>(texture.constScanLine(y1));
-            const QRgb c00 = row0[x0], c10 = row0[x1], c01 = row1[x0], c11 = row1[x1];
-            const double w00 = (1.0 - tx) * (1.0 - ty);
-            const double w10 = tx * (1.0 - ty);
-            const double w01 = (1.0 - tx) * ty;
-            const double w11 = tx * ty;
-            double r = (qRed(c00) * w00 + qRed(c10) * w10 + qRed(c01) * w01 + qRed(c11) * w11) * sR;
-            double g = (qGreen(c00) * w00 + qGreen(c10) * w10 + qGreen(c01) * w01 + qGreen(c11) * w11) * sG;
-            double bl = (qBlue(c00) * w00 + qBlue(c10) * w10 + qBlue(c01) * w01 + qBlue(c11) * w11) * sB;
-            if (fogFactor > 0.0) {
-                r += (fr - r) * fogFactor;
-                g += (fg - g) * fogFactor;
-                bl += (fb - bl) * fogFactor;
+        } else {
+            for (int y = yStart; y <= yEnd; ++y, waRow += t.dwaDy, wbRow += t.dwbDy) {
+                QRgb *line = reinterpret_cast<QRgb *>(fbBits + static_cast<qsizetype>(y) * fbStride);
+                float *zRow = depthPtr + static_cast<qsizetype>(y) * width;
+                float wa = waRow;
+                float wb = wbRow;
+                for (int x = t.minX; x <= t.maxX; ++x, wa += t.dwaDx, wb += t.dwbDx) {
+                    const float wc = 1.0F - wa - wb;
+                    if (wa < -1e-5F || wb < -1e-5F || wc < -1e-5F) continue;
+                    const float depth = wa * t.za + wb * t.zb + wc * t.zc;
+                    const float testDepth = depth * t.depthBias;
+                    if (testDepth <= zRow[x]) continue;
+                    zRow[x] = testDepth;
+                    line[x] = t.packedColor;
+                }
             }
-            line[x] = qRgba(qBound(0, qRound(r), 255),
-                            qBound(0, qRound(g), 255),
-                            qBound(0, qRound(bl), 255), 255);
         }
     }
 }
 
-void rasterizeTriangle(QImage *image, QVector<float> *depthBuffer,
-                       const ProjectedVertex &a, const ProjectedVertex &b,
-                       const ProjectedVertex &c, const QColor &color)
+void smoothEdgesBand(const uchar *srcBits, uchar *dstBits, qsizetype stride,
+                     int width, int height, int y0, int y1)
 {
-    const int width = image->width();
-    const int height = image->height();
-    if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(a.depth) ||
-        !std::isfinite(b.x) || !std::isfinite(b.y) || !std::isfinite(b.depth) ||
-        !std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.depth))
-        return;
-    const double area = edge(a.x, a.y, b.x, b.y, c.x, c.y);
-    if (!std::isfinite(area) || qAbs(area) < 1e-9) return;
-
-    const double triangleMinX = qMin(a.x, qMin(b.x, c.x));
-    const double triangleMaxX = qMax(a.x, qMax(b.x, c.x));
-    const double triangleMinY = qMin(a.y, qMin(b.y, c.y));
-    const double triangleMaxY = qMax(a.y, qMax(b.y, c.y));
-    if (triangleMaxX < 0.0 || triangleMinX > width - 1.0 ||
-        triangleMaxY < 0.0 || triangleMinY > height - 1.0) return;
-    // Clamp in floating point before conversion to int. Perspective-clipped
-    // triangles can project to very large screen coordinates near the eye.
-    const int minX = static_cast<int>(std::floor(qBound(0.0, triangleMinX,
-                                                        static_cast<double>(width - 1))));
-    const int maxX = static_cast<int>(std::ceil(qBound(0.0, triangleMaxX,
-                                                       static_cast<double>(width - 1))));
-    const int minY = static_cast<int>(std::floor(qBound(0.0, triangleMinY,
-                                                        static_cast<double>(height - 1))));
-    const int maxY = static_cast<int>(std::ceil(qBound(0.0, triangleMaxY,
-                                                       static_cast<double>(height - 1))));
-    for (int y = minY; y <= maxY; ++y) {
-        QRgb *line = reinterpret_cast<QRgb *>(image->scanLine(y));
-        for (int x = minX; x <= maxX; ++x) {
-            const double px = x + 0.5;
-            const double py = y + 0.5;
-            const double wa = edge(b.x, b.y, c.x, c.y, px, py) / area;
-            const double wb = edge(c.x, c.y, a.x, a.y, px, py) / area;
-            const double wc = 1.0 - wa - wb;
-            if (wa < -1e-8 || wb < -1e-8 || wc < -1e-8) continue;
-            const float depth = static_cast<float>(wa * a.depth + wb * b.depth + wc * c.depth);
-            const int index = y * width + x;
-            if (depth <= depthBuffer->at(index)) continue;
-            (*depthBuffer)[index] = depth;
-            line[x] = color.rgba();
+    auto luma = [](QRgb c) {
+        return (qRed(c) * 3 + qGreen(c) * 6 + qBlue(c));
+    };
+    const int ys = qMax(1, y0);
+    const int ye = qMin(height - 2, y1);
+    for (int y = ys; y <= ye; ++y) {
+        const QRgb *prev = reinterpret_cast<const QRgb *>(srcBits + static_cast<qsizetype>(y - 1) * stride);
+        const QRgb *curr = reinterpret_cast<const QRgb *>(srcBits + static_cast<qsizetype>(y) * stride);
+        const QRgb *next = reinterpret_cast<const QRgb *>(srcBits + static_cast<qsizetype>(y + 1) * stride);
+        QRgb *out = reinterpret_cast<QRgb *>(dstBits + static_cast<qsizetype>(y) * stride);
+        out[0] = curr[0];
+        out[width - 1] = curr[width - 1];
+        for (int x = 1; x < width - 1; ++x) {
+            const QRgb c = curr[x];
+            const QRgb l = curr[x - 1], r = curr[x + 1];
+            const QRgb u = prev[x], d = next[x];
+            const int lc = luma(c);
+            const int ll = luma(l), lr = luma(r);
+            const int lu = luma(u), ld = luma(d);
+            const int dx = qAbs(lr - ll);
+            const int dy = qAbs(ld - lu);
+            // Smooth only high-contrast diagonal/edge pixels (curves, road edge
+            // lines, railings, rooflines) while keeping flat textures razor sharp.
+            if (dx < 260 && dy < 260 &&
+                qAbs(lc - (ll + lr + lu + ld) / 4) < 180) {
+                out[x] = c;
+                continue;
+            }
+            const QRgb n1 = (dx > dy) ? l : u;
+            const QRgb n2 = (dx > dy) ? r : d;
+            const int rr = (qRed(c) * 6 + qRed(n1) + qRed(n2)) >> 3;
+            const int gg = (qGreen(c) * 6 + qGreen(n1) + qGreen(n2)) >> 3;
+            const int bb = (qBlue(c) * 6 + qBlue(n1) + qBlue(n2)) >> 3;
+            out[x] = 0xFF000000U | (static_cast<QRgb>(rr) << 16) | (static_cast<QRgb>(gg) << 8) | static_cast<QRgb>(bb);
         }
     }
 }
@@ -390,28 +484,8 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         image.fill(options.background);
     }
 
-    double minElevation = std::numeric_limits<double>::max();
-    double maxElevation = std::numeric_limits<double>::lowest();
-    if (mesh.triangleMaterials.isEmpty()) {
-        minElevation = mesh.minimum.z();
-        maxElevation = mesh.maximum.z();
-    } else {
-        for (qsizetype triangle = 0; triangle < mesh.triangleCount(); ++triangle) {
-            if (mesh.triangleMaterials.at(triangle) !=
-                static_cast<quint8>(MeshMaterial::Terrain)) continue;
-            const qsizetype indexOffset = triangle * 3;
-            for (qsizetype corner = 0; corner < 3; ++corner) {
-                const float elevation = mesh.vertices.at(
-                    mesh.indices.at(indexOffset + corner)).z();
-                minElevation = qMin(minElevation, static_cast<double>(elevation));
-                maxElevation = qMax(maxElevation, static_cast<double>(elevation));
-            }
-        }
-        if (minElevation > maxElevation) {
-            minElevation = mesh.minimum.z();
-            maxElevation = mesh.maximum.z();
-        }
-    }
+    const double minElevation = mesh.minimum.z();
+    const double maxElevation = mesh.maximum.z();
     SoftwareRenderScratch localScratch;
     SoftwareRenderScratch &buf = scratch ? *scratch : localScratch;
     QVector<ProjectedVertex> &projected = buf.projected;
@@ -422,6 +496,7 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
     double focalLength = 0.0;
     constexpr double NearPlaneMeters = 0.1;
 
+    const int workerThreads = qBound(1, QThread::idealThreadCount(), 8);
     if (options.usePerspectiveCamera) {
         const auto finiteVector = [](const QVector3D &v) {
             return std::isfinite(v.x()) && std::isfinite(v.y()) && std::isfinite(v.z());
@@ -440,17 +515,36 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         cameraUp.normalize();
         focalLength = 0.5 * size.height() /
             std::tan(qDegreesToRadians(options.fieldOfViewDegrees) * 0.5);
-        if (cameraSpace.capacity() < mesh.vertices.size()) cameraSpace.reserve(mesh.vertices.size());
-        for (const QVector3D &vertex : mesh.vertices) {
-            const QVector3D relative = vertex - options.cameraPosition;
-            cameraSpace.append({
-                QVector3D::dotProduct(relative, right),
-                QVector3D::dotProduct(relative, cameraUp),
-                QVector3D::dotProduct(relative, forward),
-                vertex.z(),
-                0.0,
-                0.0
-            });
+        const qsizetype vCount = mesh.vertices.size();
+        cameraSpace.resize(vCount);
+        const QVector3D *const vSrc = mesh.vertices.constData();
+        CameraVertex *const cDst = cameraSpace.data();
+        const QVector3D camPos = options.cameraPosition;
+        auto transformSlice = [vSrc, cDst, camPos, right, cameraUp, forward](qsizetype begin, qsizetype end) {
+            for (qsizetype vi = begin; vi < end; ++vi) {
+                const QVector3D rel = vSrc[vi] - camPos;
+                cDst[vi] = {
+                    static_cast<double>(QVector3D::dotProduct(rel, right)),
+                    static_cast<double>(QVector3D::dotProduct(rel, cameraUp)),
+                    static_cast<double>(QVector3D::dotProduct(rel, forward)),
+                    static_cast<double>(vSrc[vi].z()),
+                    0.0,
+                    0.0
+                };
+            }
+        };
+        if (workerThreads > 1 && vCount >= 16384) {
+            std::vector<std::thread> pool;
+            pool.reserve(workerThreads - 1);
+            const qsizetype chunk = (vCount + workerThreads - 1) / workerThreads;
+            for (int t = 1; t < workerThreads; ++t) {
+                const qsizetype b = t * chunk;
+                if (b < vCount) pool.emplace_back(transformSlice, b, qMin(vCount, b + chunk));
+            }
+            transformSlice(0, qMin(vCount, chunk));
+            for (auto &th : pool) th.join();
+        } else {
+            transformSlice(0, vCount);
         }
     } else {
         const double yaw = qDegreesToRadians(options.yawDegrees);
@@ -497,53 +591,126 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
     QVector<float> &depthBuffer = buf.depthBuffer;
     if (depthBuffer.size() != pixelCount) depthBuffer.resize(pixelCount);
     std::fill(depthBuffer.begin(), depthBuffer.end(), -std::numeric_limits<float>::max());
+    uchar *const fbBits = image.bits();
+    const qsizetype fbStride = image.bytesPerLine();
+    const int fbWidth = size.width();
+    const int fbHeight = size.height();
+    float *const depthPtr = depthBuffer.data();
+
+    // Lock the texture atlas ONCE per frame instead of 500,000+ times inside
+    // the triangle loop, caching raw image pointers and byte strides per material.
     static TerrainTextureAtlas sharedAtlas;
     static std::mutex atlasMutex;
+    const QImage *texByMat[24] = {};
+    const uchar *texBitsByMat[24] = {};
+    qsizetype texStrideByMat[24] = {};
+    const QImage *steepRockTex = nullptr;
+    const uchar *steepRockBits = nullptr;
+    qsizetype steepRockStride = 0;
     if (options.enableTextures) {
         std::lock_guard<std::mutex> lock(atlasMutex);
         sharedAtlas.ensureLoaded(options.texturePackPath);
+        for (int m = 0; m < 24; ++m) {
+            const QImage *t = sharedAtlas.forMaterial(static_cast<MeshMaterial>(m), false);
+            texByMat[m] = t;
+            if (t) {
+                texBitsByMat[m] = t->constBits();
+                texStrideByMat[m] = t->bytesPerLine();
+            }
+        }
+        steepRockTex = sharedAtlas.forMaterial(MeshMaterial::Terrain, true);
+        if (steepRockTex) {
+            steepRockBits = steepRockTex->constBits();
+            steepRockStride = steepRockTex->bytesPerLine();
+        }
     }
+    const double perspTanY = options.usePerspectiveCamera
+        ? std::tan(qDegreesToRadians(options.fieldOfViewDegrees) * 0.5) : 0.0;
+    const double perspTanX = perspTanY * static_cast<double>(fbWidth) / static_cast<double>(fbHeight);
+    const bool hasAtmosphereFog = options.enableAtmosphere &&
+        std::isfinite(options.fogStartMeters) && std::isfinite(options.fogEndMeters) &&
+        options.fogEndMeters > options.fogStartMeters;
+    const double invFogSpan = hasAtmosphereFog
+        ? 1.0 / (options.fogEndMeters - options.fogStartMeters) : 0.0;
+    const double farCullDepth = hasAtmosphereFog ? (options.fogEndMeters + 120.0) : 1e30;
     QVector3D light = options.lightDirection;
     if (light.lengthSquared() < 1e-8F) light = QVector3D(0.0F, 0.0F, 1.0F);
     light.normalize();
     if (stats) stats->totalTriangles = mesh.triangleCount();
 
-    for (qsizetype i = 0; i + 2 < mesh.indices.size(); i += 3) {
-        const quint32 ia = mesh.indices.at(i);
-        const quint32 ib = mesh.indices.at(i + 1);
-        const quint32 ic = mesh.indices.at(i + 2);
-        const QVector3D va = mesh.vertices.at(ia);
-        const QVector3D vb = mesh.vertices.at(ib);
-        const QVector3D vc = mesh.vertices.at(ic);
-        if (options.usePerspectiveCamera && options.enablePerspectiveFrustumCulling) {
-            const CameraVertex &ca = cameraSpace.at(ia);
-            const CameraVertex &cb = cameraSpace.at(ib);
-            const CameraVertex &cc = cameraSpace.at(ic);
-            const double tangent = std::tan(
-                qDegreesToRadians(options.fieldOfViewDegrees) * 0.5);
-            const double horizontalTangent = tangent *
-                static_cast<double>(size.width()) / static_cast<double>(size.height());
-            const auto allOutside = [](double a, double b, double c) {
-                return a < 0.0 && b < 0.0 && c < 0.0;
-            };
-            if (allOutside(ca.depth - NearPlaneMeters,
-                           cb.depth - NearPlaneMeters, cc.depth - NearPlaneMeters) ||
-                allOutside(ca.x + ca.depth * horizontalTangent,
-                           cb.x + cb.depth * horizontalTangent,
-                           cc.x + cc.depth * horizontalTangent) ||
-                allOutside(ca.depth * horizontalTangent - ca.x,
-                           cb.depth * horizontalTangent - cb.x,
-                           cc.depth * horizontalTangent - cc.x) ||
-                allOutside(ca.y + ca.depth * tangent,
-                           cb.y + cb.depth * tangent,
-                           cc.y + cc.depth * tangent) ||
-                allOutside(ca.depth * tangent - ca.y,
-                           cb.depth * tangent - cb.y,
-                           cc.depth * tangent - cc.y)) {
-                if (stats) ++stats->frustumCulledTriangles;
-                continue;
+    const QVector3D *const verts = mesh.vertices.constData();
+    const quint32 *const idxs = mesh.indices.constData();
+    const quint8 *const mats = mesh.triangleMaterials.isEmpty() ? nullptr : mesh.triangleMaterials.constData();
+    const CameraVertex *const camVerts = cameraSpace.constData();
+    const ProjectedVertex *const projVerts = projected.constData();
+    const qsizetype indexCount = mesh.indices.size();
+
+    // Pre-cull and pack visible triangles into a reusable compact vector, then
+    // rasterize disjoint horizontal screen bands in parallel across CPU cores.
+    thread_local std::vector<PreparedTri> preparedTris;
+    preparedTris.clear();
+    if (preparedTris.capacity() < static_cast<size_t>(qMin<qsizetype>(indexCount / 3, 65536)))
+        preparedTris.reserve(static_cast<size_t>(qMin<qsizetype>(indexCount / 3, 65536)));
+
+    for (qsizetype i = 0; i + 2 < indexCount; i += 3) {
+        const quint32 ia = idxs[i];
+        const quint32 ib = idxs[i + 1];
+        const quint32 ic = idxs[i + 2];
+        const quint8 material = mats ? mats[i / 3] : static_cast<quint8>(MeshMaterial::Terrain);
+        const MeshMaterial matEnum = static_cast<MeshMaterial>(material);
+        if (options.usePerspectiveCamera) {
+            const CameraVertex &ca = camVerts[ia];
+            const CameraVertex &cb = camVerts[ib];
+            const CameraVertex &cc = camVerts[ic];
+            if (options.enablePerspectiveFrustumCulling) {
+                if ((ca.depth < NearPlaneMeters && cb.depth < NearPlaneMeters && cc.depth < NearPlaneMeters) ||
+                    (ca.depth > farCullDepth && cb.depth > farCullDepth && cc.depth > farCullDepth) ||
+                    (ca.x + ca.depth * perspTanX < 0.0 && cb.x + cb.depth * perspTanX < 0.0 && cc.x + cc.depth * perspTanX < 0.0) ||
+                    (ca.depth * perspTanX - ca.x < 0.0 && cb.depth * perspTanX - cb.x < 0.0 && cc.depth * perspTanX - cc.x < 0.0) ||
+                    (ca.y + ca.depth * perspTanY < 0.0 && cb.y + cb.depth * perspTanY < 0.0 && cc.y + cc.depth * perspTanY < 0.0) ||
+                    (ca.depth * perspTanY - ca.y < 0.0 && cb.depth * perspTanY - cb.y < 0.0 && cc.depth * perspTanY - cc.y < 0.0)) {
+                    if (stats) ++stats->frustumCulledTriangles;
+                    continue;
+                }
+            }
+            // Distant small-clutter LOD: skip tiny trunks/bushes/rocks beyond
+            // 280 m while keeping full forest canopy domes visible to the horizon.
+            if (matEnum == MeshMaterial::TreeTrunk || matEnum == MeshMaterial::Bush ||
+                matEnum == MeshMaterial::Rock) {
+                if (ca.depth > 220.0 && cb.depth > 220.0 && cc.depth > 220.0) {
+                    if (stats) ++stats->frustumCulledTriangles;
+                    continue;
+                }
+            }
+            // Temporarily hide non-ground obstacles inside the camera lens/sightline.
+            const bool isRemovableObstacle =
+                matEnum == MeshMaterial::Building ||
+                matEnum == MeshMaterial::BuildingCream ||
+                matEnum == MeshMaterial::BuildingPeach ||
+                matEnum == MeshMaterial::BuildingSage ||
+                matEnum == MeshMaterial::BuildingOchre ||
+                matEnum == MeshMaterial::BuildingRoof ||
+                matEnum == MeshMaterial::BuildingRoofSlate ||
+                matEnum == MeshMaterial::TreeTrunk ||
+                matEnum == MeshMaterial::TreeConifer ||
+                matEnum == MeshMaterial::TreeBroadleaf ||
+                matEnum == MeshMaterial::Bush ||
+                matEnum == MeshMaterial::Rock ||
+                matEnum == MeshMaterial::Landmark;
+            if (isRemovableObstacle) {
+                const double avgX = (ca.x + cb.x + cc.x) * (1.0 / 3.0);
+                const double avgY = (ca.y + cb.y + cc.y) * (1.0 / 3.0);
+                const double avgD = (ca.depth + cb.depth + cc.depth) * (1.0 / 3.0);
+                if ((avgX * avgX + avgY * avgY + avgD * avgD) < (2.6 * 2.6) ||
+                    (avgD >= -0.8 && avgD <= 3.6 && (avgX * avgX + avgY * avgY) < (2.2 * 2.2))) {
+                    if (stats) ++stats->frustumCulledTriangles;
+                    continue;
+                }
             }
         }
+        const QVector3D &va = verts[ia];
+        const QVector3D &vb = verts[ib];
+        const QVector3D &vc = verts[ic];
         QVector3D normal = QVector3D::crossProduct(vb - va, vc - va);
         if (normal.lengthSquared() < 1e-10F) {
             if (stats) ++stats->degenerateSkippedTriangles;
@@ -552,11 +719,6 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         normal.normalize();
         if (normal.z() < 0.0F) normal = -normal;
         const double illumination = qMax(0.0, QVector3D::dotProduct(normal, light));
-        // Warm directional sun key + cool sky hemisphere fill + subtle slope AO.
-        const quint8 material = mesh.triangleMaterials.isEmpty()
-            ? static_cast<quint8>(MeshMaterial::Terrain)
-            : mesh.triangleMaterials.at(i / 3);
-        const MeshMaterial matEnum = static_cast<MeshMaterial>(material);
         const double skyFactor = qBound(0.0, static_cast<double>(normal.z()), 1.0);
         const double slopeAo = 0.86 + 0.14 * skyFactor;
         const bool isFoliage = (matEnum == MeshMaterial::TreeConifer ||
@@ -581,145 +743,139 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
         const double shadeG = (hemiAmb * (isBuildingWall ? 0.98 : 0.94) + sunKey * 1.02) * slopeAo * tintG;
         const double shadeB = (hemiAmb * (isBuildingWall ? 1.00 : 1.06) + sunKey * 0.96) * slopeAo * tintB;
         const bool steepRock = (normal.z() < 0.45F);
-        const double averageElevation = (static_cast<double>(va.z()) +
-                                         static_cast<double>(vb.z()) +
-                                         static_cast<double>(vc.z())) / 3.0;
-        QColor color;
-        switch (matEnum) {
-        case MeshMaterial::Terrain:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 steepRock ? options.rockColor : options.lowland,
-                                 steepRock ? options.rockColor.lighter(115) : options.highland,
-                                 illumination);
-            break;
-        case MeshMaterial::Road:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.roadColor, options.roadColor, illumination);
-            break;
-        case MeshMaterial::Building:
-        case MeshMaterial::BuildingCream:
-        case MeshMaterial::BuildingPeach:
-        case MeshMaterial::BuildingSage:
-        case MeshMaterial::BuildingOchre:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.buildingLowland, options.buildingHighland, illumination);
-            break;
-        case MeshMaterial::Water:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.waterLowland, options.waterHighland, illumination);
-            break;
-        case MeshMaterial::Vegetation:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.vegetationLowland, options.vegetationHighland, illumination);
-            break;
-        case MeshMaterial::Landmark:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.landmarkLowland, options.landmarkHighland, illumination);
-            break;
-        case MeshMaterial::RoadShoulder:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.roadShoulderColor, options.roadShoulderColor, illumination);
-            break;
-        case MeshMaterial::RoadMarking:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.roadMarkingColor, options.roadMarkingColor, qMax(0.75, illumination));
-            break;
-        case MeshMaterial::Field:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.fieldLowland, options.fieldHighland, illumination);
-            break;
-        case MeshMaterial::BuildingRoof:
-        case MeshMaterial::BuildingRoofSlate:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 matEnum == MeshMaterial::BuildingRoofSlate
-                                     ? QColor(72, 78, 86) : options.buildingRoofColor,
-                                 matEnum == MeshMaterial::BuildingRoofSlate
-                                     ? QColor(88, 94, 104) : options.buildingRoofColor,
-                                 illumination);
-            break;
-        case MeshMaterial::RoadGravel:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.roadGravelColor, options.roadGravelColor, illumination);
-            break;
-        case MeshMaterial::RoadDirt:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.roadDirtColor, options.roadDirtColor, illumination);
-            break;
-        case MeshMaterial::RoadEdgeLine:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.roadEdgeLineColor, options.roadEdgeLineColor, qMax(0.8, illumination));
-            break;
-        case MeshMaterial::RoadDitch:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.roadDitchColor, options.roadDitchColor, illumination);
-            break;
-        case MeshMaterial::TreeTrunk:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.treeTrunkColor, options.treeTrunkColor, illumination);
-            break;
-        case MeshMaterial::TreeConifer:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.treeConiferColor, options.treeConiferColor.lighter(118), illumination);
-            break;
-        case MeshMaterial::TreeBroadleaf:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.treeBroadleafColor, options.treeBroadleafColor.lighter(118), illumination);
-            break;
-        case MeshMaterial::Bush:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.bushColor, options.bushColor.lighter(115), illumination);
-            break;
-        case MeshMaterial::Rock:
-            color = terrainColor(averageElevation, minElevation, maxElevation,
-                                 options.rockColor, options.rockColor.lighter(118), illumination);
-            break;
-        }
+        const bool isRoadFeature = (matEnum == MeshMaterial::Road ||
+                                    matEnum == MeshMaterial::RoadGravel ||
+                                    matEnum == MeshMaterial::RoadDirt ||
+                                    matEnum == MeshMaterial::RoadMarking ||
+                                    matEnum == MeshMaterial::RoadEdgeLine);
+        const float triDepthBias =
+            (matEnum == MeshMaterial::RoadMarking || matEnum == MeshMaterial::RoadEdgeLine) ? 1.008F
+            : (matEnum == MeshMaterial::Road || matEnum == MeshMaterial::RoadGravel || matEnum == MeshMaterial::RoadDirt) ? 1.0045F
+            : (matEnum == MeshMaterial::RoadShoulder) ? 1.002F
+            : 1.0F;
+        const double minPixelExtent = isRoadFeature ? 0.25 : 0.65;
         const QImage *tex = nullptr;
-        if (options.enableTextures) {
-            std::lock_guard<std::mutex> lock(atlasMutex);
-            tex = sharedAtlas.forMaterial(matEnum, steepRock);
+        const uchar *texBits = nullptr;
+        qsizetype texStride = 0;
+        if (options.enableTextures && material < 24) {
+            if (matEnum == MeshMaterial::Terrain && steepRock) {
+                tex = steepRockTex;
+                texBits = steepRockBits;
+                texStride = steepRockStride;
+            } else {
+                tex = texByMat[material];
+                texBits = texBitsByMat[material];
+                texStride = texStrideByMat[material];
+            }
         }
+        QColor color;
+        if (!tex) {
+            const double averageElevation = (static_cast<double>(va.z()) +
+                                             static_cast<double>(vb.z()) +
+                                             static_cast<double>(vc.z())) * (1.0 / 3.0);
+            switch (matEnum) {
+            case MeshMaterial::Terrain:
+                color = terrainColor(averageElevation, minElevation, maxElevation,
+                                     steepRock ? options.rockColor : options.lowland,
+                                     steepRock ? options.rockColor.lighter(115) : options.highland, illumination);
+                break;
+            case MeshMaterial::Road:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.roadColor, options.roadColor, illumination);
+                break;
+            case MeshMaterial::Building:
+            case MeshMaterial::BuildingCream:
+            case MeshMaterial::BuildingPeach:
+            case MeshMaterial::BuildingSage:
+            case MeshMaterial::BuildingOchre:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.buildingLowland, options.buildingHighland, illumination);
+                break;
+            case MeshMaterial::Water:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.waterLowland, options.waterHighland, illumination);
+                break;
+            case MeshMaterial::Vegetation:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.vegetationLowland, options.vegetationHighland, illumination);
+                break;
+            case MeshMaterial::Landmark:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.landmarkLowland, options.landmarkHighland, illumination);
+                break;
+            case MeshMaterial::RoadShoulder:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.roadShoulderColor, options.roadShoulderColor, illumination);
+                break;
+            case MeshMaterial::RoadMarking:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.roadMarkingColor, options.roadMarkingColor, qMax(0.75, illumination));
+                break;
+            case MeshMaterial::Field:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.fieldLowland, options.fieldHighland, illumination);
+                break;
+            case MeshMaterial::BuildingRoof:
+            case MeshMaterial::BuildingRoofSlate:
+                color = terrainColor(averageElevation, minElevation, maxElevation,
+                                     matEnum == MeshMaterial::BuildingRoofSlate ? QColor(72, 78, 86) : options.buildingRoofColor,
+                                     matEnum == MeshMaterial::BuildingRoofSlate ? QColor(88, 94, 104) : options.buildingRoofColor, illumination);
+                break;
+            case MeshMaterial::RoadGravel:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.roadGravelColor, options.roadGravelColor, illumination);
+                break;
+            case MeshMaterial::RoadDirt:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.roadDirtColor, options.roadDirtColor, illumination);
+                break;
+            case MeshMaterial::RoadEdgeLine:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.roadEdgeLineColor, options.roadEdgeLineColor, qMax(0.8, illumination));
+                break;
+            case MeshMaterial::RoadDitch:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.roadDitchColor, options.roadDitchColor, illumination);
+                break;
+            case MeshMaterial::TreeTrunk:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.treeTrunkColor, options.treeTrunkColor, illumination);
+                break;
+            case MeshMaterial::TreeConifer:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.treeConiferColor, options.treeConiferColor.lighter(118), illumination);
+                break;
+            case MeshMaterial::TreeBroadleaf:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.treeBroadleafColor, options.treeBroadleafColor.lighter(118), illumination);
+                break;
+            case MeshMaterial::Bush:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.bushColor, options.bushColor.lighter(115), illumination);
+                break;
+            case MeshMaterial::Rock:
+                color = terrainColor(averageElevation, minElevation, maxElevation, options.rockColor, options.rockColor.lighter(118), illumination);
+                break;
+            }
+        }
+        PreparedTri prep;
         if (options.usePerspectiveCamera) {
-            const CameraVertex &ca = cameraSpace.at(ia);
-            const CameraVertex &cb = cameraSpace.at(ib);
-            const CameraVertex &cc = cameraSpace.at(ic);
+            const CameraVertex &ca = camVerts[ia];
+            const CameraVertex &cb = camVerts[ib];
+            const CameraVertex &cc = camVerts[ic];
             double fogFactor = 0.0;
-            if (options.enableAtmosphere &&
-                std::isfinite(options.fogStartMeters) && std::isfinite(options.fogEndMeters) &&
-                options.fogEndMeters > options.fogStartMeters) {
-                const double avgDepth = (ca.depth + cb.depth + cc.depth) / 3.0;
-                fogFactor = qBound(
-                    0.0, (avgDepth - options.fogStartMeters) /
-                             (options.fogEndMeters - options.fogStartMeters), 1.0);
+            if (hasAtmosphereFog) {
+                const double avgDepth = (ca.depth + cb.depth + cc.depth) * (1.0 / 3.0);
+                fogFactor = qBound(0.0, (avgDepth - options.fogStartMeters) * invFogSpan, 1.0);
                 if (fogFactor > 0.0 && !tex) {
                     color.setRed(qRound(color.red() + (options.fogColor.red() - color.red()) * fogFactor));
                     color.setGreen(qRound(color.green() + (options.fogColor.green() - color.green()) * fogFactor));
                     color.setBlue(qRound(color.blue() + (options.fogColor.blue() - color.blue()) * fogFactor));
                 }
             }
-            const bool crossesNear = ca.depth < NearPlaneMeters ||
-                cb.depth < NearPlaneMeters || cc.depth < NearPlaneMeters;
+            const bool crossesNear = ca.depth < NearPlaneMeters || cb.depth < NearPlaneMeters || cc.depth < NearPlaneMeters;
             if (!crossesNear) {
                 const ProjectedVertex pa = projectCameraVertex(ca, size, focalLength);
                 const ProjectedVertex pb = projectCameraVertex(cb, size, focalLength);
                 const ProjectedVertex pc = projectCameraVertex(cc, size, focalLength);
+                double ua = 0.0, vaU = 0.0, ub = 0.0, vbU = 0.0, uc = 0.0, vcU = 0.0;
                 if (tex) {
-                    double ua = 0.0, vaU = 0.0, ub = 0.0, vbU = 0.0, uc = 0.0, vcU = 0.0;
                     computeWorldUv(va, matEnum, normal, &ua, &vaU);
                     computeWorldUv(vb, matEnum, normal, &ub, &vbU);
                     computeWorldUv(vc, matEnum, normal, &uc, &vcU);
-                    rasterizeTexturedTriangle(&image, &depthBuffer, pa, pb, pc,
-                                              ua, vaU, ub, vbU, uc, vcU,
-                                              *tex, shadeR, shadeG, shadeB,
-                                              fogFactor, options.fogColor, true);
-                } else {
-                    rasterizeTriangle(&image, &depthBuffer, pa, pb, pc, color);
                 }
-                if (stats) ++stats->rasterizedTriangles;
+                if (prepareTriangle(fbWidth, fbHeight, pa, pb, pc, ua, vaU, ub, vbU, uc, vcU,
+                                    tex, texBits, texStride, shadeR, shadeG, shadeB,
+                                    fogFactor, options.fogColor, color.rgba(), true, minPixelExtent, triDepthBias, &prep)) {
+                    preparedTris.push_back(prep);
+                    if (stats) ++stats->rasterizedTriangles;
+                }
                 continue;
             }
-            // Clip each triangle in camera space with linearly interpolated UVs
-            // so near-plane triangles remain fully textured (never flat solid walls/slabs).
             if (stats) ++stats->nearPlaneClips;
             CameraVertex caUv = ca, cbUv = cb, ccUv = cc;
             if (tex) {
@@ -727,57 +883,124 @@ QImage SoftwareTerrainRenderer::render(const TerrainMesh &mesh, const QSize &siz
                 computeWorldUv(vb, matEnum, normal, &cbUv.u, &cbUv.v);
                 computeWorldUv(vc, matEnum, normal, &ccUv.u, &ccUv.v);
             }
-            const QVector<CameraVertex> clipped = clipAgainstNearPlane(
-                {caUv, cbUv, ccUv}, NearPlaneMeters);
-            if (clipped.size() < 3) continue;
-            // Recompute fog from the clipped vertices so triangles extending
-            // behind the camera never snap to an artificially close fog band.
+            const CameraVertex triIn[3] = {caUv, cbUv, ccUv};
+            CameraVertex clipped[6];
+            const int clippedCount = clipAgainstNearPlaneStack(triIn, NearPlaneMeters, clipped);
+            if (clippedCount < 3) continue;
             double clippedFogFactor = 0.0;
-            if (options.enableAtmosphere &&
-                std::isfinite(options.fogStartMeters) && std::isfinite(options.fogEndMeters) &&
-                options.fogEndMeters > options.fogStartMeters) {
+            if (hasAtmosphereFog) {
                 double sumDepth = 0.0;
-                for (const CameraVertex &cv : clipped) sumDepth += cv.depth;
-                const double clippedAvgDepth = sumDepth / static_cast<double>(clipped.size());
-                clippedFogFactor = qBound(
-                    0.0, (clippedAvgDepth - options.fogStartMeters) /
-                             (options.fogEndMeters - options.fogStartMeters), 1.0);
+                for (int ci = 0; ci < clippedCount; ++ci) sumDepth += clipped[ci].depth;
+                clippedFogFactor = qBound(0.0, (sumDepth / static_cast<double>(clippedCount) - options.fogStartMeters) * invFogSpan, 1.0);
             }
-            const CameraVertex &c0 = clipped.constFirst();
+            const CameraVertex &c0 = clipped[0];
             const ProjectedVertex first = projectCameraVertex(c0, size, focalLength);
-            for (qsizetype corner = 1; corner + 1 < clipped.size(); ++corner) {
-                const CameraVertex &c1 = clipped.at(corner);
-                const CameraVertex &c2 = clipped.at(corner + 1);
+            for (int corner = 1; corner + 1 < clippedCount; ++corner) {
+                const CameraVertex &c1 = clipped[corner];
+                const CameraVertex &c2 = clipped[corner + 1];
                 const ProjectedVertex second = projectCameraVertex(c1, size, focalLength);
                 const ProjectedVertex third = projectCameraVertex(c2, size, focalLength);
-                if (tex) {
-                    rasterizeTexturedTriangle(&image, &depthBuffer, first, second, third,
-                                              c0.u, c0.v, c1.u, c1.v, c2.u, c2.v,
-                                              *tex, shadeR, shadeG, shadeB,
-                                              clippedFogFactor, options.fogColor, true);
-                } else {
-                    rasterizeTriangle(&image, &depthBuffer, first, second, third, color);
+                if (prepareTriangle(fbWidth, fbHeight, first, second, third,
+                                    c0.u, c0.v, c1.u, c1.v, c2.u, c2.v,
+                                    tex, texBits, texStride, shadeR, shadeG, shadeB,
+                                    clippedFogFactor, options.fogColor, color.rgba(), true, minPixelExtent, triDepthBias, &prep)) {
+                    preparedTris.push_back(prep);
+                    if (stats) ++stats->rasterizedTriangles;
                 }
-                if (stats) ++stats->rasterizedTriangles;
             }
         } else {
-            const ProjectedVertex &a = projected.at(ia);
-            const ProjectedVertex &b = projected.at(ib);
-            const ProjectedVertex &c = projected.at(ic);
+            const ProjectedVertex &a = projVerts[ia];
+            const ProjectedVertex &b = projVerts[ib];
+            const ProjectedVertex &c = projVerts[ic];
             if (!a.visible || !b.visible || !c.visible) continue;
+            double ua = 0.0, vaU = 0.0, ub = 0.0, vbU = 0.0, uc = 0.0, vcU = 0.0;
             if (tex) {
-                double ua = 0.0, vaU = 0.0, ub = 0.0, vbU = 0.0, uc = 0.0, vcU = 0.0;
                 computeWorldUv(va, matEnum, normal, &ua, &vaU);
                 computeWorldUv(vb, matEnum, normal, &ub, &vbU);
                 computeWorldUv(vc, matEnum, normal, &uc, &vcU);
-                rasterizeTexturedTriangle(&image, &depthBuffer, a, b, c,
-                                          ua, vaU, ub, vbU, uc, vcU,
-                                          *tex, shadeR, shadeG, shadeB,
-                                          0.0, options.fogColor, false);
-            } else {
-                rasterizeTriangle(&image, &depthBuffer, a, b, c, color);
             }
-            if (stats) ++stats->rasterizedTriangles;
+            if (prepareTriangle(fbWidth, fbHeight, a, b, c, ua, vaU, ub, vbU, uc, vcU,
+                                tex, texBits, texStride, shadeR, shadeG, shadeB,
+                                0.0, options.fogColor, color.rgba(), false, 0.0, triDepthBias, &prep)) {
+                preparedTris.push_back(prep);
+                if (stats) ++stats->rasterizedTriangles;
+            }
+        }
+    }
+
+    // Bin surviving triangles into disjoint horizontal bands + 4 front-to-back
+    // depth buckets so closest roads/buildings/trees populate the depth buffer
+    // first (early-Z rejects hidden hillside/forest overdraw automatically).
+    const int numBands = (workerThreads > 1 && fbHeight >= 120 && preparedTris.size() >= 128)
+        ? qBound(2, workerThreads, 8) : 1;
+    const int rowsPerBand = (fbHeight + numBands - 1) / numBands;
+    thread_local std::vector<std::array<std::vector<quint32>, 4>> bandDepthBuckets;
+    bandDepthBuckets.resize(static_cast<size_t>(numBands));
+    for (int b = 0; b < numBands; ++b)
+        for (int db = 0; db < 4; ++db)
+            bandDepthBuckets[static_cast<size_t>(b)][static_cast<size_t>(db)].clear();
+
+    for (size_t ti = 0; ti < preparedTris.size(); ++ti) {
+        const PreparedTri &pt = preparedTris[ti];
+        const float maxInvZ = qMax(pt.za, qMax(pt.zb, pt.zc));
+        // Higher invZ = closer to camera (bucket 0 = closest, 3 = farthest).
+        const int db = maxInvZ >= 0.033F ? 0 : (maxInvZ >= 0.012F ? 1 : (maxInvZ >= 0.004F ? 2 : 3));
+        const int b0 = qBound(0, pt.minY / rowsPerBand, numBands - 1);
+        const int b1 = qBound(0, pt.maxY / rowsPerBand, numBands - 1);
+        for (int b = b0; b <= b1; ++b)
+            bandDepthBuckets[static_cast<size_t>(b)][static_cast<size_t>(db)].push_back(static_cast<quint32>(ti));
+    }
+
+    thread_local std::vector<std::vector<quint32>> bandLists;
+    bandLists.resize(static_cast<size_t>(numBands));
+    for (int b = 0; b < numBands; ++b) {
+        auto &dst = bandLists[static_cast<size_t>(b)];
+        dst.clear();
+        for (int db = 0; db < 4; ++db) {
+            const auto &src = bandDepthBuckets[static_cast<size_t>(b)][static_cast<size_t>(db)];
+            dst.insert(dst.end(), src.begin(), src.end());
+        }
+    }
+
+    if (numBands == 1) {
+        rasterizePreparedBand(preparedTris, bandLists[0], fbBits, fbStride, fbWidth, depthPtr, 0, fbHeight - 1);
+    } else {
+        std::vector<std::thread> pool;
+        pool.reserve(numBands - 1);
+        for (int b = 1; b < numBands; ++b) {
+            const int y0 = b * rowsPerBand;
+            if (y0 >= fbHeight) break;
+            const int y1 = qMin(fbHeight - 1, y0 + rowsPerBand - 1);
+            pool.emplace_back(rasterizePreparedBand, std::cref(preparedTris),
+                              std::cref(bandLists[static_cast<size_t>(b)]),
+                              fbBits, fbStride, fbWidth, depthPtr, y0, y1);
+        }
+        rasterizePreparedBand(preparedTris, bandLists[0], fbBits, fbStride, fbWidth, depthPtr,
+                              0, qMin(fbHeight - 1, rowsPerBand - 1));
+        for (auto &th : pool) th.join();
+    }
+
+    // Fast multi-threaded contrast-edge AA eliminates stair-stepping on curved
+    // road edges, white markings, railings and rooflines.
+    if (options.usePerspectiveCamera && fbWidth >= 200 && fbHeight >= 150) {
+        thread_local std::vector<uchar> aaSrc;
+        const size_t totalBytes = static_cast<size_t>(fbStride) * static_cast<size_t>(fbHeight);
+        if (aaSrc.size() != totalBytes) aaSrc.resize(totalBytes);
+        std::copy(fbBits, fbBits + totalBytes, aaSrc.data());
+        if (numBands == 1) {
+            smoothEdgesBand(aaSrc.data(), fbBits, fbStride, fbWidth, fbHeight, 0, fbHeight - 1);
+        } else {
+            std::vector<std::thread> pool;
+            pool.reserve(numBands - 1);
+            for (int b = 1; b < numBands; ++b) {
+                const int y0 = b * rowsPerBand;
+                if (y0 >= fbHeight) break;
+                const int y1 = qMin(fbHeight - 1, y0 + rowsPerBand - 1);
+                pool.emplace_back(smoothEdgesBand, aaSrc.data(), fbBits, fbStride, fbWidth, fbHeight, y0, y1);
+            }
+            smoothEdgesBand(aaSrc.data(), fbBits, fbStride, fbWidth, fbHeight,
+                            0, qMin(fbHeight - 1, rowsPerBand - 1));
+            for (auto &th : pool) th.join();
         }
     }
     if (stats) stats->renderTimeMs = frameTimer.elapsed();
@@ -789,8 +1012,8 @@ bool AdaptiveRenderQualityController::observeFrame(qint64 renderTimeMs)
     if (renderTimeMs <= 0) return false;
 
     constexpr double EmaAlpha = 0.25;
-    constexpr double SlowFrameThresholdMs = 50.0; // 20 FPS floor
-    constexpr double FastFrameThresholdMs = 32.0; // headroom before restoring quality
+    constexpr double SlowFrameThresholdMs = 75.0; // avoid premature downscaling on detailed CPU frames
+    constexpr double FastFrameThresholdMs = 50.0; // headroom before restoring full resolution
     constexpr int SlowFramesBeforeDegrade = 2;
     constexpr int FastFramesBeforeUpgrade = 12;
     constexpr double ResolutionLevels[] = {1.0, 0.85, 0.70, 0.55};

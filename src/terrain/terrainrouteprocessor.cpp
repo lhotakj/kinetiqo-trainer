@@ -2,18 +2,19 @@
 
 #include "terrainscenebuilder.h"
 
+#include <QVector3D>
+#include <QtMath>
 #include <cmath>
 #include <utility>
-#include <cmath>
 
 namespace Terrain3D {
 namespace {
 int resolveTerrainStride(const ElevationRaster &raster, int requestedStride)
 {
     if (requestedStride >= 1) return requestedStride;
-    // Target ~320,000 terrain grid samples so typical 3-15 km Copernicus routes
-    // render at full native ~30 m DEM resolution with smooth hills and slopes.
-    constexpr double TargetGridSamples = 320000.0;
+    // Target ~480,000 terrain grid samples so Copernicus routes render smoothly
+    // with high polygon density across hills, valleys and curves.
+    constexpr double TargetGridSamples = 480000.0;
     const double totalSamples = static_cast<double>(raster.width) * static_cast<double>(raster.height);
     if (totalSamples <= TargetGridSamples) return 1;
     const int autoStride = static_cast<int>(std::ceil(std::sqrt(totalSamples / TargetGridSamples)));
@@ -40,7 +41,7 @@ ElevationRaster upsampleSmoothIfCoarse(const ElevationRaster &src, int requested
         return src;
     }
     constexpr int Factor = 2;
-    constexpr qint64 MaxUpsampledSamples = 260000;
+    constexpr qint64 MaxUpsampledSamples = 420000;
     const int outW = (src.width - 1) * Factor + 1;
     const int outH = (src.height - 1) * Factor + 1;
     if (static_cast<qint64>(outW) * outH > MaxUpsampledSamples) {
@@ -113,6 +114,122 @@ ElevationRaster upsampleSmoothIfCoarse(const ElevationRaster &src, int requested
     }
     return out.isValid() ? out : src;
 }
+ElevationRaster gradeRoadbedCorridor(const ElevationRaster &src, const GpxRoute &route, int requestedStride)
+{
+    // Only apply natural cut-and-fill roadbed grading on adaptive full-detail
+    // route builds (never alter explicit fixed-stride synthetic test rasters).
+    if (requestedStride >= 1 || !src.isValid() || !route.isValid() || route.points.size() < 2)
+        return src;
+    constexpr double EarthRadiusMeters = 6371008.8;
+    constexpr double DegreesToRadians = 0.01745329251994329577;
+    constexpr double Pi = 3.14159265358979323846;
+    constexpr double FlatHalfWidthMeters = 5.5;
+    constexpr double BlendOuterMeters = 26.0;
+    const double originLat = route.points.constFirst().latitude;
+    const double originLon = route.points.constFirst().longitude;
+    const double originCos = std::cos(originLat * DegreesToRadians);
+    const double lonSpan = src.eastLongitude >= src.westLongitude
+        ? (src.eastLongitude - src.westLongitude)
+        : (src.eastLongitude - src.westLongitude + 360.0);
+    const double latSpan = src.northLatitude - src.southLatitude;
+    if (lonSpan <= 1e-6 || latSpan <= 1e-6) return src;
+
+    // Sample route elevations from the ungraded visual raster so the cut-and-fill
+    // target matches the true DEM terrain height along the road centreline.
+    auto sampleAtLatLon = [&](double lat, double lon, float *zOut) {
+        double offLon = lon - src.westLongitude;
+        while (offLon < 0.0) offLon += 360.0;
+        if (offLon > lonSpan) return false;
+        const double fx = src.boundsDescribePixelArea
+            ? qBound(0.0, offLon / lonSpan * src.width - 0.5, static_cast<double>(src.width - 1))
+            : qBound(0.0, offLon / lonSpan * (src.width - 1), static_cast<double>(src.width - 1));
+        const double fy = src.boundsDescribePixelArea
+            ? qBound(0.0, (src.northLatitude - lat) / latSpan * src.height - 0.5, static_cast<double>(src.height - 1))
+            : qBound(0.0, (src.northLatitude - lat) / latSpan * (src.height - 1), static_cast<double>(src.height - 1));
+        return src.sampleBilinear(fx, fy, zOut);
+    };
+
+    QVector<QVector3D> pts;
+    pts.reserve(route.points.size());
+    double minX = 1e18, maxX = -1e18, minY = 1e18, maxY = -1e18;
+    for (const RoutePoint &rp : route.points) {
+        float rz = 0.0F;
+        if (!sampleAtLatLon(rp.latitude, rp.longitude, &rz)) continue;
+        double dLon = rp.longitude - originLon;
+        while (dLon > 180.0) dLon -= 360.0;
+        while (dLon < -180.0) dLon += 360.0;
+        const double px = EarthRadiusMeters * originCos * dLon * DegreesToRadians;
+        const double py = EarthRadiusMeters * (rp.latitude - originLat) * DegreesToRadians;
+        minX = qMin(minX, px); maxX = qMax(maxX, px);
+        minY = qMin(minY, py); maxY = qMax(maxY, py);
+        pts.append(QVector3D(static_cast<float>(px), static_cast<float>(py), rz));
+    }
+    if (pts.size() < 2) return src;
+
+    // Gentle longitudinal smoothing along the corridor prevents choppy steps.
+    QVector<float> smoothZ(pts.size());
+    for (int i = 0; i < pts.size(); ++i) {
+        const float zPrev = pts.at(qMax(0, i - 1)).z();
+        const float zCurr = pts.at(i).z();
+        const float zNext = pts.at(qMin(pts.size() - 1, i + 1)).z();
+        smoothZ[i] = 0.25F * zPrev + 0.50F * zCurr + 0.25F * zNext;
+    }
+    for (int i = 0; i < pts.size(); ++i) pts[i].setZ(smoothZ.at(i));
+
+    ElevationRaster graded = src;
+    for (int ry = 0; ry < src.height; ++ry) {
+        const double fy = src.boundsDescribePixelArea
+            ? (ry + 0.5) / src.height : static_cast<double>(ry) / (src.height - 1);
+        const double lat = src.northLatitude - fy * latSpan;
+        const double gy = EarthRadiusMeters * (lat - originLat) * DegreesToRadians;
+        if (gy < minY - BlendOuterMeters || gy > maxY + BlendOuterMeters) continue;
+        for (int rx = 0; rx < src.width; ++rx) {
+            const int idx = ry * src.width + rx;
+            if (!src.hasSample(rx, ry)) continue;
+            const double fx = src.boundsDescribePixelArea
+                ? (rx + 0.5) / src.width : static_cast<double>(rx) / (src.width - 1);
+            const double lon = src.westLongitude + fx * lonSpan;
+            double dLon = lon - originLon;
+            while (dLon > 180.0) dLon -= 360.0;
+            while (dLon < -180.0) dLon += 360.0;
+            const double gx = EarthRadiusMeters * originCos * dLon * DegreesToRadians;
+            if (gx < minX - BlendOuterMeters || gx > maxX + BlendOuterMeters) continue;
+
+            double bestDistSq = BlendOuterMeters * BlendOuterMeters;
+            double targetZ = 0.0;
+            bool hit = false;
+            for (int i = 0; i + 1 < pts.size(); ++i) {
+                const QVector3D &a = pts.at(i);
+                const QVector3D &b = pts.at(i + 1);
+                if (gx < qMin(a.x(), b.x()) - BlendOuterMeters || gx > qMax(a.x(), b.x()) + BlendOuterMeters ||
+                    gy < qMin(a.y(), b.y()) - BlendOuterMeters || gy > qMax(a.y(), b.y()) + BlendOuterMeters)
+                    continue;
+                const double dx = b.x() - a.x(), dy = b.y() - a.y();
+                const double lenSq = dx * dx + dy * dy;
+                const double t = lenSq > 1e-8 ? qBound(0.0, ((gx - a.x()) * dx + (gy - a.y()) * dy) / lenSq, 1.0) : 0.0;
+                const double cx = a.x() + dx * t - gx;
+                const double cy = a.y() + dy * t - gy;
+                const double dSq = cx * cx + cy * cy;
+                if (dSq < bestDistSq) {
+                    bestDistSq = dSq;
+                    targetZ = a.z() + (b.z() - a.z()) * t;
+                    hit = true;
+                }
+            }
+            if (!hit) continue;
+            const double dist = std::sqrt(bestDistSq);
+            double weight = 1.0;
+            if (dist > FlatHalfWidthMeters) {
+                const double frac = qBound(0.0, (dist - FlatHalfWidthMeters) / (BlendOuterMeters - FlatHalfWidthMeters), 1.0);
+                weight = 0.5 * (1.0 + std::cos(Pi * frac));
+            }
+            const float curZ = graded.elevationsMeters.at(idx);
+            const double delta = qBound(-6.0, (targetZ - curZ) * weight, 6.0);
+            graded.elevationsMeters[idx] = static_cast<float>(curZ + delta);
+        }
+    }
+    return graded;
+}
 } // namespace
 
 bool TerrainRouteProcessor::build(const GpxRoute &route,
@@ -134,8 +251,10 @@ bool TerrainRouteProcessor::build(const GpxRoute &route,
     TerrainRouteBuildResult built;
     if (!ElevationMosaicBuilder::build(tiles, &built.elevationMosaic, error))
         return false;
-    const ElevationRaster visualRaster = upsampleSmoothIfCoarse(
+    const ElevationRaster upsampled = upsampleSmoothIfCoarse(
         built.elevationMosaic, options.terrainSampleStride);
+    const ElevationRaster visualRaster = gradeRoadbedCorridor(
+        upsampled, route, options.terrainSampleStride);
     const int stride = resolveTerrainStride(visualRaster, options.terrainSampleStride);
     if (!TerrainMeshBuilder::buildInRouteFrame(
             visualRaster, route, options.verticalScale,
@@ -169,8 +288,10 @@ bool TerrainRouteProcessor::buildFromRaster(
 
     TerrainRouteBuildResult built;
     built.elevationMosaic = raster;
-    const ElevationRaster visualRaster = upsampleSmoothIfCoarse(
+    const ElevationRaster upsampled = upsampleSmoothIfCoarse(
         raster, options.terrainSampleStride);
+    const ElevationRaster visualRaster = gradeRoadbedCorridor(
+        upsampled, route, options.terrainSampleStride);
     const int stride = resolveTerrainStride(visualRaster, options.terrainSampleStride);
     if (!TerrainMeshBuilder::buildInRouteFrame(
             visualRaster, route, options.verticalScale, stride,

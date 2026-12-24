@@ -119,6 +119,7 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/mainwindow.cpp src/mainwindow.h
     src/tvnavigation.cpp src/tvnavigation.h
     src/debugconsole.cpp src/debugconsole.h
+    src/loglevel.h
     src/workout.h
     src/route.h src/route.cpp
     src/gpximporter.h src/gpximporter.cpp

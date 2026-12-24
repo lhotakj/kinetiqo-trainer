@@ -53,7 +53,7 @@ struct SoftwareRenderOptions {
     QVector3D cameraPosition;
     QVector3D cameraTarget;
     QVector3D cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
-    double fieldOfViewDegrees = 55.0;
+    double fieldOfViewDegrees = 70.0;
     QVector3D lightDirection = QVector3D(-0.35F, -0.45F, 0.82F);
 };
 

@@ -163,6 +163,7 @@ QString queryForBbox(const QString &box)
         "way[\"natural\"~\"wood|scrub|heath|grassland|tree_row\"](%1);"
         "relation[\"type\"=\"multipolygon\"][\"natural\"~\"wood|scrub|heath|grassland\"](%1);"
         "way[\"leisure\"~\"park|garden\"](%1);"
+        "relation[\"type\"=\"multipolygon\"][\"leisure\"~\"park|garden\"](%1);"
         "node[\"natural\"=\"tree\"](%1);"
         "node[\"historic\"](%1);way[\"historic\"](%1);"
         "node[\"tourism\"~\"attraction|viewpoint\"](%1);"
@@ -350,12 +351,18 @@ bool OsmFeatureParser::parse(const QByteArray &json, OsmFeatureSet *features,
         const bool isBuilding = !building.isEmpty() && building != QLatin1String("no");
         const bool isWater = natural == QLatin1String("water") ||
             waterway == QLatin1String("riverbank") || landuse == QLatin1String("reservoir");
+        const QString leisure = tags.value(QStringLiteral("leisure"));
         const bool isVegetation = landuse == QLatin1String("forest") ||
             landuse == QLatin1String("grass") || landuse == QLatin1String("meadow") ||
             landuse == QLatin1String("orchard") || landuse == QLatin1String("farmland") ||
             landuse == QLatin1String("farm") || landuse == QLatin1String("vineyard") ||
-            landuse == QLatin1String("cropland") || natural == QLatin1String("wood") ||
-            natural == QLatin1String("scrub") || natural == QLatin1String("heath");
+            landuse == QLatin1String("cropland") ||
+            landuse == QLatin1String("recreation_ground") ||
+            landuse == QLatin1String("village_green") ||
+            landuse == QLatin1String("allotments") ||
+            natural == QLatin1String("wood") || natural == QLatin1String("scrub") ||
+            natural == QLatin1String("heath") || natural == QLatin1String("grassland") ||
+            leisure == QLatin1String("park") || leisure == QLatin1String("garden");
         const bool landmark = isLandmark(tags);
         if (!isBuilding && !isWater && !isVegetation && !landmark) {
             ++parsed.ignoredRelations;

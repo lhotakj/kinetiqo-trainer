@@ -4354,6 +4354,12 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
     refreshRoutes();
     installTvNavigation(this);
     m_debugConsole = new DebugConsole(this);
+    m_debugConsole->setHistory(m_repository.consoleHistory());
+    m_debugConsole->setHistoryWriter([this](const QString &command) {
+        QString err;
+        if (!m_repository.appendConsoleHistory(command, 200, &err) && !err.isEmpty())
+            qWarning() << "[CONSOLE] Failed to persist command history:" << err;
+    });
     m_debugConsole->setCommandHandler([this](const QString &command) { handleDebugCommand(command); });
     installDebugConsoleToggle(m_debugConsole, this);
     if (startupSplash) {
@@ -10296,14 +10302,28 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
 
     GpxRoute previewRoute = route;
     bool previewReverse = false;
+    double previewSimDistanceMeters = 0.0;
+    double previewSimSpeedKmh = 0.0;
+    bool previewSimRunning = false;
+    bool syncingSliderFromSim = false;
+    QTimer previewSimTimer(&dialog);
+    previewSimTimer.setInterval(50);
+    QElapsedTimer previewSimClock;
     Terrain3D::TerrainCameraSettings previewCameraSettings;
-    const auto updatePreviewCamera = [&] {
-        const double shownDistance = previewRoute.distanceMeters *
-            static_cast<double>(routePositionSlider->value()) / 1000.0;
-        profile->setProgress(shownDistance);
+    const auto updatePreviewCameraAt = [&](double shownDistance) {
+        const double clamped = qBound(0.0, shownDistance, previewRoute.distanceMeters);
+        profile->setProgress(clamped);
+        if (previewRoute.distanceMeters > 1e-6) {
+            const int sliderVal = qBound(0, qRound(clamped / previewRoute.distanceMeters * 1000.0), 1000);
+            if (routePositionSlider->value() != sliderVal) {
+                syncingSliderFromSim = true;
+                routePositionSlider->setValue(sliderVal);
+                syncingSliderFromSim = false;
+            }
+        }
         if (!previewTerrainAvailable) return;
         const double originalDistance = previewReverse
-            ? qMax(0.0, route.distanceMeters - shownDistance) : shownDistance;
+            ? qMax(0.0, route.distanceMeters - clamped) : clamped;
         previewCameraSettings.reverseDirection = previewReverse;
         Terrain3D::TerrainCameraPose pose;
         QString cameraError;
@@ -10312,9 +10332,34 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
         terrainView->setCameraPose(pose);
     };
     connect(routePositionSlider, &QSlider::valueChanged, &dialog,
-            [updatePreviewCamera](int) { updatePreviewCamera(); });
+            [&](int value) {
+                if (syncingSliderFromSim) return;
+                previewSimDistanceMeters = previewRoute.distanceMeters *
+                    static_cast<double>(value) / 1000.0;
+                updatePreviewCameraAt(previewSimDistanceMeters);
+            });
+    connect(&previewSimTimer, &QTimer::timeout, &dialog, [&] {
+        if (!previewSimRunning || previewSimSpeedKmh <= 0.0 ||
+            previewRoute.distanceMeters <= 0.0) {
+            previewSimTimer.stop();
+            previewSimRunning = false;
+            return;
+        }
+        const double dtSec = qBound(0.0, previewSimClock.restart() / 1000.0, 0.25);
+        previewSimDistanceMeters = qMin(
+            previewRoute.distanceMeters,
+            previewSimDistanceMeters + (previewSimSpeedKmh / 3.6) * dtSec);
+        updatePreviewCameraAt(previewSimDistanceMeters);
+        if (previewSimDistanceMeters >= previewRoute.distanceMeters) {
+            previewSimTimer.stop();
+            previewSimRunning = false;
+        }
+    });
 
     const auto populatePreview = [&](const GpxRoute &shownRoute, bool reverse) {
+        previewSimTimer.stop();
+        previewSimRunning = false;
+        previewSimDistanceMeters = 0.0;
         previewRoute = shownRoute;
         previewReverse = reverse;
         const int climbCount = static_cast<int>(std::count_if(
@@ -10331,8 +10376,10 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
             .arg(climbCount)
             .arg(shownRoute.points.size()));
         profile->setRoute(shownRoute);
+        syncingSliderFromSim = true;
         routePositionSlider->setValue(0);
-        updatePreviewCamera();
+        syncingSliderFromSim = false;
+        updatePreviewCameraAt(0.0);
         segmentList->clear();
         for (const RouteSegment &segment : shownRoute.segments) {
             QString kind;
@@ -10480,8 +10527,75 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
         dialog.accept();
     });
 
+    m_previewRideCommandHandler = [&](const QStringList &args, QString *message, bool *isError) -> bool {
+        if (isError) *isError = false;
+        if (args.size() != 2) {
+            if (isError) *isError = true;
+            if (message) *message = QStringLiteral("Usage: /ride <speed-in-kmh> | /ride pause | /ride resume | /ride start");
+            return false;
+        }
+        const QString sub = args.at(1).toLower();
+        if (sub == QLatin1String("pause")) {
+            previewSimTimer.stop();
+            previewSimRunning = false;
+            if (message) *message = QStringLiteral("Preview ride paused at %1 km.")
+                .arg(previewSimDistanceMeters / 1000.0, 0, 'f', 2);
+            return true;
+        }
+        if (sub == QLatin1String("resume")) {
+            if (previewSimSpeedKmh <= 0.0) {
+                if (isError) *isError = true;
+                if (message) *message = QStringLiteral("No preview ride speed set. Use /ride <speed-in-kmh>.");
+                return false;
+            }
+            if (previewRoute.distanceMeters <= 0.0 ||
+                previewSimDistanceMeters >= previewRoute.distanceMeters - 0.1) {
+                if (isError) *isError = true;
+                if (message) *message = QStringLiteral("Preview ride is at the end of the route. Use /ride start to reset.");
+                return false;
+            }
+            previewSimRunning = true;
+            previewSimClock.restart();
+            previewSimTimer.start();
+            if (message) *message = QStringLiteral("Preview ride resumed at %1 km/h.")
+                .arg(previewSimSpeedKmh, 0, 'f', 1);
+            return true;
+        }
+        if (sub == QLatin1String("start")) {
+            previewSimTimer.stop();
+            previewSimRunning = false;
+            previewSimDistanceMeters = 0.0;
+            updatePreviewCameraAt(0.0);
+            if (message) *message = QStringLiteral("Preview ride reset to start (paused).");
+            return true;
+        }
+        bool ok = false;
+        const double speedKmh = sub.toDouble(&ok);
+        if (!ok || !std::isfinite(speedKmh) || speedKmh <= 0.0 || speedKmh > 150.0) {
+            if (isError) *isError = true;
+            if (message) *message = QStringLiteral("Usage: /ride <speed-in-kmh> (1–150) | /ride pause | /ride resume | /ride start");
+            return false;
+        }
+        if (previewRoute.distanceMeters <= 0.0) {
+            if (isError) *isError = true;
+            if (message) *message = QStringLiteral("Preview route has zero length.");
+            return false;
+        }
+        previewSimSpeedKmh = speedKmh;
+        if (previewSimDistanceMeters >= previewRoute.distanceMeters - 0.1)
+            previewSimDistanceMeters = 0.0;
+        previewSimRunning = true;
+        previewSimClock.restart();
+        previewSimTimer.start();
+        if (message) *message = QStringLiteral("Preview ride started at %1 km/h.")
+            .arg(previewSimSpeedKmh, 0, 'f', 1);
+        return true;
+    };
+
     ride->setFocus();
     dialog.execFullscreen();
+    previewSimTimer.stop();
+    m_previewRideCommandHandler = {};
     if (shouldRide) startRouteRide(routeId, rideOptions);
 }
 
@@ -10834,8 +10948,66 @@ void MainWindow::handleDebugCommand(const QString &command)
                 .arg(QDir::toNativeSeparators(destination)).arg(contents.size()));
             qInfo() << "[LOG] User exported application log to" << destination
                     << "bytes=" << contents.size();
+        } else if (args.size() >= 2 && args.at(1).compare(QStringLiteral("level"), Qt::CaseInsensitive) == 0) {
+            if (args.size() == 2) {
+                m_debugConsole->appendLine(QStringLiteral("Console log level: %1 (allowed: %2)")
+                    .arg(logLevelCanonicalName(m_debugConsole->consoleLogLevel()), logLevelOptionsText()));
+            } else if (args.size() == 3) {
+                LogLevel level = LogLevel::Debug;
+                QString canonical;
+                if (!parseLogLevel(args.at(2), &level, &canonical)) {
+                    m_debugConsole->appendError(QStringLiteral("Invalid log level '%1'. Allowed: %2")
+                        .arg(args.at(2), logLevelOptionsText()));
+                } else {
+                    m_debugConsole->setConsoleLogLevel(level);
+                    m_debugConsole->appendLine(QStringLiteral("Console log level set to %1 (console display only).").arg(canonical));
+                }
+            } else {
+                m_debugConsole->appendError(QStringLiteral("Usage: /log level <%1>").arg(logLevelOptionsText()));
+            }
         } else {
-            m_debugConsole->appendError(QStringLiteral("Usage: /log print start|stop  or  /log download"));
+            m_debugConsole->appendError(QStringLiteral("Usage: /log print start|stop  |  /log level <%1>  |  /log download")
+                .arg(logLevelOptionsText()));
+        }
+    } else if (cmd == QStringLiteral("/ride")) {
+        if (!m_previewRideCommandHandler) {
+            m_debugConsole->appendError(QStringLiteral("Route preview is not open."));
+            return;
+        }
+        const QStringList args = command.trimmed().split(QRegularExpression(QStringLiteral("\\s+")),
+                                                         Qt::SkipEmptyParts);
+        QString msg;
+        bool isError = false;
+        m_previewRideCommandHandler(args, &msg, &isError);
+        if (!msg.isEmpty()) {
+            if (isError) m_debugConsole->appendError(msg);
+            else m_debugConsole->appendLine(msg);
+        }
+    } else if (cmd == QStringLiteral("/gps")) {
+        const bool gpxRideActive = m_routeRideActive && m_activityPage && m_pages &&
+            m_pages->currentWidget() == m_activityPage && m_activeRoute.isValid();
+        if (!gpxRideActive) {
+            m_debugConsole->appendLine(QStringLiteral("GPS not available"));
+            return;
+        }
+        const double routeDistance = qBound(0.0, m_routeRideEngine.snapshot().routePositionMeters,
+                                            m_activeRoute.distanceMeters);
+        const RoutePosition pos = RouteAnalyzer::positionAtDistance(m_activeRoute, routeDistance);
+        if (!pos.hasPosition) {
+            m_debugConsole->appendLine(QStringLiteral("GPS not available"));
+            return;
+        }
+        const QString latHem = pos.latitude >= 0.0 ? QStringLiteral("N") : QStringLiteral("S");
+        const QString lonHem = pos.longitude >= 0.0 ? QStringLiteral("E") : QStringLiteral("W");
+        if (pos.hasElevation) {
+            m_debugConsole->appendLine(QStringLiteral("%1° %2, %3° %4 · %5 m")
+                .arg(qAbs(pos.latitude), 0, 'f', 6).arg(latHem)
+                .arg(qAbs(pos.longitude), 0, 'f', 6).arg(lonHem)
+                .arg(qRound(pos.elevationMeters)));
+        } else {
+            m_debugConsole->appendLine(QStringLiteral("%1° %2, %3° %4")
+                .arg(qAbs(pos.latitude), 0, 'f', 6).arg(latHem)
+                .arg(qAbs(pos.longitude), 0, 'f', 6).arg(lonHem));
         }
     } else if (cmd == QStringLiteral("/devices")) {
         const QStringList lines = m_sensors.connectedDeviceDetails();
@@ -10869,7 +11041,8 @@ void MainWindow::handleDebugCommand(const QString &command)
             return;
         }
         const QRegularExpressionMatch match = QRegularExpression(
-            QStringLiteral("^/forward\\s+(\\d+)\\s*([smSM])$")).match(command.trimmed());
+            QStringLiteral("^/forward\\s+(\\d+)\\s*([sm])$"),
+            QRegularExpression::CaseInsensitiveOption).match(command.trimmed());
         const qint64 amount = match.hasMatch() ? match.captured(1).toLongLong() : 0;
         if (!match.hasMatch() || amount <= 0 || amount > 100000) {
             m_debugConsole->appendError(QStringLiteral("Usage: /forward <x>s or /forward <x>m"));
@@ -10887,14 +11060,19 @@ void MainWindow::handleDebugCommand(const QString &command)
                  QString::fromLatin1(qVersion())));
     } else if (cmd == QStringLiteral("/help")) {
         m_debugConsole->appendLine(QStringLiteral(
+            "Commands are case-insensitive; use Up/Down arrows for history.\n"
             "/help  show this command list\n"
+            "/ride <speed-in-kmh>|pause|resume|start  simulate riding in route preview mode\n"
+            "/gps  show current GPS coordinates during a GPX-controlled ride\n"
             "/devices  list connected sensors and current telemetry\n"
             "/finish  finish the active ride immediately\n"
             "/forward <x>s|<x>m  move the active ride forward by seconds or minutes\n"
             "/version  show application version, build date and Qt version\n"
             "/log print start  stream the latest visible log lines in this console\n"
             "/log print stop  stop live log output\n"
-            "/log download  save the complete application log to a file"));
+            "/log level <%1>  set console-only log filter level (aliases: DBG, WARNING, ERR, CRITICAL, CRIT, NONE)\n"
+            "/log download  save the complete application log to a file")
+            .arg(logLevelOptionsText()));
     } else {
         m_debugConsole->appendError(QStringLiteral("Unknown command: %1 (try /help)").arg(command));
     }

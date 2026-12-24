@@ -1,3 +1,4 @@
+#include "../src/loglevel.h"
 #include "../src/terrain/elevationraster.h"
 #include "../src/terrain/softwarerenderer.h"
 #include "../src/terrain/terrainmesh.h"
@@ -669,12 +670,8 @@ int main(int argc, char **argv)
         adaptiveQuality.observeFrame(8);
     check(qAbs(adaptiveQuality.resolutionScale() - 1.0) < 1e-6,
           "adaptive render quality recovers gradually after sustained headroom");
-    adaptiveQuality.observeFrame(120);
-    adaptiveQuality.observeFrame(120);
-    adaptiveQuality.observeFrame(120);
-    adaptiveQuality.observeFrame(120);
-    adaptiveQuality.observeFrame(120);
-    adaptiveQuality.observeFrame(120);
+    for (int i = 0; i < 12; ++i)
+        adaptiveQuality.observeFrame(120);
     check(adaptiveQuality.resolutionScale() >= 0.55 &&
           adaptiveQuality.resolutionScale() <= 0.70,
           "adaptive render quality never drops below its bounded minimum");
@@ -2733,9 +2730,20 @@ int main(int argc, char **argv)
     check(Terrain3D::OsmSceneBuilder::build(
               waterFeatures, valleyDem, valleyRoute, &groundedWaterMesh,
               nullptr, &error, &coarseRendered) &&
-          groundedWaterMesh.isValid() &&
-          groundedWaterMesh.maximum.z() <= 92.2F &&
-          groundedWaterMesh.minimum.z() < 91.0F,
+          groundedWaterMesh.isValid(),
+          "rivers and ponds build on coarse rendered terrain surface");
+    float maxWaterZ = -1e9F;
+    float minWaterZ = 1e9F;
+    for (qsizetype t = 0; t + 2 < groundedWaterMesh.indices.size(); t += 3) {
+        if (static_cast<Terrain3D::MeshMaterial>(groundedWaterMesh.triangleMaterials.at(t / 3)) !=
+            Terrain3D::MeshMaterial::Water) continue;
+        for (int k = 0; k < 3; ++k) {
+            const float vz = groundedWaterMesh.vertices.at(groundedWaterMesh.indices.at(t + k)).z();
+            maxWaterZ = qMax(maxWaterZ, vz);
+            minWaterZ = qMin(minWaterZ, vz);
+        }
+    }
+    check(maxWaterZ <= 92.2F && minWaterZ < 91.0F,
           "rivers and ponds clamp to coarse rendered terrain surface and include grounded bank skirts");
 
     // Phase 4 step 6: camera-driven chunk streamer prefetch, hysteresis & limits.
@@ -2912,8 +2920,8 @@ int main(int argc, char **argv)
               "adaptive terrain stride selects 1 for small route rasters");
 
         Terrain3D::ElevationRaster bigDem;
-        bigDem.width = 600;
-        bigDem.height = 600;
+        bigDem.width = 800;
+        bigDem.height = 800;
         bigDem.projection = Terrain3D::ElevationRasterProjection::Geographic;
         bigDem.westLongitude = 14.0;
         bigDem.eastLongitude = 14.02;
@@ -2922,8 +2930,8 @@ int main(int argc, char **argv)
         bigDem.pixelSpacingMeters = 3.0;
         bigDem.pixelSpacingXmeters = 3.0;
         bigDem.pixelSpacingYmeters = 3.0;
-        bigDem.elevationsMeters.fill(100.0F, 600 * 600);
-        bigDem.validSamples.fill(1, 600 * 600);
+        bigDem.elevationsMeters.fill(100.0F, 800 * 800);
+        bigDem.validSamples.fill(1, 800 * 800);
         Terrain3D::TerrainRouteBuildResult autoBigResult;
         check(Terrain3D::TerrainRouteProcessor::buildFromRaster(
                   copernicusRoute, bigDem, autoSmallOpts,
@@ -3245,7 +3253,7 @@ int main(int argc, char **argv)
 
             // Verify Copernicus DSM canopy height spike infers procedural trees distinctly.
             Terrain3D::ElevationRaster canopyDem = slopeDem;
-            canopyDem.elevationsMeters[6 * 9 + 1] = 120.0F; // +14 m canopy spike far from road/buildings
+            canopyDem.elevationsMeters[6 * 9 + 2] = 120.0F; // +14 m canopy spike far from road/buildings
             Terrain3D::OsmFeatureSet emptyFeatures;
             emptyFeatures.parsedSuccessfully = true;
             Terrain3D::TerrainMesh canopyOverlay;
@@ -3267,6 +3275,271 @@ int main(int argc, char **argv)
                       "texture atlas binds bark and foliage textures to tree and bush materials");
             }
         }
+    }
+
+    // Verify shared console log-level parser & line filter rank helper.
+    {
+        LogLevel lvl = LogLevel::Off;
+        QString canon;
+        check(parseLogLevel(QStringLiteral("dbg"), &lvl, &canon) &&
+              lvl == LogLevel::Debug && canon == QStringLiteral("DEBUG"),
+              "log level alias dbg parses case-insensitively to DEBUG");
+        check(parseLogLevel(QStringLiteral("Warning"), &lvl, &canon) &&
+              lvl == LogLevel::Warn && canon == QStringLiteral("WARN"),
+              "log level alias Warning parses case-insensitively to WARN");
+        check(!parseLogLevel(QStringLiteral("verbose"), &lvl, &canon),
+              "unknown log level is rejected");
+        int rank = -1;
+        check(parseLogLineLevelRank(QStringLiteral("2026-12-24 22:00:00.000 [DBG ] hi"), &rank) &&
+              rank == static_cast<int>(LogLevel::Debug),
+              "log line rank parser recognizes [DBG ]");
+        check(parseLogLineLevelRank(QStringLiteral("2026-12-24 22:00:00.000 [WARN] hi"), &rank) &&
+              rank == static_cast<int>(LogLevel::Warn),
+              "log line rank parser recognizes [WARN]");
+    }
+
+    // Verify camera follows route polyline around sharp 90-degree bends instead
+    // of swinging tangentially off the road over embankments.
+    {
+        GpxRoute bendRoute;
+        bendRoute.name = QStringLiteral("Bend");
+        bendRoute.hasElevation = true;
+        bendRoute.distanceMeters = 120.0;
+        RoutePoint b0, b1, b2;
+        b0.latitude = 50.0; b0.longitude = 12.0; b0.elevationMeters = 650.0; b0.filteredElevationMeters = 650.0;
+        b0.hasElevation = true; b0.distanceMeters = 0.0; b0.trackSegment = 0;
+        b1.latitude = 50.0 + 60.0 / 111195.0; b1.longitude = 12.0; b1.elevationMeters = 650.0; b1.filteredElevationMeters = 650.0;
+        b1.hasElevation = true; b1.distanceMeters = 60.0; b1.trackSegment = 0;
+        b2.latitude = b1.latitude; b2.longitude = 12.0 + 60.0 / 71500.0; b2.elevationMeters = 650.0; b2.filteredElevationMeters = 650.0;
+        b2.hasElevation = true; b2.distanceMeters = 120.0; b2.trackSegment = 0;
+        bendRoute.points = {b0, b1, b2};
+        Terrain3D::TerrainCameraSettings bendCfg;
+        bendCfg.followDistanceMeters = 12.0;
+        bendCfg.lookAheadMeters = 20.0;
+        Terrain3D::TerrainCameraPose bendPose;
+        check(Terrain3D::TerrainCameraController::poseForRoute(bendRoute, 60.0, bendCfg, &bendPose, &error),
+              "camera pose succeeds at 90-degree bend");
+        // Incoming segment lies along x = 0; following the polyline keeps camera centered near x = 0.
+        check(qAbs(bendPose.position.x()) < 1.0F && bendPose.position.y() < 60.0F,
+              "camera stays on the incoming road centerline instead of swinging off a bend");
+    }
+
+    // Verify leisure=park multipolygons are parsed and populated with trees.
+    {
+        const QByteArray parkJson = R"({
+            "elements": [
+                {"type":"node","id":1,"lat":50.0000,"lon":12.0000},
+                {"type":"node","id":2,"lat":50.0000,"lon":12.0010},
+                {"type":"node","id":3,"lat":50.0008,"lon":12.0010},
+                {"type":"node","id":4,"lat":50.0008,"lon":12.0000},
+                {"type":"way","id":10,"nodes":[1,2,3,4,1]},
+                {"type":"relation","id":20,"tags":{"type":"multipolygon","leisure":"park"},
+                 "members":[{"type":"way","ref":10,"role":"outer"}]}
+            ]
+        })";
+        Terrain3D::OsmFeatureSet parkSet;
+        check(Terrain3D::OsmFeatureParser::parse(parkJson, &parkSet, &error) &&
+              parkSet.assembledMultipolygons == 1 && parkSet.features.size() == 1 &&
+              parkSet.features.constFirst().type == Terrain3D::OsmFeatureType::Vegetation,
+              "OSM parser assembles leisure=park multipolygon relations as vegetation");
+    }
+
+    // Verify road builder handles duplicate consecutive points and 180-degree
+    // out-and-back folds cleanly without failing with a degenerate segment error.
+    {
+        Terrain3D::ElevationRaster flatDem;
+        flatDem.width = 4;
+        flatDem.height = 4;
+        flatDem.projection = Terrain3D::ElevationRasterProjection::Geographic;
+        flatDem.westLongitude = 12.23;
+        flatDem.eastLongitude = 12.26;
+        flatDem.southLatitude = 50.21;
+        flatDem.northLatitude = 50.23;
+        flatDem.pixelSpacingMeters = 30.0;
+        flatDem.pixelSpacingXmeters = 30.0;
+        flatDem.pixelSpacingYmeters = 30.0;
+        flatDem.elevationsMeters.fill(620.0F, 16);
+        flatDem.validSamples.fill(1, 16);
+
+        GpxRoute dupRoute;
+        dupRoute.name = QStringLiteral("Duplicates and Fold");
+        dupRoute.hasElevation = true;
+        auto mkPt = [](double lat, double lon, double dist) {
+            RoutePoint p;
+            p.latitude = lat; p.longitude = lon;
+            p.elevationMeters = 620.0; p.filteredElevationMeters = 620.0;
+            p.hasElevation = true; p.distanceMeters = dist; p.trackSegment = 0;
+            return p;
+        };
+        dupRoute.points = {
+            mkPt(50.2180, 12.2400, 0.0),
+            mkPt(50.2200, 12.2440, 360.0),
+            mkPt(50.2200, 12.2440, 360.0),
+            mkPt(50.2200, 12.2440, 360.0),
+            mkPt(50.2210, 12.2460, 540.0),
+            mkPt(50.2200, 12.2440, 720.0)
+        };
+        dupRoute.distanceMeters = 720.0;
+        Terrain3D::RoadGeometryOptions dupOpts;
+        dupOpts.subdivideCurves = true;
+        Terrain3D::RoadGeometry dupRoad;
+        check(Terrain3D::RoadGeometryBuilder::build(dupRoute, flatDem, dupOpts, &dupRoad, &error) &&
+              dupRoad.isValid(),
+              "road builder collapses consecutive duplicate GPX points and handles out-and-back folds");
+
+        // Verify short bridges stay level with the road (never elevated +2.5 m),
+        // emit curb + railing ("zábradlí") rock geometry, and nearby streams
+        // receive riparian trees.
+        Terrain3D::OsmFeatureSet bridgeSet;
+        bridgeSet.parsedSuccessfully = true;
+        Terrain3D::OsmFeature shortBridge;
+        shortBridge.osmId = 8001;
+        shortBridge.type = Terrain3D::OsmFeatureType::BridgeOrTunnel;
+        shortBridge.points = {{50.2200, 12.2439}, {50.2200, 12.2442}};
+        shortBridge.tags.insert(QStringLiteral("bridge"), QStringLiteral("yes"));
+        bridgeSet.features.append(shortBridge);
+        Terrain3D::OsmFeature creek;
+        creek.osmId = 8002;
+        creek.type = Terrain3D::OsmFeatureType::Water;
+        creek.points = {{50.2190, 12.24405}, {50.2210, 12.24405}};
+        creek.tags.insert(QStringLiteral("waterway"), QStringLiteral("stream"));
+        bridgeSet.features.append(creek);
+
+        Terrain3D::TerrainMesh bridgeMesh;
+        Terrain3D::OsmSceneBuildDiagnostics bridgeDiag;
+        check(Terrain3D::OsmSceneBuilder::build(
+                  bridgeSet, flatDem, dupRoute, &bridgeMesh, &bridgeDiag, &error) &&
+              bridgeDiag.bridges == 1 && bridgeDiag.forestTrees > 0,
+              "short bridge builds with riparian creek trees");
+        float maxRoadZ = -1e9F;
+        int rockTris = 0;
+        for (qsizetype t = 0; t + 2 < bridgeMesh.indices.size(); t += 3) {
+            const auto mat = static_cast<Terrain3D::MeshMaterial>(bridgeMesh.triangleMaterials.at(t / 3));
+            if (mat == Terrain3D::MeshMaterial::Road) {
+                for (int k = 0; k < 3; ++k)
+                    maxRoadZ = qMax(maxRoadZ, bridgeMesh.vertices.at(bridgeMesh.indices.at(t + k)).z());
+            } else if (mat == Terrain3D::MeshMaterial::Rock) {
+                ++rockTris;
+            }
+        }
+        check(maxRoadZ < 621.0F && rockTris >= 80,
+              "bridge deck stays level with road and includes curbs and railings");
+
+        // Verify trees in a forest overlapping a water polygon never spawn inside the water.
+        Terrain3D::OsmFeatureSet forestWaterSet;
+        forestWaterSet.parsedSuccessfully = true;
+        Terrain3D::OsmFeature bigForest;
+        bigForest.osmId = 9001;
+        bigForest.type = Terrain3D::OsmFeatureType::Vegetation;
+        bigForest.closed = true;
+        bigForest.points = {{50.2185, 12.2410}, {50.2185, 12.2435}, {50.2205, 12.2435}, {50.2205, 12.2410}};
+        bigForest.tags.insert(QStringLiteral("landuse"), QStringLiteral("forest"));
+        forestWaterSet.features.append(bigForest);
+        Terrain3D::OsmFeature lake;
+        lake.osmId = 9002;
+        lake.type = Terrain3D::OsmFeatureType::Water;
+        lake.closed = true;
+        lake.points = {{50.2190, 12.2416}, {50.2190, 12.2429}, {50.2200, 12.2429}, {50.2200, 12.2416}};
+        lake.tags.insert(QStringLiteral("natural"), QStringLiteral("water"));
+        forestWaterSet.features.append(lake);
+        // Mapped tree node placed directly inside lake must also be rejected once water is pre-collected.
+        Terrain3D::TerrainMesh forestWaterMesh;
+        Terrain3D::OsmSceneBuildDiagnostics forestWaterDiag;
+        check(Terrain3D::OsmSceneBuilder::build(
+                  forestWaterSet, flatDem, dupRoute, &forestWaterMesh, &forestWaterDiag, &error) &&
+              forestWaterDiag.forestTrees > 25,
+              "dense forest populates around overlapping lake");
+        // Verify zero TreeTrunk vertices sit inside the interior of the lake.
+        const double origLatW = dupRoute.points.constFirst().latitude;
+        const double origLonW = dupRoute.points.constFirst().longitude;
+        const double cosW = std::cos(qDegreesToRadians(origLatW));
+        auto toLW = [&](double la, double lo) {
+            return QVector2D(static_cast<float>(6371008.8 * cosW * qDegreesToRadians(lo - origLonW)),
+                             static_cast<float>(6371008.8 * qDegreesToRadians(la - origLatW)));
+        };
+        const QVector2D lMin = toLW(50.21905, 12.24165);
+        const QVector2D lMax = toLW(50.21995, 12.24285);
+        int trunksInLake = 0;
+        for (qsizetype t = 0; t + 2 < forestWaterMesh.indices.size(); t += 3) {
+            if (static_cast<Terrain3D::MeshMaterial>(forestWaterMesh.triangleMaterials.at(t / 3)) !=
+                Terrain3D::MeshMaterial::TreeTrunk) continue;
+            const QVector3D &v = forestWaterMesh.vertices.at(forestWaterMesh.indices.at(t));
+            if (v.x() > lMin.x() && v.x() < lMax.x() && v.y() > lMin.y() && v.y() < lMax.y())
+                ++trunksInLake;
+        }
+        check(trunksInLake == 0, "no forest tree trunks spawn inside water polygons");
+
+        Terrain3D::SoftwareRenderOptions fovCheck;
+        check(fovCheck.fieldOfViewDegrees >= 68.0, "default renderer FOV is widened for cyclist view");
+
+        // Verify adaptive quality stays at full 100% resolution for ~60 ms frames
+        // instead of aggressively downscaling into pixelated frames.
+        Terrain3D::AdaptiveRenderQualityController mildLoad;
+        for (int i = 0; i < 6; ++i) mildLoad.observeFrame(60);
+        check(qAbs(mildLoad.resolutionScale() - 1.0) < 1e-6,
+              "adaptive render quality keeps full resolution at 60 ms frames");
+
+        // Verify road depth bias keeps road rendered on top of coplanar/slightly raised field.
+        Terrain3D::TerrainMesh overlapMesh;
+        overlapMesh.vertices = {
+            {-10.0F, -10.0F, 0.0F}, {10.0F, -10.0F, 0.0F}, {10.0F, 10.0F, 0.0F}, {-10.0F, 10.0F, 0.0F},
+            {-10.0F, -10.0F, 0.02F}, {10.0F, -10.0F, 0.02F}, {10.0F, 10.0F, 0.02F}, {-10.0F, 10.0F, 0.02F}
+        };
+        overlapMesh.indices = {0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7};
+        overlapMesh.triangleMaterials = {
+            static_cast<quint8>(Terrain3D::MeshMaterial::Road),
+            static_cast<quint8>(Terrain3D::MeshMaterial::Road),
+            static_cast<quint8>(Terrain3D::MeshMaterial::Field),
+            static_cast<quint8>(Terrain3D::MeshMaterial::Field)
+        };
+        overlapMesh.minimum = {-10.0F, -10.0F, 0.0F};
+        overlapMesh.maximum = {10.0F, 10.0F, 0.02F};
+        Terrain3D::SoftwareRenderOptions overlapOpts;
+        overlapOpts.usePerspectiveCamera = true;
+        overlapOpts.cameraPosition = {0.0F, -12.0F, 6.0F};
+        overlapOpts.cameraTarget = {0.0F, 0.0F, 0.0F};
+        overlapOpts.roadColor = QColor(70, 70, 74);
+        overlapOpts.fieldLowland = QColor(20, 200, 20);
+        overlapOpts.fieldHighland = QColor(20, 200, 20);
+        const QImage overlapImg = Terrain3D::SoftwareTerrainRenderer::render(
+            overlapMesh, QSize(160, 120), overlapOpts);
+        const QRgb centerPx = overlapImg.pixel(80, 60);
+        check(qRed(centerPx) >= qGreen(centerPx) - 10 &&
+                  qAbs(qRed(centerPx) - qBlue(centerPx)) < 20,
+              "road renders cleanly on top of coplanar or slightly protruding field");
+
+        // Verify a field polygon straddling the GPX route drops triangles crossing the carriageway.
+        Terrain3D::OsmFeatureSet roadFieldSet;
+        roadFieldSet.parsedSuccessfully = true;
+        Terrain3D::OsmFeature acrossField;
+        acrossField.osmId = 9101;
+        acrossField.type = Terrain3D::OsmFeatureType::Vegetation;
+        acrossField.closed = true;
+        acrossField.points = {{50.2180, 12.2380}, {50.2180, 12.2440}, {50.2215, 12.2440}, {50.2215, 12.2380}};
+        acrossField.tags.insert(QStringLiteral("landuse"), QStringLiteral("farmland"));
+        roadFieldSet.features.append(acrossField);
+        Terrain3D::TerrainMesh roadFieldMesh;
+        check(Terrain3D::OsmSceneBuilder::build(
+                  roadFieldSet, flatDem, dupRoute, &roadFieldMesh, nullptr, &error),
+              "field straddling route builds cleanly");
+        int fieldTrisOnRoute = 0;
+        for (qsizetype t = 0; t + 2 < roadFieldMesh.indices.size(); t += 3) {
+            if (static_cast<Terrain3D::MeshMaterial>(roadFieldMesh.triangleMaterials.at(t / 3)) !=
+                Terrain3D::MeshMaterial::Field) continue;
+            const QVector3D &va = roadFieldMesh.vertices.at(roadFieldMesh.indices.at(t));
+            const QVector3D &vb = roadFieldMesh.vertices.at(roadFieldMesh.indices.at(t + 1));
+            const QVector3D &vc = roadFieldMesh.vertices.at(roadFieldMesh.indices.at(t + 2));
+            const float cx = (va.x() + vb.x() + vc.x()) / 3.0F;
+            const float cy = (va.y() + vb.y() + vc.y()) / 3.0F;
+            for (const auto &gp : dupRoute.points) {
+                const QVector2D lp = toLW(gp.latitude, gp.longitude);
+                if (std::hypot(cx - lp.x(), cy - lp.y()) < 2.4F) {
+                    ++fieldTrisOnRoute;
+                    break;
+                }
+            }
+        }
+        check(fieldTrisOnRoute == 0, "no field triangles sit inside the road carriageway");
     }
 
     return 0;

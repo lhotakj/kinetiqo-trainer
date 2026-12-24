@@ -152,12 +152,45 @@ bool TerrainCameraController::poseForRoute(const GpxRoute &route, double routeDi
     const double turnFactor = qBound(0.0,
         (turnAngleDegrees - settings.turnThresholdDegrees) / 60.0, 1.0);
 
+    const double followDist = settings.followDistanceMeters +
+                              turnFactor * settings.turnFollowDistanceBoostMeters;
+    const double backDistance = settings.reverseDirection
+        ? qMin(route.distanceMeters, distance + followDist)
+        : qMax(0.0, distance - followDist);
+    // Walk along the actual route polyline behind the rider so curved bends
+    // and hairpins never throw the camera off the road over embankments.
+    const double traveledBack = qAbs(distance - backDistance);
+    QVector3D camPos;
+    if (traveledBack > 0.25) {
+        const RoutePosition backPosition = RouteAnalyzer::positionAtDistance(route, backDistance);
+        if (backPosition.hasPosition) {
+            const double backElevation = backPosition.hasElevation
+                ? backPosition.elevationMeters : currentElevation;
+            camPos = localPoint(backPosition.latitude, backPosition.longitude,
+                                backElevation, originLatitude, originLongitude);
+            const double remainingBack = followDist - traveledBack;
+            if (remainingBack > 0.1) {
+                QVector3D backDir = current - camPos;
+                backDir.setZ(0.0F);
+                if (backDir.lengthSquared() > 1e-6F) backDir.normalize();
+                else backDir = direction;
+                camPos -= backDir * static_cast<float>(remainingBack);
+            }
+        } else {
+            camPos = current - direction * static_cast<float>(followDist);
+        }
+    } else {
+        camPos = current - direction * static_cast<float>(followDist);
+    }
+
     TerrainCameraPose result;
     result.target = look;
-    result.position = current - direction * static_cast<float>(
-        settings.followDistanceMeters + turnFactor * settings.turnFollowDistanceBoostMeters);
+    result.position = camPos;
     result.position.setZ(current.z() + static_cast<float>(
         settings.baseHeightMeters + turnFactor * settings.turnHeightBoostMeters));
+    QVector3D viewDir = look - result.position;
+    viewDir.setZ(0.0F);
+    if (viewDir.lengthSquared() > 1e-6F) direction = viewDir.normalized();
     result.yawDegrees = qRadiansToDegrees(std::atan2(direction.x(), direction.y()));
     result.pitchDegrees = qBound(settings.minimumPitchDegrees,
                                   42.0 + climb + descent,
@@ -182,15 +215,23 @@ bool TerrainCameraController::updateForRoute(const GpxRoute &route,
         if (error) *error = QStringLiteral("Camera update delta time is invalid.");
         return false;
     }
+    double smoothedDistance = routeDistanceMeters;
+    if (m_hasCurrentPose && deltaSeconds > 0.0) {
+        // Smooth progress ALONG the route polyline instead of straight-line
+        // lerping position across sharp crossings (which cuts corners off-road).
+        const double alpha = 1.0 - std::exp(-deltaSeconds / settings.smoothingSeconds);
+        smoothedDistance = m_currentPose.routeDistanceMeters +
+            (routeDistanceMeters - m_currentPose.routeDistanceMeters) * alpha;
+    }
     TerrainCameraPose target;
-    if (!poseForRoute(route, routeDistanceMeters, settings, &target, error)) return false;
+    if (!poseForRoute(route, smoothedDistance, settings, &target, error)) return false;
     if (!m_hasCurrentPose || deltaSeconds <= 0.0) {
         m_currentPose = target;
         m_hasCurrentPose = true;
     } else {
         const double alpha = 1.0 - std::exp(-deltaSeconds / settings.smoothingSeconds);
-        m_currentPose.position = m_currentPose.position * static_cast<float>(1.0 - alpha) +
-                                  target.position * static_cast<float>(alpha);
+        // Keep camera position strictly locked to the route polyline!
+        m_currentPose.position = target.position;
         m_currentPose.target = m_currentPose.target * static_cast<float>(1.0 - alpha) +
                                target.target * static_cast<float>(alpha);
         m_currentPose.yawDegrees = smoothAngle(m_currentPose.yawDegrees,
