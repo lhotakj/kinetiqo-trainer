@@ -40,9 +40,44 @@ bool TerrainSceneBuilder::combine(const TerrainMesh &terrain, const RoadGeometry
         combined.maximum.setZ(qMax(combined.maximum.z(), vertex.z()));
     }
     for (quint32 index : road.indices) combined.indices.append(vertexOffset + index);
+    MeshMaterial roadMaterial = MeshMaterial::Road;
+    if (road.useSurfaceMaterials) {
+        if (road.dominantSurface == RoadSurfaceType::Gravel) roadMaterial = MeshMaterial::RoadGravel;
+        else if (road.dominantSurface == RoadSurfaceType::DirtTrail) roadMaterial = MeshMaterial::RoadDirt;
+    }
     for (int i = 0; i < road.triangleCount(); ++i)
-        combined.triangleMaterials.append(static_cast<quint8>(MeshMaterial::Road));
+        combined.triangleMaterials.append(static_cast<quint8>(roadMaterial));
 
+    auto appendRoadLayer = [&combined](const QVector<QVector3D> &verts,
+                                       const QVector<quint32> &inds,
+                                       MeshMaterial material) {
+        if (verts.isEmpty() || inds.isEmpty() || inds.size() % 3 != 0) return;
+        const quint32 offset = static_cast<quint32>(combined.vertices.size());
+        combined.vertices.reserve(combined.vertices.size() + verts.size());
+        combined.indices.reserve(combined.indices.size() + inds.size());
+        combined.triangleMaterials.reserve(combined.triangleMaterials.size() + inds.size() / 3);
+        for (const QVector3D &vertex : verts) {
+            combined.vertices.append(vertex);
+            combined.minimum.setX(qMin(combined.minimum.x(), vertex.x()));
+            combined.minimum.setY(qMin(combined.minimum.y(), vertex.y()));
+            combined.minimum.setZ(qMin(combined.minimum.z(), vertex.z()));
+            combined.maximum.setX(qMax(combined.maximum.x(), vertex.x()));
+            combined.maximum.setY(qMax(combined.maximum.y(), vertex.y()));
+            combined.maximum.setZ(qMax(combined.maximum.z(), vertex.z()));
+        }
+        for (quint32 index : inds) combined.indices.append(offset + index);
+        for (qsizetype i = 0; i < inds.size() / 3; ++i)
+            combined.triangleMaterials.append(static_cast<quint8>(material));
+    };
+    appendRoadLayer(road.shoulderVertices, road.shoulderIndices, MeshMaterial::RoadShoulder);
+    appendRoadLayer(road.edgeLineVertices, road.edgeLineIndices, MeshMaterial::RoadEdgeLine);
+    appendRoadLayer(road.markingVertices, road.markingIndices, MeshMaterial::RoadMarking);
+    appendRoadLayer(road.ditchVertices, road.ditchIndices, MeshMaterial::RoadDitch);
+
+    if (combined.sourceGrid.valid && !combined.sourceGrid.isValid()) {
+        if (error) *error = QStringLiteral("Terrain source grid metadata failed validation.");
+        return false;
+    }
     if (!combined.isValid()) {
         if (error) *error = QStringLiteral("Combined terrain scene mesh failed validation.");
         return false;
@@ -98,6 +133,10 @@ bool TerrainSceneBuilder::append(const TerrainMesh &base, const TerrainMesh &ove
     } else {
         for (quint8 material : overlay.triangleMaterials)
             combined.triangleMaterials.append(material);
+    }
+    if (combined.sourceGrid.valid && !combined.sourceGrid.isValid()) {
+        if (error) *error = QStringLiteral("Terrain source grid metadata failed validation.");
+        return false;
     }
     if (!combined.isValid()) {
         if (error) *error = QStringLiteral("Combined terrain and OSM scene failed validation.");

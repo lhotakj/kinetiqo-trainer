@@ -26,6 +26,8 @@ struct OsmFeature {
     qint64 osmId = 0;
     OsmFeatureType type = OsmFeatureType::Building;
     QVector<OsmCoordinate> points;
+    // Optional closed hole rings for OSM multipolygon relations (inner role).
+    QVector<QVector<OsmCoordinate>> innerRings;
     QHash<QString, QString> tags;
     bool closed = false;
     bool estimatedHeight = false;
@@ -36,6 +38,7 @@ struct OsmFeatureSet {
     QVector<OsmFeature> features;
     int skippedIncompleteWays = 0;
     int ignoredRelations = 0;
+    int assembledMultipolygons = 0;
     bool parsedSuccessfully = false;
 
     bool isValid() const { return parsedSuccessfully; }

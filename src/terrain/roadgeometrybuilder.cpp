@@ -1,4 +1,5 @@
 #include "roadgeometrybuilder.h"
+#include "terrainmesh.h"
 
 #include <QtMath>
 #include <algorithm>
@@ -87,6 +88,7 @@ struct CentrelinePoint {
     double distance = 0.0;
     int trackSegment = 0;
     bool segmentBreak = false;
+    VisualElevationSource elevationSource = VisualElevationSource::Dem;
 };
 
 } // namespace
@@ -103,14 +105,122 @@ bool RoadGeometry::isValid() const
     for (quint32 index : indices) {
         if (index >= static_cast<quint32>(vertices.size())) return false;
     }
+    if (!shoulderVertices.isEmpty() || !shoulderIndices.isEmpty()) {
+        if (shoulderIndices.size() % 3 != 0) return false;
+        for (const QVector3D &v : shoulderVertices)
+            if (!std::isfinite(v.x()) || !std::isfinite(v.y()) || !std::isfinite(v.z())) return false;
+        for (quint32 idx : shoulderIndices)
+            if (idx >= static_cast<quint32>(shoulderVertices.size())) return false;
+    }
+    if (!markingVertices.isEmpty() || !markingIndices.isEmpty()) {
+        if (markingIndices.size() % 3 != 0) return false;
+        for (const QVector3D &v : markingVertices)
+            if (!std::isfinite(v.x()) || !std::isfinite(v.y()) || !std::isfinite(v.z())) return false;
+        for (quint32 idx : markingIndices)
+            if (idx >= static_cast<quint32>(markingVertices.size())) return false;
+    }
+    if (!edgeLineVertices.isEmpty() || !edgeLineIndices.isEmpty()) {
+        if (edgeLineIndices.size() % 3 != 0) return false;
+        for (const QVector3D &v : edgeLineVertices)
+            if (!std::isfinite(v.x()) || !std::isfinite(v.y()) || !std::isfinite(v.z())) return false;
+        for (quint32 idx : edgeLineIndices)
+            if (idx >= static_cast<quint32>(edgeLineVertices.size())) return false;
+    }
+    if (!ditchVertices.isEmpty() || !ditchIndices.isEmpty()) {
+        if (ditchIndices.size() % 3 != 0) return false;
+        for (const QVector3D &v : ditchVertices)
+            if (!std::isfinite(v.x()) || !std::isfinite(v.y()) || !std::isfinite(v.z())) return false;
+        for (quint32 idx : ditchIndices)
+            if (idx >= static_cast<quint32>(ditchVertices.size())) return false;
+    }
     return std::isfinite(minimumRouteDistanceMeters) &&
            std::isfinite(maximumRouteDistanceMeters) &&
            maximumRouteDistanceMeters >= minimumRouteDistanceMeters;
 }
 
+bool sampleRenderedTerrainZ(const TerrainMesh *renderedTerrain, double x, double y,
+                            float *zOut)
+{
+    return TerrainMesh::sampleTerrainSurfaceZ(renderedTerrain, x, y, zOut);
+}
+
+double centripetalKnot(double tPrev, double x0, double y0, double x1, double y1)
+{
+    // alpha = 0.5 (centripetal Catmull-Rom) eliminates cusps and overshoot loops
+    // on sharp hairpins and unevenly spaced GPX points.
+    const double d = std::hypot(x1 - x0, y1 - y0);
+    return tPrev + std::sqrt(qMax(1e-4, d));
+}
+
+double centripetalEval(double p0, double p1, double p2, double p3,
+                       double t0, double t1, double t2, double t3, double t)
+{
+    const auto lerpRatio = [](double a, double b, double ta, double tb, double tv) {
+        const double denom = tb - ta;
+        if (std::abs(denom) < 1e-8) return a;
+        return ((tb - tv) * a + (tv - ta) * b) / denom;
+    };
+    const double a1 = lerpRatio(p0, p1, t0, t1, t);
+    const double a2 = lerpRatio(p1, p2, t1, t2, t);
+    const double a3 = lerpRatio(p2, p3, t2, t3, t);
+    const double b1 = lerpRatio(a1, a2, t0, t2, t);
+    const double b2 = lerpRatio(a2, a3, t1, t3, t);
+    return lerpRatio(b1, b2, t1, t2, t);
+}
+
+QVector<CentrelinePoint> catmullRomSubdivide(const QVector<CentrelinePoint> &input,
+                                              double targetSpacingMeters)
+{
+    if (input.size() < 3 || targetSpacingMeters <= 0.2) return input;
+    constexpr int MaxSubdividedPoints = 40000;
+    QVector<CentrelinePoint> out;
+    out.reserve(qMin(MaxSubdividedPoints, input.size() * 8));
+    for (int i = 0; i + 1 < input.size() && out.size() < MaxSubdividedPoints; ++i) {
+        const CentrelinePoint &p1 = input.at(i);
+        const CentrelinePoint &p2 = input.at(i + 1);
+        out.append(p1);
+        if (p2.segmentBreak || p2.trackSegment != p1.trackSegment) continue;
+        const double segLen = std::hypot(p2.x - p1.x, p2.y - p1.y);
+        const int steps = qBound(1, qCeil(segLen / targetSpacingMeters), 48);
+        if (steps <= 1) continue;
+        const bool hasPrev = (i > 0 && !p1.segmentBreak &&
+                              input.at(i - 1).trackSegment == p1.trackSegment);
+        const bool hasNext = (i + 2 < input.size() && !input.at(i + 2).segmentBreak &&
+                              input.at(i + 2).trackSegment == p2.trackSegment);
+        // Mirror endpoints when missing so boundary tangents remain smooth and finite.
+        CentrelinePoint p0 = hasPrev ? input.at(i - 1) : CentrelinePoint{
+            2.0 * p1.x - p2.x, 2.0 * p1.y - p2.y, 2.0 * p1.elevation - p2.elevation,
+            p1.distance, p1.trackSegment, false, p1.elevationSource};
+        CentrelinePoint p3 = hasNext ? input.at(i + 2) : CentrelinePoint{
+            2.0 * p2.x - p1.x, 2.0 * p2.y - p1.y, 2.0 * p2.elevation - p1.elevation,
+            p2.distance, p2.trackSegment, false, p2.elevationSource};
+        const double t0 = 0.0;
+        const double t1 = centripetalKnot(t0, p0.x, p0.y, p1.x, p1.y);
+        const double t2 = centripetalKnot(t1, p1.x, p1.y, p2.x, p2.y);
+        const double t3 = centripetalKnot(t2, p2.x, p2.y, p3.x, p3.y);
+        for (int s = 1; s < steps && out.size() < MaxSubdividedPoints; ++s) {
+            const double frac = static_cast<double>(s) / steps;
+            const double t = t1 + (t2 - t1) * frac;
+            CentrelinePoint sub;
+            sub.x = centripetalEval(p0.x, p1.x, p2.x, p3.x, t0, t1, t2, t3, t);
+            sub.y = centripetalEval(p0.y, p1.y, p2.y, p3.y, t0, t1, t2, t3, t);
+            sub.elevation = centripetalEval(p0.elevation, p1.elevation, p2.elevation, p3.elevation,
+                                            t0, t1, t2, t3, t);
+            sub.distance = p1.distance + (p2.distance - p1.distance) * frac;
+            sub.trackSegment = p1.trackSegment;
+            sub.segmentBreak = false;
+            sub.elevationSource = p1.elevationSource;
+            out.append(sub);
+        }
+    }
+    if (!input.isEmpty() && out.size() < MaxSubdividedPoints) out.append(input.constLast());
+    return out;
+}
+
 bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &terrain,
                                 const RoadGeometryOptions &options,
-                                RoadGeometry *geometry, QString *error)
+                                RoadGeometry *geometry, QString *error,
+                                const TerrainMesh *renderedTerrain)
 {
     if (!geometry) {
         if (error) *error = QStringLiteral("Output road geometry is null.");
@@ -131,6 +241,13 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
     if (!std::isfinite(options.widthMultiplier) || options.widthMultiplier <= 0.0 ||
         options.widthMultiplier > 5.0 || !std::isfinite(options.roadLiftMeters) ||
         options.roadLiftMeters < 0.0 || options.roadLiftMeters > 5.0 ||
+        !std::isfinite(options.shoulderWidthMeters) || options.shoulderWidthMeters < 0.0 ||
+        options.shoulderWidthMeters > 5.0 ||
+        !std::isfinite(options.markingWidthMeters) || options.markingWidthMeters <= 0.0 ||
+        options.markingWidthMeters > 1.0 ||
+        !std::isfinite(options.markingDashLengthMeters) || options.markingDashLengthMeters <= 0.0 ||
+        !std::isfinite(options.markingGapLengthMeters) || options.markingGapLengthMeters < 0.0 ||
+        !std::isfinite(options.markingLiftMeters) || options.markingLiftMeters < 0.0 ||
         !std::isfinite(options.gpxDemMismatchWarningMeters) ||
         options.gpxDemMismatchWarningMeters < 0.0) {
         if (error) *error = QStringLiteral("Road geometry options are invalid.");
@@ -179,11 +296,20 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
         const double y = EarthRadiusMeters *
                          (point.latitude - originLatitude) * DegreesToRadians;
         centreline.append({x, y, visualElevation, point.distanceMeters,
-                           point.trackSegment, point.segmentBreak});
+                           point.trackSegment, point.segmentBreak, source});
         elevationSources.append(source);
     }
 
-    if (options.smoothCentreline && centreline.size() >= 3) {
+    if (options.subdivideCurves && centreline.size() >= 3) {
+        centreline = catmullRomSubdivide(
+            centreline, qMax(1.0, options.curveSampleSpacingMeters));
+        // Keep elevationSourceByPoint aligned 1:1 with the subdivided centreline
+        // so RoadGeometry::isValid() holds while preserving original source provenance.
+        elevationSources.clear();
+        elevationSources.reserve(centreline.size());
+        for (const CentrelinePoint &pt : std::as_const(centreline))
+            elevationSources.append(pt.elevationSource);
+    } else if (options.smoothCentreline && centreline.size() >= 3) {
         QVector<CentrelinePoint> smoothed = centreline;
         for (int i = 1; i + 1 < centreline.size(); ++i) {
             const CentrelinePoint &previous = centreline.at(i - 1);
@@ -198,15 +324,47 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
         centreline = std::move(smoothed);
     }
 
+    // Anchor road centreline points to the exact rendered terrain surface so
+    // curves never dive below or float above interpolated terrain triangles.
+    if (renderedTerrain && renderedTerrain->sourceGrid.isValid()) {
+        for (CentrelinePoint &pt : centreline) {
+            float rz = 0.0F;
+            if (sampleRenderedTerrainZ(renderedTerrain, pt.x, pt.y, &rz))
+                pt.elevation = rz;
+        }
+    }
+
     RoadGeometry built;
     built.elevationSourceByPoint = elevationSources;
     built.gpxDemMismatchCount = mismatchCount;
     built.minimumRouteDistanceMeters = centreline.constFirst().distance;
     built.maximumRouteDistanceMeters = centreline.constLast().distance;
+    built.useSurfaceMaterials = options.useSurfaceMaterials;
+    int pavedCount = 0, gravelCount = 0, dirtCount = 0;
+    for (const auto &pt : centreline) {
+        const auto s = options.surfaceByTrackSegment.value(pt.trackSegment, RoadSurfaceType::Unknown);
+        if (s == RoadSurfaceType::Gravel) ++gravelCount;
+        else if (s == RoadSurfaceType::DirtTrail) ++dirtCount;
+        else ++pavedCount;
+    }
+    if (gravelCount > pavedCount && gravelCount >= dirtCount) built.dominantSurface = RoadSurfaceType::Gravel;
+    else if (dirtCount > pavedCount && dirtCount > gravelCount) built.dominantSurface = RoadSurfaceType::DirtTrail;
+    else built.dominantSurface = RoadSurfaceType::Paved;
+    const bool unpavedRoad = (built.dominantSurface == RoadSurfaceType::Gravel ||
+                              built.dominantSurface == RoadSurfaceType::DirtTrail);
+    const bool emitEdgeLines = options.buildEdgeLines && !unpavedRoad;
+    const bool emitMarkings = options.buildMarkings && !unpavedRoad;
     const int pointCount = static_cast<int>(centreline.size());
     built.vertices.reserve(pointCount * 2);
     built.routeDistanceAtVertexMeters.reserve(pointCount * 2);
     built.indices.reserve(qMax(0, pointCount - 1) * 6);
+
+    const bool hasRenderedTerrain = renderedTerrain && renderedTerrain->sourceGrid.isValid();
+    auto groundZAt = [&](double gx, double gy, double fallbackZ) -> double {
+        if (!hasRenderedTerrain) return fallbackZ;
+        float rz = 0.0F;
+        return sampleRenderedTerrainZ(renderedTerrain, gx, gy, &rz) ? static_cast<double>(rz) : fallbackZ;
+    };
 
     for (int i = 0; i < pointCount; ++i) {
         const CentrelinePoint &point = centreline.at(i);
@@ -230,21 +388,115 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
         const auto surfaceIt = options.surfaceByTrackSegment.constFind(point.trackSegment);
         const RoadSurfaceType surface = surfaceIt == options.surfaceByTrackSegment.cend()
             ? RoadSurfaceType::Unknown : surfaceIt.value();
-        const double halfWidth = widthForSurface(surface, options) *
-                                 options.widthMultiplier * 0.5;
+        double baseWidth = widthForSurface(surface, options) * options.widthMultiplier;
+        if (options.twoWay && surface != RoadSurfaceType::DirtTrail)
+            baseWidth = qMax(baseWidth, 5.0 * options.widthMultiplier);
+        const double halfWidth = baseWidth * 0.5;
         const double perpendicularX = -tangentY;
         const double perpendicularY = tangentX;
-        const float roadElevation = static_cast<float>(point.elevation + options.roadLiftMeters);
-        const QVector3D left(static_cast<float>(point.x + perpendicularX * halfWidth),
-                             static_cast<float>(point.y + perpendicularY * halfWidth),
-                             roadElevation);
-        const QVector3D right(static_cast<float>(point.x - perpendicularX * halfWidth),
-                              static_cast<float>(point.y - perpendicularY * halfWidth),
-                              roadElevation);
-        built.vertices.append(left);
-        built.vertices.append(right);
+        // Clamp sharp-turn miter expansion so hairpins never spike or self-intersect.
+        double miterScale = 1.0;
+        if (previousIndex != i && nextIndex != i) {
+            double inX = point.x - centreline.at(previousIndex).x;
+            double inY = point.y - centreline.at(previousIndex).y;
+            double outX = centreline.at(nextIndex).x - point.x;
+            double outY = centreline.at(nextIndex).y - point.y;
+            const double inLen = std::hypot(inX, inY);
+            const double outLen = std::hypot(outX, outY);
+            if (inLen > 1e-6 && outLen > 1e-6) {
+                inX /= inLen; inY /= inLen;
+                outX /= outLen; outY /= outLen;
+                const double cosTurn = qBound(-1.0, inX * outX + inY * outY, 1.0);
+                const double halfCos = std::sqrt(qMax(0.25, (1.0 + cosTurn) * 0.5));
+                miterScale = qMin(1.5, 1.0 / halfCos);
+            }
+        }
+        const double effHalfWidth = halfWidth * miterScale;
+        const double leftX = point.x + perpendicularX * effHalfWidth;
+        const double leftY = point.y + perpendicularY * effHalfWidth;
+        const double rightX = point.x - perpendicularX * effHalfWidth;
+        const double rightY = point.y - perpendicularY * effHalfWidth;
+        // Strictly horizontal road cross-section: left, center and right sit at
+        // the exact same deck elevation (above the highest terrain sample across
+        // the carriageway so neither side dives underground on a side-slope).
+        // Sloped embankment mass below shoulders supports the lower side cleanly.
+        const double leftGroundZ = groundZAt(leftX, leftY, point.elevation);
+        const double rightGroundZ = groundZAt(rightX, rightY, point.elevation);
+        const double centerGroundZ = groundZAt(point.x, point.y, point.elevation);
+        const double deckGroundZ = qMax(centerGroundZ, qMax(leftGroundZ, rightGroundZ));
+        const float roadDeckZ = static_cast<float>(deckGroundZ + options.roadLiftMeters);
+        built.vertices.append(QVector3D(static_cast<float>(leftX), static_cast<float>(leftY), roadDeckZ));
+        built.vertices.append(QVector3D(static_cast<float>(rightX), static_cast<float>(rightY), roadDeckZ));
         built.routeDistanceAtVertexMeters.append(point.distance);
         built.routeDistanceAtVertexMeters.append(point.distance);
+        if (options.buildShoulders && options.shoulderWidthMeters > 0.0) {
+            const double outerHalfWidth = (halfWidth + options.shoulderWidthMeters) * miterScale;
+            const double lOutX = point.x + perpendicularX * outerHalfWidth;
+            const double lOutY = point.y + perpendicularY * outerHalfWidth;
+            const double rOutX = point.x - perpendicularX * outerHalfWidth;
+            const double rOutY = point.y - perpendicularY * outerHalfWidth;
+            const double lOutGround = groundZAt(lOutX, lOutY, leftGroundZ);
+            const double rOutGround = groundZAt(rOutX, rOutY, rightGroundZ);
+            // Keep shoulder top nearly flush/horizontal with the road deck, then
+            // build a solid sloped embankment batter descending into terrain on
+            // the downhill side so roads on hillsides sit on real sculpted mass.
+            const float shoulderTopZ = static_cast<float>(deckGroundZ + qMax(0.0, options.roadLiftMeters * 0.72));
+            const double lDrop = qMax(0.0, shoulderTopZ - lOutGround);
+            const double rDrop = qMax(0.0, shoulderTopZ - rOutGround);
+            const double lBatter = qBound(0.9, lDrop * 1.6, 6.0);
+            const double rBatter = qBound(0.9, rDrop * 1.6, 6.0);
+            const float lFootZ = static_cast<float>(qMin(lOutGround, static_cast<double>(shoulderTopZ)) - 2.5);
+            const float rFootZ = static_cast<float>(qMin(rOutGround, static_cast<double>(shoulderTopZ)) - 2.5);
+            built.shoulderVertices << QVector3D(static_cast<float>(lOutX), static_cast<float>(lOutY), shoulderTopZ)
+                                   << QVector3D(static_cast<float>(leftX), static_cast<float>(leftY), shoulderTopZ)
+                                   << QVector3D(static_cast<float>(rightX), static_cast<float>(rightY), shoulderTopZ)
+                                   << QVector3D(static_cast<float>(rOutX), static_cast<float>(rOutY), shoulderTopZ)
+                                   << QVector3D(static_cast<float>(lOutX + perpendicularX * lBatter),
+                                                static_cast<float>(lOutY + perpendicularY * lBatter), lFootZ)
+                                   << QVector3D(static_cast<float>(rOutX - perpendicularX * rBatter),
+                                                static_cast<float>(rOutY - perpendicularY * rBatter), rFootZ);
+        }
+        if (emitEdgeLines && options.edgeLineWidthMeters > 0.0) {
+            const double innerEdge = qMax(0.1, effHalfWidth - options.edgeLineWidthMeters - 0.10);
+            const double outerEdge = qMax(innerEdge + 0.05, effHalfWidth - 0.10);
+            const float markZ = static_cast<float>(roadDeckZ + options.markingLiftMeters);
+            built.edgeLineVertices << QVector3D(static_cast<float>(point.x + perpendicularX * outerEdge),
+                                                static_cast<float>(point.y + perpendicularY * outerEdge), markZ)
+                                   << QVector3D(static_cast<float>(point.x + perpendicularX * innerEdge),
+                                                static_cast<float>(point.y + perpendicularY * innerEdge), markZ)
+                                   << QVector3D(static_cast<float>(point.x - perpendicularX * innerEdge),
+                                                static_cast<float>(point.y - perpendicularY * innerEdge), markZ)
+                                   << QVector3D(static_cast<float>(point.x - perpendicularX * outerEdge),
+                                                static_cast<float>(point.y - perpendicularY * outerEdge), markZ);
+        }
+        if (options.buildDitches && options.ditchWidthMeters > 0.0 && options.ditchDepthMeters > 0.0) {
+            const double startOff = (halfWidth + (options.buildShoulders ? options.shoulderWidthMeters : 0.0)) * miterScale;
+            const double midOff = startOff + options.ditchWidthMeters * 0.5;
+            const double endOff = startOff + options.ditchWidthMeters;
+            const double lStartX = point.x + perpendicularX * startOff, lStartY = point.y + perpendicularY * startOff;
+            const double lMidX = point.x + perpendicularX * midOff, lMidY = point.y + perpendicularY * midOff;
+            const double lEndX = point.x + perpendicularX * endOff, lEndY = point.y + perpendicularY * endOff;
+            const double rStartX = point.x - perpendicularX * startOff, rStartY = point.y - perpendicularY * startOff;
+            const double rMidX = point.x - perpendicularX * midOff, rMidY = point.y - perpendicularY * midOff;
+            const double rEndX = point.x - perpendicularX * endOff, rEndY = point.y - perpendicularY * endOff;
+            // Hug exact terrain slightly above ground (+0.07 -> +0.02 m) so the
+            // dark roadside verge/drainage strip never vanishes sporadically below terrain.
+            const float lStartZ = static_cast<float>(groundZAt(lStartX, lStartY, leftGroundZ) + 0.07);
+            const float lMidZ = static_cast<float>(groundZAt(lMidX, lMidY, leftGroundZ) + 0.03);
+            const float lEndZ = static_cast<float>(groundZAt(lEndX, lEndY, leftGroundZ) + 0.02);
+            const float rStartZ = static_cast<float>(groundZAt(rStartX, rStartY, rightGroundZ) + 0.07);
+            const float rMidZ = static_cast<float>(groundZAt(rMidX, rMidY, rightGroundZ) + 0.03);
+            const float rEndZ = static_cast<float>(groundZAt(rEndX, rEndY, rightGroundZ) + 0.02);
+            constexpr float VergeSkirt = 1.2F;
+            built.ditchVertices << QVector3D(static_cast<float>(lStartX), static_cast<float>(lStartY), lStartZ)
+                                << QVector3D(static_cast<float>(lMidX), static_cast<float>(lMidY), lMidZ)
+                                << QVector3D(static_cast<float>(lEndX), static_cast<float>(lEndY), lEndZ)
+                                << QVector3D(static_cast<float>(rStartX), static_cast<float>(rStartY), rStartZ)
+                                << QVector3D(static_cast<float>(rMidX), static_cast<float>(rMidY), rMidZ)
+                                << QVector3D(static_cast<float>(rEndX), static_cast<float>(rEndY), rEndZ)
+                                << QVector3D(static_cast<float>(lEndX), static_cast<float>(lEndY), lEndZ - VergeSkirt)
+                                << QVector3D(static_cast<float>(rEndX), static_cast<float>(rEndY), rEndZ - VergeSkirt);
+        }
     }
 
     for (int i = 0; i + 1 < pointCount; ++i) {
@@ -256,6 +508,105 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
         const quint32 rightB = leftA + 3;
         built.indices << leftA << rightA << leftB
                       << rightA << rightB << leftB;
+        if (options.buildShoulders && options.shoulderWidthMeters > 0.0) {
+            const quint32 sBaseA = static_cast<quint32>(i * 6);
+            const quint32 sBaseB = static_cast<quint32>((i + 1) * 6);
+            // Left shoulder strip + outer embankment skirt
+            built.shoulderIndices << sBaseA << sBaseA + 1 << sBaseB
+                                  << sBaseA + 1 << sBaseB + 1 << sBaseB
+                                  << sBaseA << sBaseB << sBaseB + 4
+                                  << sBaseA << sBaseB + 4 << sBaseA + 4;
+            // Right shoulder strip + outer embankment skirt
+            built.shoulderIndices << sBaseA + 2 << sBaseA + 3 << sBaseB + 2
+                                  << sBaseA + 3 << sBaseB + 3 << sBaseB + 2
+                                  << sBaseA + 3 << sBaseA + 5 << sBaseB + 5
+                                  << sBaseA + 3 << sBaseB + 5 << sBaseB + 3;
+        }
+        if (emitEdgeLines && options.edgeLineWidthMeters > 0.0) {
+            const quint32 eA = static_cast<quint32>(i * 4);
+            const quint32 eB = static_cast<quint32>((i + 1) * 4);
+            built.edgeLineIndices << eA << eA + 1 << eB
+                                  << eA + 1 << eB + 1 << eB
+                                  << eA + 2 << eA + 3 << eB + 2
+                                  << eA + 3 << eB + 3 << eB + 2;
+        }
+        if (options.buildDitches && options.ditchWidthMeters > 0.0 && options.ditchDepthMeters > 0.0) {
+            const quint32 dA = static_cast<quint32>(i * 8);
+            const quint32 dB = static_cast<quint32>((i + 1) * 8);
+            // Left verge strip (2 quads) + outer skirt
+            built.ditchIndices << dA << dA + 1 << dB << dA + 1 << dB + 1 << dB
+                               << dA + 1 << dA + 2 << dB + 1 << dA + 2 << dB + 2 << dB + 1
+                               << dA + 2 << dB + 2 << dB + 6 << dA + 2 << dB + 6 << dA + 6
+            // Right verge strip (2 quads) + outer skirt
+                               << dA + 3 << dA + 4 << dB + 3 << dA + 4 << dB + 4 << dB + 3
+                               << dA + 4 << dA + 5 << dB + 4 << dA + 5 << dB + 5 << dB + 4
+                               << dA + 5 << dA + 7 << dB + 7 << dA + 5 << dB + 7 << dB + 5;
+        }
+    }
+
+    if (emitMarkings) {
+        const double halfMark = options.markingWidthMeters * 0.5;
+        const double dashLen = options.markingDashLengthMeters;
+        const double period = dashLen + options.markingGapLengthMeters;
+        double segmentDistance = 0.0;
+        for (int i = 0; i + 1 < pointCount; ++i) {
+            const CentrelinePoint &a = centreline.at(i);
+            const CentrelinePoint &b = centreline.at(i + 1);
+            if (b.segmentBreak || b.trackSegment != a.trackSegment) {
+                segmentDistance = 0.0;
+                continue;
+            }
+            const double dx = b.x - a.x;
+            const double dy = b.y - a.y;
+            const double segLen = std::hypot(dx, dy);
+            if (segLen < 1e-6) continue;
+            const double ux = dx / segLen;
+            const double uy = dy / segLen;
+            const double px = -uy * halfMark;
+            const double py = ux * halfMark;
+            double cursor = 0.0;
+            while (cursor < segLen - 1e-6) {
+                const double cyclePos = std::fmod(segmentDistance + cursor, period);
+                if (cyclePos < dashLen) {
+                    const double take = qMin(segLen - cursor, dashLen - cyclePos);
+                    if (take > 0.05) {
+                        const double t0 = cursor / segLen;
+                        const double t1 = (cursor + take) / segLen;
+                        const double ax = a.x + dx * t0, ay = a.y + dy * t0;
+                        const double bx = a.x + dx * t1, by = a.y + dy * t1;
+                        // Match the exact horizontal cross-section deck height at each dash endpoint.
+                        const double fallbackA = a.elevation + (b.elevation - a.elevation) * t0;
+                        const double fallbackB = a.elevation + (b.elevation - a.elevation) * t1;
+                        const double hw = qMax(2.5, widthForSurface(
+                            options.surfaceByTrackSegment.value(a.trackSegment, RoadSurfaceType::Unknown),
+                            options) * options.widthMultiplier * 0.5);
+                        const double sx = -uy * hw, sy = ux * hw;
+                        const double zaBase = qMax(groundZAt(ax, ay, fallbackA),
+                                                   qMax(groundZAt(ax + sx, ay + sy, fallbackA),
+                                                        groundZAt(ax - sx, ay - sy, fallbackA)));
+                        const double zbBase = qMax(groundZAt(bx, by, fallbackB),
+                                                   qMax(groundZAt(bx + sx, by + sy, fallbackB),
+                                                        groundZAt(bx - sx, by - sy, fallbackB)));
+                        const float az = static_cast<float>(
+                            zaBase + options.roadLiftMeters + options.markingLiftMeters);
+                        const float bz = static_cast<float>(
+                            zbBase + options.roadLiftMeters + options.markingLiftMeters);
+                        const quint32 base = static_cast<quint32>(built.markingVertices.size());
+                        if (base + 4 > 500000U) break;
+                        built.markingVertices << QVector3D(static_cast<float>(ax + px), static_cast<float>(ay + py), az)
+                                              << QVector3D(static_cast<float>(ax - px), static_cast<float>(ay - py), az)
+                                              << QVector3D(static_cast<float>(bx + px), static_cast<float>(by + py), bz)
+                                              << QVector3D(static_cast<float>(bx - px), static_cast<float>(by - py), bz);
+                        built.markingIndices << base << base + 1 << base + 2
+                                             << base + 1 << base + 3 << base + 2;
+                    }
+                    cursor += take;
+                } else {
+                    cursor += qMin(segLen - cursor, period - cyclePos);
+                }
+            }
+            segmentDistance += segLen;
+        }
     }
 
     if (!built.isValid()) {

@@ -18,6 +18,13 @@ public:
     static constexpr qsizetype DefaultVisibleMeshCacheLimitBytes = 32LL * 1024LL * 1024LL;
     static constexpr qsizetype MaximumVisibleMeshCacheLimitBytes = 128LL * 1024LL * 1024LL;
 
+    void setTerrainLodEnabled(bool enabled);
+    bool terrainLodEnabled() const { return m_lodEnabled; }
+    void setTerrainLodPolicy(const TerrainLodPolicy &policy);
+    TerrainLodPolicy terrainLodPolicy() const { return m_lodPolicy; }
+    TerrainChunkLodMap lastLodLevels() const { return m_previousLodLevels; }
+    SoftwareRenderStats lastRenderStats() const { return m_lastRenderStats; }
+
     void setVisibleMeshCacheLimitBytes(qsizetype limitBytes);
     qsizetype visibleMeshCacheLimitBytes() const { return m_cacheLimitBytes; }
     qsizetype visibleMeshCacheBytes() const { return m_cacheBytes; }
@@ -61,6 +68,12 @@ private:
     quint64 m_cacheHits = 0;
     quint64 m_cacheMisses = 0;
     quint64 m_cacheEvictions = 0;
+    bool m_lodEnabled = false;
+    TerrainLodPolicy m_lodPolicy;
+    std::weak_ptr<const QVector<TerrainMeshChunk>> m_lastLodSource;
+    TerrainChunkLodMap m_previousLodLevels;
+    SoftwareRenderScratch m_renderScratch;
+    SoftwareRenderStats m_lastRenderStats;
 };
 
 } // namespace Terrain3D

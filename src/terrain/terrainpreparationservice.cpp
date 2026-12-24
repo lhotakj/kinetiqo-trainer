@@ -32,7 +32,7 @@ constexpr int TerrariumPreparationZoom = 12;
 constexpr int MaximumCopernicusGeocellsPerRoute = 16;
 constexpr double RouteCorridorHalfWidthMeters = 1000.0;
 constexpr qint64 DefaultTerrainCacheLimitBytes = 2LL * 1024LL * 1024LL * 1024LL;
-constexpr auto ProcessingVersion = "terrain-3d-impl-5";
+constexpr auto ProcessingVersion = "terrain-3d-impl-11";
 
 void replaceAsset(TerrainPreparationManifest *manifest,
                   const TerrainAssetRecord &asset)
@@ -270,6 +270,12 @@ RoutePreparationStatus TerrainPreparationService::status(qint64 routeId) const
             ? PreparationState::NotReady : manifest.state;
         result.progressPercent = manifest.progressPercent;
         result.stage = manifest.currentStage;
+        if (result.state == PreparationState::Ready &&
+            manifest.processingVersion != QLatin1String(ProcessingVersion)) {
+            result.state = PreparationState::NotReady;
+            result.progressPercent = 0;
+            result.stage = QStringLiteral("3D update available; preparing updated geometry");
+        }
         if (!manifest.validationErrors.isEmpty())
             result.error = manifest.validationErrors.constLast();
         return result;
@@ -296,6 +302,7 @@ bool TerrainPreparationService::loadSceneChunks(qint64 routeId,
     TerrainPreparationManifest manifest;
     if (!TerrainPreparationManifest::load(manifestPath(routeId), &manifest, error) ||
         manifest.state != PreparationState::Ready ||
+        manifest.processingVersion != QLatin1String(ProcessingVersion) ||
         !manifest.validateMandatoryAssets(m_rootDirectory, error)) {
         if (error && error->isEmpty()) *error = QStringLiteral("Route is not fully prepared for offline 3D.");
         return false;
@@ -350,6 +357,7 @@ bool TerrainPreparationService::loadSceneMesh(qint64 routeId, TerrainMesh *mesh,
     TerrainPreparationManifest manifest;
     if (!TerrainPreparationManifest::load(manifestPath(routeId), &manifest, error) ||
         manifest.state != PreparationState::Ready ||
+        manifest.processingVersion != QLatin1String(ProcessingVersion) ||
         !manifest.validateMandatoryAssets(m_rootDirectory, error)) {
         if (error && error->isEmpty())
             *error = QStringLiteral("Route does not have a fully validated offline 3D preparation.");
@@ -850,7 +858,21 @@ void TerrainPreparationService::buildActiveRoute()
     QVector<TerrainTileData> tiles = std::move(m_activeTiles);
     m_activeTiles.clear();
     TerrainRouteBuildOptions options;
-    options.terrainSampleStride = 16;
+    // Choose an adaptive stride that preserves high terrain detail (~30-60 m on
+    // typical routes instead of ~480 m slabs) within a bounded grid budget.
+    options.terrainSampleStride = 0; // 0 = auto-select in buildFromRaster/build
+    options.road.pavedWidthMeters = 4.6;
+    options.road.twoWay = true;
+    options.road.subdivideCurves = true;
+    options.road.curveSampleSpacingMeters = 2.5;
+    options.road.roadLiftMeters = 0.26;
+    options.road.buildShoulders = true;
+    options.road.shoulderWidthMeters = 0.55;
+    options.road.buildEdgeLines = true;
+    options.road.buildMarkings = true;
+    options.road.buildDitches = true;
+    options.road.ditchWidthMeters = 0.65;
+    options.road.useSurfaceMaterials = true;
     QPointer<TerrainPreparationService> guard(this);
 
     m_processingPool.start(QRunnable::create(
@@ -1040,7 +1062,7 @@ void TerrainPreparationService::onOsmDownloaded(const QByteArray &mergedJson)
             QString buildError;
             bool success = OsmFeatureParser::parse(mergedJson, &features, &buildError) &&
                 OsmSceneBuilder::build(features, terrain, route, &overlay,
-                                       &diagnostics, &buildError) &&
+                                       &diagnostics, &buildError, &baseScene) &&
                 TerrainSceneBuilder::append(baseScene, overlay, &finalScene, &buildError);
             if (success && !overlay.vertices.isEmpty())
                 success = TerrainMeshSerializer::serialize(overlay, &overlayBytes, &buildError);

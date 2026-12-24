@@ -1920,8 +1920,8 @@ int main(int argc, char **argv)
     buildingScenery.type = Terrain3D::OsmFeatureType::Building;
     buildingScenery.closed = true;
     buildingScenery.heightMeters = 12.5;
-    buildingScenery.points = {{49.989, 14.009}, {49.989, 14.011},
-                              {49.991, 14.011}, {49.991, 14.009}};
+    buildingScenery.points = {{49.986, 14.006}, {49.986, 14.008},
+                              {49.988, 14.008}, {49.988, 14.006}};
     sceneryFeatures.features.append(buildingScenery);
     Terrain3D::OsmFeature waterScenery;
     waterScenery.osmId = 7002;
@@ -1972,7 +1972,18 @@ int main(int argc, char **argv)
               serializedOsmMesh, &restoredOsmMesh, &error) &&
           restoredOsmMesh.triangleMaterials == osmSceneryMesh.triangleMaterials,
           "terrain mesh format v2 round-trips the extended OSM material palette");
-    check(osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Building)) &&
+    auto hasAnyBuildingMat = [](const QSet<quint8> &mats) {
+        return mats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Building)) ||
+               mats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::BuildingCream)) ||
+               mats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::BuildingPeach)) ||
+               mats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::BuildingSage)) ||
+               mats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::BuildingOchre));
+    };
+    auto hasAnyRoofMat = [](const QSet<quint8> &mats) {
+        return mats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::BuildingRoof)) ||
+               mats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::BuildingRoofSlate));
+    };
+    check(hasAnyBuildingMat(osmMaterials) &&
           osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Water)) &&
           osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Vegetation)) &&
           osmMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Landmark)) &&
@@ -2018,7 +2029,8 @@ int main(int argc, char **argv)
               pixelAreaOsmFeatures, pixelAreaOsmRaster, pixelAreaOsmRoute,
               &pixelAreaOsmMesh, nullptr, &error) &&
           !pixelAreaOsmMesh.vertices.isEmpty() &&
-          qAbs(pixelAreaOsmMesh.vertices.constFirst().z() - 100.0F) < 0.01F,
+          qAbs(pixelAreaOsmMesh.minimum.z() - 96.0F) < 0.01F &&
+          qAbs(pixelAreaOsmMesh.maximum.z() - 115.5F) < 0.01F,
           "OSM scenery drapes PixelIsArea rasters using sample-centre offsets");
 
     QByteArray serializedMesh;
@@ -2085,6 +2097,1135 @@ int main(int argc, char **argv)
     check(reversePose.pitchDegrees < cameraPose.pitchDegrees,
           "reverse camera inverts climb/descent pitch response");
     cameraSettings.reverseDirection = false;
+
+    // Phase 4 steps 1-4: source height-grid metadata, versioned serialization,
+    // and seam-safe terrain-only LOD generation keeping overlays intact.
+    Terrain3D::ElevationRaster lodRaster;
+    lodRaster.width = 17;
+    lodRaster.height = 9;
+    lodRaster.pixelSpacingMeters = 100.0;
+    lodRaster.pixelSpacingXmeters = 100.0;
+    lodRaster.pixelSpacingYmeters = 100.0;
+    lodRaster.elevationsMeters.resize(lodRaster.width * lodRaster.height);
+    lodRaster.validSamples.fill(1, lodRaster.width * lodRaster.height);
+    for (int y = 0; y < lodRaster.height; ++y) {
+        for (int x = 0; x < lodRaster.width; ++x) {
+            lodRaster.elevationsMeters[y * lodRaster.width + x] =
+                static_cast<float>(10.0 * x + 5.0 * y + (x % 3) * 2.0);
+        }
+    }
+    Terrain3D::TerrainMesh lodSourceMesh;
+    check(Terrain3D::TerrainMeshBuilder::build(lodRaster, 1.0, 1, &lodSourceMesh, &error) &&
+          lodSourceMesh.sourceGrid.isValid() &&
+          lodSourceMesh.sourceGrid.width == 17 &&
+          lodSourceMesh.sourceGrid.height == 9 &&
+          lodSourceMesh.sourceGrid.sampleColumns.size() == 17 &&
+          lodSourceMesh.sourceGrid.sampleRows.size() == 9 &&
+          lodSourceMesh.sourceGrid.gridPositions.size() == 17 * 9,
+          "terrain mesh builder retains source height-grid topology metadata");
+
+    QByteArray v3MeshBytes;
+    Terrain3D::TerrainMesh v3MeshRestored;
+    check(Terrain3D::TerrainMeshSerializer::serialize(lodSourceMesh, &v3MeshBytes, &error) &&
+          Terrain3D::TerrainMeshSerializer::deserialize(v3MeshBytes, &v3MeshRestored, &error) &&
+          v3MeshRestored.sourceGrid.isValid() &&
+          v3MeshRestored.sourceGrid.width == lodSourceMesh.sourceGrid.width &&
+          v3MeshRestored.sourceGrid.height == lodSourceMesh.sourceGrid.height &&
+          v3MeshRestored.sourceGrid.sampleColumns == lodSourceMesh.sourceGrid.sampleColumns &&
+          v3MeshRestored.sourceGrid.sampleRows == lodSourceMesh.sourceGrid.sampleRows &&
+          v3MeshRestored.sourceGrid.validMask == lodSourceMesh.sourceGrid.validMask &&
+          v3MeshRestored.sourceGrid.gridPositions == lodSourceMesh.sourceGrid.gridPositions,
+          "terrain mesh serializer v3 round-trips source height-grid metadata");
+
+    check(!Terrain3D::TerrainMeshSerializer::deserialize(
+              v3MeshBytes.left(v3MeshBytes.size() - 4), &v3MeshRestored, &error),
+          "terrain mesh serializer v3 rejects truncated source-grid payload");
+
+    // Append a Road overlay triangle inside the eastern chunk and verify LOD
+    // never decimates or drops non-terrain geometry.
+    const quint32 roadBase = static_cast<quint32>(lodSourceMesh.vertices.size());
+    lodSourceMesh.vertices << QVector3D(1000.0F, 200.0F, 120.0F)
+                           << QVector3D(1050.0F, 200.0F, 120.0F)
+                           << QVector3D(1025.0F, 240.0F, 122.0F);
+    lodSourceMesh.indices << roadBase << roadBase + 1 << roadBase + 2;
+    lodSourceMesh.triangleMaterials.append(static_cast<quint8>(Terrain3D::MeshMaterial::Road));
+    lodSourceMesh.maximum.setZ(qMax(lodSourceMesh.maximum.z(), 122.0F));
+
+    QVector<Terrain3D::TerrainMeshChunk> lodChunks;
+    check(Terrain3D::TerrainMeshChunker::build(lodSourceMesh, 800.0, &lodChunks, &error) &&
+          lodChunks.size() >= 2,
+          "chunker partitions grid-annotated terrain into multiple chunks");
+    const Terrain3D::TerrainMeshChunk *westChunk = nullptr;
+    const Terrain3D::TerrainMeshChunk *eastChunk = nullptr;
+    for (const Terrain3D::TerrainMeshChunk &chunk : std::as_const(lodChunks)) {
+        if (chunk.column == 0 && chunk.row == 0) westChunk = &chunk;
+        if (chunk.column == 1 && chunk.row == 0) eastChunk = &chunk;
+    }
+    check(westChunk && eastChunk &&
+          westChunk->gridMetadata.isValid() && eastChunk->gridMetadata.isValid() &&
+          (westChunk->gridMetadata.boundaryFlags & Terrain3D::TerrainChunkGridMetadata::EdgeEast) != 0 &&
+          (eastChunk->gridMetadata.boundaryFlags & Terrain3D::TerrainChunkGridMetadata::EdgeWest) != 0,
+          "chunker retains sub-grid metadata and shared interior boundary flags");
+
+    QByteArray v2ChunkBytes;
+    Terrain3D::TerrainMeshChunk v2ChunkRestored;
+    check(Terrain3D::TerrainMeshChunkSerializer::serialize(*eastChunk, &v2ChunkBytes, &error) &&
+          Terrain3D::TerrainMeshChunkSerializer::deserialize(v2ChunkBytes, &v2ChunkRestored, &error) &&
+          v2ChunkRestored.gridMetadata.isValid() &&
+          v2ChunkRestored.gridMetadata.startColumn == eastChunk->gridMetadata.startColumn &&
+          v2ChunkRestored.gridMetadata.startRow == eastChunk->gridMetadata.startRow &&
+          v2ChunkRestored.gridMetadata.width == eastChunk->gridMetadata.width &&
+          v2ChunkRestored.gridMetadata.height == eastChunk->gridMetadata.height &&
+          v2ChunkRestored.gridMetadata.boundaryFlags == eastChunk->gridMetadata.boundaryFlags &&
+          v2ChunkRestored.gridMetadata.localPositions == eastChunk->gridMetadata.localPositions,
+          "chunk serializer v2 round-trips chunk grid metadata and boundary identity");
+
+    Terrain3D::TerrainMesh eastLod0;
+    Terrain3D::TerrainMesh eastLod1;
+    Terrain3D::TerrainMesh eastLod1Pinned;
+    Terrain3D::TerrainLodEdgePinning pinWest;
+    pinWest.pinWest = true;
+    check(Terrain3D::TerrainMeshChunker::buildTerrainLod(*eastChunk, 0, {}, &eastLod0, &error) &&
+          Terrain3D::TerrainMeshChunker::buildTerrainLod(*eastChunk, 1, {}, &eastLod1, &error) &&
+          Terrain3D::TerrainMeshChunker::buildTerrainLod(*eastChunk, 1, pinWest, &eastLod1Pinned, &error),
+          "terrain-only LOD builder succeeds for LOD 0, LOD 1, and edge-pinned LOD 1");
+    auto countMaterial = [](const Terrain3D::TerrainMesh &m, Terrain3D::MeshMaterial mat) {
+        int count = 0;
+        for (quint8 entry : m.triangleMaterials)
+            if (entry == static_cast<quint8>(mat)) ++count;
+        return count;
+    };
+    check(countMaterial(eastLod1, Terrain3D::MeshMaterial::Terrain) <
+              countMaterial(eastLod0, Terrain3D::MeshMaterial::Terrain) &&
+          countMaterial(eastLod1, Terrain3D::MeshMaterial::Road) == 1 &&
+          countMaterial(eastLod1Pinned, Terrain3D::MeshMaterial::Road) == 1,
+          "terrain-only LOD reduces terrain triangles while preserving road overlays at full detail");
+
+    // Verify exact shared boundary samples exist on pinned LOD 1 west edge matching LOD 0 east edge.
+    Terrain3D::TerrainMesh westLod0;
+    check(Terrain3D::TerrainMeshChunker::buildTerrainLod(*westChunk, 0, {}, &westLod0, &error),
+          "west chunk LOD 0 builds for seam verification");
+    const float seamX = (eastChunk->gridMetadata.localPositions.constFirst() + eastChunk->worldOrigin).x();
+    auto collectSeamY = [](const Terrain3D::TerrainMesh &m, const QVector3D &origin, float targetX) {
+        QSet<int> ys;
+        for (const QVector3D &v : m.vertices) {
+            const QVector3D world = v + origin;
+            if (qAbs(world.x() - targetX) < 0.01F)
+                ys.insert(qRound(world.y() * 100.0F));
+        }
+        return ys;
+    };
+    const QSet<int> westSeamYs = collectSeamY(westLod0, westChunk->worldOrigin, seamX);
+    const QSet<int> eastPinnedSeamYs = collectSeamY(eastLod1Pinned, eastChunk->worldOrigin, seamX);
+    check(!westSeamYs.isEmpty() && westSeamYs == eastPinnedSeamYs,
+          "pinned coarse LOD edge matches adjacent fine LOD boundary samples exactly");
+    check(!Terrain3D::TerrainMeshChunker::buildTerrainLod(*eastChunk, 9, {}, &eastLod0, &error) &&
+          !Terrain3D::TerrainMeshChunker::buildTerrainLod(*eastChunk, -1, {}, &eastLod0, &error),
+          "terrain LOD builder rejects out-of-range LOD levels");
+
+    // Verify backward compatibility with legacy v1 chunk header (no grid tail).
+    QByteArray v1ChunkBytes = v2ChunkBytes;
+    const quint16 legacyChunkVersion = 1;
+    v1ChunkBytes[4] = static_cast<char>(legacyChunkVersion & 0xFF);
+    v1ChunkBytes[5] = static_cast<char>((legacyChunkVersion >> 8) & 0xFF);
+    quint32 v1MeshSize = 0;
+    std::memcpy(&v1MeshSize, v2ChunkBytes.constData() + 34, sizeof(v1MeshSize));
+    v1ChunkBytes.truncate(38 + static_cast<qsizetype>(v1MeshSize));
+    Terrain3D::TerrainMeshChunk legacyChunkRestored;
+    check(Terrain3D::TerrainMeshChunkSerializer::deserialize(v1ChunkBytes, &legacyChunkRestored, &error) &&
+          legacyChunkRestored.mesh.isValid() && !legacyChunkRestored.gridMetadata.valid,
+          "chunk serializer remains backward compatible with legacy v1 chunks");
+
+    // Verify route-frame terrain builder also propagates grid metadata and hasRouteFrame.
+    Terrain3D::TerrainMesh routeGridMesh;
+    check(Terrain3D::TerrainMeshBuilder::buildInRouteFrame(
+              roadTerrain, roadRoute, 1.0, 1, &routeGridMesh, &error) &&
+          routeGridMesh.sourceGrid.isValid() &&
+          routeGridMesh.sourceGrid.hasRouteFrame &&
+          routeGridMesh.sourceGrid.originLatitude == roadRoute.points.constFirst().latitude,
+          "route-frame terrain builder preserves ENU-transformed source grid metadata");
+
+    // Phase 4 step 5 & 8: projected screen-error LOD selector with hysteresis,
+    // max neighbor delta = 1, automatic edge pinning, and worker integration.
+    Terrain3D::ElevationRaster stripRaster;
+    stripRaster.width = 33;
+    stripRaster.height = 9;
+    stripRaster.pixelSpacingMeters = 100.0;
+    stripRaster.pixelSpacingXmeters = 100.0;
+    stripRaster.pixelSpacingYmeters = 100.0;
+    stripRaster.elevationsMeters.resize(stripRaster.width * stripRaster.height);
+    stripRaster.validSamples.fill(1, stripRaster.width * stripRaster.height);
+    for (int y = 0; y < stripRaster.height; ++y)
+        for (int x = 0; x < stripRaster.width; ++x)
+            stripRaster.elevationsMeters[y * stripRaster.width + x] =
+                static_cast<float>(5.0 * x + 3.0 * y + ((x + y) % 3));
+    Terrain3D::TerrainMesh stripMesh;
+    check(Terrain3D::TerrainMeshBuilder::build(stripRaster, 1.0, 1, &stripMesh, &error),
+          "4-chunk terrain strip mesh builds for LOD selector tests");
+    QVector<Terrain3D::TerrainMeshChunk> stripChunks;
+    check(Terrain3D::TerrainMeshChunker::build(stripMesh, 800.0, &stripChunks, &error) &&
+          stripChunks.size() == 4,
+          "terrain strip partitions into 4 adjacent chunks");
+    QVector<int> stripAllVisible = {0, 1, 2, 3};
+    Terrain3D::SoftwareRenderOptions lodCam;
+    lodCam.usePerspectiveCamera = true;
+    lodCam.cameraPosition = QVector3D(-50.0F, 400.0F, 120.0F);
+    lodCam.cameraTarget = QVector3D(1600.0F, 400.0F, 80.0F);
+    lodCam.cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
+    lodCam.fieldOfViewDegrees = 55.0;
+    Terrain3D::TerrainLodPolicy lodPolicy;
+    lodPolicy.maxLodLevel = 3;
+    lodPolicy.maxNeighborDelta = 1;
+    lodPolicy.maxPixelError = 3.0;
+    lodPolicy.hysteresisRatio = 0.2;
+    lodPolicy.baseGeometricErrorMeters = 1.5;
+
+    Terrain3D::TerrainChunkLodMap updatedLods;
+    const auto lodDecisions = Terrain3D::TerrainLodSelector::select(
+        stripChunks, stripAllVisible, QSize(640, 360), lodCam, {}, lodPolicy, &updatedLods);
+    int chunkLod[4] = {0, 0, 0, 0};
+    for (int i = 0; i < 4; ++i)
+        chunkLod[static_cast<int>(stripChunks.at(i).column)] = lodDecisions.value(i).lodLevel;
+    check(chunkLod[0] <= chunkLod[1] && chunkLod[1] <= chunkLod[2] && chunkLod[2] <= chunkLod[3] &&
+          chunkLod[3] > chunkLod[0],
+          "LOD selector assigns coarser levels to distant chunks than near chunks");
+    bool deltaOk = true;
+    for (int c = 0; c < 3; ++c)
+        if (qAbs(chunkLod[c + 1] - chunkLod[c]) > lodPolicy.maxNeighborDelta) deltaOk = false;
+    check(deltaOk, "LOD selector enforces max neighbor delta <= 1 across adjacent chunks");
+    bool pinningOk = true;
+    for (int i = 0; i < 4; ++i) {
+        const auto d = lodDecisions.value(i);
+        const int col = static_cast<int>(stripChunks.at(i).column);
+        const bool expectWestPin = col > 0 && chunkLod[col - 1] < d.lodLevel;
+        if (d.pinning.pinWest != expectWestPin) pinningOk = false;
+    }
+    check(pinningOk, "LOD selector pins strictly edges bordering a finer neighbor");
+
+    // Verify conservative LOD 0 fallback when camera is non-perspective or invalid.
+    Terrain3D::SoftwareRenderOptions nonPersp;
+    nonPersp.usePerspectiveCamera = false;
+    const auto conservativeLods = Terrain3D::TerrainLodSelector::select(
+        stripChunks, stripAllVisible, QSize(640, 360), nonPersp, updatedLods, lodPolicy);
+    bool allZero = true;
+    for (int i = 0; i < 4; ++i)
+        if (conservativeLods.value(i).lodLevel != 0) allZero = false;
+    check(allZero, "LOD selector conservatively forces all chunks to LOD 0 for non-perspective camera");
+
+    // Verify maxNeighborDelta=1 cascades even when a far chunk could jump to LOD 3.
+    Terrain3D::TerrainLodPolicy aggressivePolicy = lodPolicy;
+    aggressivePolicy.maxPixelError = 1000.0;
+    QVector<Terrain3D::TerrainMeshChunk> cascadeChunks = stripChunks;
+    cascadeChunks[0].gridMetadata.valid = false; // pin chunk 0 at LOD 0
+    const auto cascadeDecisions = Terrain3D::TerrainLodSelector::select(
+        cascadeChunks, stripAllVisible, QSize(640, 360), lodCam, {}, aggressivePolicy);
+    int cascadeLod[4] = {0, 0, 0, 0};
+    for (int i = 0; i < 4; ++i)
+        cascadeLod[static_cast<int>(cascadeChunks.at(i).column)] = cascadeDecisions.value(i).lodLevel;
+    check(cascadeLod[0] == 0 && cascadeLod[1] == 1 && cascadeLod[2] == 2 && cascadeLod[3] == 3,
+          "LOD selector cascades neighbor delta refinement 0-1-2-3 from a LOD-0 anchor");
+
+    // Verify hysteresis holds a chunk inside the dead-band rather than oscillating.
+    Terrain3D::TerrainLodPolicy hystPolicy;
+    hystPolicy.maxLodLevel = 1;
+    hystPolicy.maxNeighborDelta = 1;
+    hystPolicy.baseGeometricErrorMeters = 1.0;
+    hystPolicy.hysteresisRatio = 0.25;
+    // Compute exact projected error for chunk 3 at LOD 1, then place maxPixelError
+    // right between (1 - hysteresis) and (1 + hysteresis) of that projected error.
+    const auto &c3 = stripChunks.at(3);
+    const QVector3D c3Lo = c3.mesh.minimum + c3.worldOrigin;
+    const QVector3D c3Hi = c3.mesh.maximum + c3.worldOrigin;
+    const QVector3D c3Closest(qBound(c3Lo.x(), lodCam.cameraPosition.x(), c3Hi.x()),
+                              qBound(c3Lo.y(), lodCam.cameraPosition.y(), c3Hi.y()),
+                              qBound(c3Lo.z(), lodCam.cameraPosition.z(), c3Hi.z()));
+    const double c3Dist = qMax(0.1, static_cast<double>((c3Closest - lodCam.cameraPosition).length()));
+    const double c3Focal = 0.5 * 360.0 / std::tan(qDegreesToRadians(lodCam.fieldOfViewDegrees) * 0.5);
+    const double c3ProjErr = c3Focal * 1.0 / c3Dist;
+    hystPolicy.maxPixelError = c3ProjErr; // exactly inside dead-band [0.75*err, 1.25*err]
+    Terrain3D::TerrainChunkLodMap noPrev;
+    Terrain3D::TerrainChunkLodMap prevLod1;
+    prevLod1.insert({c3.column, c3.row}, 1);
+    const auto from0 = Terrain3D::TerrainLodSelector::select(
+        stripChunks, {3}, QSize(640, 360), lodCam, noPrev, hystPolicy);
+    const auto from1 = Terrain3D::TerrainLodSelector::select(
+        stripChunks, {3}, QSize(640, 360), lodCam, prevLod1, hystPolicy);
+    check(from0.value(3).lodLevel == 0 && from1.value(3).lodLevel == 1,
+          "LOD selector hysteresis keeps previous LOD inside dead-band without oscillation");
+
+    // Verify TerrainRenderWorker LOD integration reduces triangles and caches cleanly.
+    Terrain3D::TerrainRenderWorker lodWorker;
+    lodWorker.setTerrainLodEnabled(true);
+    lodWorker.setTerrainLodPolicy(aggressivePolicy);
+    auto stripPayload = std::make_shared<const QVector<Terrain3D::TerrainMeshChunk>>(stripChunks);
+    qint64 lodReportedTris = -1;
+    qint64 lodTotalTris = -1;
+    QImage lodFrame;
+    QObject::connect(&lodWorker, &Terrain3D::TerrainRenderWorker::chunkVisibilityReady,
+                     [&](int, int, qint64 visTris, qint64 totalTris, quint64) {
+        lodReportedTris = visTris;
+        lodTotalTris = totalTris;
+    });
+    QObject::connect(&lodWorker, &Terrain3D::TerrainRenderWorker::frameReady,
+                     [&](const QImage &img, quint64, qint64) {
+        lodFrame = img;
+    });
+    lodWorker.renderChunkFrame(stripPayload, QSize(160, 90), lodCam, 1);
+    check(!lodFrame.isNull() && lodReportedTris > 0 && lodReportedTris < lodTotalTris &&
+          lodWorker.visibleMeshCacheMisses() == 1,
+          "render worker LOD mode reduces visible triangles on distant chunks");
+    lodWorker.renderChunkFrame(stripPayload, QSize(160, 90), lodCam, 2);
+    check(lodWorker.visibleMeshCacheHits() == 1 && lodWorker.visibleMeshCacheMisses() == 1,
+          "render worker LOD mode hits cache for unchanged LOD selection");
+
+    // Phase 1 recovery tests: corruption detection, self-healing, missing asset,
+    // and corrupt preparation queue rejection.
+    QTemporaryDir recoveryDir;
+    check(recoveryDir.isValid(), "recovery test temporary directory created");
+    Terrain3D::TerrainAssetCache recoveryCache(recoveryDir.path());
+    check(recoveryCache.open(&error), "recovery asset cache opens");
+    const QByteArray goodBlob("valid-offline-terrain-asset-payload");
+    QString goodHash, goodRelPath;
+    check(recoveryCache.storeAsset(goodBlob, cacheMetadata, &goodHash, &goodRelPath, &error),
+          "recovery cache stores valid asset atomically");
+    const QString goodAbsPath = QDir(recoveryDir.path()).filePath(goodRelPath);
+    {
+        QFile corruptFile(goodAbsPath);
+        check(corruptFile.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+              corruptFile.write("corrupted-bytes-on-disk") > 0,
+              "simulated on-disk corruption written");
+    }
+    QByteArray readAfterCorruption;
+    check(!recoveryCache.readAsset(goodHash, &readAfterCorruption, &error),
+          "asset cache rejects corrupted asset checksum");
+    QString healedHash, healedPath;
+    check(recoveryCache.storeAsset(goodBlob, cacheMetadata, &healedHash, &healedPath, &error) &&
+          healedHash == goodHash &&
+          recoveryCache.readAsset(goodHash, &readAfterCorruption, &error) &&
+          readAfterCorruption == goodBlob,
+          "asset cache atomically self-heals a corrupted blob when re-stored");
+
+    QFile::remove(goodAbsPath);
+    Terrain3D::TerrainPreparationManifest missingAssetManifest;
+    missingAssetManifest.routeId = 77;
+    missingAssetManifest.routeRevision = QStringLiteral("rev-77");
+    missingAssetManifest.state = Terrain3D::PreparationState::Preparing;
+    Terrain3D::TerrainAssetRecord missingRec;
+    missingRec.assetId = QStringLiteral("missing-blob");
+    missingRec.relativePath = goodRelPath;
+    missingRec.sha256 = goodHash;
+    missingRec.sizeBytes = goodBlob.size();
+    missingRec.providerId = cacheMetadata.providerId;
+    missingRec.datasetId = cacheMetadata.datasetId;
+    missingRec.licenceUrl = cacheMetadata.licenceUrl;
+    missingRec.attribution = cacheMetadata.attribution;
+    missingRec.mandatory = true;
+    missingAssetManifest.assets.append(missingRec);
+    check(!missingAssetManifest.validateMandatoryAssets(recoveryDir.path(), &error),
+          "manifest validation rejects a missing mandatory asset file");
+    recoveryCache.close();
+
+    const QString badQueuePath = recoveryDir.filePath(QStringLiteral("bad-queue.json"));
+    {
+        QFile f(badQueuePath);
+        check(f.open(QIODevice::WriteOnly) && f.write("{not-valid-json") > 0,
+              "corrupt queue fixture written");
+    }
+    Terrain3D::TerrainPreparationQueue badQueue(badQueuePath);
+    check(!badQueue.load(&error), "preparation queue rejects corrupt JSON");
+    {
+        QFile f(badQueuePath);
+        check(f.open(QIODevice::WriteOnly | QIODevice::Truncate) &&
+              f.write("{\"schemaVersion\":999,\"activeRouteId\":null,\"pendingRouteIds\":[]}") > 0,
+              "unsupported schema queue fixture written");
+    }
+    check(!badQueue.load(&error), "preparation queue rejects unsupported schema version");
+
+    // Phase 3: OSM multipolygon relation assembly (multi-way outer chain + inner hole)
+    // and hole-aware triangulation in OsmSceneBuilder.
+    const QByteArray multipolygonJson = R"json({
+      "elements": [
+        {"type":"node","id":1,"lat":49.986,"lon":14.006},
+        {"type":"node","id":2,"lat":49.986,"lon":14.014},
+        {"type":"node","id":3,"lat":49.994,"lon":14.014},
+        {"type":"node","id":4,"lat":49.994,"lon":14.006},
+        {"type":"node","id":11,"lat":49.989,"lon":14.009},
+        {"type":"node","id":12,"lat":49.989,"lon":14.011},
+        {"type":"node","id":13,"lat":49.991,"lon":14.011},
+        {"type":"node","id":14,"lat":49.991,"lon":14.009},
+        {"type":"way","id":301,"nodes":[1,2,3]},
+        {"type":"way","id":302,"nodes":[1,4,3]},
+        {"type":"way","id":303,"nodes":[11,12,13,14,11]},
+        {"type":"relation","id":400,
+         "members":[
+           {"type":"way","ref":301,"role":"outer"},
+           {"type":"way","ref":302,"role":"outer"},
+           {"type":"way","ref":303,"role":"inner"}
+         ],
+         "tags":{"type":"multipolygon","natural":"water"}},
+        {"type":"relation","id":401,
+         "members":[{"type":"way","ref":301,"role":"outer"}],
+         "tags":{"type":"route","route":"bicycle"}}
+      ]
+    })json";
+    Terrain3D::OsmFeatureSet mpFeatures;
+    check(Terrain3D::OsmFeatureParser::parse(multipolygonJson, &mpFeatures, &error) &&
+          mpFeatures.assembledMultipolygons == 1 &&
+          mpFeatures.ignoredRelations == 1 &&
+          mpFeatures.features.size() == 1,
+          "OSM parser chains reversed outer ways and inner ring into one multipolygon");
+    const Terrain3D::OsmFeature &lakeMp = mpFeatures.features.constFirst();
+    check(lakeMp.type == Terrain3D::OsmFeatureType::Water &&
+          lakeMp.closed && lakeMp.points.size() == 4 &&
+          lakeMp.innerRings.size() == 1 && lakeMp.innerRings.constFirst().size() == 4,
+          "OSM multipolygon preserves outer ring and inner hole ring");
+    check(Terrain3D::OsmFeatureParser::queriesForBounds(ordinaryOsmBounds)
+              .constFirst().contains(QStringLiteral("relation[\"type\"=\"multipolygon\"]")),
+          "OSM Overpass query planner requests multipolygon relations");
+
+    Terrain3D::TerrainMesh lakeWithHoleMesh;
+    Terrain3D::OsmSceneBuildDiagnostics lakeDiag;
+    check(Terrain3D::OsmSceneBuilder::build(
+              mpFeatures, completeCopernicusRaster, copernicusRoute,
+              &lakeWithHoleMesh, &lakeDiag, &error) &&
+          lakeWithHoleMesh.isValid() && lakeDiag.waterFeatures == 1,
+          "OSM scene builder triangulates water multipolygon with inner hole");
+
+    // Verify no triangulated water face covers the centre of the island hole.
+    const double holeCenterLat = 49.990;
+    const double holeCenterLon = 14.010;
+    const double originLat = copernicusRoute.points.constFirst().latitude;
+    const double originLon = copernicusRoute.points.constFirst().longitude;
+    const double holeCx = 6371008.8 * std::cos(qDegreesToRadians(originLat)) *
+                          qDegreesToRadians(holeCenterLon - originLon);
+    const double holeCy = 6371008.8 * qDegreesToRadians(holeCenterLat - originLat);
+    bool holeCoveredByWater = false;
+    for (int t = 0; t < lakeWithHoleMesh.triangleCount(); ++t) {
+        const QVector3D &a = lakeWithHoleMesh.vertices.at(lakeWithHoleMesh.indices.at(t * 3));
+        const QVector3D &b = lakeWithHoleMesh.vertices.at(lakeWithHoleMesh.indices.at(t * 3 + 1));
+        const QVector3D &c = lakeWithHoleMesh.vertices.at(lakeWithHoleMesh.indices.at(t * 3 + 2));
+        auto triCross = [](double ax, double ay, double bx, double by, double px, double py) {
+            return (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+        };
+        const double s1 = triCross(a.x(), a.y(), b.x(), b.y(), holeCx, holeCy);
+        const double s2 = triCross(b.x(), b.y(), c.x(), c.y(), holeCx, holeCy);
+        const double s3 = triCross(c.x(), c.y(), a.x(), a.y(), holeCx, holeCy);
+        if ((s1 > 1e-3 && s2 > 1e-3 && s3 > 1e-3) || (s1 < -1e-3 && s2 < -1e-3 && s3 < -1e-3))
+            holeCoveredByWater = true;
+    }
+    check(!holeCoveredByWater,
+          "OSM multipolygon hole triangulation leaves island interior uncovered");
+
+    // Verify building multipolygon with courtyard hole extrudes cleanly.
+    Terrain3D::OsmFeatureSet courtyardFeatures;
+    courtyardFeatures.parsedSuccessfully = true;
+    Terrain3D::OsmFeature courtyard = lakeMp;
+    courtyard.type = Terrain3D::OsmFeatureType::Building;
+    courtyard.heightMeters = 10.0;
+    courtyardFeatures.features.append(courtyard);
+    Terrain3D::TerrainMesh courtyardMesh;
+    Terrain3D::OsmSceneBuildDiagnostics courtyardDiag;
+    GpxRoute courtyardRoute = copernicusRoute;
+    courtyardRoute.points[1].longitude = 14.0108; // stay cleanly inside the open courtyard hole
+    check(Terrain3D::OsmSceneBuilder::build(
+              courtyardFeatures, completeCopernicusRaster, courtyardRoute,
+              &courtyardMesh, &courtyardDiag, &error) &&
+          courtyardMesh.isValid() && courtyardDiag.buildings == 1 &&
+          courtyardMesh.triangleCount() >= 24 &&
+          courtyardMesh.maximum.z() > lakeWithHoleMesh.maximum.z() + 5.0F,
+          "OSM building multipolygon with courtyard extrudes roof plus outer and inner walls");
+
+    // Phase 5: SoftwareRenderScratch buffer reuse and SoftwareRenderStats accuracy.
+    Terrain3D::SoftwareRenderScratch renderScratch;
+    Terrain3D::SoftwareRenderStats stats1, stats2;
+    const QImage scratchFrame1 = Terrain3D::SoftwareTerrainRenderer::render(
+        nearPlaneFixture, QSize(160, 120), nearPlaneOptions, &renderScratch, &stats1);
+    const int depthCapAfterFirst = renderScratch.depthBuffer.capacity();
+    const QImage scratchFrame2 = Terrain3D::SoftwareTerrainRenderer::render(
+        nearPlaneFixture, QSize(160, 120), nearPlaneOptions, &renderScratch, &stats2);
+    check(!scratchFrame1.isNull() && scratchFrame1 == scratchFrame2 &&
+          renderScratch.depthBuffer.capacity() == depthCapAfterFirst &&
+          stats1.totalTriangles == 1 &&
+          stats1.nearPlaneClips == 1 &&
+          stats1.rasterizedTriangles >= 1,
+          "software renderer reuses scratch buffers deterministically and reports clip/raster stats");
+    check(lodWorker.lastRenderStats().totalTriangles > 0 &&
+          lodWorker.lastRenderStats().rasterizedTriangles > 0,
+          "render worker exposes profiling stats from its last rendered frame");
+
+    // Phase 6: Road shoulders, dashed centreline markings, sharp-turn miter
+    // clamp, mesh format v4 round-trip & v3 backward compatibility.
+    GpxRoute detailRoadRoute;
+    detailRoadRoute.distanceMeters = 40.0;
+    RoutePoint dr0; dr0.latitude = 0.0; dr0.longitude = 0.0; dr0.distanceMeters = 0.0; dr0.trackSegment = 0;
+    RoutePoint dr1; dr1.latitude = 0.0; dr1.longitude = 0.00018; dr1.distanceMeters = 20.0; dr1.trackSegment = 0;
+    RoutePoint dr2; dr2.latitude = 0.00018; dr2.longitude = 0.00018; dr2.distanceMeters = 40.0; dr2.trackSegment = 0;
+    detailRoadRoute.points = {dr0, dr1, dr2};
+    Terrain3D::RoadGeometryOptions detailRoadOpts;
+    detailRoadOpts.buildShoulders = true;
+    detailRoadOpts.shoulderWidthMeters = 1.0;
+    detailRoadOpts.buildMarkings = true;
+    detailRoadOpts.markingDashLengthMeters = 3.0;
+    detailRoadOpts.markingGapLengthMeters = 4.0;
+    detailRoadOpts.smoothCentreline = false;
+    Terrain3D::RoadGeometry detailRoad;
+    check(Terrain3D::RoadGeometryBuilder::build(
+              detailRoadRoute, roadTerrain, detailRoadOpts, &detailRoad, &error) &&
+          detailRoad.isValid() &&
+          detailRoad.shoulderTriangleCount() == detailRoad.triangleCount() * 4 &&
+          detailRoad.markingTriangleCount() >= 4,
+          "road builder generates shoulders and dashed centreline markings on curved route");
+
+    // Verify sharp-turn miter clamp prevents spikes on a 90-degree corner.
+    const double cornerWidth = (detailRoad.vertices.at(2) - detailRoad.vertices.at(3)).length();
+    check(cornerWidth <= 3.0 * 1.61 && cornerWidth >= 2.99,
+          "road miter clamp bounds corner width without spiking or pinching");
+
+    Terrain3D::TerrainMesh roadDetailScene;
+    check(Terrain3D::TerrainSceneBuilder::combine(mesh, detailRoad, &roadDetailScene, &error) &&
+          roadDetailScene.isValid(),
+          "combined scene accepts road shoulder and marking layers");
+    QSet<quint8> roadLayerMats;
+    for (quint8 m : roadDetailScene.triangleMaterials) roadLayerMats.insert(m);
+    check(roadLayerMats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Road)) &&
+          roadLayerMats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::RoadShoulder)) &&
+          roadLayerMats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::RoadMarking)),
+          "combined scene preserves distinct Road, RoadShoulder, and RoadMarking materials");
+
+    QByteArray v4Bytes;
+    Terrain3D::TerrainMesh v4Restored;
+    check(Terrain3D::TerrainMeshSerializer::serialize(roadDetailScene, &v4Bytes, &error) &&
+          Terrain3D::TerrainMeshSerializer::deserialize(v4Bytes, &v4Restored, &error) &&
+          v4Restored.triangleMaterials == roadDetailScene.triangleMaterials,
+          "terrain mesh serializer v4 round-trips RoadShoulder and RoadMarking materials");
+
+    // Verify v3 backward compatibility (mesh without shoulder/marking materials).
+    QByteArray v3CompatBytes = v3MeshBytes;
+    v3CompatBytes[4] = 3;
+    v3CompatBytes[5] = 0;
+    Terrain3D::TerrainMesh v3CompatRestored;
+    check(Terrain3D::TerrainMeshSerializer::deserialize(v3CompatBytes, &v3CompatRestored, &error) &&
+          v3CompatRestored.isValid() && v3CompatRestored.sourceGrid.isValid(),
+          "terrain mesh serializer v4 remains backward compatible with v3 meshes");
+
+    // Phase 5: opt-in atmosphere renders sky gradient and distance fog.
+    Terrain3D::TerrainMesh fogQuad;
+    fogQuad.vertices = {
+        QVector3D(-20.0F, 500.0F, -10.0F),
+        QVector3D(20.0F, 500.0F, -10.0F),
+        QVector3D(0.0F, 500.0F, 10.0F)
+    };
+    fogQuad.indices = {0, 1, 2};
+    fogQuad.triangleMaterials = {static_cast<quint8>(Terrain3D::MeshMaterial::Road)};
+    fogQuad.minimum = QVector3D(-20.0F, 500.0F, -10.0F);
+    fogQuad.maximum = QVector3D(20.0F, 500.0F, 10.0F);
+    Terrain3D::SoftwareRenderOptions atmoOpts;
+    atmoOpts.usePerspectiveCamera = true;
+    atmoOpts.cameraPosition = QVector3D(0.0F, 0.0F, 0.0F);
+    atmoOpts.cameraTarget = QVector3D(0.0F, 500.0F, 0.0F);
+    atmoOpts.cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
+    atmoOpts.enableAtmosphere = true;
+    atmoOpts.skyZenith = QColor(20, 60, 140);
+    atmoOpts.skyHorizon = QColor(180, 210, 240);
+    atmoOpts.fogColor = QColor(220, 230, 240);
+    atmoOpts.fogStartMeters = 100.0;
+    atmoOpts.fogEndMeters = 500.0;
+    atmoOpts.roadColor = QColor(10, 10, 10);
+    const QImage atmoFrame = Terrain3D::SoftwareTerrainRenderer::render(
+        fogQuad, QSize(120, 90), atmoOpts);
+    const QColor skyTop = atmoFrame.pixelColor(5, 2);
+    const QColor skyLow = atmoFrame.pixelColor(5, 85);
+    const QColor foggedTri = atmoFrame.pixelColor(60, 45);
+    check(skyTop.blue() < skyLow.blue() &&
+          qAbs(foggedTri.red() - atmoOpts.fogColor.red()) <= 2 &&
+          qAbs(foggedTri.green() - atmoOpts.fogColor.green()) <= 2 &&
+          qAbs(foggedTri.blue() - atmoOpts.fogColor.blue()) <= 2,
+          "atmosphere renders vertical sky gradient and blends distant triangles into fog");
+
+    // Iteration 6: grounded water (no floating rivers/ponds) and chunk streamer.
+    Terrain3D::ElevationRaster valleyDem;
+    valleyDem.width = 5;
+    valleyDem.height = 5;
+    valleyDem.projection = Terrain3D::ElevationRasterProjection::Geographic;
+    valleyDem.westLongitude = 0.0;
+    valleyDem.eastLongitude = 0.004;
+    valleyDem.northLatitude = 0.004;
+    valleyDem.southLatitude = 0.0;
+    valleyDem.pixelSpacingMeters = 100.0;
+    valleyDem.pixelSpacingXmeters = 100.0;
+    valleyDem.pixelSpacingYmeters = 100.0;
+    valleyDem.elevationsMeters.fill(100.0F, 25);
+    valleyDem.validSamples.fill(1, 25);
+    valleyDem.elevationsMeters[2 * 5 + 2] = 105.0F; // local bump on full DEM
+    GpxRoute valleyRoute;
+    valleyRoute.distanceMeters = 200.0;
+    RoutePoint vp0; vp0.latitude = 0.0; vp0.longitude = 0.0; vp0.distanceMeters = 0.0;
+    RoutePoint vp1; vp1.latitude = 0.002; vp1.longitude = 0.002; vp1.distanceMeters = 200.0;
+    valleyRoute.points = {vp0, vp1};
+    Terrain3D::TerrainMesh coarseRendered;
+    check(Terrain3D::TerrainMeshBuilder::buildInRouteFrame(
+              valleyDem, valleyRoute, 1.0, 2, &coarseRendered, &error),
+          "coarse rendered terrain mesh builds for water grounding test");
+    // Drop rendered terrain grid lower than full DEM to simulate coarse-stride dip.
+    for (QVector3D &gp : coarseRendered.sourceGrid.gridPositions) gp.setZ(92.0F);
+    for (QVector3D &v : coarseRendered.vertices) v.setZ(92.0F);
+    coarseRendered.minimum.setZ(92.0F);
+    coarseRendered.maximum.setZ(92.0F);
+    Terrain3D::OsmFeatureSet waterFeatures;
+    waterFeatures.parsedSuccessfully = true;
+    Terrain3D::OsmFeature creek;
+    creek.osmId = 8801;
+    creek.type = Terrain3D::OsmFeatureType::Water;
+    creek.closed = false;
+    creek.points = {{0.001, 0.001}, {0.002, 0.003}};
+    creek.tags.insert(QStringLiteral("waterway"), QStringLiteral("stream"));
+    waterFeatures.features.append(creek);
+    Terrain3D::OsmFeature pond;
+    pond.osmId = 8802;
+    pond.type = Terrain3D::OsmFeatureType::Water;
+    pond.closed = true;
+    pond.points = {{0.0005, 0.0005}, {0.0005, 0.0015}, {0.0015, 0.0015}, {0.0015, 0.0005}};
+    pond.tags.insert(QStringLiteral("natural"), QStringLiteral("water"));
+    waterFeatures.features.append(pond);
+    Terrain3D::TerrainMesh groundedWaterMesh;
+    check(Terrain3D::OsmSceneBuilder::build(
+              waterFeatures, valleyDem, valleyRoute, &groundedWaterMesh,
+              nullptr, &error, &coarseRendered) &&
+          groundedWaterMesh.isValid() &&
+          groundedWaterMesh.maximum.z() <= 92.2F &&
+          groundedWaterMesh.minimum.z() < 91.0F,
+          "rivers and ponds clamp to coarse rendered terrain surface and include grounded bank skirts");
+
+    // Phase 4 step 6: camera-driven chunk streamer prefetch, hysteresis & limits.
+    QVector<Terrain3D::TerrainChunkDescriptor> streamDescs;
+    for (int col = -3; col <= 4; ++col) {
+        Terrain3D::TerrainChunkDescriptor d;
+        d.column = col;
+        d.row = 0;
+        d.worldOrigin = QVector3D(col * 500.0F, 0.0F, 0.0F);
+        d.minimum = QVector3D(0.0F, 0.0F, 0.0F);
+        d.maximum = QVector3D(500.0F, 500.0F, 20.0F);
+        streamDescs.append(d);
+    }
+    Terrain3D::TerrainChunkStreamPolicy streamPolicy;
+    streamPolicy.loadRadiusMeters = 600.0;
+    streamPolicy.unloadRadiusMeters = 1100.0;
+    streamPolicy.prefetchDistanceMeters = 700.0;
+    streamPolicy.maxLoadedChunks = 4;
+    streamPolicy.maxInFlightLoads = 2;
+    QSet<QPair<qint64, qint64>> loadedSet = {{-3, 0}, {0, 0}};
+    QSet<QPair<qint64, qint64>> inFlightSet;
+    const auto streamPlan = Terrain3D::TerrainChunkStreamer::plan(
+        streamDescs, loadedSet, inFlightSet,
+        QVector3D(250.0F, 250.0F, 10.0F), QVector3D(1.0F, 0.0F, 0.0F), streamPolicy);
+    check(streamPlan.unloadList.size() == 1 && streamDescs.at(streamPlan.unloadList.constFirst()).column == -3 &&
+          streamPlan.loadOrder.size() == 2 &&
+          streamDescs.at(streamPlan.loadOrder.constFirst()).column > 0,
+          "chunk streamer unloads distant chunks, caps in-flight loads, and prefetches ahead of camera");
+
+    // Iterations 7-8: immersive two-way roads/edge lines/ditches/gravel,
+    // fields, pitched-roof windowed buildings, dense multi-species forest,
+    // rocks, mesh format v5, shipped textures, and 720p/1080p benchmarks.
+    Terrain3D::RoadGeometryOptions twoWayOpts;
+    twoWayOpts.twoWay = true;
+    twoWayOpts.buildShoulders = true;
+    twoWayOpts.buildEdgeLines = true;
+    twoWayOpts.buildMarkings = true;
+    twoWayOpts.buildDitches = true;
+    twoWayOpts.useSurfaceMaterials = true;
+    twoWayOpts.smoothCentreline = false;
+    Terrain3D::RoadGeometry twoWayRoad;
+    check(Terrain3D::RoadGeometryBuilder::build(
+              detailRoadRoute, roadTerrain, twoWayOpts, &twoWayRoad, &error) &&
+          twoWayRoad.isValid() &&
+          twoWayRoad.edgeLineTriangleCount() == twoWayRoad.triangleCount() * 2 &&
+          twoWayRoad.ditchTriangleCount() == twoWayRoad.triangleCount() * 6 &&
+          twoWayRoad.markingTriangleCount() >= 4,
+          "two-way road builds white side edge lines, centre markings, shoulders, and roadside ditches");
+
+    Terrain3D::RoadGeometryOptions gravelOpts = twoWayOpts;
+    gravelOpts.surfaceByTrackSegment.insert(0, Terrain3D::RoadSurfaceType::Gravel);
+    Terrain3D::RoadGeometry gravelRoad;
+    Terrain3D::TerrainMesh gravelScene;
+    check(Terrain3D::RoadGeometryBuilder::build(
+              detailRoadRoute, roadTerrain, gravelOpts, &gravelRoad, &error) &&
+          gravelRoad.dominantSurface == Terrain3D::RoadSurfaceType::Gravel &&
+          gravelRoad.edgeLineTriangleCount() == 0 &&
+          gravelRoad.markingTriangleCount() == 0 &&
+          Terrain3D::TerrainSceneBuilder::combine(mesh, gravelRoad, &gravelScene, &error) &&
+          gravelScene.triangleMaterials.contains(static_cast<quint8>(Terrain3D::MeshMaterial::RoadGravel)),
+          "gravel road uses RoadGravel material and suppresses painted highway lines");
+
+    // Dense forest (should generate > 100 multi-species trees!), field, and pitched-roof building.
+    Terrain3D::OsmFeatureSet immersiveFeatures;
+    immersiveFeatures.parsedSuccessfully = true;
+    Terrain3D::OsmFeature denseForest;
+    denseForest.osmId = 12345;
+    denseForest.type = Terrain3D::OsmFeatureType::Vegetation;
+    denseForest.closed = true;
+    denseForest.points = {{49.985, 14.005}, {49.985, 14.009}, {49.989, 14.009}, {49.989, 14.005}};
+    denseForest.tags.insert(QStringLiteral("landuse"), QStringLiteral("forest"));
+    immersiveFeatures.features.append(denseForest);
+    Terrain3D::OsmFeature farmField;
+    farmField.osmId = 12346;
+    farmField.type = Terrain3D::OsmFeatureType::Vegetation;
+    farmField.closed = true;
+    farmField.points = {{49.991, 14.005}, {49.991, 14.008}, {49.993, 14.008}, {49.993, 14.005}};
+    farmField.tags.insert(QStringLiteral("landuse"), QStringLiteral("farmland"));
+    immersiveFeatures.features.append(farmField);
+    Terrain3D::OsmFeature house;
+    house.osmId = 12347;
+    house.type = Terrain3D::OsmFeatureType::Building;
+    house.closed = true;
+    house.heightMeters = 9.0;
+    house.points = {{49.9905, 14.0120}, {49.9905, 14.0122}, {49.9907, 14.0122}, {49.9907, 14.0120}};
+    immersiveFeatures.features.append(house);
+
+    Terrain3D::TerrainMesh immersiveOverlay;
+    Terrain3D::OsmSceneBuildDiagnostics immDiag;
+    check(Terrain3D::OsmSceneBuilder::build(
+              immersiveFeatures, completeCopernicusRaster, copernicusRoute,
+              &immersiveOverlay, &immDiag, &error, &copernicusBuildResult.terrainMesh) &&
+          immersiveOverlay.isValid() &&
+          immDiag.forestTrees >= 100 &&
+          immDiag.fields == 1 &&
+          immDiag.buildings == 1,
+          "immersive OSM scenery creates dense forest (>=100 trees), field, and pitched-roof building");
+    QSet<quint8> immMats;
+    for (quint8 m : immersiveOverlay.triangleMaterials) immMats.insert(m);
+    check(immMats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::Field)) &&
+          hasAnyBuildingMat(immMats) &&
+          hasAnyRoofMat(immMats) &&
+          immMats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::TreeTrunk)) &&
+          immMats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::TreeConifer)) &&
+          immMats.contains(static_cast<quint8>(Terrain3D::MeshMaterial::TreeBroadleaf)),
+          "immersive scenery emits distinct Field, Building, BuildingRoof, and multi-species tree materials");
+
+    // Mesh format v5 round-trip across the expanded immersive material palette.
+    QByteArray v5Bytes;
+    Terrain3D::TerrainMesh v5Restored;
+    check(Terrain3D::TerrainMeshSerializer::serialize(immersiveOverlay, &v5Bytes, &error) &&
+          Terrain3D::TerrainMeshSerializer::deserialize(v5Bytes, &v5Restored, &error) &&
+          v5Restored.triangleMaterials == immersiveOverlay.triangleMaterials,
+          "terrain mesh serializer v5 round-trips full immersive material palette");
+
+    // Verify all 10 shipped procedural textures exist & load cleanly when present in repo root.
+    QString repoTextures;
+    for (const QString &candidate : {
+             QDir::current().filePath(QStringLiteral("textures")),
+             QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("../textures")),
+             QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("../../../textures"))}) {
+        if (QDir(candidate).exists()) {
+            repoTextures = candidate;
+            break;
+        }
+    }
+    if (!repoTextures.isEmpty()) {
+        Terrain3D::TerrainTextureAtlas diskAtlas;
+        diskAtlas.ensureLoaded(repoTextures);
+        check(diskAtlas.loadedCount() == 13,
+              "all 13 original seamless procedural PNG textures load from disk");
+    }
+
+    // Phase 5 deterministic 720p/1080p frame-time benchmark (using SoftwareRenderStats).
+    Terrain3D::TerrainMesh benchScene;
+    check(Terrain3D::TerrainSceneBuilder::append(
+              copernicusBuildResult.sceneMesh, immersiveOverlay, &benchScene, &error),
+          "benchmark scene assembles terrain, road and immersive scenery");
+    Terrain3D::SoftwareRenderOptions benchOpts;
+    benchOpts.usePerspectiveCamera = true;
+    benchOpts.enableAtmosphere = true;
+    benchOpts.enableTextures = !repoTextures.isEmpty();
+    benchOpts.texturePackPath = repoTextures;
+    benchOpts.cameraPosition = QVector3D(0.0F, -30.0F, benchScene.minimum.z() + 40.0F);
+    benchOpts.cameraTarget = QVector3D(300.0F, 300.0F, benchScene.minimum.z() + 10.0F);
+    benchOpts.cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
+    Terrain3D::SoftwareRenderScratch benchScratch;
+    Terrain3D::SoftwareRenderStats stats720, stats1080;
+    const QImage img720 = Terrain3D::SoftwareTerrainRenderer::render(
+        benchScene, QSize(1280, 720), benchOpts, &benchScratch, &stats720);
+    const QImage img1080 = Terrain3D::SoftwareTerrainRenderer::render(
+        benchScene, QSize(1920, 1080), benchOpts, &benchScratch, &stats1080);
+    check(!img720.isNull() && !img1080.isNull() &&
+          stats720.totalTriangles > 0 && stats1080.totalTriangles > 0,
+          "720p and 1080p software renderer benchmark frames succeed");
+    qInfo().noquote() << QStringLiteral("[TERRAIN-BENCH] 720p: %1 ms | tris=%2 culled=%3 raster=%4 | 1080p: %5 ms | tris=%6 culled=%7 raster=%8")
+        .arg(stats720.renderTimeMs).arg(stats720.totalTriangles).arg(stats720.frustumCulledTriangles).arg(stats720.rasterizedTriangles)
+        .arg(stats1080.renderTimeMs).arg(stats1080.totalTriangles).arg(stats1080.frustumCulledTriangles).arg(stats1080.rasterizedTriangles);
+
+    // Iteration 9: adaptive terrain stride, Catmull-Rom curve subdivision anchored
+    // to rendered terrain, adjacent OSM streets + roundabouts, building-vs-road
+    // collision avoidance, foundation-skirted buildings on slopes, subdivided
+    // draped field polygons, tree clearance from streets/buildings, and textured
+    // near-plane clipping (no flat solid walls/slabs).
+    {
+        // 1) Adaptive terrain stride: 0 picks 1 on small raster and >1 on oversized raster.
+        Terrain3D::TerrainRouteBuildOptions autoSmallOpts;
+        autoSmallOpts.terrainSampleStride = 0;
+        Terrain3D::TerrainRouteBuildResult autoSmallResult;
+        check(Terrain3D::TerrainRouteProcessor::buildFromRaster(
+                  copernicusRoute, completeCopernicusRaster, autoSmallOpts,
+                  &autoSmallResult, &error) &&
+              autoSmallResult.terrainMesh.sourceGrid.sampleStride == 1,
+              "adaptive terrain stride selects 1 for small route rasters");
+
+        Terrain3D::ElevationRaster bigDem;
+        bigDem.width = 600;
+        bigDem.height = 600;
+        bigDem.projection = Terrain3D::ElevationRasterProjection::Geographic;
+        bigDem.westLongitude = 14.0;
+        bigDem.eastLongitude = 14.02;
+        bigDem.southLatitude = 49.98;
+        bigDem.northLatitude = 50.00;
+        bigDem.pixelSpacingMeters = 3.0;
+        bigDem.pixelSpacingXmeters = 3.0;
+        bigDem.pixelSpacingYmeters = 3.0;
+        bigDem.elevationsMeters.fill(100.0F, 600 * 600);
+        bigDem.validSamples.fill(1, 600 * 600);
+        Terrain3D::TerrainRouteBuildResult autoBigResult;
+        check(Terrain3D::TerrainRouteProcessor::buildFromRaster(
+                  copernicusRoute, bigDem, autoSmallOpts,
+                  &autoBigResult, &error) &&
+              autoBigResult.terrainMesh.sourceGrid.sampleStride > 1,
+              "adaptive terrain stride scales up cleanly for oversized rasters");
+
+        // 2) Catmull-Rom curve subdivision keeps RoadGeometry valid and anchored above terrain.
+        Terrain3D::RoadGeometryOptions curveOpts = twoWayOpts;
+        curveOpts.subdivideCurves = true;
+        curveOpts.curveSampleSpacingMeters = 4.0;
+        curveOpts.roadLiftMeters = 0.22;
+        Terrain3D::RoadGeometry curveRoad;
+        check(Terrain3D::RoadGeometryBuilder::build(
+                  detailRoadRoute, roadTerrain, curveOpts, &curveRoad, &error,
+                  &autoSmallResult.terrainMesh) &&
+              curveRoad.isValid() &&
+              curveRoad.triangleCount() > twoWayRoad.triangleCount() * 3,
+              "Catmull-Rom road subdivision generates smooth high-density curves and stays valid");
+
+        // 3) Adjacent OSM streets, roundabout + grassy island, road-colliding
+        // building skip, foundation-skirted sloped house, and tree clearance.
+        Terrain3D::ElevationRaster slopeDem;
+        slopeDem.width = 9;
+        slopeDem.height = 9;
+        slopeDem.projection = Terrain3D::ElevationRasterProjection::Geographic;
+        slopeDem.westLongitude = 14.000;
+        slopeDem.eastLongitude = 14.020;
+        slopeDem.southLatitude = 49.980;
+        slopeDem.northLatitude = 50.000;
+        slopeDem.pixelSpacingMeters = 180.0;
+        slopeDem.pixelSpacingXmeters = 180.0;
+        slopeDem.pixelSpacingYmeters = 180.0;
+        slopeDem.elevationsMeters.resize(81);
+        slopeDem.validSamples.fill(1, 81);
+        for (int row = 0; row < 9; ++row) {
+            for (int col = 0; col < 9; ++col) {
+                // Smooth hillside + central valley dip to catch floating polygons.
+                float z = 100.0F + col * 6.0F;
+                if (row >= 3 && row <= 5 && col >= 3 && col <= 5) z -= 18.0F;
+                slopeDem.elevationsMeters[row * 9 + col] = z;
+            }
+        }
+        Terrain3D::TerrainMesh slopeTerrain;
+        check(Terrain3D::TerrainMeshBuilder::buildInRouteFrame(
+                  slopeDem, copernicusRoute, 1.0, 1, &slopeTerrain, &error),
+              "sloped valley terrain mesh builds for Iteration 9 checks");
+
+        Terrain3D::OsmFeatureSet townFeatures;
+        townFeatures.parsedSuccessfully = true;
+
+        // Adjacent residential street running east of route.
+        Terrain3D::OsmFeature adjStreet;
+        adjStreet.osmId = 9001;
+        adjStreet.type = Terrain3D::OsmFeatureType::RoadMetadata;
+        adjStreet.closed = false;
+        adjStreet.points = {{49.989, 14.012}, {49.992, 14.012}};
+        adjStreet.tags.insert(QStringLiteral("highway"), QStringLiteral("residential"));
+        townFeatures.features.append(adjStreet);
+
+        // Roundabout ring (8-node closed polygon, radius ~18 m).
+        Terrain3D::OsmFeature roundabout;
+        roundabout.osmId = 9002;
+        roundabout.type = Terrain3D::OsmFeatureType::RoadMetadata;
+        roundabout.closed = true;
+        for (int k = 0; k < 8; ++k) {
+            const double ang = (2.0 * M_PI * k) / 8.0;
+            roundabout.points.append({49.991 + std::sin(ang) * 0.00016,
+                                      14.0135 + std::cos(ang) * 0.00025});
+        }
+        roundabout.tags.insert(QStringLiteral("junction"), QStringLiteral("roundabout"));
+        roundabout.tags.insert(QStringLiteral("highway"), QStringLiteral("tertiary"));
+        townFeatures.features.append(roundabout);
+
+        // Building overlapping the hero GPX road (MUST be skipped).
+        Terrain3D::OsmFeature badBldg;
+        badBldg.osmId = 9003;
+        badBldg.type = Terrain3D::OsmFeatureType::Building;
+        badBldg.closed = true;
+        badBldg.heightMeters = 8.0;
+        badBldg.points = {{49.98995, 14.00995}, {49.98995, 14.01015},
+                          {49.99015, 14.01015}, {49.99015, 14.00995}};
+        townFeatures.features.append(badBldg);
+
+        // Valid building sitting on the sloped hillside (MUST have deep foundation skirt).
+        Terrain3D::OsmFeature goodBldg;
+        goodBldg.osmId = 9004;
+        goodBldg.type = Terrain3D::OsmFeatureType::Building;
+        goodBldg.closed = true;
+        goodBldg.heightMeters = 9.0;
+        goodBldg.points = {{49.9905, 14.0145}, {49.9905, 14.0149},
+                           {49.9908, 14.0149}, {49.9908, 14.0145}};
+        townFeatures.features.append(goodBldg);
+
+        // Large field spanning across the valley dip (MUST subdivide and dip into valley).
+        Terrain3D::OsmFeature valleyField;
+        valleyField.osmId = 9005;
+        valleyField.type = Terrain3D::OsmFeatureType::Vegetation;
+        valleyField.closed = true;
+        valleyField.points = {{49.988, 14.008}, {49.988, 14.012},
+                              {49.992, 14.012}, {49.992, 14.008}};
+        valleyField.tags.insert(QStringLiteral("landuse"), QStringLiteral("farmland"));
+        townFeatures.features.append(valleyField);
+
+        // Forest surrounding the adjacent street & valid house.
+        Terrain3D::OsmFeature townForest;
+        townForest.osmId = 9006;
+        townForest.type = Terrain3D::OsmFeatureType::Vegetation;
+        townForest.closed = true;
+        townForest.points = {{49.9895, 14.0115}, {49.9895, 14.0155},
+                             {49.9925, 14.0155}, {49.9925, 14.0115}};
+        townForest.tags.insert(QStringLiteral("landuse"), QStringLiteral("forest"));
+        townFeatures.features.append(townForest);
+
+        Terrain3D::TerrainMesh townOverlay;
+        Terrain3D::OsmSceneBuildDiagnostics townDiag;
+        check(Terrain3D::OsmSceneBuilder::build(
+                  townFeatures, slopeDem, copernicusRoute, &townOverlay,
+                  &townDiag, &error, &slopeTerrain) &&
+              townOverlay.isValid(),
+              "Iteration 9 town scene builds cleanly with streets, roundabout, buildings, field and forest");
+        check(townDiag.adjacentStreets == 1 && townDiag.roundabouts == 1,
+              "adjacent OSM street and roundabout are rendered");
+        check(townDiag.skippedRoadCollidingBuildings == 1 && townDiag.buildings == 1,
+              "building overlapping GPX road is skipped while clear building is retained");
+
+        // Verify foundation skirt extends well below min ground on sloped hillside.
+        float minBldgZ = std::numeric_limits<float>::max();
+        float minFieldZ = std::numeric_limits<float>::max();
+        int fieldTris = 0;
+        for (qsizetype t = 0; t < townOverlay.triangleCount(); ++t) {
+            const auto mat = static_cast<Terrain3D::MeshMaterial>(townOverlay.triangleMaterials.at(t));
+            for (int c = 0; c < 3; ++c) {
+                const float vz = townOverlay.vertices.at(townOverlay.indices.at(t * 3 + c)).z();
+                if (mat == Terrain3D::MeshMaterial::Rock ||
+                    mat == Terrain3D::MeshMaterial::Building ||
+                    mat == Terrain3D::MeshMaterial::BuildingCream ||
+                    mat == Terrain3D::MeshMaterial::BuildingPeach ||
+                    mat == Terrain3D::MeshMaterial::BuildingSage ||
+                    mat == Terrain3D::MeshMaterial::BuildingOchre) minBldgZ = qMin(minBldgZ, vz);
+                if (mat == Terrain3D::MeshMaterial::Field) minFieldZ = qMin(minFieldZ, vz);
+            }
+            if (mat == Terrain3D::MeshMaterial::Field) ++fieldTris;
+        }
+        check(minBldgZ < slopeTerrain.maximum.z() - 3.0F && fieldTris >= 32 && minFieldZ < 110.0F,
+              "buildings include deep foundation skirts and large fields subdivide into valley dips");
+
+        // Verify no tree trunk is placed right on top of the adjacent street centerline (lon 14.012).
+        const double originLat = copernicusRoute.points.constFirst().latitude;
+        const double originLon = copernicusRoute.points.constFirst().longitude;
+        const double adjStreetX = 6371008.8 * std::cos(qDegreesToRadians(originLat)) *
+                                  qDegreesToRadians(14.012 - originLon);
+        bool treeOnStreet = false;
+        for (qsizetype t = 0; t < townOverlay.triangleCount(); ++t) {
+            if (townOverlay.triangleMaterials.at(t) !=
+                static_cast<quint8>(Terrain3D::MeshMaterial::TreeTrunk)) continue;
+            const QVector3D v0 = townOverlay.vertices.at(townOverlay.indices.at(t * 3));
+            if (qAbs(v0.x() - adjStreetX) < 2.2) treeOnStreet = true;
+        }
+        check(!treeOnStreet, "forest trees keep clearance from adjacent OSM streets");
+
+        // 4) Textured near-plane clipping preserves texture detail (not flat single RGB).
+        if (!repoTextures.isEmpty()) {
+            Terrain3D::TerrainMesh clipQuad;
+            clipQuad.vertices = {
+                QVector3D(-25.0F, -2.0F, -5.0F),
+                QVector3D(25.0F, -2.0F, -5.0F),
+                QVector3D(0.0F, 60.0F, -5.0F)
+            };
+            clipQuad.indices = {0, 1, 2};
+            clipQuad.triangleMaterials = {static_cast<quint8>(Terrain3D::MeshMaterial::Road)};
+            clipQuad.minimum = QVector3D(-25.0F, -2.0F, -5.0F);
+            clipQuad.maximum = QVector3D(25.0F, 60.0F, -5.0F);
+            Terrain3D::SoftwareRenderOptions clipOpts;
+            clipOpts.usePerspectiveCamera = true;
+            clipOpts.enableTextures = true;
+            clipOpts.texturePackPath = repoTextures;
+            clipOpts.enableAtmosphere = false;
+            clipOpts.background = QColor(0, 0, 255);
+            clipOpts.cameraPosition = QVector3D(0.0F, 0.0F, 0.0F);
+            clipOpts.cameraTarget = QVector3D(0.0F, 30.0F, -5.0F);
+            clipOpts.cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
+            Terrain3D::SoftwareRenderStats clipStats;
+            const QImage clipImg = Terrain3D::SoftwareTerrainRenderer::render(
+                clipQuad, QSize(160, 120), clipOpts, nullptr, &clipStats);
+            QSet<QRgb> uniqueSurfaceColors;
+            for (int y = 40; y < 115; ++y) {
+                for (int x = 30; x < 130; ++x) {
+                    const QRgb px = clipImg.pixel(x, y);
+                    if (px != QColor(0, 0, 255).rgba()) uniqueSurfaceColors.insert(px);
+                }
+            }
+            check(clipStats.nearPlaneClips == 1 && uniqueSurfaceColors.size() > 8,
+                  "textured near-plane clipped triangles retain bilinear perspective-correct texture detail");
+        }
+
+        // Iteration 10 checks: exact barycentric triangle sampling, side-slope
+        // road edge grounding, richer fluted/multi-lobe trees rooted deeply on
+        // slopes, stone plinth + overhanging gabled/hipped buildings + chimney,
+        // and angled facade UV texture rendering without flying artefacts.
+        {
+            // A) Exact triangle sampling matches the shorter-diagonal terrain surface.
+            Terrain3D::ElevationRaster saddleDem;
+            saddleDem.width = 3;
+            saddleDem.height = 3;
+            saddleDem.projection = Terrain3D::ElevationRasterProjection::Geographic;
+            saddleDem.westLongitude = 14.0;
+            saddleDem.eastLongitude = 14.004;
+            saddleDem.southLatitude = 50.0;
+            saddleDem.northLatitude = 50.004;
+            saddleDem.pixelSpacingMeters = 150.0;
+            saddleDem.pixelSpacingXmeters = 150.0;
+            saddleDem.pixelSpacingYmeters = 150.0;
+            saddleDem.validSamples.fill(1, 9);
+            saddleDem.elevationsMeters = {
+                100.0F, 120.0F, 100.0F,
+                100.0F, 100.0F, 120.0F,
+                120.0F, 100.0F, 100.0F
+            };
+            Terrain3D::TerrainMesh saddleMesh;
+            check(Terrain3D::TerrainMeshBuilder::build(saddleDem, 1.0, 1, &saddleMesh, &error),
+                  "saddle terrain builds for exact barycentric sampling check");
+            // Pick a point strictly on the first triangle of cell (0,0) and verify exact planar Z.
+            const QVector3D &pA = saddleMesh.sourceGrid.gridPositions.at(0);
+            const QVector3D &pB = saddleMesh.sourceGrid.gridPositions.at(1);
+            const QVector3D &pC = saddleMesh.sourceGrid.gridPositions.at(3);
+            const QVector3D &pD = saddleMesh.sourceGrid.gridPositions.at(4);
+            const float diagBC = (pB - pC).lengthSquared();
+            const float diagAD = (pA - pD).lengthSquared();
+            const QVector3D samplePt = (diagBC <= diagAD)
+                ? (pA * 0.5F + pB * 0.25F + pC * 0.25F)
+                : (pA * 0.5F + pC * 0.25F + pD * 0.25F);
+            float sampledZ = 0.0F;
+            check(Terrain3D::TerrainMesh::sampleTerrainSurfaceZ(
+                      &saddleMesh, samplePt.x(), samplePt.y(), &sampledZ) &&
+                  qAbs(sampledZ - samplePt.z()) < 0.02F,
+                  "sampleTerrainSurfaceZ matches exact rendered terrain triangle plane");
+
+            // B) Road left and right edges are strictly horizontal at every
+            //    cross-section station and never dive beneath terrain (lower
+            //    side is supported by sloped embankment mass).
+            Terrain3D::RoadGeometryOptions slopeRoadOpts = twoWayOpts;
+            slopeRoadOpts.subdivideCurves = true;
+            slopeRoadOpts.curveSampleSpacingMeters = 2.5;
+            slopeRoadOpts.roadLiftMeters = 0.26;
+            Terrain3D::RoadGeometry slopeRoad;
+            check(Terrain3D::RoadGeometryBuilder::build(
+                      copernicusRoute, slopeDem, slopeRoadOpts, &slopeRoad, &error,
+                      &slopeTerrain) &&
+                  slopeRoad.isValid(),
+                  "centripetal Catmull-Rom road builds cleanly on steep cross-slope terrain");
+            bool roadEdgesLevelAndClear = true;
+            for (int v = 0; v + 1 < slopeRoad.vertices.size(); v += 2) {
+                const QVector3D &lv = slopeRoad.vertices.at(v);
+                const QVector3D &rv = slopeRoad.vertices.at(v + 1);
+                if (qAbs(lv.z() - rv.z()) > 1e-3F) {
+                    roadEdgesLevelAndClear = false;
+                    break;
+                }
+                float ltz = 0.0F, rtz = 0.0F;
+                if (Terrain3D::TerrainMesh::sampleTerrainSurfaceZ(&slopeTerrain, lv.x(), lv.y(), &ltz) &&
+                    lv.z() - ltz < 0.15F) {
+                    roadEdgesLevelAndClear = false;
+                    break;
+                }
+                if (Terrain3D::TerrainMesh::sampleTerrainSurfaceZ(&slopeTerrain, rv.x(), rv.y(), &rtz) &&
+                    rv.z() - rtz < 0.15F) {
+                    roadEdgesLevelAndClear = false;
+                    break;
+                }
+            }
+            check(roadEdgesLevelAndClear,
+                  "road cross-sections stay strictly horizontal and never dive underground on side-slopes");
+
+            // C) Rich buildings (stone plinth + belt + cornice + varied facades)
+            //    & rich deeply rooted fluted conifers / multi-lobe broadleaf trees.
+            int bldgRockTris = 0;
+            int treeTrunkTris = 0;
+            int treeFoliageTris = 0;
+            for (qsizetype t = 0; t < townOverlay.triangleCount(); ++t) {
+                const auto mat = static_cast<Terrain3D::MeshMaterial>(townOverlay.triangleMaterials.at(t));
+                if (mat == Terrain3D::MeshMaterial::Rock) ++bldgRockTris;
+                else if (mat == Terrain3D::MeshMaterial::TreeTrunk) ++treeTrunkTris;
+                else if (mat == Terrain3D::MeshMaterial::TreeConifer ||
+                         mat == Terrain3D::MeshMaterial::TreeBroadleaf) ++treeFoliageTris;
+            }
+            check(bldgRockTris >= 8 && townDiag.forestTrees > 0 &&
+                  treeTrunkTris >= townDiag.forestTrees * 14 &&
+                  treeFoliageTris >= townDiag.forestTrees * 80,
+                  "buildings emit stone plinth/chimney rock geometry and trees emit rich multi-tier/multi-lobe foliage");
+
+            // Verify smooth 2x terrain upsampling quadruples polygon density on coarse DEMs.
+            Terrain3D::ElevationRaster coarseUpsampleDem;
+            coarseUpsampleDem.width = 12;
+            coarseUpsampleDem.height = 12;
+            coarseUpsampleDem.projection = Terrain3D::ElevationRasterProjection::Geographic;
+            coarseUpsampleDem.westLongitude = 14.000;
+            coarseUpsampleDem.eastLongitude = 14.020;
+            coarseUpsampleDem.southLatitude = 49.980;
+            coarseUpsampleDem.northLatitude = 50.000;
+            coarseUpsampleDem.pixelSpacingMeters = 30.0;
+            coarseUpsampleDem.pixelSpacingXmeters = 30.0;
+            coarseUpsampleDem.pixelSpacingYmeters = 30.0;
+            coarseUpsampleDem.elevationsMeters.resize(144);
+            coarseUpsampleDem.validSamples.fill(1, 144);
+            for (int r = 0; r < 12; ++r)
+                for (int c = 0; c < 12; ++c)
+                    coarseUpsampleDem.elevationsMeters[r * 12 + c] =
+                        static_cast<float>(100.0 + c * 4.0 + std::sin(r * 0.5) * 6.0);
+            Terrain3D::TerrainRouteBuildOptions upsampleOpts;
+            upsampleOpts.terrainSampleStride = 0;
+            Terrain3D::TerrainRouteBuildResult upsampleRes;
+            check(Terrain3D::TerrainRouteProcessor::buildFromRaster(
+                      copernicusRoute, coarseUpsampleDem, upsampleOpts, &upsampleRes, &error) &&
+                  upsampleRes.terrainMesh.sourceGrid.width == 23 &&
+                  upsampleRes.terrainMesh.sourceGrid.height == 23 &&
+                  upsampleRes.terrainMesh.triangleCount() == 22 * 22 * 2,
+                  "adaptive terrain builder applies smooth 2x Catmull-Rom upsampling on coarse DEMs");
+
+            // Verify Copernicus DSM canopy height spike infers procedural trees distinctly.
+            Terrain3D::ElevationRaster canopyDem = slopeDem;
+            canopyDem.elevationsMeters[6 * 9 + 1] = 120.0F; // +14 m canopy spike far from road/buildings
+            Terrain3D::OsmFeatureSet emptyFeatures;
+            emptyFeatures.parsedSuccessfully = true;
+            Terrain3D::TerrainMesh canopyOverlay;
+            Terrain3D::OsmSceneBuildDiagnostics canopyDiag;
+            check(Terrain3D::OsmSceneBuilder::build(
+                      emptyFeatures, canopyDem, copernicusRoute, &canopyOverlay,
+                      &canopyDiag, &error, &slopeTerrain) &&
+                  canopyDiag.dsmInferredTrees > 0,
+                  "DSM canopy heuristic adds inferred trees on elevated non-building spikes");
+
+            // Verify textured atlas loads tree bark + conifer + broadleaf onto materials.
+            if (!repoTextures.isEmpty()) {
+                Terrain3D::TerrainTextureAtlas richAtlas;
+                richAtlas.ensureLoaded(repoTextures);
+                check(richAtlas.forMaterial(Terrain3D::MeshMaterial::TreeTrunk, false) != nullptr &&
+                      richAtlas.forMaterial(Terrain3D::MeshMaterial::TreeConifer, false) != nullptr &&
+                      richAtlas.forMaterial(Terrain3D::MeshMaterial::TreeBroadleaf, false) != nullptr &&
+                      richAtlas.forMaterial(Terrain3D::MeshMaterial::Bush, false) != nullptr,
+                      "texture atlas binds bark and foliage textures to tree and bush materials");
+            }
+        }
+    }
 
     return 0;
 }

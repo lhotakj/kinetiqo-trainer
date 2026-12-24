@@ -606,6 +606,7 @@ if(BUILD_TESTING AND NOT ANDROID)
             intervalsicuploader
             tv-navigation
             gpx-route
+            terrain-3d
         )
         set_tests_properties(${_windows_qt_tests} PROPERTIES
             ENVIRONMENT_MODIFICATION

@@ -9,6 +9,196 @@
 #include <utility>
 
 namespace Terrain3D {
+namespace {
+
+bool barycentricZOnTriangle(double px, double py,
+                            const QVector3D &a, const QVector3D &b,
+                            const QVector3D &c, float *zOut)
+{
+    const double v0x = static_cast<double>(b.x()) - a.x();
+    const double v0y = static_cast<double>(b.y()) - a.y();
+    const double v1x = static_cast<double>(c.x()) - a.x();
+    const double v1y = static_cast<double>(c.y()) - a.y();
+    const double denom = v0x * v1y - v1x * v0y;
+    if (std::abs(denom) < 1e-10) return false;
+    const double dx = px - a.x();
+    const double dy = py - a.y();
+    const double u = (dx * v1y - v1x * dy) / denom;
+    const double v = (v0x * dy - dx * v0y) / denom;
+    const double w = 1.0 - u - v;
+    constexpr double Eps = 1e-5;
+    if (u < -Eps || v < -Eps || w < -Eps) return false;
+    const double cu = qBound(0.0, u, 1.0);
+    const double cv = qBound(0.0, v, 1.0);
+    const double cw = qMax(0.0, 1.0 - cu - cv);
+    const double sum = cu + cv + cw;
+    if (sum <= 1e-12) return false;
+    const double z = (cw * a.z() + cu * b.z() + cv * c.z()) / sum;
+    if (!std::isfinite(z)) return false;
+    *zOut = static_cast<float>(z);
+    return true;
+}
+
+template <typename CoordFn>
+int findAxisInterval(double value, int count, bool descending,
+                     const CoordFn &coordAt)
+{
+    if (count < 2) return 0;
+    int lo = 0;
+    int hi = count - 2;
+    while (lo < hi) {
+        const int mid = lo + (hi - lo + 1) / 2;
+        const double c = coordAt(mid);
+        if (descending ? (value <= c) : (value >= c))
+            lo = mid;
+        else
+            hi = mid - 1;
+    }
+    return qBound(0, lo, count - 2);
+}
+
+bool sampleCellTriangleZ(const TerrainSourceGridMetadata &grid,
+                         int gx, int gy, double x, double y, float *zOut)
+{
+    const int w = grid.width;
+    const qsizetype iA = static_cast<qsizetype>(gy) * w + gx;
+    const qsizetype iB = iA + 1;
+    const qsizetype iC = iA + w;
+    const qsizetype iD = iC + 1;
+    const bool vA = grid.validMask.at(iA) != 0;
+    const bool vB = grid.validMask.at(iB) != 0;
+    const bool vC = grid.validMask.at(iC) != 0;
+    const bool vD = grid.validMask.at(iD) != 0;
+    const int validCount = (vA ? 1 : 0) + (vB ? 1 : 0) + (vC ? 1 : 0) + (vD ? 1 : 0);
+    if (validCount < 3) return false;
+
+    const QVector3D &pA = grid.gridPositions.at(iA);
+    const QVector3D &pB = grid.gridPositions.at(iB);
+    const QVector3D &pC = grid.gridPositions.at(iC);
+    const QVector3D &pD = grid.gridPositions.at(iD);
+
+    if (validCount == 3) {
+        if (!vA) return barycentricZOnTriangle(x, y, pB, pC, pD, zOut);
+        if (!vB) return barycentricZOnTriangle(x, y, pA, pC, pD, zOut);
+        if (!vC) return barycentricZOnTriangle(x, y, pA, pD, pB, zOut);
+        return barycentricZOnTriangle(x, y, pA, pC, pB, zOut);
+    }
+
+    // Match TerrainMeshBuilder::build exact shorter 3D diagonal split!
+    const float diagBC = (pB - pC).lengthSquared();
+    const float diagAD = (pA - pD).lengthSquared();
+    if (diagBC <= diagAD) {
+        return barycentricZOnTriangle(x, y, pA, pC, pB, zOut) ||
+               barycentricZOnTriangle(x, y, pB, pC, pD, zOut);
+    }
+    return barycentricZOnTriangle(x, y, pA, pC, pD, zOut) ||
+           barycentricZOnTriangle(x, y, pA, pD, pB, zOut);
+}
+
+} // namespace
+
+bool TerrainMesh::sampleTerrainSurfaceZ(const TerrainMesh *renderedTerrain,
+                                        double x, double y, float *zOut)
+{
+    if (!renderedTerrain || !zOut || !renderedTerrain->sourceGrid.isValid() ||
+        !std::isfinite(x) || !std::isfinite(y))
+        return false;
+    const TerrainSourceGridMetadata &grid = renderedTerrain->sourceGrid;
+    const int w = grid.width;
+    const int h = grid.height;
+    if (w < 2 || h < 2) return false;
+
+    // Pick a valid representative column & row for axis ordering (handles
+    // corner NoData gracefully).
+    auto colX = [&](int gx) -> double {
+        for (int r = 0; r < h; ++r) {
+            const qsizetype idx = static_cast<qsizetype>(r) * w + gx;
+            if (grid.validMask.at(idx) != 0) return grid.gridPositions.at(idx).x();
+        }
+        return grid.gridPositions.at(gx).x();
+    };
+    auto rowY = [&](int gy) -> double {
+        for (int c = 0; c < w; ++c) {
+            const qsizetype idx = static_cast<qsizetype>(gy) * w + c;
+            if (grid.validMask.at(idx) != 0) return grid.gridPositions.at(idx).y();
+        }
+        return grid.gridPositions.at(static_cast<qsizetype>(gy) * w).y();
+    };
+
+    const double xStart = colX(0);
+    const double xEnd = colX(w - 1);
+    const double yStart = rowY(0);
+    const double yEnd = rowY(h - 1);
+    const bool eastDown = xStart > xEnd;
+    const bool northDown = yStart > yEnd;
+    const double minX = eastDown ? xEnd : xStart;
+    const double maxX = eastDown ? xStart : xEnd;
+    const double minY = northDown ? yEnd : yStart;
+    const double maxY = northDown ? yStart : yEnd;
+    if (maxX - minX <= 1e-4 || maxY - minY <= 1e-4) return false;
+    if (x < minX - 1.0 || x > maxX + 1.0 || y < minY - 1.0 || y > maxY + 1.0)
+        return false;
+
+    const double cx = qBound(minX, x, maxX);
+    const double cy = qBound(minY, y, maxY);
+    const int gx0 = findAxisInterval(cx, w, eastDown, colX);
+    const int gy0 = findAxisInterval(cy, h, northDown, rowY);
+
+    if (sampleCellTriangleZ(grid, gx0, gy0, cx, cy, zOut)) return true;
+    // Check immediate neighboring cells in case of slight curvature or cell-edge rounding.
+    for (int dy = -1; dy <= 1; ++dy) {
+        const int gy = gy0 + dy;
+        if (gy < 0 || gy >= h - 1) continue;
+        for (int dx = -1; dx <= 1; ++dx) {
+            if (dx == 0 && dy == 0) continue;
+            const int gx = gx0 + dx;
+            if (gx < 0 || gx >= w - 1) continue;
+            if (sampleCellTriangleZ(grid, gx, gy, cx, cy, zOut)) return true;
+        }
+    }
+    return false;
+}
+
+bool TerrainSourceGridMetadata::isValid() const
+{
+    if (!valid || width < 2 || height < 2 ||
+        sourceRasterWidth < width || sourceRasterHeight < height ||
+        sampleStride < 1 || !std::isfinite(verticalScale) || verticalScale <= 0.0 ||
+        !std::isfinite(pixelSpacingXmeters) || pixelSpacingXmeters < 0.0 ||
+        !std::isfinite(pixelSpacingYmeters) || pixelSpacingYmeters < 0.0 ||
+        !std::isfinite(westLongitude) || !std::isfinite(eastLongitude) ||
+        !std::isfinite(southLatitude) || !std::isfinite(northLatitude) ||
+        !std::isfinite(originLatitude) || !std::isfinite(originLongitude)) {
+        return false;
+    }
+    const qsizetype expectedCount = static_cast<qsizetype>(width) * height;
+    constexpr qsizetype MaximumGridSamples = 4LL * 1024LL * 1024LL;
+    if (expectedCount > MaximumGridSamples ||
+        sampleColumns.size() != width || sampleRows.size() != height ||
+        validMask.size() != expectedCount ||
+        elevationsMeters.size() != expectedCount ||
+        gridPositions.size() != expectedCount) {
+        return false;
+    }
+    for (int i = 0; i < width; ++i) {
+        if (sampleColumns.at(i) < 0 || sampleColumns.at(i) >= sourceRasterWidth ||
+            (i > 0 && sampleColumns.at(i) <= sampleColumns.at(i - 1))) return false;
+    }
+    for (int i = 0; i < height; ++i) {
+        if (sampleRows.at(i) < 0 || sampleRows.at(i) >= sourceRasterHeight ||
+            (i > 0 && sampleRows.at(i) <= sampleRows.at(i - 1))) return false;
+    }
+    for (qsizetype i = 0; i < expectedCount; ++i) {
+        if (validMask.at(i) > 1) return false;
+        if (validMask.at(i) != 0) {
+            if (!std::isfinite(elevationsMeters.at(i))) return false;
+            const QVector3D &p = gridPositions.at(i);
+            if (!std::isfinite(p.x()) || !std::isfinite(p.y()) || !std::isfinite(p.z()))
+                return false;
+        }
+    }
+    return true;
+}
 
 bool TerrainMesh::isValid() const
 {
@@ -22,8 +212,9 @@ bool TerrainMesh::isValid() const
         if (index >= static_cast<quint32>(vertices.size())) return false;
     }
     for (quint8 material : triangleMaterials) {
-        if (material > static_cast<quint8>(MeshMaterial::Landmark)) return false;
+        if (material > static_cast<quint8>(MeshMaterial::BuildingRoofSlate)) return false;
     }
+    if (sourceGrid.valid && !sourceGrid.isValid()) return false;
     return std::isfinite(minimum.x()) && std::isfinite(minimum.y()) &&
            std::isfinite(minimum.z()) && std::isfinite(maximum.x()) &&
            std::isfinite(maximum.y()) && std::isfinite(maximum.z()) &&
@@ -69,6 +260,28 @@ bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalSca
         return false;
     }
     QVector<int> vertexMap(gridWidth * gridHeight, -1);
+    TerrainSourceGridMetadata grid;
+    grid.valid = true;
+    grid.width = gridWidth;
+    grid.height = gridHeight;
+    grid.sourceRasterWidth = raster.width;
+    grid.sourceRasterHeight = raster.height;
+    grid.sampleStride = sampleStride;
+    grid.verticalScale = verticalScale;
+    grid.boundsDescribePixelArea = raster.boundsDescribePixelArea;
+    grid.hasRouteFrame = false;
+    grid.projection = raster.projection;
+    grid.westLongitude = raster.westLongitude;
+    grid.eastLongitude = raster.eastLongitude;
+    grid.southLatitude = raster.southLatitude;
+    grid.northLatitude = raster.northLatitude;
+    grid.pixelSpacingXmeters = spacingX;
+    grid.pixelSpacingYmeters = spacingY;
+    grid.sampleColumns = xSamples;
+    grid.sampleRows = ySamples;
+    grid.validMask.fill(0, static_cast<qsizetype>(gridWidth) * gridHeight);
+    grid.elevationsMeters.fill(0.0F, static_cast<qsizetype>(gridWidth) * gridHeight);
+    grid.gridPositions.fill(QVector3D(), static_cast<qsizetype>(gridWidth) * gridHeight);
 
     built.minimum = QVector3D(std::numeric_limits<float>::max(),
                               std::numeric_limits<float>::max(),
@@ -86,7 +299,11 @@ bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalSca
             const QVector3D vertex(static_cast<float>(sx * spacingX),
                                    static_cast<float>(sy * spacingY),
                                    static_cast<float>(elevation * verticalScale));
-            vertexMap[gy * gridWidth + gx] = static_cast<int>(built.vertices.size());
+            const qsizetype cellIndex = static_cast<qsizetype>(gy) * gridWidth + gx;
+            vertexMap[cellIndex] = static_cast<int>(built.vertices.size());
+            grid.validMask[cellIndex] = 1;
+            grid.elevationsMeters[cellIndex] = elevation;
+            grid.gridPositions[cellIndex] = vertex;
             built.vertices.append(vertex);
             built.minimum.setX(qMin(built.minimum.x(), vertex.x()));
             built.minimum.setY(qMin(built.minimum.y(), vertex.y()));
@@ -96,6 +313,7 @@ bool TerrainMeshBuilder::build(const ElevationRaster &raster, double verticalSca
             built.maximum.setZ(qMax(built.maximum.z(), vertex.z()));
         }
     }
+    built.sourceGrid = std::move(grid);
 
     for (int gy = 0; gy + 1 < gridHeight; ++gy) {
         for (int gx = 0; gx + 1 < gridWidth; ++gx) {
@@ -201,15 +419,10 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
         ? raster.pixelSpacingXmeters : raster.pixelSpacingMeters;
     const double spacingY = raster.pixelSpacingYmeters > 0.0
         ? raster.pixelSpacingYmeters : raster.pixelSpacingMeters;
-    for (QVector3D &vertex : built.vertices) {
-        const int sampleX = qBound(0, qRound(vertex.x() / spacingX),
-                                   raster.width - 1);
-        const int sampleY = qBound(0, qRound(vertex.y() / spacingY),
-                                   raster.height - 1);
+    auto projectSampleToEnu = [&](int sampleX, int sampleY, float *eastOut, float *northOut) {
         // Raster bounds and sample positions are distinct for PixelIsArea
-        // GeoTIFFs. The row/column coordinates above are sample indices;
-        // convert those indices to their geographic pixel-centre locations
-        // before transforming to the route-local ENU frame.
+        // GeoTIFFs. Convert sample indices to geographic pixel-centre
+        // locations before transforming to the route-local ENU frame.
         const double horizontalFraction = raster.boundsDescribePixelArea
             ? (static_cast<double>(sampleX) + 0.5) / raster.width
             : static_cast<double>(sampleX) / (raster.width - 1);
@@ -235,10 +448,20 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
             latitude = raster.northLatitude - verticalFraction *
                        (raster.northLatitude - raster.southLatitude);
         }
-        const float east = static_cast<float>(
+        *eastOut = static_cast<float>(
             EarthRadiusMeters * originCosine * deltaLongitude * DegreesToRadians);
-        const float north = static_cast<float>(
+        *northOut = static_cast<float>(
             EarthRadiusMeters * (latitude - originLatitude) * DegreesToRadians);
+    };
+
+    for (QVector3D &vertex : built.vertices) {
+        const int sampleX = qBound(0, qRound(vertex.x() / spacingX),
+                                   raster.width - 1);
+        const int sampleY = qBound(0, qRound(vertex.y() / spacingY),
+                                   raster.height - 1);
+        float east = 0.0F;
+        float north = 0.0F;
+        projectSampleToEnu(sampleX, sampleY, &east, &north);
         vertex.setX(east);
         vertex.setY(north);
         built.minimum.setX(qMin(built.minimum.x(), east));
@@ -247,6 +470,25 @@ bool TerrainMeshBuilder::buildInRouteFrame(const ElevationRaster &raster,
         built.maximum.setX(qMax(built.maximum.x(), east));
         built.maximum.setY(qMax(built.maximum.y(), north));
         built.maximum.setZ(qMax(built.maximum.z(), vertex.z()));
+    }
+
+    if (built.sourceGrid.isValid()) {
+        built.sourceGrid.hasRouteFrame = true;
+        built.sourceGrid.originLatitude = originLatitude;
+        built.sourceGrid.originLongitude = originLongitude;
+        for (int gy = 0; gy < built.sourceGrid.height; ++gy) {
+            const int sampleY = built.sourceGrid.sampleRows.at(gy);
+            for (int gx = 0; gx < built.sourceGrid.width; ++gx) {
+                const qsizetype cellIndex = static_cast<qsizetype>(gy) * built.sourceGrid.width + gx;
+                if (built.sourceGrid.validMask.at(cellIndex) == 0) continue;
+                float east = 0.0F;
+                float north = 0.0F;
+                projectSampleToEnu(built.sourceGrid.sampleColumns.at(gx), sampleY, &east, &north);
+                built.sourceGrid.gridPositions[cellIndex] = QVector3D(
+                    east, north,
+                    static_cast<float>(built.sourceGrid.elevationsMeters.at(cellIndex) * verticalScale));
+            }
+        }
     }
 
     if (!built.isValid()) {

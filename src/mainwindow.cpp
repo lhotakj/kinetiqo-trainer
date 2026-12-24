@@ -2908,10 +2908,15 @@ public:
 
     bool hasTerrainScene() const { return m_hasTerrainScene; }
 
-    void setTerrainScene(std::shared_ptr<const QVector<Terrain3D::TerrainMeshChunk>> chunks)
+    void setTerrainScene(std::shared_ptr<const QVector<Terrain3D::TerrainMeshChunk>> chunks,
+                         double originLatitude = 0.0, double originLongitude = 0.0,
+                         bool hasOrigin = false)
     {
         m_hasTerrainScene = chunks && !chunks->isEmpty();
-        if (m_terrainView) m_terrainView->setTerrainChunks(std::move(chunks));
+        if (m_terrainView) {
+            if (hasOrigin) m_terrainView->setRouteOrigin(originLatitude, originLongitude);
+            m_terrainView->setTerrainChunks(std::move(chunks));
+        }
         updateTerrainLayout();
     }
 
@@ -10240,6 +10245,10 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
 
     bool previewTerrainAvailable = terrainReady;
     if (terrainReady) {
+        if (!route.points.isEmpty()) {
+            terrainView->setRouteOrigin(route.points.constFirst().latitude,
+                                        route.points.constFirst().longitude);
+        }
         terrainView->setTerrainChunks(
             std::make_shared<const QVector<Terrain3D::TerrainMeshChunk>>(std::move(preparedChunks)));
     } else {
@@ -10700,8 +10709,12 @@ void MainWindow::startRouteRide(qint64 routeId, const RouteRideOptions &options)
         if (m_terrainPreparation &&
             m_terrainPreparation->loadSceneChunks(routeId, &terrainChunks, &terrainSceneError)) {
             m_activeTerrainSceneReady = true;
+            const bool hasOrigin = !m_terrainSourceRoute.points.isEmpty();
+            const double origLat = hasOrigin ? m_terrainSourceRoute.points.constFirst().latitude : 0.0;
+            const double origLon = hasOrigin ? m_terrainSourceRoute.points.constFirst().longitude : 0.0;
             m_activityPage->setTerrainScene(
-                std::make_shared<const QVector<Terrain3D::TerrainMeshChunk>>(std::move(terrainChunks)));
+                std::make_shared<const QVector<Terrain3D::TerrainMeshChunk>>(std::move(terrainChunks)),
+                origLat, origLon, hasOrigin);
         } else {
             m_activeTerrainSceneReady = false;
             m_activityPage->clearTerrainScene();

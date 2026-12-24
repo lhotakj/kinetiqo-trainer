@@ -9,13 +9,21 @@
 namespace Terrain3D {
 namespace {
 
-QByteArray visibilityKey(const QVector<TerrainMeshChunk> &chunks, const QVector<int> &indices)
+QByteArray visibilityKey(const QVector<TerrainMeshChunk> &chunks,
+                         const QVector<int> &indices,
+                         const QHash<int, TerrainChunkLodDecision> *lodDecisions)
 {
     QByteArray key;
     key += QByteArray::number(chunks.size()) + "|";
     for (int index : indices) {
         const auto &chunk = chunks.at(index);
-        key += QByteArray::number(chunk.column) + "," + QByteArray::number(chunk.row) + ":";
+        key += QByteArray::number(chunk.column) + "," + QByteArray::number(chunk.row);
+        if (lodDecisions) {
+            const auto decision = lodDecisions->value(index);
+            key += "@" + QByteArray::number(decision.lodLevel) +
+                   "p" + QByteArray::number(decision.pinningBits());
+        }
+        key += ":";
     }
     return key;
 }
@@ -41,6 +49,20 @@ qsizetype meshPayloadBytes(const TerrainMesh &mesh)
 }
 
 } // namespace
+
+void TerrainRenderWorker::setTerrainLodEnabled(bool enabled)
+{
+    if (m_lodEnabled == enabled) return;
+    m_lodEnabled = enabled;
+    m_previousLodLevels.clear();
+    m_lastLodSource.reset();
+}
+
+void TerrainRenderWorker::setTerrainLodPolicy(const TerrainLodPolicy &policy)
+{
+    m_lodPolicy = policy;
+    m_previousLodLevels.clear();
+}
 
 void TerrainRenderWorker::setVisibleMeshCacheLimitBytes(qsizetype limitBytes)
 {
@@ -120,7 +142,8 @@ void TerrainRenderWorker::renderFrame(std::shared_ptr<const TerrainMesh> mesh,
     }
     QElapsedTimer timer;
     timer.start();
-    const QImage frame = SoftwareTerrainRenderer::render(*mesh, size, options);
+    const QImage frame = SoftwareTerrainRenderer::render(
+        *mesh, size, options, &m_renderScratch, &m_lastRenderStats);
     const qint64 renderTimeMs = timer.elapsed();
     if (frame.isNull()) {
         emit renderFailed(QStringLiteral("CPU terrain renderer returned an empty frame."), requestId);
@@ -141,19 +164,34 @@ void TerrainRenderWorker::renderChunkFrame(
     timer.start();
     const TerrainChunkSelection selection =
         TerrainMeshChunker::selectVisible(*chunks, size, options);
-    emit chunkVisibilityReady(selection.visibleChunkIndices.size(), static_cast<int>(chunks->size()),
-                              selection.visibleTriangles, selection.totalTriangles,
-                              requestId);
     if (selection.visibleChunkIndices.isEmpty()) {
+        emit chunkVisibilityReady(0, static_cast<int>(chunks->size()),
+                                  0, selection.totalTriangles, requestId);
         emit renderFailed(QStringLiteral("No terrain chunks intersect the active camera frustum."), requestId);
         return;
     }
 
+    QHash<int, TerrainChunkLodDecision> lodDecisions;
+    const bool useLod = m_lodEnabled;
+    if (useLod) {
+        if (m_lastLodSource.lock() != chunks) {
+            m_previousLodLevels.clear();
+            m_lastLodSource = chunks;
+        }
+        TerrainChunkLodMap updatedLods;
+        lodDecisions = TerrainLodSelector::select(
+            *chunks, selection.visibleChunkIndices, size, options,
+            m_previousLodLevels, m_lodPolicy, &updatedLods);
+        m_previousLodLevels = std::move(updatedLods);
+    }
+
     pruneExpiredCacheEntries();
-    const QByteArray key = visibilityKey(*chunks, selection.visibleChunkIndices);
+    const QByteArray key = visibilityKey(*chunks, selection.visibleChunkIndices,
+                                         useLod ? &lodDecisions : nullptr);
     const quint64 bucket = bucketKey(key);
     TerrainMesh assembled;
     const TerrainMesh *meshToRender = nullptr;
+    qint64 reportedVisibleTriangles = selection.visibleTriangles;
 
     if (m_cacheLimitBytes > 0) {
         auto bucketIt = m_visibleMeshCache.find(bucket);
@@ -164,6 +202,7 @@ void TerrainRenderWorker::renderChunkFrame(
                     entry.stamp = ++m_cacheClock;
                     ++m_cacheHits;
                     meshToRender = &entry.mesh;
+                    reportedVisibleTriangles = entry.mesh.triangleCount();
                     break;
                 }
             }
@@ -173,10 +212,46 @@ void TerrainRenderWorker::renderChunkFrame(
     if (!meshToRender) {
         ++m_cacheMisses;
         QString error;
-        if (!TerrainMeshChunker::assemble(*chunks, selection.visibleChunkIndices, &assembled, &error)) {
+        bool assembledOk = false;
+        if (useLod) {
+            QVector<TerrainMeshChunk> lodChunks;
+            lodChunks.reserve(selection.visibleChunkIndices.size());
+            QVector<int> lodIndices;
+            lodIndices.reserve(selection.visibleChunkIndices.size());
+            assembledOk = true;
+            for (int idx : selection.visibleChunkIndices) {
+                const TerrainMeshChunk &sourceChunk = chunks->at(idx);
+                const TerrainChunkLodDecision decision = lodDecisions.value(idx);
+                if (sourceChunk.gridMetadata.isValid()) {
+                    TerrainMeshChunk lodChunk;
+                    lodChunk.column = sourceChunk.column;
+                    lodChunk.row = sourceChunk.row;
+                    lodChunk.worldOrigin = sourceChunk.worldOrigin;
+                    if (!TerrainMeshChunker::buildTerrainLod(
+                            sourceChunk, decision.lodLevel, decision.pinning,
+                            &lodChunk.mesh, &error)) {
+                        assembledOk = false;
+                        break;
+                    }
+                    lodIndices.append(static_cast<int>(lodChunks.size()));
+                    lodChunks.append(std::move(lodChunk));
+                } else {
+                    lodIndices.append(static_cast<int>(lodChunks.size()));
+                    lodChunks.append(sourceChunk);
+                }
+            }
+            if (assembledOk)
+                assembledOk = TerrainMeshChunker::assemble(lodChunks, lodIndices, &assembled, &error);
+        } else {
+            assembledOk = TerrainMeshChunker::assemble(*chunks, selection.visibleChunkIndices, &assembled, &error);
+        }
+        if (!assembledOk) {
+            emit chunkVisibilityReady(selection.visibleChunkIndices.size(), static_cast<int>(chunks->size()),
+                                      0, selection.totalTriangles, requestId);
             emit renderFailed(error.isEmpty() ? QStringLiteral("Visible terrain chunk assembly failed.") : error, requestId);
             return;
         }
+        reportedVisibleTriangles = assembled.triangleCount();
         const qsizetype entryBytes = meshPayloadBytes(assembled);
         if (m_cacheLimitBytes > 0 && entryBytes > 0 && entryBytes <= m_cacheLimitBytes) {
             evictCacheToLimit(entryBytes);
@@ -195,7 +270,12 @@ void TerrainRenderWorker::renderChunkFrame(
         }
     }
 
-    const QImage frame = SoftwareTerrainRenderer::render(*meshToRender, size, options);
+    emit chunkVisibilityReady(selection.visibleChunkIndices.size(), static_cast<int>(chunks->size()),
+                              reportedVisibleTriangles, selection.totalTriangles,
+                              requestId);
+
+    const QImage frame = SoftwareTerrainRenderer::render(
+        *meshToRender, size, options, &m_renderScratch, &m_lastRenderStats);
     const qint64 renderTimeMs = timer.elapsed();
     if (frame.isNull()) {
         emit renderFailed(QStringLiteral("CPU terrain renderer returned an empty chunk frame."), requestId);

@@ -96,4 +96,19 @@
     <file alias="countdown_1.wav">sounds/countdown_1.wav</file>
     <file alias="countdown_go.wav">sounds/countdown_go.wav</file>
   </qresource>
+  <qresource prefix="/textures">
+    <file alias="asphalt_road.png">textures/asphalt_road.png</file>
+    <file alias="gravel_road.png">textures/gravel_road.png</file>
+    <file alias="dirt_trail.png">textures/dirt_trail.png</file>
+    <file alias="grass_meadow.png">textures/grass_meadow.png</file>
+    <file alias="field_crop.png">textures/field_crop.png</file>
+    <file alias="forest_floor.png">textures/forest_floor.png</file>
+    <file alias="rock_cliff.png">textures/rock_cliff.png</file>
+    <file alias="building_facade.png">textures/building_facade.png</file>
+    <file alias="building_roof.png">textures/building_roof.png</file>
+    <file alias="water_surface.png">textures/water_surface.png</file>
+    <file alias="tree_bark.png">textures/tree_bark.png</file>
+    <file alias="foliage_conifer.png">textures/foliage_conifer.png</file>
+    <file alias="foliage_broadleaf.png">textures/foliage_broadleaf.png</file>
+  </qresource>
 </RCC>
