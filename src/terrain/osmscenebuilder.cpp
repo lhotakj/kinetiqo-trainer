@@ -1064,6 +1064,43 @@ bool appendWaterPolygon(const OsmFeature &feature, const ElevationRaster &terrai
     };
     emitSkirt(outerPoints);
     for (const QVector<LocalPoint> &hole : std::as_const(holeRings)) emitSkirt(hole);
+
+    // Phase 5B: gentle pebbled shoreline bank ring around closed lakes & ponds
+    // so water edges transition naturally into grass instead of a harsh seam.
+    constexpr double BankWidthMeters = 1.8;
+    const int outerCount = outerPoints.size();
+    double sumSigned = 0.0;
+    for (int i = 0; i < outerCount; ++i) {
+        const LocalPoint &a = outerPoints.at(i);
+        const LocalPoint &b = outerPoints.at((i + 1) % outerCount);
+        sumSigned += a.x * b.y - b.x * a.y;
+    }
+    const double windingSign = (sumSigned >= 0.0) ? 1.0 : -1.0;
+    for (int i = 0; i < outerCount; ++i) {
+        const LocalPoint &a = outerPoints.at(i);
+        const LocalPoint &b = outerPoints.at((i + 1) % outerCount);
+        const double dx = b.x - a.x, dy = b.y - a.y;
+        const double segLen = std::hypot(dx, dy);
+        if (segLen < 0.25) continue;
+        // Outward normal for CW/CCW polygon ring.
+        const double ox = (dy / segLen) * windingSign;
+        const double oy = (-dx / segLen) * windingSign;
+        const double aOx = a.x + ox * BankWidthMeters, aOy = a.y + oy * BankWidthMeters;
+        const double bOx = b.x + ox * BankWidthMeters, bOy = b.y + oy * BankWidthMeters;
+        double aGz = waterLevel, bGz = waterLevel;
+        sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, aOx, aOy, &aGz);
+        sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, bOx, bOy, &bGz);
+        const float aInZ = static_cast<float>(waterLevel - 0.10);
+        const float bInZ = static_cast<float>(waterLevel - 0.10);
+        const float aOutZ = static_cast<float>(qMax(aGz + 0.02, waterLevel + 0.08));
+        const float bOutZ = static_cast<float>(qMax(bGz + 0.02, waterLevel + 0.08));
+        const quint32 ai = appendVertex(mesh, QVector3D(static_cast<float>(a.x), static_cast<float>(a.y), aInZ));
+        const quint32 bi = appendVertex(mesh, QVector3D(static_cast<float>(b.x), static_cast<float>(b.y), bInZ));
+        const quint32 ao = appendVertex(mesh, QVector3D(static_cast<float>(aOx), static_cast<float>(aOy), aOutZ));
+        const quint32 bo = appendVertex(mesh, QVector3D(static_cast<float>(bOx), static_cast<float>(bOy), bOutZ));
+        appendTriangle(mesh, ai, bi, bo, MeshMaterial::RoadGravel);
+        appendTriangle(mesh, ai, bo, ao, MeshMaterial::RoadGravel);
+    }
     return true;
 }
 
@@ -1073,11 +1110,13 @@ bool appendWaterRibbon(const OsmFeature &feature, const ElevationRaster &terrain
                        const TerrainMesh *renderedTerrain)
 {
     if (feature.points.size() < 2 || feature.points.size() > 10000) return false;
-    const double halfWidth = lineWidth(feature, defaultWidth) * 0.5;
+    const double baseHalfWidth = lineWidth(feature, defaultWidth) * 0.5;
     constexpr double MaxSegmentLengthMeters = 8.0;
     constexpr double WaterSurfaceLiftMeters = 0.08;
     constexpr double WaterSkirtDepthMeters = 2.0;
+    constexpr double BankWidthMeters = 0.85;
     bool added = false;
+    double accumLen = 0.0;
     for (int i = 0; i + 1 < feature.points.size(); ++i) {
         LocalPoint startPt, endPt;
         if (!toLocalPoint(feature.points.at(i), terrain, originLatitude,
@@ -1089,50 +1128,74 @@ bool appendWaterRibbon(const OsmFeature &feature, const ElevationRaster &terrain
         const double totalLen = std::hypot(totalDx, totalDy);
         if (totalLen < 0.1) continue;
         const int steps = qBound(1, qCeil(totalLen / MaxSegmentLengthMeters), 64);
-        const double px = -totalDy / totalLen * halfWidth;
-        const double py = totalDx / totalLen * halfWidth;
+        const double nx = -totalDy / totalLen;
+        const double ny = totalDx / totalLen;
         for (int s = 0; s < steps; ++s) {
             const double t0 = static_cast<double>(s) / steps;
             const double t1 = static_cast<double>(s + 1) / steps;
             const double ax = startPt.x + totalDx * t0, ay = startPt.y + totalDy * t0;
             const double bx = startPt.x + totalDx * t1, by = startPt.y + totalDy * t1;
+            // Subtle organic width variation (±18%) mimics natural brook banks.
+            const double hwA = baseHalfWidth * (1.0 + 0.18 * std::sin((accumLen + totalLen * t0) * 0.11));
+            const double hwB = baseHalfWidth * (1.0 + 0.18 * std::sin((accumLen + totalLen * t1) * 0.11));
+            const double pxA = nx * hwA, pyA = ny * hwA;
+            const double pxB = nx * hwB, pyB = ny * hwB;
             double zaL = 0.0, zaR = 0.0, zbL = 0.0, zbR = 0.0;
-            if (!sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, ax + px, ay + py, &zaL) ||
-                !sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, ax - px, ay - py, &zaR) ||
-                !sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, bx + px, by + py, &zbL) ||
-                !sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, bx - px, by - py, &zbR))
+            if (!sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, ax + pxA, ay + pyA, &zaL) ||
+                !sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, ax - pxA, ay - pyA, &zaR) ||
+                !sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, bx + pxB, by + pyB, &zbL) ||
+                !sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, bx - pxB, by - pyB, &zbR))
                 continue;
             const float za = static_cast<float>(qMin(zaL, zaR) + WaterSurfaceLiftMeters);
             const float zb = static_cast<float>(qMin(zbL, zbR) + WaterSurfaceLiftMeters);
             const quint32 aLeft = appendVertex(mesh, QVector3D(
-                static_cast<float>(ax + px), static_cast<float>(ay + py), za));
+                static_cast<float>(ax + pxA), static_cast<float>(ay + pyA), za));
             const quint32 aRight = appendVertex(mesh, QVector3D(
-                static_cast<float>(ax - px), static_cast<float>(ay - py), za));
+                static_cast<float>(ax - pxA), static_cast<float>(ay - pyA), za));
             const quint32 bLeft = appendVertex(mesh, QVector3D(
-                static_cast<float>(bx + px), static_cast<float>(by + py), zb));
+                static_cast<float>(bx + pxB), static_cast<float>(by + pyB), zb));
             const quint32 bRight = appendVertex(mesh, QVector3D(
-                static_cast<float>(bx - px), static_cast<float>(by - py), zb));
+                static_cast<float>(bx - pxB), static_cast<float>(by - pyB), zb));
             appendTriangle(mesh, aLeft, aRight, bLeft, MeshMaterial::Water);
             appendTriangle(mesh, aRight, bRight, bLeft, MeshMaterial::Water);
             // Grounded bank skirts on both sides eliminate visible air gaps.
             const quint32 aLeftBot = appendVertex(mesh, QVector3D(
-                static_cast<float>(ax + px), static_cast<float>(ay + py),
+                static_cast<float>(ax + pxA), static_cast<float>(ay + pyA),
                 static_cast<float>(za - WaterSkirtDepthMeters)));
             const quint32 bLeftBot = appendVertex(mesh, QVector3D(
-                static_cast<float>(bx + px), static_cast<float>(by + py),
+                static_cast<float>(bx + pxB), static_cast<float>(by + pyB),
                 static_cast<float>(zb - WaterSkirtDepthMeters)));
             const quint32 aRightBot = appendVertex(mesh, QVector3D(
-                static_cast<float>(ax - px), static_cast<float>(ay - py),
+                static_cast<float>(ax - pxA), static_cast<float>(ay - pyA),
                 static_cast<float>(za - WaterSkirtDepthMeters)));
             const quint32 bRightBot = appendVertex(mesh, QVector3D(
-                static_cast<float>(bx - px), static_cast<float>(by - py),
+                static_cast<float>(bx - pxB), static_cast<float>(by - pyB),
                 static_cast<float>(zb - WaterSkirtDepthMeters)));
             appendTriangle(mesh, aLeft, bLeft, bLeftBot, MeshMaterial::Water);
             appendTriangle(mesh, aLeft, bLeftBot, aLeftBot, MeshMaterial::Water);
             appendTriangle(mesh, aRight, bRightBot, bRight, MeshMaterial::Water);
             appendTriangle(mesh, aRight, aRightBot, bRightBot, MeshMaterial::Water);
+            // Narrow mossy-soil riparian banks hugging stream edges.
+            const double lbAX = ax + nx * (hwA + BankWidthMeters), lbAY = ay + ny * (hwA + BankWidthMeters);
+            const double lbBX = bx + nx * (hwB + BankWidthMeters), lbBY = by + ny * (hwB + BankWidthMeters);
+            const double rbAX = ax - nx * (hwA + BankWidthMeters), rbAY = ay - ny * (hwA + BankWidthMeters);
+            const double rbBX = bx - nx * (hwB + BankWidthMeters), rbBY = by - ny * (hwB + BankWidthMeters);
+            double lbAZ = zaL, lbBZ = zbL, rbAZ = zaR, rbBZ = zbR;
+            sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, lbAX, lbAY, &lbAZ);
+            sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, lbBX, lbBY, &lbBZ);
+            sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, rbAX, rbAY, &rbAZ);
+            sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, rbBX, rbBY, &rbBZ);
+            const quint32 lbA = appendVertex(mesh, QVector3D(static_cast<float>(lbAX), static_cast<float>(lbAY), static_cast<float>(lbAZ + 0.03)));
+            const quint32 lbB = appendVertex(mesh, QVector3D(static_cast<float>(lbBX), static_cast<float>(lbBY), static_cast<float>(lbBZ + 0.03)));
+            const quint32 rbA = appendVertex(mesh, QVector3D(static_cast<float>(rbAX), static_cast<float>(rbAY), static_cast<float>(rbAZ + 0.03)));
+            const quint32 rbB = appendVertex(mesh, QVector3D(static_cast<float>(rbBX), static_cast<float>(rbBY), static_cast<float>(rbBZ + 0.03)));
+            appendTriangle(mesh, aLeft, lbA, lbB, MeshMaterial::RoadDirt);
+            appendTriangle(mesh, aLeft, lbB, bLeft, MeshMaterial::RoadDirt);
+            appendTriangle(mesh, aRight, rbB, rbA, MeshMaterial::RoadDirt);
+            appendTriangle(mesh, aRight, bRight, rbB, MeshMaterial::RoadDirt);
             added = true;
         }
+        accumLen += totalLen;
     }
     return added;
 }
@@ -1353,6 +1416,50 @@ void appendBroadleafTree(TerrainMesh *mesh, double cx, double cy, double groundZ
     appendFoliageDome(mesh, cx + leanX, cy + leanY, groundZ + height * 0.72,
                       crownRadius * 0.78, crownRadius * 0.74, height * 0.28,
                       phase, seed + 131ULL, MeshMaterial::TreeBroadleaf);
+}
+
+void appendReedCluster(TerrainMesh *mesh, double cx, double cy, double baseZ,
+                       quint64 seed)
+{
+    quint64 rng = seed ^ 0xA0761D6478BD642FULL;
+    const int blades = 4 + static_cast<int>(nextRng(rng) % 4);
+    for (int i = 0; i < blades; ++i) {
+        const double ang = rngUnit(rng) * 2.0 * Pi;
+        const double dist = rngUnit(rng) * 0.75;
+        const double bx = cx + std::cos(ang) * dist;
+        const double by = cy + std::sin(ang) * dist;
+        const double h = 1.05 + rngUnit(rng) * 0.95;
+        const double w = 0.08 + rngUnit(rng) * 0.04;
+        const double lean = 0.14 + rngUnit(rng) * 0.22;
+        const double la = rngUnit(rng) * 2.0 * Pi;
+        const double px = -std::sin(la) * w, py = std::cos(la) * w;
+        const double tx = bx + std::cos(la) * lean, ty = by + std::sin(la) * lean;
+        const quint32 v0 = appendVertex(mesh, QVector3D(static_cast<float>(bx - px), static_cast<float>(by - py), static_cast<float>(baseZ - 0.15)));
+        const quint32 v1 = appendVertex(mesh, QVector3D(static_cast<float>(bx + px), static_cast<float>(by + py), static_cast<float>(baseZ - 0.15)));
+        const quint32 vt = appendVertex(mesh, QVector3D(static_cast<float>(tx), static_cast<float>(ty), static_cast<float>(baseZ + h)));
+        appendTriangle(mesh, v0, v1, vt, MeshMaterial::TreeBroadleaf);
+    }
+}
+
+void appendGrainEarTuft(TerrainMesh *mesh, double cx, double cy, double baseZ,
+                        quint64 seed)
+{
+    quint64 rng = seed ^ 0xE7037ED1A0B428DBULL;
+    const int stalks = 3 + static_cast<int>(nextRng(rng) % 3);
+    for (int i = 0; i < stalks; ++i) {
+        const double ang = rngUnit(rng) * 2.0 * Pi;
+        const double dist = rngUnit(rng) * 0.45;
+        const double bx = cx + std::cos(ang) * dist;
+        const double by = cy + std::sin(ang) * dist;
+        const double h = 0.55 + rngUnit(rng) * 0.35;
+        const double w = 0.065;
+        const double px = -std::sin(ang) * w, py = std::cos(ang) * w;
+        const double tx = bx + std::cos(ang) * 0.08, ty = by + std::sin(ang) * 0.08;
+        const quint32 v0 = appendVertex(mesh, QVector3D(static_cast<float>(bx - px), static_cast<float>(by - py), static_cast<float>(baseZ - 0.05)));
+        const quint32 v1 = appendVertex(mesh, QVector3D(static_cast<float>(bx + px), static_cast<float>(by + py), static_cast<float>(baseZ - 0.05)));
+        const quint32 vt = appendVertex(mesh, QVector3D(static_cast<float>(tx), static_cast<float>(ty), static_cast<float>(baseZ + h)));
+        appendTriangle(mesh, v0, v1, vt, MeshMaterial::Field);
+    }
 }
 
 void appendBushCluster(TerrainMesh *mesh, double cx, double cy, double groundZ,
@@ -2451,6 +2558,7 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
     QVector<const OsmFeature *> pendingParks;
     QVector<const OsmFeature *> pendingScrubs;
     QVector<const OsmFeature *> pendingStreams;
+    QVector<const OsmFeature *> pendingFarmlands;
     for (const OsmFeature &feature : features.features) {
         if (built.vertices.size() >= SoftVertexBudget ||
             built.indices.size() >= SoftIndexBudget) {
@@ -2569,6 +2677,8 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
                 if (isForest) pendingForests.append(&feature);
                 else if (isParkOrOrchard) pendingParks.append(&feature);
                 else if (isScrub) pendingScrubs.append(&feature);
+                else if (landuse == QLatin1String("farmland") || landuse == QLatin1String("cropland"))
+                    pendingFarmlands.append(&feature);
             }
             break;
         }
@@ -2733,6 +2843,92 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
                         if (riparianPlaced >= MaxRiparianTrees || result.forestTrees >= MaxTotalTrees)
                             break;
                     }
+                }
+            }
+        }
+    }
+
+    // Pass 3c: deterministic reed clusters along closed pond/lake shorelines.
+    if (!waterPolys.isEmpty() &&
+        built.vertices.size() < SoftVertexBudget &&
+        built.indices.size() < SoftIndexBudget) {
+        constexpr int MaxReedClusters = 360;
+        int reedsPlaced = 0;
+        quint64 reedRng = 0xD6E8FEB86659FD93ULL;
+        for (const WaterExclusionPoly &wp : std::as_const(waterPolys)) {
+            if (reedsPlaced >= MaxReedClusters ||
+                built.vertices.size() >= SoftVertexBudget || built.indices.size() >= SoftIndexBudget)
+                break;
+            const int n = wp.outer.size();
+            if (n < 3) continue;
+            for (int i = 0; i < n && reedsPlaced < MaxReedClusters; ++i) {
+                const QVector2D &a = wp.outer.at(i);
+                const QVector2D &b = wp.outer.at((i + 1) % n);
+                const double dx = b.x() - a.x(), dy = b.y() - a.y();
+                const double segLen = std::hypot(dx, dy);
+                if (segLen < 2.0) continue;
+                const int steps = qBound(1, static_cast<int>(segLen / 5.5), 16);
+                for (int s = 0; s < steps && reedsPlaced < MaxReedClusters; ++s) {
+                    if (rngUnit(reedRng) > 0.55) continue;
+                    const double t = (static_cast<double>(s) + rngUnit(reedRng)) / steps;
+                    const double px = a.x() + dx * t;
+                    const double py = a.y() + dy * t;
+                    if (minDistanceToRouteSq(px, py, routeLocalPts) > 220.0 * 220.0) continue;
+                    if (minDistanceToRouteSq(px, py, routeLocalPts) < 5.5 * 5.5) continue;
+                    bool blocked = false;
+                    for (const StreetPolyline &st : std::as_const(streets)) {
+                        const double clr = st.halfWidth + 2.5;
+                        if (minDistanceToPolylineSq(px, py, st.points, st.isRoundabout) < clr * clr) {
+                            blocked = true; break;
+                        }
+                    }
+                    if (blocked) continue;
+                    double gz = 0.0;
+                    if (!sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, px, py, &gz))
+                        continue;
+                    appendReedCluster(&built, px, py, gz - 0.08, nextRng(reedRng));
+                    ++reedsPlaced;
+                }
+            }
+        }
+    }
+
+    // Pass 3d: lightweight golden-grain ear tufts along explicit farmland margins
+    // within 55 m of the route (never on mown parks, lawns, or roads).
+    if (!pendingFarmlands.isEmpty() &&
+        built.vertices.size() < SoftVertexBudget &&
+        built.indices.size() < SoftIndexBudget) {
+        constexpr int MaxGrainTufts = 420;
+        int grainPlaced = 0;
+        quint64 grainRng = 0x9E3779B97F4A7C15ULL;
+        for (const OsmFeature *field : std::as_const(pendingFarmlands)) {
+            if (grainPlaced >= MaxGrainTufts ||
+                built.vertices.size() >= SoftVertexBudget || built.indices.size() >= SoftIndexBudget)
+                break;
+            const int n = field->points.size();
+            if (n < 3) continue;
+            for (int i = 0; i < n && grainPlaced < MaxGrainTufts; ++i) {
+                LocalPoint a, b;
+                if (!toLocalPoint(field->points.at(i), terrain, originLatitude, originLongitude, &a, renderedTerrain, false) ||
+                    !toLocalPoint(field->points.at((i + 1) % n), terrain, originLatitude, originLongitude, &b, renderedTerrain, false))
+                    continue;
+                const double dx = b.x - a.x, dy = b.y - a.y;
+                const double segLen = std::hypot(dx, dy);
+                if (segLen < 2.0) continue;
+                const int steps = qBound(1, static_cast<int>(segLen / 4.0), 18);
+                for (int s = 0; s < steps && grainPlaced < MaxGrainTufts; ++s) {
+                    if (rngUnit(grainRng) > 0.65) continue;
+                    const double t = (static_cast<double>(s) + rngUnit(grainRng)) / steps;
+                    const double px = a.x + dx * t;
+                    const double py = a.y + dy * t;
+                    const double d2 = minDistanceToRouteSq(px, py, routeLocalPts);
+                    if (d2 > 55.0 * 55.0 || d2 < 4.5 * 4.5) continue;
+                    if (isPointInOrNearWater(px, py, waterPolys, waterRibbons, 2.0)) continue;
+                    double gz = 0.0;
+                    if (!sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, px, py, &gz))
+                        continue;
+                    appendGrainEarTuft(&built, px, py, gz + 0.03, nextRng(grainRng));
+                    ++grainPlaced;
                 }
             }
         }

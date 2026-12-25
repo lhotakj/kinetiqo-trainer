@@ -85,7 +85,7 @@ void main()
     float isFoliage = fogParams.y;
     float isBuildingWall = fogParams.z;
     float isRock = fogParams.w;
-    float matKind = chunkOffsetAndMeta.w; // 1=terrain, 2=water, 3=roof, 4=road
+    float matKind = chunkOffsetAndMeta.w; // 1=terrain, 2=water, 3=roof, 4=road, 5=veg, 6=field
 
     float sunWeight = mix(0.74, 0.68, isFoliage);
     float baseAmb = mix(0.28, 0.38, isFoliage);
@@ -108,7 +108,8 @@ void main()
         : tintAndTexFlag.rgb;
 
     // Smooth world-space macro breakup (zero triangle spikes, zero periodic stripes).
-    if ((abs(matKind - 1.0) < 0.25 || abs(matKind - 5.0) < 0.25) && tintAndTexFlag.w > 0.5) {
+    if ((abs(matKind - 1.0) < 0.25 || abs(matKind - 5.0) < 0.25 || abs(matKind - 6.0) < 0.25) &&
+        tintAndTexFlag.w > 0.5) {
         vec2 macroUv = vec2(vUv.x * 0.23 - vUv.y * 0.17, vUv.x * 0.17 + vUv.y * 0.23);
         vec3 macro = texture(uAlbedo, macroUv).rgb;
         albedo = mix(albedo, macro * tintAndTexFlag.rgb, 0.22);
@@ -121,8 +122,20 @@ void main()
                 vec3 warmSoil = albedo * vec3(1.10, 0.96, 0.84);
                 vec3 mossyFloor = albedo * vec3(0.84, 1.04, 0.86);
                 albedo = mix(mossyFloor, warmSoil, smoothstep(0.28, 0.72, patchMask));
+            } else if (abs(matKind - 6.0) < 0.25) {
+                // Farmland/meadow hue breakup + very gentle distance-faded crop rows
+                // (never creates Moire on hills or budget Android TVs).
+                vec3 meadowWarm = albedo * vec3(1.08, 1.03, 0.86);
+                vec3 meadowCool = albedo * vec3(0.92, 0.99, 0.90);
+                albedo = mix(meadowCool, meadowWarm, smoothstep(0.26, 0.74, patchMask));
+                float furrowFade = 1.0 - clamp((camDist - 18.0) * (1.0 / 95.0), 0.0, 1.0);
+                if (furrowFade > 0.01 && pbrParams.w > 1.5) {
+                    float fieldWarp = (vnoise(vUv * 0.35 + vec2(2.1, 7.4)) - 0.5) * 0.35;
+                    float furrow = 0.5 + 0.5 * sin((vUv.x * 16.0 + vUv.y * 6.0 + fieldWarp) * 6.28318);
+                    albedo *= 1.0 - 0.045 * furrowFade * furrow;
+                }
             } else {
-                // Organic sunlit-to-cool meadow grass variation across Terrain & Field.
+                // Organic sunlit-to-cool meadow grass variation across Terrain.
                 vec3 meadowWarm = albedo * vec3(1.06, 1.01, 0.88);
                 vec3 meadowCool = albedo * vec3(0.92, 0.98, 0.91);
                 albedo = mix(meadowCool, meadowWarm, smoothstep(0.28, 0.72, patchMask));
@@ -138,15 +151,18 @@ void main()
 
     vec3 lit = albedo * shade;
 
-    // Water Fresnel sky reflection + dual-layer ripple variation + crisp sun glint.
+    // Water Fresnel sky reflection + non-periodic dual-layer ripples + warm pond depth tint + sun glint.
     if (abs(matKind - 2.0) < 0.25) {
-        vec2 rUv1 = vUv * 1.7 + vec2(0.11, 0.07);
-        vec2 rUv2 = vec2(vUv.y * 2.3 - vUv.x * 0.8, vUv.x * 1.9 + vUv.y * 0.6);
-        float ripple = (sin(rUv1.x * 6.2831 + rUv2.y * 4.5) * 0.5 + 0.5);
-        float fresnel = pow(1.0 - ndotv, 4.0);
-        vec3 skyRefl = mix(fogColorAndStart.rgb, vec3(0.36, 0.60, 0.88), 0.35 + 0.25 * ripple);
-        lit = mix(lit * (0.86 + 0.14 * ripple), skyRefl, clamp(0.18 + 0.62 * fresnel, 0.0, 0.80));
-        float glint = pow(ndoth, 96.0) * 0.65;
+        float r1 = vnoise(vUv * 3.8 + vec2(1.4, 2.7));
+        float r2 = vnoise(vec2(vUv.y * 6.5 - vUv.x * 2.2, vUv.x * 5.8 + vUv.y * 1.9));
+        float ripple = mix(r1, r2, 0.45);
+        float fresnel = pow(1.0 - ndotv, 3.8);
+        vec3 shallowPond = vec3(0.16, 0.24, 0.18);
+        vec3 deepWater = mix(lit * 0.85, vec3(0.08, 0.18, 0.28), 0.35);
+        vec3 baseWater = mix(deepWater, shallowPond, 0.28 * (1.0 - ndotv));
+        vec3 skyRefl = mix(fogColorAndStart.rgb, vec3(0.38, 0.62, 0.90), 0.32 + 0.30 * ripple);
+        lit = mix(baseWater * (0.86 + 0.22 * ripple), skyRefl, clamp(0.18 + 0.64 * fresnel, 0.0, 0.82));
+        float glint = pow(ndoth, 88.0) * 0.72 * (0.65 + 0.35 * ripple);
         lit += sunColor * glint;
     } else if (abs(matKind - 3.0) < 0.25) {
         // Gentle sheen on terracotta/slate roofs.

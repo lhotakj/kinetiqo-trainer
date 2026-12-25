@@ -910,8 +910,7 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
             ubo.fogParams[2] = TerrainMeshGpuConverter::isBuildingWallBatch(batch.materialKey) ? 1.0F : 0.0F;
             ubo.fogParams[3] = TerrainMeshGpuConverter::isRockBatch(batch.materialKey) ? 1.0F : 0.0F;
             float matKind = 0.0F;
-            if (batch.materialKey == static_cast<quint8>(MeshMaterial::Terrain) ||
-                batch.materialKey == static_cast<quint8>(MeshMaterial::Field)) matKind = 1.0F;
+            if (batch.materialKey == static_cast<quint8>(MeshMaterial::Terrain)) matKind = 1.0F;
             else if (batch.materialKey == static_cast<quint8>(MeshMaterial::Water)) matKind = 2.0F;
             else if (batch.materialKey == static_cast<quint8>(MeshMaterial::BuildingRoof) ||
                      batch.materialKey == static_cast<quint8>(MeshMaterial::BuildingRoofSlate)) matKind = 3.0F;
@@ -919,6 +918,7 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
                      batch.materialKey == static_cast<quint8>(MeshMaterial::RoadGravel) ||
                      batch.materialKey == static_cast<quint8>(MeshMaterial::RoadDirt)) matKind = 4.0F;
             else if (batch.materialKey == static_cast<quint8>(MeshMaterial::Vegetation)) matKind = 5.0F;
+            else if (batch.materialKey == static_cast<quint8>(MeshMaterial::Field)) matKind = 6.0F;
             ubo.chunkOffsetAndMeta[0] = relOrigin.x();
             ubo.chunkOffsetAndMeta[1] = relOrigin.y();
             ubo.chunkOffsetAndMeta[2] = relOrigin.z();
