@@ -1,12 +1,17 @@
 #include <QApplication>
 #include <QBluetoothDeviceDiscoveryAgent>
+#include <QFile>
+#include <QRhiWidget>
 #include <QTextToSpeech>
-#include <QWidget>
+#include <rhi/qrhi.h>
 
-class ProbeWidget : public QWidget {
+class ProbeWidget : public QRhiWidget {
     Q_OBJECT
 public:
-    explicit ProbeWidget(QWidget *parent = nullptr) : QWidget(parent) {}
+    explicit ProbeWidget(QWidget *parent = nullptr) : QRhiWidget(parent) {}
+protected:
+    void initialize(QRhiCommandBuffer *) override {}
+    void render(QRhiCommandBuffer *) override {}
 };
 
 int main(int argc, char *argv[]) {
@@ -14,10 +19,12 @@ int main(int argc, char *argv[]) {
     ProbeWidget w;
     QBluetoothDeviceDiscoveryAgent bt;
     QTextToSpeech tts;
+    const bool hasShaders = QFile::exists(QStringLiteral(":/shaders/probe.vert.qsb")) &&
+                            QFile::exists(QStringLiteral(":/shaders/probe.frag.qsb"));
     Q_UNUSED(w);
     Q_UNUSED(bt);
     Q_UNUSED(tts);
-    return 0;
+    return hasShaders ? 0 : 1;
 }
 
 #include "qt_probe.moc"

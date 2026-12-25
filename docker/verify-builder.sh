@@ -19,8 +19,39 @@ test -f "${QT_ROOT_DIR}/lib/cmake/Qt6Bluetooth/Qt6BluetoothConfig.cmake"
 test -f "${QT_ROOT_DIR}/lib/cmake/Qt6TextToSpeech/Qt6TextToSpeechConfig.cmake"
 test -f "${QT_ROOT_DIR}/plugins/texttospeech/libqtexttospeech_speechd.so"
 test -f "${QT_ROOT_DIR}/lib/cmake/Qt6Multimedia/Qt6MultimediaConfig.cmake"
+test -f "${QT_ROOT_DIR}/lib/cmake/Qt6ShaderTools/Qt6ShaderToolsConfig.cmake"
+test -f "${QT_ROOT_DIR}/lib/cmake/Qt6GuiPrivate/Qt6GuiPrivateConfig.cmake"
+test -x "${QT_ROOT_DIR}/bin/qsb"
 test -f "${QT_ROOT_DIR}/plugins/sqldrivers/libqsqlite.so"
+"${QT_ROOT_DIR}/bin/qsb" --version
 file --version | head -n1
+
+# Graphics toolchain probes (Phase 0: OpenGL/EGL/GLES, Vulkan, Qt QRhi/qsb).
+GFX_TMP="/tmp/kinetiqo-gfx-probe"
+rm -rf "${GFX_TMP}"
+mkdir -p "${GFX_TMP}"
+echo "[INFO] Running Linux GL/EGL, GLES3, Vulkan and Qt QRhi probes..."
+test -f /usr/include/GL/gl.h
+test -f /usr/include/EGL/egl.h
+test -f /usr/include/GLES3/gl3.h
+test -f /usr/include/vulkan/vulkan.h
+gcc /opt/graphics-probe/gl_probe.c -o "${GFX_TMP}/gl_probe" -lGL -lEGL
+gcc /opt/graphics-probe/gles_probe.c -o "${GFX_TMP}/gles_probe" -lGLESv2 -lEGL
+gcc /opt/graphics-probe/vulkan_probe.c -o "${GFX_TMP}/vulkan_probe" -lvulkan
+VK_RUNTIME_JSON="$("${GFX_TMP}/vulkan_probe" r || echo '{"status":"fail","reason":"probe_crashed"}')"
+echo "[INFO] Vulkan runtime smoke: ${VK_RUNTIME_JSON}"
+command -v glslangValidator >/dev/null 2>&1 || { echo "::error::Missing glslangValidator"; exit 1; }
+# qsb always embeds SPIR-V 1.0 alongside the requested GLSL/HLSL/MSL targets.
+"${QT_ROOT_DIR}/bin/qsb" --glsl "300 es,330,440" --hlsl 50 --msl 12 \
+  -o "${GFX_TMP}/probe.vert.qsb" /opt/graphics-probe/qrhi/probe.vert
+test -s "${GFX_TMP}/probe.vert.qsb"
+cmake -S /opt/graphics-probe/qrhi -B "${GFX_TMP}/qrhi-build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build "${GFX_TMP}/qrhi-build" --parallel 2
+test -x "${GFX_TMP}/qrhi-build/qrhi-probe"
+ANDROID_GLES_STATUS="skipped"
+D3D11_STATUS="skipped"
+D3D12_STATUS="skipped"
+WIN_QRHI_STATUS="skipped"
 
 for tool in linuxdeploy linuxdeploy-plugin-qt linuxdeploy-plugin-appimage; do
   test -x "$(command -v "$tool")"
@@ -63,6 +94,14 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
       echo "::error::Missing Qt6Multimedia in ${kit_dir}"
       exit 1
     }
+    test -f "${kit_dir}/lib/cmake/Qt6ShaderTools/Qt6ShaderToolsConfig.cmake" || {
+      echo "::error::Missing Qt6ShaderTools in ${kit_dir}"
+      exit 1
+    }
+    test -f "${kit_dir}/lib/cmake/Qt6GuiPrivate/Qt6GuiPrivateConfig.cmake" || {
+      echo "::error::Missing Qt6GuiPrivate in ${kit_dir}"
+      exit 1
+    }
     case "$android_arch" in
       android_arm64_v8a) abi=arm64-v8a ;;
       android_armv7) abi=armeabi-v7a ;;
@@ -75,6 +114,13 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
     }
   done
   echo "[OK] Verified Android SDK/NDK, JDK 21, Gradle cache, OpenSSL and all 4 Qt Android ABI kits."
+
+  # Android NDK GLES3/EGL compile/link probe (arm64-v8a & armeabi-v7a).
+  NDK_LLVM="${ANDROID_NDK_ROOT}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+  "${NDK_LLVM}/aarch64-linux-android28-clang" /opt/graphics-probe/android_gles_probe.c -o "${GFX_TMP}/android_gles_arm64" -lEGL -lGLESv3
+  "${NDK_LLVM}/armv7a-linux-androideabi28-clang" /opt/graphics-probe/android_gles_probe.c -o "${GFX_TMP}/android_gles_armv7" -lEGL -lGLESv3
+  ANDROID_GLES_STATUS="pass"
+  echo "[OK] Verified Android NDK GLES3/EGL probes (arm64-v8a, armeabi-v7a)."
 
   # Verify Windows x64 cross-toolchain (clang-cl, xwin sysroot, Qt win64_msvc2022_64, Rust MSVC target).
   (
@@ -90,6 +136,21 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
     test -f "${QT_TARGET_ROOT}/lib/cmake/Qt6Bluetooth/Qt6BluetoothConfig.cmake"
     test -f "${QT_TARGET_ROOT}/lib/cmake/Qt6TextToSpeech/Qt6TextToSpeechConfig.cmake"
     test -f "${QT_TARGET_ROOT}/lib/cmake/Qt6Multimedia/Qt6MultimediaConfig.cmake"
+    test -f "${QT_TARGET_ROOT}/lib/cmake/Qt6ShaderTools/Qt6ShaderToolsConfig.cmake"
+    test -f "${QT_TARGET_ROOT}/lib/cmake/Qt6GuiPrivate/Qt6GuiPrivateConfig.cmake"
+    test -f "${KINETIQO_WINDOWS_SYSROOT}/sdk/include/um/d3d11.h"
+    test -f "${KINETIQO_WINDOWS_SYSROOT}/sdk/include/um/d3d12.h"
+    test -f "${KINETIQO_WINDOWS_SYSROOT}/sdk/include/shared/dxgi.h"
+    test -f "${KINETIQO_WINDOWS_SYSROOT}/sdk/lib/um/x86_64/d3d11.lib"
+    test -f "${KINETIQO_WINDOWS_SYSROOT}/sdk/lib/um/x86_64/d3d12.lib"
+    test -f "${KINETIQO_WINDOWS_SYSROOT}/sdk/lib/um/x86_64/dxgi.lib"
+    cmake -S /opt/graphics-probe/d3d -B "${GFX_TMP}/d3d-build" -G Ninja \
+      -DCMAKE_TOOLCHAIN_FILE=/opt/windows-cross/windows-x64-clang-cl.cmake \
+      -DCMAKE_BUILD_TYPE=Release
+    cmake --build "${GFX_TMP}/d3d-build" --parallel 2
+    test -f "${GFX_TMP}/d3d-build/d3d11-probe.exe"
+    test -f "${GFX_TMP}/d3d-build/d3d12-probe.exe"
+    echo "[OK] Verified Windows xwin D3D11/D3D12 cross-link probes."
     test -f "${QT_TARGET_ROOT}/plugins/platforms/qwindows.dll"
     test -f "${QT_TARGET_ROOT}/plugins/sqldrivers/qsqlite.dll"
     compgen -G "${QT_TARGET_ROOT}/plugins/texttospeech/*sapi*.dll" >/dev/null || \
@@ -139,7 +200,36 @@ PY
     rm -rf "${PROBE_BUILD}" "${RUST_PROBE}" /tmp/kinetiqo-probe-cargo
     echo "[OK] Verified Windows x64 cross-toolchain (clang-cl, xwin, Qt win64_msvc2022_64, Rust MSVC)."
   )
+  D3D11_STATUS="pass"
+  D3D12_STATUS="pass"
+  WIN_QRHI_STATUS="pass"
 fi
+
+REPORT_PATH="${GRAPHICS_REPORT_PATH:-/tmp/graphics-capability-report.json}"
+python3 - "$REPORT_PATH" "$(uname -m)" "$(qmake6 -query QT_VERSION)" "${VK_RUNTIME_JSON}" "${ANDROID_GLES_STATUS}" "${D3D11_STATUS}" "${D3D12_STATUS}" "${WIN_QRHI_STATUS}" <<'PY'
+import json, sys
+report = {
+    "schema_version": 1,
+    "arch": sys.argv[2],
+    "qt_version": sys.argv[3],
+    "qsb_profiles": ["glsl:300 es,330,440", "hlsl:50", "msl:12", "spirv:100 (default)"],
+    "probes": {
+        "linux_gl_egl_compile_link": "pass",
+        "linux_gles3_compile_link": "pass",
+        "linux_vulkan_compile_link": "pass",
+        "linux_vulkan_runtime_smoke": json.loads(sys.argv[4]),
+        "linux_qrhi_widget_compile_link": "pass",
+        "android_ndk_gles3_compile_link": sys.argv[5],
+        "windows_d3d11_cross_link": sys.argv[6],
+        "windows_d3d12_cross_link": sys.argv[7],
+        "windows_qrhi_widget_cross_link": sys.argv[8],
+    },
+}
+with open(sys.argv[1], "w", encoding="utf-8") as fh:
+    json.dump(report, fh, indent=2)
+print("[GRAPHICS-CAPABILITY]", json.dumps(report))
+PY
+rm -rf "${GFX_TMP}"
 
 # When run from the repository root, validate the locked ANT+ dependency graph
 # and compile/test it using exactly the toolchain embedded in this image.

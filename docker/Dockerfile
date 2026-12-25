@@ -72,17 +72,17 @@ RUN python3 -m venv /opt/aqt-venv \
       arm64) qt_host=linux_arm64; qt_arch=linux_gcc_arm64;; \
       *) echo "Unsupported TARGETARCH for Qt: ${TARGETARCH}" >&2; exit 1;; \
     esac \
-    && /opt/aqt-venv/bin/aqt install-qt "${qt_host}" desktop "${QT_VERSION}" "${qt_arch}" -m qtconnectivity qtspeech qtmultimedia --outputdir /opt/Qt \
+    && /opt/aqt-venv/bin/aqt install-qt "${qt_host}" desktop "${QT_VERSION}" "${qt_arch}" -m qtconnectivity qtspeech qtmultimedia qtshadertools --outputdir /opt/Qt \
     && qt_install_dir="$(find "/opt/Qt/${QT_VERSION}" -mindepth 1 -maxdepth 1 -type d -print -quit)" \
     && test -n "${qt_install_dir}" \
     && ln -s "${qt_install_dir}" /opt/Qt/current \
     && if [[ "${TARGETARCH}" == "amd64" ]]; then \
          for android_arch in android_arm64_v8a android_armv7 android_x86_64 android_x86; do \
-           /opt/aqt-venv/bin/aqt install-qt all_os android "${QT_VERSION}" "${android_arch}" -m qtconnectivity qtspeech qtmultimedia --outputdir /opt/Qt; \
+           /opt/aqt-venv/bin/aqt install-qt all_os android "${QT_VERSION}" "${android_arch}" -m qtconnectivity qtspeech qtmultimedia qtshadertools --outputdir /opt/Qt; \
          done \
          && find "/opt/Qt/${QT_VERSION}" -maxdepth 2 -type d -name 'bin' -path '*/android_*/bin' -exec chmod 0755 {} + \
          && find "/opt/Qt/${QT_VERSION}" -path '*/android_*/bin/*' -type f -exec chmod 0755 {} + \
-         && /opt/aqt-venv/bin/aqt install-qt windows desktop "${QT_VERSION}" win64_msvc2022_64 -m qtconnectivity qtspeech qtmultimedia --outputdir /tmp/qt-win-dl \
+         && /opt/aqt-venv/bin/aqt install-qt windows desktop "${QT_VERSION}" win64_msvc2022_64 -m qtconnectivity qtspeech qtmultimedia qtshadertools --outputdir /tmp/qt-win-dl \
          && mv "/tmp/qt-win-dl/${QT_VERSION}/msvc2022_64" /opt/qt-target \
          && rm -rf /tmp/qt-win-dl \
          && find /opt/qt-target -type f \( -name '*.pdb' -o -name '*.debug' \) -delete \
@@ -272,9 +272,9 @@ ARG QT_VERSION
 ARG ANDROID_BUILD_TOOLS
 ARG ANDROID_NDK_VERSION
 
-LABEL org.opencontainers.image.title="Kinetiqo Trainer Multiplatform Builder v1.1" \
-      org.opencontainers.image.description="Ubuntu 24.04 Qt 6.12.1, Rust, AppImage, and (amd64) Android + Windows x64 cross-builder" \
-      org.opencontainers.image.version="1.1" \
+LABEL org.opencontainers.image.title="Kinetiqo Trainer Multiplatform GPU Builder" \
+      org.opencontainers.image.description="Ubuntu 24.04 Qt 6.12.1 (QRhi/ShaderTools, GL/GLES/Vulkan), Rust, AppImage, and (amd64) Android + Windows x64 D3D11/12 cross-builder" \
+      org.opencontainers.image.version="1.0-gpu" \
       org.kinetiqo.qt.version="${QT_VERSION}"
 
 ENV CC=gcc \
@@ -303,12 +303,13 @@ COPY docker/windows-builder.lock.json /opt/windows-cross/windows-builder.lock.js
 COPY scripts/windows-cross-env.sh /opt/windows-cross/windows-cross-env.sh
 COPY cmake/toolchains/windows-x64-clang-cl.cmake /opt/windows-cross/windows-x64-clang-cl.cmake
 COPY docker/windows-toolchain-probe /opt/windows-cross/probe
+COPY docker/graphics-probe /opt/graphics-probe
 COPY docker/verify-builder.sh /usr/local/bin/verify-builder
 
 RUN --mount=type=tmpfs,target=/tmp \
     sed -i 's/\r$//' /usr/local/bin/build-android-openssl /opt/windows-cross/windows-cross-env.sh /usr/local/bin/verify-builder \
     && chmod 0755 /usr/local/bin/build-android-openssl /opt/windows-cross/windows-cross-env.sh /usr/local/bin/verify-builder \
-    && chmod -R a+rX /opt/windows-cross \
+    && chmod -R a+rX /opt/windows-cross /opt/graphics-probe \
     && /usr/local/bin/verify-builder \
     && rm -rf /root/.android /root/.cache /root/.cargo
 
