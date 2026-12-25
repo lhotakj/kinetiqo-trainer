@@ -1,7 +1,7 @@
 # Keep the normal 3d push profile focused on Windows x64. The full supported
 # platform matrix is enabled by the ready-for-review PR gate.
 win64: true
-linux: false
+linux: true
 arm64: false
 android-phone: false
 android-tv: false
