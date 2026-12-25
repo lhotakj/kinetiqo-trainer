@@ -1,12 +1,40 @@
 #include "terrainmeshgpuconverter.h"
 
 #include <QHash>
+#include <QSet>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 namespace Terrain3D {
 namespace {
+
+struct QuantizedPosKey {
+    qint32 x = 0;
+    qint32 y = 0;
+    qint32 z = 0;
+    bool operator==(const QuantizedPosKey &o) const { return x == o.x && y == o.y && z == o.z; }
+};
+
+inline size_t qHash(const QuantizedPosKey &k, size_t seed = 0) noexcept
+{
+    size_t h = seed;
+    h ^= static_cast<size_t>(k.x) * 2654435761U;
+    h ^= static_cast<size_t>(k.y) * 2246822519U + (h << 6) + (h >> 2);
+    h ^= static_cast<size_t>(k.z) * 3266489917U + (h << 6) + (h >> 2);
+    return h;
+}
+
+inline QuantizedPosKey quantizePos(const QVector3D &p)
+{
+    return QuantizedPosKey{
+        static_cast<qint32>(std::llround(p.x() * 10.0F)),
+        static_cast<qint32>(std::llround(p.y() * 10.0F)),
+        static_cast<qint32>(std::llround(p.z() * 10.0F))
+    };
+}
 
 void computeBatchUv(const QVector3D &worldPos, MeshMaterial material,
                     const QVector3D &normal, float *u, float *v)
@@ -86,9 +114,9 @@ GpuChunkPayload TerrainMeshGpuConverter::convert(const TerrainMeshChunk &chunk)
         const QVector3D &va = mesh.vertices.at(ia);
         const QVector3D &vb = mesh.vertices.at(ib);
         const QVector3D &vc = mesh.vertices.at(ic);
-        QVector3D n = QVector3D::crossProduct(vb - va, vc - va);
-        if (n.lengthSquared() < 1e-10F) continue;
-        n.normalize();
+        const QVector3D crossN = QVector3D::crossProduct(vb - va, vc - va);
+        if (crossN.lengthSquared() < 1e-10F) continue;
+        QVector3D n = crossN.normalized();
         if (n.z() < 0.0F) n = -n;
 
         const quint8 rawMat = hasMats ? mesh.triangleMaterials.at(i / 3)
@@ -105,6 +133,87 @@ GpuChunkPayload TerrainMeshGpuConverter::convert(const TerrainMeshChunk &chunk)
             computeBatchUv(localPos + chunk.worldOrigin, uvMat, n, &u, &v);
             vec.push_back(GpuVertex{localPos.x(), localPos.y(), localPos.z(),
                                     n.x(), n.y(), n.z(), u, v});
+        }
+    }
+
+    // Smooth area-weighted vertex normals across shared Terrain vertices, and
+    // project those smooth hillside normals onto draped Field/Vegetation overlays.
+    // This eliminates both faceted embankment shading AND diagonal sliver lighting
+    // lines on ear-clipped farmland/meadow polygons with zero extra geometry.
+    auto terrainIt = buckets.find(static_cast<quint8>(MeshMaterial::Terrain));
+    if (terrainIt != buckets.end() && terrainIt.value().size() >= 3) {
+        auto &vec = terrainIt.value();
+        QHash<QuantizedPosKey, QVector3D> accum;
+        accum.reserve(static_cast<qsizetype>(vec.size()));
+        struct CellKey {
+            qint32 cx = 0;
+            qint32 cy = 0;
+            bool operator==(const CellKey &o) const { return cx == o.cx && cy == o.cy; }
+        };
+        auto hashCell = [](const CellKey &k) -> size_t {
+            return (static_cast<size_t>(k.cx) * 73856093U) ^
+                   (static_cast<size_t>(k.cy) * 19349663U);
+        };
+        std::unordered_map<CellKey, QVector3D, decltype(hashCell)> cellAccum(256, hashCell);
+        constexpr float NormalCellMeters = 16.0F;
+        for (size_t i = 0; i + 2 < vec.size(); i += 3) {
+            const QVector3D pa(vec[i].px, vec[i].py, vec[i].pz);
+            const QVector3D pb(vec[i + 1].px, vec[i + 1].py, vec[i + 1].pz);
+            const QVector3D pc(vec[i + 2].px, vec[i + 2].py, vec[i + 2].pz);
+            QVector3D areaN = QVector3D::crossProduct(pb - pa, pc - pa);
+            if (areaN.z() < 0.0F) areaN = -areaN;
+            accum[quantizePos(pa)] += areaN;
+            accum[quantizePos(pb)] += areaN;
+            accum[quantizePos(pc)] += areaN;
+            const QVector3D mid = (pa + pb + pc) * (1.0F / 3.0F);
+            const CellKey ck{
+                static_cast<qint32>(std::floor(mid.x() / NormalCellMeters)),
+                static_cast<qint32>(std::floor(mid.y() / NormalCellMeters))
+            };
+            cellAccum[ck] += areaN;
+        }
+        for (GpuVertex &gv : vec) {
+            const auto nIt = accum.constFind(quantizePos({gv.px, gv.py, gv.pz}));
+            if (nIt != accum.cend() && nIt.value().lengthSquared() > 1e-10F) {
+                QVector3D sn = nIt.value().normalized();
+                if (sn.z() < 0.0F) sn = -sn;
+                gv.nx = sn.x();
+                gv.ny = sn.y();
+                gv.nz = sn.z();
+            }
+        }
+        // Apply continuous hillside normals to draped Field & Vegetation overlays
+        // so long ear-clipped sliver triangles never show diagonal shading lines.
+        auto sampleSmoothNormal = [&](float x, float y, QVector3D fallback) -> QVector3D {
+            const qint32 bx = static_cast<qint32>(std::floor(x / NormalCellMeters));
+            const qint32 by = static_cast<qint32>(std::floor(y / NormalCellMeters));
+            QVector3D sum;
+            for (qint32 dy = -1; dy <= 1; ++dy) {
+                for (qint32 dx = -1; dx <= 1; ++dx) {
+                    const auto it = cellAccum.find(CellKey{bx + dx, by + dy});
+                    if (it != cellAccum.end()) sum += it->second;
+                }
+            }
+            if (sum.lengthSquared() > 1e-10F) {
+                QVector3D sn = sum.normalized();
+                if (sn.z() < 0.0F) sn = -sn;
+                return sn;
+            }
+            return fallback;
+        };
+        const quint8 overlayMats[2] = {
+            static_cast<quint8>(MeshMaterial::Field),
+            static_cast<quint8>(MeshMaterial::Vegetation)
+        };
+        for (quint8 mk : overlayMats) {
+            auto oIt = buckets.find(mk);
+            if (oIt == buckets.end()) continue;
+            for (GpuVertex &gv : oIt.value()) {
+                const QVector3D sn = sampleSmoothNormal(gv.px, gv.py, {gv.nx, gv.ny, gv.nz});
+                gv.nx = sn.x();
+                gv.ny = sn.y();
+                gv.nz = sn.z();
+            }
         }
     }
 
@@ -205,8 +314,8 @@ float TerrainMeshGpuConverter::normalStrengthForBatch(quint8 materialKey)
     case MeshMaterial::RoadShoulder: return 0.70F;
     case MeshMaterial::RoadDirt:
     case MeshMaterial::RoadDitch: return 0.65F;
-    case MeshMaterial::Terrain: return 0.45F;
-    case MeshMaterial::Field: return 0.50F;
+    case MeshMaterial::Terrain: return 0.22F;
+    case MeshMaterial::Field: return 0.24F;
     case MeshMaterial::Vegetation: return 0.60F;
     case MeshMaterial::BuildingRoof: return 0.65F;
     case MeshMaterial::BuildingRoofSlate: return 0.75F;
@@ -270,14 +379,18 @@ float TerrainMeshGpuConverter::depthPullForBatch(quint8 materialKey)
 {
     if (materialKey == SteepRockBatchKey) return 0.0F;
     switch (static_cast<MeshMaterial>(materialKey)) {
-    // Tuned for near=0.5 m: prevents z-fighting on coplanar overlays without
-    // pulling distant roads through adjacent buildings.
+    // Tuned for near=0.5 m: strictly separates markings > road > shoulder >
+    // ditch > vegetation/forest-floor/dirt > field > terrain so copses ALWAYS
+    // render cleanly on top of farmland/meadows with zero z-fighting.
     case MeshMaterial::RoadMarking:
-    case MeshMaterial::RoadEdgeLine: return 0.00008F;
+    case MeshMaterial::RoadEdgeLine: return 0.000095F;
     case MeshMaterial::Road:
-    case MeshMaterial::RoadGravel:
-    case MeshMaterial::RoadDirt: return 0.00005F;
-    case MeshMaterial::RoadShoulder: return 0.00002F;
+    case MeshMaterial::RoadGravel: return 0.000062F;
+    case MeshMaterial::RoadShoulder: return 0.000040F;
+    case MeshMaterial::RoadDitch: return 0.000032F;
+    case MeshMaterial::RoadDirt:
+    case MeshMaterial::Vegetation: return 0.000024F;
+    case MeshMaterial::Field: return 0.000014F;
     default: return 0.0F;
     }
 }
@@ -286,12 +399,21 @@ int TerrainMeshGpuConverter::renderOrderForBatch(quint8 materialKey)
 {
     if (materialKey == SteepRockBatchKey) return 0;
     switch (static_cast<MeshMaterial>(materialKey)) {
-    case MeshMaterial::RoadShoulder: return 1;
-    case MeshMaterial::Road:
-    case MeshMaterial::RoadGravel:
+    // 0: opaque base (terrain, buildings, trees, water, rock)
+    // 1: farmland/meadow overlays (below forests/copses)
+    // 2: forest floor/copses & dirt trails (ALWAYS visible above surrounding grass/fields)
+    // 3: continuous road shoulders & verges
+    // 4: road carriageways
+    // 5: road markings & edge lines
+    case MeshMaterial::Field: return 1;
+    case MeshMaterial::Vegetation:
     case MeshMaterial::RoadDirt: return 2;
+    case MeshMaterial::RoadDitch:
+    case MeshMaterial::RoadShoulder: return 3;
+    case MeshMaterial::Road:
+    case MeshMaterial::RoadGravel: return 4;
     case MeshMaterial::RoadMarking:
-    case MeshMaterial::RoadEdgeLine: return 3;
+    case MeshMaterial::RoadEdgeLine: return 5;
     default: return 0;
     }
 }
@@ -317,6 +439,15 @@ bool TerrainMeshGpuConverter::isRockBatch(quint8 materialKey)
 {
     return materialKey == SteepRockBatchKey ||
            static_cast<MeshMaterial>(materialKey) == MeshMaterial::Rock;
+}
+
+bool TerrainMeshGpuConverter::isBlendedGroundBatch(quint8)
+{
+    // Reverted vertex-alpha centroid-fan blending: ear-clipped polygons (small
+    // copses & sliver fields) place nearly every vertex on the outer ring,
+    // turning internal diagonals into spiky cutouts. Keep all ground layers
+    // opaque with strictly ordered depthPull + shared smooth hillside normals.
+    return false;
 }
 
 } // namespace Terrain3D

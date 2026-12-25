@@ -679,6 +679,7 @@ bool QrhiTerrainViewWidget::createPipelines(QRhiRenderTarget *rt, QString *error
         if (error) *error = QStringLiteral("Failed to create terrain graphics pipeline.");
         return false;
     }
+
     return true;
 }
 
@@ -909,13 +910,15 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
             ubo.fogParams[2] = TerrainMeshGpuConverter::isBuildingWallBatch(batch.materialKey) ? 1.0F : 0.0F;
             ubo.fogParams[3] = TerrainMeshGpuConverter::isRockBatch(batch.materialKey) ? 1.0F : 0.0F;
             float matKind = 0.0F;
-            if (batch.materialKey == static_cast<quint8>(MeshMaterial::Terrain)) matKind = 1.0F;
+            if (batch.materialKey == static_cast<quint8>(MeshMaterial::Terrain) ||
+                batch.materialKey == static_cast<quint8>(MeshMaterial::Field)) matKind = 1.0F;
             else if (batch.materialKey == static_cast<quint8>(MeshMaterial::Water)) matKind = 2.0F;
             else if (batch.materialKey == static_cast<quint8>(MeshMaterial::BuildingRoof) ||
                      batch.materialKey == static_cast<quint8>(MeshMaterial::BuildingRoofSlate)) matKind = 3.0F;
             else if (batch.materialKey == static_cast<quint8>(MeshMaterial::Road) ||
                      batch.materialKey == static_cast<quint8>(MeshMaterial::RoadGravel) ||
                      batch.materialKey == static_cast<quint8>(MeshMaterial::RoadDirt)) matKind = 4.0F;
+            else if (batch.materialKey == static_cast<quint8>(MeshMaterial::Vegetation)) matKind = 5.0F;
             ubo.chunkOffsetAndMeta[0] = relOrigin.x();
             ubo.chunkOffsetAndMeta[1] = relOrigin.y();
             ubo.chunkOffsetAndMeta[2] = relOrigin.z();
@@ -924,7 +927,13 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
             ubo.pbrParams[0] = useNormal ? TerrainMeshGpuConverter::normalStrengthForBatch(batch.materialKey) : 0.0F;
             ubo.pbrParams[1] = 24.0F;
             ubo.pbrParams[2] = 1.0F / 180.0F;
-            ubo.pbrParams[3] = 0.0F;
+#if defined(KINETIQO_ANDROID_TV)
+            ubo.pbrParams[3] = 0.0F; // Pure vertex-alpha feathering on budget TVs
+#elif defined(Q_OS_ANDROID)
+            ubo.pbrParams[3] = useNormal ? 1.0F : 0.0F; // 1-octave on phone
+#else
+            ubo.pbrParams[3] = useNormal ? 2.0F : 1.0F; // 2-octave on desktop Balanced/High, 1-octave on Low
+#endif
             std::memcpy(m_frameUboStaging.data() + static_cast<qsizetype>(drawIdx) * m_uboStrideBytes,
                         &ubo, sizeof(ubo));
             draws.append(DrawCmd{
@@ -956,7 +965,8 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
     cb->setShaderResources(m_skySrb.get());
     cb->draw(3);
 
-    // Pass 2: opaque scene + road/shoulder/marking batches ordered by priority.
+    // Pass 2: opaque scene in strict cross-chunk order:
+    //   0 base -> 1 Field -> 2 Vegetation/RoadDirt -> 3 Shoulder/Ditch -> 4 Road -> 5 Markings.
     cb->setGraphicsPipeline(m_terrainPipeline.get());
     for (const DrawCmd &cmd : std::as_const(draws)) {
         const QRhiCommandBuffer::DynamicOffset dynOff(0, cmd.dynOffset);

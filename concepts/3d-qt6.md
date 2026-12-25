@@ -11,10 +11,10 @@
 | **2 — Renderer skeleton & fallback** | **95%** | [`3d.md`](3d.md) Ch. 1.1, 9 (Phase 2); below §1 (#4, #8). Live D3D11 rendering + live CPU fallback both proven on Windows! Facade, sibling overlay, `QSurfaceFormat`, crash guard, mutex-safe worker verified. **Remaining:** explicit resize/minimize/restore/surface-loss stress test + `/renderer` live toggle. |
 | **3 — Terrain GPU buffers & shaders** | **92%** | [`3d.md`](3d.md) Ch. 9 (Phase 3); below §1 (#6). `BASE "shaders/terrain"` fixed; `TerrainMeshGpuConverter` PASS on Windows & Linux; `.qsb` shaders compiled across all 4 targets and **rendering live on Windows D3D11**. **Remaining:** close inspection of chunk seams across long routes + physical Android ES 3.00 check. |
 | **4 — Road, materials & texture pipeline** | **96%** | [`3d.md`](3d.md) Ch. 9 (Phase 4); below §1 (#5). **10 curated `1024×1024` CC0 1.0 `ambientCG` textures** (`5.08 MB` total quantized PNGs, zero JPEG DLL risk) + dedicated `building_roof_slate.png` (`RoofingTiles002`) compiled, **PASS** in native Windows `test-terrain-3d.exe` (`EXIT=0`), and running live in **`1.4.devel+6B2E461C` (`PID=29520`)**. Adaptive upload cap (`512 px` TV / `1024 px` Phone & Balanced / `2048 px` High). |
-| **5 — Vegetation & mapped scenery** | **0%** | [`3d.md`](3d.md) Ch. 9 (Phase 5). Not started (alpha-cutout foliage, density tiers, distant billboards, Android TV overdraw budget). |
-| **6 — Lighting & atmosphere** | **94%** | [`3d.md`](3d.md) Ch. 9 (Phase 6). **Phase 6B adaptive CC0 normal mapping** (`10 × 512×512` OpenGL `+Y` normal maps, `1.70 MB` total, screen-space derivative TBN keeping `GpuVertex` 32 B & `FrameUboData` 160 B ≤ 256 B stride, distance fade `24→204 m`, **on/512 Desktop, on/256 Phone, off Android TV / Low**) compiled, **PASS** in native Windows `test-terrain-3d.exe` (`EXIT=0`), and running live in **`1.4.devel+6B2E4A11` (`PID=31168`)**. Combined with analytic Mie sky, solar disc, aerial perspective, water Fresnel/ripples/glint, foliage backlight, rock strata, roof/road sheen. **Remaining:** optional shadow maps (future phase). |
+| **5 — Vegetation & mapped scenery** | **5%** | [`3d.md`](3d.md) Ch. 9 (Phase 5). Planning logged — **see Phase 5B Backlog below** for: realistic lake/pond shorelines & pebbled/sandy banks, stream/brook riparian textures, randomized reed clusters near ponds/lakes (`natural=water` / `wetland`), and simple fast wheat/grain crop ears inside `landuse=farmland` fields (alpha-cutout cross-cards & density tiers for Desktop vs Android TV ARMv7). |
+| **6 — Lighting & atmosphere** | **98%** | [`3d.md`](3d.md) Ch. 9 (Phase 6). Phase 6A (analytic Mie sky, solar disc, aerial perspective, water Fresnel/ripples/glint, foliage backlight, rock strata, roof/road sheen) + Phase 6B (10 adaptive CC0 `512×512` normal maps) + **Phase 6D verified** (reverted spiky `edgeAlpha` centroid-fan & `discard`, `GpuVertex` lean `32 B`, strict `Terrain→Field→Vegetation→Shoulder/Ditch→Road→Markings` order & `depthPull`, smooth `Terrain` normals projected onto `Field` & `Vegetation` via `16 m` cell averaging, disjoint `shoulder→ditch→embankment`, suppressed hero-intersection street skirts, `3.95 m` field/veg road corridor margin, mossy/meadow `vnoise` variation). |
 | **7 — Topology-aware LOD & streaming** | **0%** | [`3d.md`](3d.md) Ch. 3.3, 9 (Phase 7). Not started (height-grid topology metadata, shared-edge stitching, camera-ahead local chunk streaming). |
-| **8 — Performance & diagnostics** | **55%** | [`3d.md`](3d.md) Ch. 9 (Phase 8), 13.6. Diagnostics HUD overlay + `/renderer [status]|hud on|off|mode auto|gpu|cpu|quality low|balanced|high|clear-guard` compiled & live in Windows **`1.4.devel+6B2E461C` (`PID=29520`)**. **Missing:** GPU timer queries, p50/p95/p99 profiling, quality-tier tuning on real ARM64/TCL TV. |
+| **8 — Performance & diagnostics** | **78%** | [`3d.md`](3d.md) Ch. 9 (Phase 8), 13.6. Diagnostics HUD overlay + `/renderer` console command + **fullscreen TV-remote-friendly `"3D Setup"` page (`open3DSetup()`)** in `Setup` (Renderer Mode, Quality Preset, MSAA, Normal Maps, Textures, Atmosphere, HUD, Crash Guard reset). Rebuilding Windows x64 now. **Missing:** GPU timer queries, p50/p95/p99 profiling on real ARM64/TCL TV. |
 | **9 — Reliability & platform hardening** | **0%** | [`3d.md`](3d.md) Ch. 7, 8.3, 9 (Phase 9); below §1 (#7, #10). Android manifest optional GLES3/Vulkan features and Linux AppImage `xcbglintegrations`/host-driver checks are in place; device-loss, minimize/restore, Android pause/resume, offline, cache-eviction, and trainer-ride regressions are not yet executed. |
 | **10 — Visual/product acceptance** | **0%** | [`3d.md`](3d.md) Ch. 9 (Phase 10), 10. Not started (reference gallery comparison, long-ride sign-off, platform/device matrix). |
 
@@ -22,24 +22,35 @@
 
 - **Last updated:** 2026-12-25
 - **Branch:** `3d` (all commits stay local — **do NOT `git push`**)
-- **Last commit:** `0a3a082` (`Phase 4/6/8: curated CC0 1K textures, analytic sky/lighting shaders, /renderer command`)
+- **Last commit:** `30afb9e` (`Phase 6B: adaptive CC0 normal mapping with distance fade and TV bypass`)
 - **Published GPU builder image:** `kinetiqo/trainer-builder-multiplatform:1.0-gpu@sha256:af2ab1a7b38b6b86111f41a0e023dee02eb360b65919b108cb9041ea351aac04`
 - **Legacy builder image (untouched):** `kinetiqo/trainer-builder-multiplatform:1.0@sha256:3ecd9e6777c9f3028b723c84777d25a3c5edfe52a5de7100b0e6cb065befb0c1`
-- **Uncommitted changes:** committing Phase 6B adaptive CC0 normal mapping locally.
-- **Active background job:** Android TV `armeabi-v7a` APK rebuild (`./build.sh android-tv --image kinetiqo/trainer-builder-multiplatform:1.0-gpu --no-pull --abi armv7 --jobs 4`).
-- **Running Windows app:** `dist/windows-x64/1.4.devel+6B2E4A11/runtime/kinetiqo-trainer.exe` (`PID=31168`, Phase 6B adaptive CC0 normal mapping + Phase 6 sky/lighting + Phase 8 `/renderer` + 10 CC0 `1024×1024` albedos).
+- **Uncommitted changes:** Phase 6C organic curved material blending + fullscreen `"3D Setup"` page + Phase 6D smooth `Terrain` normals / disjoint road cross-section / hero-intersection skirt suppression / strict `depthPull` separation (`terrainmeshgpuconverter.{h,cpp}`, `roadgeometrybuilder.cpp`, `osmscenebuilder.cpp`, `terrain_basic.{vert,frag}`, `qrhiterrainviewwidget.{h,cpp}`, `terrain3dviewwidget.cpp`, `mainwindow.{h,cpp}`, `tests/test_terrain3d.cpp`).
+- **Running Windows app:** `dist/windows-x64/1.4.devel+6B2E536E/runtime/kinetiqo-trainer.exe` (`PID=18748`, `Responding=True`).
+- **Active background job:** Committing locally, then syncing Android TV `armv7` & Android Phone `arm64` APKs.
 - **Disk status:** Windows `C:\` (`32.25 GB` free); WSL `/` (`~849 GB` free).
 - **Next steps on resume:**
-  1. Wait for Android TV `armv7` rebuild, then rebuild Android Phone `arm64`.
-  2. Next feature wave: **Phase 5 (foliage/alpha-cutout/billboard polish)** & **Phase 6B (CC0 `_NormalGL` normal mapping in `terrain_basic.frag` gated to balanced/high presets)**.
-  3. Physical-device validation (`TCL 65P7K`, Android phone, Linux ARM64) remains **NOT RUN**.
-  4. Commit cleanly locally (no `git push`).
-  4. Continue into **Phase 5 (Vegetation/OSM)**, **Phase 6 (Lighting/atmosphere)**, **Phase 7 (LOD/streaming)**, and **Phase 8 (Performance & `/renderer` diagnostics)**.
-  5. Mark physical-device gates (`TCL 65P7K`, Android phone, Linux ARM64) honestly as `NOT RUN` until physically tested.
+  1. Verify Windows x64 + Linux x64 builds & tests for Phase 6C + `"3D Setup"` + Phase 6D.
+  2. Commit locally (no `git push`) and rebuild Android TV `armv7` + Android Phone `arm64` APKs.
+  3. Continue into **Phase 5B** (lakes/ponds/streams/reeds/field grain ears), **Phase 7** (LOD/streaming), **Phase 8** (GPU timer queries & p50/p95/p99), **Phase 9** (reliability & lifecycle hardening), and **Phase 10** (acceptance gallery).
+  4. Physical-device validation (`TCL 65P7K`, Android phone, Linux ARM64) remains **NOT RUN**.
 
 ### Change & evidence log
 
 - **2026-12-25 (`37f609b`):** Phase 0A complete — added GL/EGL, GLES3, Vulkan, Android NDK GLES3, Windows D3D11/D3D12, `qsb`, and `QRhiWidget` probes; fixed `qsb`/`qt_add_shaders` by removing invalid `--spirv`/`SPIRV`; built & pushed multi-arch `1.0-gpu`; confirmed legacy `:1.0` digest unchanged.
+- **2026-12-25 (`1.4.devel+6B2E5450`):** **Linux x64 Phase 6D + `"3D Setup"` + smooth copse/field fix verified (`19/19` `ctest` + `14/14` Rust + offscreen smoke PASS)** (`terrain-3d` 1.69s, `tv-navigation` 16.41s, `speechservice` 7.37s).
+- **2026-12-25 (`1.4.devel+6B2E536E`):** **Windows x64 built (`80/80`), `test-terrain-3d.exe` `EXIT=0` (incl. `depthPull`/`renderOrder` copse-on-top, smooth `Terrain` normals + `Field` sliver inheritance, solid unsplit `Vegetation` patch), `test-gpx-route.exe` `EXIT=0`, launched live (`PID=18748`, `Responding=True`).**
+- **2026-12-25 (user review fix — `50.034397° N` copse spikes & left grass lines):** Binary inspection of `0588a9c5...blob` with real `MeshMaterial` IDs (`4=Vegetation`, `8=Field`) proved BOTH causes: (1) `280` `Field (8)` triangles overlapped right on top of the `10`-triangle `Vegetation (4)` brown copse, and `renderOrder` tie-break (`4 < 8`) drew green grass ON TOP of the brown copse while centroid-fan `edgeAlpha` + `discard` erased the copse into spiky cutouts; (2) `490` long diagonal ear-clipped `Field (8)` slivers in a `30×30 m` box had flat per-triangle normals + `0.005 m` gap above `Terrain`, creating parallel diagonal stripes on the left grass field. **Fixed:** reverted spiky `edgeAlpha` centroid-fan & `discard` (`GpuVertex` back to lean `32 B`), fixed strict draw/depth hierarchy (`Terrain 0 → Field 1/0.000014 → Vegetation/RoadDirt 2/0.000024 → Shoulder/Ditch 3/0.000040 → Road 4/0.000062 → Markings 5/0.000095`), lifted `Vegetation` above `Field` (`0.09` vs `0.04 m`) in `osmscenebuilder.cpp`, projected smooth area-weighted `Terrain` hillside normals onto `Field` & `Vegetation` via `16 m` spatial cell averaging, and applied smooth world-space non-periodic `vnoise` color variation (mossy forest floor vs sunlit/cool meadow).
+- **2026-12-25 (Phase 6D — screenshot inspection of `1.4.devel+6B2E4FDA`):** Inspected cached `terrain-scene-v2` blob (`0588a9c5...`, route 6 `Okolo Vernerovske prehrady`) around `50.037417° N`, `50.037819° N`, and `50.034488° N`. Confirmed `6B2E4FDA` fixed the `RoadShoulder` sawtooth zigzags, and uncovered 4 remaining defects: (1) `RoadShoulder` poked `+0.002 m` above hero `Road` (`mat=6 hits=158`); (2) `embankment` (`Terrain`) started at `lOut` overlapping `RoadDitch` while `Field`/`Vegetation` margin stopped at `3.15 m`; (3) flat per-triangle `Terrain` normals made curved embankments (`nz=0.85..0.92`) show alternating light/dark strip facets; (4) OSM side streets dropped `-2.0 m` vertical `Terrain` skirts inside hero road intersections. **Fixed:** clamped `shoulderInnerZ`/`shoulderTopZ` below `roadDeckZ`, made `shoulder → ditch → embankment` strictly disjoint, expanded `triOverlapsRoadCorridor` clearance to `3.95 m`, suppressed side-street skirts inside `HeroCorridorRadiusSq`, added area-weighted smooth vertex normals for `Terrain` (keeping `SteepRock` crisp), separated `depthPullForBatch` (`0.000095 > 0.000060 > 0.000035 > 0.000015 > 0`), and softened `Terrain`/`Field` normal strengths (`0.22`/`0.24`) + `macroUv` blend (`0.20`). Added unit tests in `tests/test_terrain3d.cpp`.
+- **2026-12-25 (`1.4.devel+6B2E50B2`):** **Linux x64 Phase 6C + `"3D Setup"` + spike/symmetry fix verified (`19/19` `ctest` + `14/14` Rust + offscreen smoke PASS)** (`terrain-3d` 1.60s, `tv-navigation` 16.39s, `speechservice` 7.36s).
+- **2026-12-25 (`1.4.devel+6B2E4FDA`):** **Windows x64 Phase 6C spike-free `vnoise` + `"3D Setup"` built (`78/78`), `test-terrain-3d.exe` `EXIT=0`, `test-gpx-route.exe` `EXIT=0`, and verified live on D3D11 (`AMD Radeon RX 580 2048SP`).**
+- **2026-12-25 (user review fix — `1.4.devel+6B2E4E34`):** Screenshot exposed two Phase 6C bugs: (1) alternating sawtooth/spike zigzags along both `RoadShoulder` strips caused by centroid-splitting narrow quad-strip triangles, and (2) symmetric periodic diagonal stripes/waves from `sin*cos` noise with an overly wide fade band. **Fixed:** excluded `RoadShoulder`/`RoadDitch` from open-edge centroid splitting (`renderOrder=0`, continuous & spike-free), replaced periodic `sin*cos` with true non-periodic 2D hash value noise (`hash21` + `vnoise`), tightened fade band (`0.34→0.74`), and toned down meadow macro breakup. Updated `tests/test_terrain3d.cpp`. Rebuilding Windows x64 after `task-1529` finishes.
+- **2026-12-25 (user plan additions — Phase 5B):** Logged realistic lake/pond shorelines & bank textures, stream/brook riparian textures, randomized reed clusters near ponds, and lightweight wheat/grain crop ears for fields in `concepts/3d-qt6.md` (*Phase 5B Backlog*).
+- **2026-12-25 (`1.4.devel+6B2E4E34`):** **Phase 6C + `"3D Setup"` Windows x64 built (`79/79`), native tests PASS (`test-terrain-3d.exe` `EXIT=0` incl. feathered-fan test, `test-gpx-route.exe` `EXIT=0`), and live app launched (`PID=27388`, `RUNNING=True`)**!
+- **2026-12-25 (`1.4.devel+6B2E4D15`):** **Android Phone `arm64-v8a` signed APK rebuilt** (`30afb9e`: `119.6 MB`, `v3` signed, zero `ShaderTools` leak) — all 4 shipping targets synced at `30afb9e`! Physical phone: **NOT RUN**.
+- **2026-12-25 (Phase 6C + 3D Setup):** Implemented organic curved material blending (`GpuVertex` 36 B w/ `edgeAlpha`, open-edge + 3-tri fan for single-ring patches, alpha-blended `m_groundBlendPipeline`, 2-oct/1-oct/0-oct world-UV noise feathering, macro meadow breakup) + fullscreen `"3D Setup"` page launched from `Setup`.
+- **2026-12-25 (user visual review — `1.4.devel+6B2E4A11` at `50.034488° N, 14.327899° E`):** Live D3D11 sky, horizon haze, asphalt lane lines, CC0 grass, and distant conifer treeline look crisp & fast! **Logged Phase 6C backlog item (high priority):** replace sharp straight/polygon seams between terrain, grass, gravel shoulder, dirt/forest-floor patches, and fields with smooth, organically curved, noise-perturbed blended transitions (see *Phase 6C Backlog* below).
+- **2026-12-25 (`1.4.devel+6B2E4C47`):** **Android TV `armeabi-v7a` signed APK rebuilt** (`30afb9e`: Phase 6B, `144/144`, `v3` signed, normal maps bypassed at runtime on TV). Physical TCL 65P7K: **NOT RUN**.
 - **2026-12-25 (`1.4.devel+6B2E4B00`):** **Linux x64 build + `19/19` `ctest` + `14/14` Rust + offscreen smoke PASS** with Phase 6B adaptive CC0 normal mapping (`terrain-3d` 2.54s, `tv-navigation` 16.39s, `speechservice` 7.36s).
 - **2026-12-25 (`1.4.devel+6B2E4A11`):** **Phase 6B Windows x64 built (`96/96`), native tests PASS (`test-terrain-3d.exe` `EXIT=0`, `test-gpx-route.exe` `EXIT=0`), and live app launched (`PID=31168`, `RUNNING=True`)** with 10 adaptive CC0 `512×512` normal maps + 10 CC0 `1024×1024` albedos + Mie sky/solar disc + water Fresnel/glint + `/renderer`.
 - **2026-12-25 (`1.4.devel+6B2E491C`):** **Android Phone `arm64-v8a` signed APK rebuilt** (`0a3a082`: `118.0 MB`, `v3` signed, zero `ShaderTools` leak) — all 4 shipping targets synced at `0a3a082`! Physical phone: **NOT RUN**.
@@ -1122,6 +1133,64 @@ Start-Process -FilePath "$rt\kinetiqo-trainer.exe" -WorkingDirectory $rt
 | **Facade & foliage atlases** | `2048×2048` | `1024×1024` | `512×512` |
 | **Water normal / sign atlas** | `512` / `1024` | `512` / `512` | `256` / `512` |
 
+### Block compression (future KTX2 phase)
+
 - **Channel pack linear `ORM`:** `R = AO`, `G = Roughness` (linear), `B = Metallic` (or terrain blend mask).
 - **Color spaces:** Albedo = **sRGB** (pre-dilate RGB into transparent alpha-cutout margin); Normal/ORM/Height = **Linear**. Standardize normals to **OpenGL (+Y up)**.
 - **Block compression (future KTX2 phase):** `ETC1S` for albedo, `UASTC` for normals/ORM → transcode to `BC7` (desktop), `ETC2` (universal GLES 3.0), `ASTC 4×4` (modern mobile/TV). Avoid leaving dozens of uncompressed 2K `RGBA8888` textures (~21.3 MB VRAM each with mips) on Android TV.
+
+---
+
+## Phase 6C Backlog — Organic Curved Material Blending & Soft Edge Transitions
+
+> Captured from user screenshot of **`1.4.devel+6B2E4A11`** (`Okolo Vernerovske prehrady`, `50.034488° N, 14.327899° E · 351 m`).
+> **Problem observed:**
+> - Sharp polygon edge where the brown forest-floor / dirt patch right of the road meets the green meadow grass.
+> - Razor-straight boundary between the gravel shoulder strips and surrounding grass.
+> - Visible straight polygon lines where field / landuse zones transition across open hills.
+>
+> **Fast GPU implementation plan (GLES 3.0 / Mali-safe, zero heavy splat-pass explosion):**
+> 1. **Per-vertex edge weight (`edgeAlpha` in `[0, 1]`):** emit `edgeAlpha = 1.0` on interior vertices and `0.0` along outer boundary edges of `RoadShoulder`, `RoadDitch`, `Field`, `Vegetation` (forest floor), and `RoadDirt` overlay strips/polygons during mesh conversion (zero extra runtime CPU work; pack `edgeAlpha` into a spare attribute or 4-byte `RGBA8` / `vec4` tail on desktop/next vertex layout bump — or bake UV edge distance cleanly without increasing draw calls).
+> 2. **Noisy organic curved transition in fragment shader:** perturb `edgeAlpha` with cheap world-space 2-octave value/sine noise (`edge = smoothstep(0.18, 0.82, vEdgeAlpha + (noise2(worldXY * 0.22) - 0.5) * 0.55)`) so every dirt patch, gravel shoulder, and field border becomes a natural wavy curved feather instead of a straight geometric line.
+> 3. **Alpha-blended transition pass (`depthWrite = false`, `SrcAlpha / OneMinusSrcAlpha`):** draw blended ground overlays right after opaque `Terrain` (`renderOrder = 1`) and before opaque `Road` (`renderOrder = 2`) & markings (`renderOrder = 3`), keeping roads razor-crisp on top with zero z-fighting.
+> 4. **Macro grass/meadow organic breakup:** blend subtle sunlit meadow ↔ olive-green ↔ dry-earth variation across large flat `Terrain` surfaces using fast procedural world-space noise (eliminates uniform "carpet" look and softens hills).
+> 5. **Outer gravel shoulder curve jitter:** vary gravel shoulder width subtly along the road spline (`±0.15–0.35 m` smooth low-frequency noise) so asphalt-to-gravel-to-grass reads organically worn.
+> 6. **Adaptive GPU tier:**
+>    - **Desktop (`Balanced`/`High`):** 2-octave curved noise feathering + dual-texture crossfade (grass ↔ dirt/gravel/forest floor).
+>    - **Android Phone:** 1-octave noise feathering + alpha blend.
+>    - **Android TV ARMv7 / Low:** pure vertex-alpha feathering (zero extra noise ALU or extra texture reads).
+
+---
+
+## Phase 5B Backlog — Water Shorelines, Streams/Brooks, Pond Reeds & Field Crop Ears
+
+> Added from user request (2026-12-25). Keep all geometry/placement deterministic from OSM data and scalable for Android TV ARMv7.
+
+### 1. Realistic Lake & Pond Edges / Water Banks (`natural=water`, `water=lake|pond|reservoir`)
+- **Soft feathered bank ring:** Generate a `1.5–4.0 m` shoreline transition strip around every closed water polygon, fading organically via Phase 6C `edgeAlpha` + world-UV noise from **wet dark soil/pebbles** → **damp moss/grass** → surrounding terrain.
+- **Shoreline foam / shallow tint:** Pass shoreline distance (or vertex `edgeAlpha`) to the water shader to tint shallow edges warm olive-brown (Czech *rybník* look) with a subtle animated foam line where water meets the bank.
+- **Recommended CC0 textures (ambientCG / Poly Haven):**
+  - Bank pebbles/shingle: `Gravel023` (already bundled — reuse darkened wet tint!) or `Pebbles` / `Ground054` (wet sand/earth).
+  - Underwater bed darkening: Beer-Lambert tint `exp(-shallowDepth * vec3(0.45, 0.14, 0.08))`.
+
+### 2. Streams & Brooks (`waterway=stream|brook|drain|ditch|river`)
+- **Natural irregular banks:** Vary stream width slightly (`±15–25%` smooth low-frequency noise) along the OSM centerline and add curved mossy pebble/mud bank ribbons on both sides using Phase 6C organic feathering.
+- **Flow-aligned ripples:** Store tangent-aligned V coordinate along the waterway centerline so water shimmer scrolls naturally downstream (`v - uTime * speed`) rather than sideways.
+- **Recommended CC0 textures:** `Rock030` / `Ground037` (already bundled — mossy banks!) + `Three.js waternormals.jpg` (MIT) for crisp dual-scroll flow ripples.
+
+### 3. Randomized Reed Clusters Near Ponds & Lakes (`natural=wetland`, shoreline of `natural=water`)
+- **Deterministic placement:** Scatter clustered clumps (`3–9` tufts per cluster, `30–60%` coverage around pond/lake margins, skipped where crossing roads/bridges/buildings) seated at bank height `z_water - 0.15 m`.
+- **Fast realistic rendering (zero heavy 3D meshes):**
+  - Author/pack a crisp CC0 **alpha-cutout reed/cattail card** (tall slender blades + occasional dark-brown cattail head, pre-dilated RGB so mipmaps stay clean).
+  - Render each tuft as **2–3 crossed alpha-cutout quads** (`discard` at `alpha < 0.45`, gentle vertex-shader wind sway synced with foliage gust wave).
+  - **Optional Desktop LOD0:** higher-detail curved reed blade clumps within `45 m`; hide beyond `180 m` (Desktop) / `90 m` (Phone) / `65 m` (Android TV).
+
+### 4. Lightweight Field Ears / Grain Crops (`landuse=farmland`, `crop=*`)
+- **Simple, fast & convincing golden-wheat/barley/crop look:**
+  - Vary each OSM field polygon deterministically by `osmId` (golden wheat, bright green winter crop, olive stubble, or dark plowed soil `Ground048`).
+  - Add subtle **procedural furrow/row stripes** aligned to the field's longest edge in `terrain_basic.frag` (`0` extra draw calls, ~4 ALU ops).
+  - Within **`35–80 m` of the road** (Desktop/Phone), scatter lightweight **crossed alpha-cutout grain-ear tuft cards** (tall slender stalks + golden wheat heads) arranged in loose organic clumps along field margins facing the rider — **zero shadow pass**, soft distance scale-down to `0` at cull radius so fields dissolve smoothly with zero pop-in.
+  - **Adaptive density tiers:**
+    - **Desktop High/Balanced:** dense margin tufts (`~0.8–1.2/m²` within `65 m`), furrow shading everywhere.
+    - **Android Phone:** sparse margin tufts (`~0.3/m²` within `35 m`), furrow shading everywhere.
+    - **Android TV ARMv7 / Low:** furrow + macro wind-ripple color waves in fragment shader only (`0` extra grass/ear geometry).

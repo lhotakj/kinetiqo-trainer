@@ -3663,8 +3663,61 @@ int main(int argc, char **argv)
                   Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
                       static_cast<quint8>(Terrain3D::MeshMaterial::RoadShoulder)) &&
               Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
-                  static_cast<quint8>(Terrain3D::MeshMaterial::RoadShoulder)) > 0.0F,
-              "depthPull ordering keeps markings above road above shoulder above terrain");
+                  static_cast<quint8>(Terrain3D::MeshMaterial::RoadShoulder)) >
+                  Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                      static_cast<quint8>(Terrain3D::MeshMaterial::RoadDitch)) &&
+              Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::RoadDitch)) >
+                  Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                      static_cast<quint8>(Terrain3D::MeshMaterial::Vegetation)) &&
+              Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::Vegetation)) >
+                  Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                      static_cast<quint8>(Terrain3D::MeshMaterial::Field)) &&
+              Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::Field)) > 0.0F,
+              "depthPull keeps markings > road > shoulder > ditch > vegetation/copse > field > terrain");
+
+        check(Terrain3D::TerrainMeshGpuConverter::renderOrderForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::Field)) <
+                  Terrain3D::TerrainMeshGpuConverter::renderOrderForBatch(
+                      static_cast<quint8>(Terrain3D::MeshMaterial::Vegetation)) &&
+              Terrain3D::TerrainMeshGpuConverter::renderOrderForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::Vegetation)) <
+                  Terrain3D::TerrainMeshGpuConverter::renderOrderForBatch(
+                      static_cast<quint8>(Terrain3D::MeshMaterial::RoadShoulder)) &&
+              Terrain3D::TerrainMeshGpuConverter::renderOrderForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::RoadShoulder)) <
+                  Terrain3D::TerrainMeshGpuConverter::renderOrderForBatch(
+                      static_cast<quint8>(Terrain3D::MeshMaterial::Road)),
+              "renderOrder keeps forest floor/copses strictly on top of fields and under roads");
+
+        // Verify area-weighted smooth vertex normals on shared Terrain vertices
+        // AND smooth hillside normal inheritance onto draped Field overlays.
+        Terrain3D::TerrainMeshChunk smoothChunk;
+        smoothChunk.column = 0;
+        smoothChunk.row = 0;
+        smoothChunk.worldOrigin = QVector3D(0.0F, 0.0F, 0.0F);
+        smoothChunk.mesh.vertices = {
+            {0.0F, 0.0F, 0.0F}, {10.0F, 0.0F, 0.0F}, {0.0F, 10.0F, 0.0F}, {10.0F, 10.0F, 3.0F},
+            {2.0F, 2.0F, 0.05F}, {8.0F, 2.0F, 0.05F}, {5.0F, 6.0F, 0.05F}
+        };
+        smoothChunk.mesh.indices = {0, 1, 2, 1, 3, 2, 4, 5, 6};
+        smoothChunk.mesh.triangleMaterials = {
+            static_cast<quint8>(Terrain3D::MeshMaterial::Terrain),
+            static_cast<quint8>(Terrain3D::MeshMaterial::Terrain),
+            static_cast<quint8>(Terrain3D::MeshMaterial::Field)
+        };
+        smoothChunk.mesh.minimum = QVector3D(0.0F, 0.0F, 0.0F);
+        smoothChunk.mesh.maximum = QVector3D(10.0F, 10.0F, 3.05F);
+        const Terrain3D::GpuChunkPayload smoothPayload = Terrain3D::TerrainMeshGpuConverter::convert(smoothChunk);
+        const auto *sv = reinterpret_cast<const Terrain3D::GpuVertex *>(smoothPayload.interleavedVertices.constData());
+        check(smoothPayload.isValid() &&
+              sv[1].nz < 0.99F &&
+              std::abs(sv[1].nx - sv[3].nx) < 1e-4F &&
+              std::abs(sv[1].nz - sv[3].nz) < 1e-4F &&
+              sv[6].nz < 0.999F,
+              "GPU chunk converter computes smooth Terrain normals and inherits them onto Field slivers");
 
         // Verify ARGB32 (BGRA little-endian) converts to RGBA8888 with red in byte 0.
         QImage bgra(64, 32, QImage::Format_ARGB32);
@@ -3687,6 +3740,32 @@ int main(int argc, char **argv)
               Terrain3D::TerrainMeshGpuConverter::normalStrengthForBatch(
                   static_cast<quint8>(Terrain3D::MeshMaterial::Water)) == 0.0F,
               "GPU material converter maps slate roof and adaptive normal resources cleanly");
+
+        // Verify a single-ring Vegetation copse stays solid & unsplit (zero spiky
+        // centroid-fan cutouts) and all ground layers stay opaque.
+        Terrain3D::TerrainMeshChunk patchChunk;
+        patchChunk.column = 0;
+        patchChunk.row = 0;
+        patchChunk.worldOrigin = QVector3D(0.0F, 0.0F, 0.0F);
+        patchChunk.mesh.vertices = {
+            {50.0F, 50.0F, 0.0F}, {80.0F, 50.0F, 0.0F}, {60.0F, 80.0F, 0.0F}
+        };
+        patchChunk.mesh.indices = {0, 1, 2};
+        patchChunk.mesh.triangleMaterials = {
+            static_cast<quint8>(Terrain3D::MeshMaterial::Vegetation)
+        };
+        patchChunk.mesh.minimum = QVector3D(50.0F, 50.0F, 0.0F);
+        patchChunk.mesh.maximum = QVector3D(80.0F, 80.0F, 0.0F);
+        const Terrain3D::GpuChunkPayload patchPayload = Terrain3D::TerrainMeshGpuConverter::convert(patchChunk);
+        check(patchPayload.isValid() &&
+              patchPayload.byteSize() == 3 * static_cast<qsizetype>(sizeof(Terrain3D::GpuVertex)) &&
+              !Terrain3D::TerrainMeshGpuConverter::isBlendedGroundBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::Vegetation)) &&
+              !Terrain3D::TerrainMeshGpuConverter::isBlendedGroundBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::Field)) &&
+              !Terrain3D::TerrainMeshGpuConverter::isBlendedGroundBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::RoadShoulder)),
+              "Vegetation copse stays solid and unsplit with zero spiky centroid-fan cutouts");
     }
 
     return 0;

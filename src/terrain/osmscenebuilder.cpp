@@ -471,7 +471,7 @@ void appendDrapedSubdividedTriangle(
     // Safety guard: never allow any draped vegetation/field triangle to float
     // over the road or intrude across the carriageway/shoulder corridor.
     if (hasCenterGround && nearRoute && centroidDeviation > 0.45) return;
-    if (nearRoute && triOverlapsRoadCorridor(a, b, c, routeLocalPts, 3.15)) return;
+    if (nearRoute && triOverlapsRoadCorridor(a, b, c, routeLocalPts, 3.95)) return;
     const quint32 ia = appendVertex(mesh, a);
     const quint32 ib = appendVertex(mesh, b);
     const quint32 ic = appendVertex(mesh, c);
@@ -1588,18 +1588,22 @@ bool appendStreetOrRoundabout(const StreetPolyline &street,
         const quint32 bR = appendVertex(mesh, QVector3D(static_cast<float>(bxR), static_cast<float>(byR), fzbDeck));
         appendTriangle(mesh, aL, aR, bL, street.material);
         appendTriangle(mesh, aR, bR, bL, street.material);
-        const double lBatA = qBound(0.8, qMax(0.0, fzaDeck - zaL) * 1.4, 3.5);
-        const double rBatA = qBound(0.8, qMax(0.0, fzaDeck - zaR) * 1.4, 3.5);
-        const double lBatB = qBound(0.8, qMax(0.0, fzbDeck - zbL) * 1.4, 3.5);
-        const double rBatB = qBound(0.8, qMax(0.0, fzbDeck - zbR) * 1.4, 3.5);
-        const quint32 aLB = appendVertex(mesh, QVector3D(static_cast<float>(axL + nAx * lBatA), static_cast<float>(ayL + nAy * lBatA), static_cast<float>(qMin(zaL, static_cast<double>(fzaDeck)) - 2.0)));
-        const quint32 bLB = appendVertex(mesh, QVector3D(static_cast<float>(bxL + nBx * lBatB), static_cast<float>(byL + nBy * lBatB), static_cast<float>(qMin(zbL, static_cast<double>(fzbDeck)) - 2.0)));
-        const quint32 aRB = appendVertex(mesh, QVector3D(static_cast<float>(axR - nAx * rBatA), static_cast<float>(ayR - nAy * rBatA), static_cast<float>(qMin(zaR, static_cast<double>(fzaDeck)) - 2.0)));
-        const quint32 bRB = appendVertex(mesh, QVector3D(static_cast<float>(bxR - nBx * rBatB), static_cast<float>(byR - nBy * rBatB), static_cast<float>(qMin(zbR, static_cast<double>(fzbDeck)) - 2.0)));
-        appendTriangle(mesh, aL, bL, bLB, MeshMaterial::Terrain);
-        appendTriangle(mesh, aL, bLB, aLB, MeshMaterial::Terrain);
-        appendTriangle(mesh, aR, bRB, bR, MeshMaterial::Terrain);
-        appendTriangle(mesh, aR, aRB, bRB, MeshMaterial::Terrain);
+        // Suppress vertical side-batter skirts when intersecting the hero road
+        // corridor so crossing/forking streets never poke brown walls into intersections.
+        if (!nearHeroA && !nearHeroB) {
+            const double lBatA = qBound(0.8, qMax(0.0, fzaDeck - zaL) * 1.4, 3.5);
+            const double rBatA = qBound(0.8, qMax(0.0, fzaDeck - zaR) * 1.4, 3.5);
+            const double lBatB = qBound(0.8, qMax(0.0, fzbDeck - zbL) * 1.4, 3.5);
+            const double rBatB = qBound(0.8, qMax(0.0, fzbDeck - zbR) * 1.4, 3.5);
+            const quint32 aLB = appendVertex(mesh, QVector3D(static_cast<float>(axL + nAx * lBatA), static_cast<float>(ayL + nAy * lBatA), static_cast<float>(qMin(zaL, static_cast<double>(fzaDeck)) - 2.0)));
+            const quint32 bLB = appendVertex(mesh, QVector3D(static_cast<float>(bxL + nBx * lBatB), static_cast<float>(byL + nBy * lBatB), static_cast<float>(qMin(zbL, static_cast<double>(fzbDeck)) - 2.0)));
+            const quint32 aRB = appendVertex(mesh, QVector3D(static_cast<float>(axR - nAx * rBatA), static_cast<float>(ayR - nAy * rBatA), static_cast<float>(qMin(zaR, static_cast<double>(fzaDeck)) - 2.0)));
+            const quint32 bRB = appendVertex(mesh, QVector3D(static_cast<float>(bxR - nBx * rBatB), static_cast<float>(byR - nBy * rBatB), static_cast<float>(qMin(zbR, static_cast<double>(fzbDeck)) - 2.0)));
+            appendTriangle(mesh, aL, bL, bLB, MeshMaterial::Terrain);
+            appendTriangle(mesh, aL, bLB, aLB, MeshMaterial::Terrain);
+            appendTriangle(mesh, aR, bRB, bR, MeshMaterial::Terrain);
+            appendTriangle(mesh, aR, aRB, bRB, MeshMaterial::Terrain);
+        }
         added = true;
     }
     // Raised curbed landscaped centre island + rich ornamental bush for roundabouts.
@@ -2554,8 +2558,11 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
                                  (natural == QLatin1String("scrub") ||
                                   natural == QLatin1String("heath"));
             const MeshMaterial vegMat = isField ? MeshMaterial::Field : MeshMaterial::Vegetation;
+            // Lift forest floor/copses slightly above surrounding farmland/meadows
+            // so copses always remain visible on top in both CPU and GPU renderers.
+            const double vegOffset = isField ? 0.04 : 0.09;
             added = appendPolygon(feature, terrain, originLatitude, originLongitude,
-                                  &built, vegMat, 0.05, 0.0, renderedTerrain, routeLocalPts);
+                                  &built, vegMat, vegOffset, 0.0, renderedTerrain, routeLocalPts);
             if (added) {
                 ++result.vegetationAreas;
                 if (isField) ++result.fields;

@@ -18,6 +18,26 @@ layout(std140, binding = 0) uniform FrameUbo {
 layout(binding = 1) uniform sampler2D uAlbedo;
 layout(binding = 2) uniform sampler2D uNormal;
 
+// Non-periodic hash value noise (GLES 3.0 safe, zero zebra/checkerboard symmetry).
+float hash21(vec2 p)
+{
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p)
+{
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
 void main()
 {
     vec3 n = normalize(vNormal);
@@ -87,11 +107,27 @@ void main()
         ? texture(uAlbedo, vUv).rgb * tintAndTexFlag.rgb
         : tintAndTexFlag.rgb;
 
-    // Subtle macro variation on distant terrain breaks up visible repeating tiles.
-    if (abs(matKind - 1.0) < 0.25 && tintAndTexFlag.w > 0.5) {
+    // Smooth world-space macro breakup (zero triangle spikes, zero periodic stripes).
+    if ((abs(matKind - 1.0) < 0.25 || abs(matKind - 5.0) < 0.25) && tintAndTexFlag.w > 0.5) {
         vec2 macroUv = vec2(vUv.x * 0.23 - vUv.y * 0.17, vUv.x * 0.17 + vUv.y * 0.23);
         vec3 macro = texture(uAlbedo, macroUv).rgb;
-        albedo = mix(albedo, macro * tintAndTexFlag.rgb, 0.28);
+        albedo = mix(albedo, macro * tintAndTexFlag.rgb, 0.22);
+        if (pbrParams.w > 0.5) {
+            float m1 = vnoise(vUv * 0.45 + vec2(3.7, 9.1));
+            float m2 = (pbrParams.w > 1.5) ? vnoise(vUv * 1.45 + vec2(19.3, 4.7)) : 0.5;
+            float patchMask = mix(m1, m2, 0.32);
+            if (abs(matKind - 5.0) < 0.25) {
+                // Rich forest-floor / copse soil with subtle mossy dappling.
+                vec3 warmSoil = albedo * vec3(1.10, 0.96, 0.84);
+                vec3 mossyFloor = albedo * vec3(0.84, 1.04, 0.86);
+                albedo = mix(mossyFloor, warmSoil, smoothstep(0.28, 0.72, patchMask));
+            } else {
+                // Organic sunlit-to-cool meadow grass variation across Terrain & Field.
+                vec3 meadowWarm = albedo * vec3(1.06, 1.01, 0.88);
+                vec3 meadowCool = albedo * vec3(0.92, 0.98, 0.91);
+                albedo = mix(meadowCool, meadowWarm, smoothstep(0.28, 0.72, patchMask));
+            }
+        }
     }
 
     // Subtle horizontal rock strata breaks up flat steep embankments.

@@ -115,6 +115,12 @@ Terrain3DViewWidget::Terrain3DViewWidget(QWidget *parent)
     m_options.enableAtmosphere = settings.value(QStringLiteral("terrain3d/atmosphereEnabled"), true).toBool();
     m_options.enableTextures = settings.value(QStringLiteral("terrain3d/texturesEnabled"), true).toBool();
     m_options.texturePackPath = settings.value(QStringLiteral("terrain3d/texturePackPath"), QString()).toString();
+    if (settings.contains(QStringLiteral("terrain3d/msaaSamples"))) {
+        const int savedMsaa = settings.value(QStringLiteral("terrain3d/msaaSamples")).toInt();
+        if (savedMsaa == 1 || savedMsaa == 2 || savedMsaa == 4) {
+            m_config.msaaSamples = savedMsaa;
+        }
+    }
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     m_overlay = new TerrainOverlayWidget(this);
@@ -557,6 +563,9 @@ void Terrain3DViewWidget::setAttributionText(const QString &text)
 void Terrain3DViewWidget::applyQualityPresetPolicy()
 {
     TerrainLodPolicy policy;
+    QSettings settings;
+    const QString normalOverride = settings.value(QStringLiteral("terrain3d/normalMaps"),
+                                                  QStringLiteral("auto")).toString().trimmed().toLower();
     if (m_qualityPreset == QLatin1String("low")) {
         policy.maxLodLevel = 2;
         policy.maxPixelError = 2.2;
@@ -585,6 +594,11 @@ void Terrain3DViewWidget::applyQualityPresetPolicy()
 #else
         m_config.enableNormalMaps = false;
 #endif
+    }
+    if (normalOverride == QLatin1String("on")) {
+        m_config.enableNormalMaps = true;
+    } else if (normalOverride == QLatin1String("off")) {
+        m_config.enableNormalMaps = false;
     }
     if (m_worker) {
         QMetaObject::invokeMethod(m_worker, [w = m_worker, policy] {

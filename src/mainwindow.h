@@ -95,6 +95,7 @@ private:
     void openIntegrations();
     void openDeviceSetup();
     void openSetup();
+    void open3DSetup();
     void openAppearance();
     void reloadVoicePhrases(const QString &locale);
     void openHelp();

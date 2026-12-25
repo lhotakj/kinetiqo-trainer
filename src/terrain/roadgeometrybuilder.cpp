@@ -637,27 +637,40 @@ bool RoadGeometryBuilder::build(const GpxRoute &route, const ElevationRaster &te
             const double rOutY = foldedRight ? rightY - perpendicularY * options.shoulderWidthMeters : point.y - perpendicularY * outerHalfWidth;
             const double lOutGround = groundZAt(lOutX, lOutY, leftGroundZ);
             const double rOutGround = groundZAt(rOutX, rOutY, rightGroundZ);
-            // Keep shoulder top nearly flush with the road deck (gravel strip),
-            // and place the outer descending batter in embankmentVertices so it
-            // renders as green grass blending naturally into the lawn instead of
-            // a steep dark gravel wall.
-            const float shoulderTopZ = static_cast<float>(deckGroundZ + qMax(0.0, options.roadLiftMeters * 0.65));
-            const double lDrop = qMax(0.0, shoulderTopZ - lOutGround);
-            const double rDrop = qMax(0.0, shoulderTopZ - rOutGround);
+            // Keep shoulder strictly below roadDeckZ so gravel never pokes through
+            // asphalt on curves or slopes.
+            const float shoulderInnerZ = static_cast<float>(roadDeckZ - 0.015F);
+            const float shoulderTopZ = static_cast<float>(
+                qMin(static_cast<double>(roadDeckZ) - 0.030,
+                     deckGroundZ + qMax(0.0, options.roadLiftMeters * 0.55)));
+            built.shoulderVertices << QVector3D(static_cast<float>(lOutX), static_cast<float>(lOutY), shoulderTopZ)
+                                   << QVector3D(static_cast<float>(leftX), static_cast<float>(leftY), shoulderInnerZ)
+                                   << QVector3D(static_cast<float>(rightX), static_cast<float>(rightY), shoulderInnerZ)
+                                   << QVector3D(static_cast<float>(rOutX), static_cast<float>(rOutY), shoulderTopZ);
+            // When ditches/verges are enabled, start the grass embankment strictly
+            // at the ditch outer edge so shoulder, verge, and embankment never
+            // overlap or create alternating sawtooth z-fighting triangles.
+            const bool hasDitch = options.buildDitches && options.ditchWidthMeters > 0.0 && options.ditchDepthMeters > 0.0;
+            const double lEmbX = hasDitch ? (lOutX + perpendicularX * options.ditchWidthMeters) : lOutX;
+            const double lEmbY = hasDitch ? (lOutY + perpendicularY * options.ditchWidthMeters) : lOutY;
+            const double rEmbX = hasDitch ? (rOutX - perpendicularX * options.ditchWidthMeters) : rOutX;
+            const double rEmbY = hasDitch ? (rOutY - perpendicularY * options.ditchWidthMeters) : rOutY;
+            const double lEmbGround = hasDitch ? groundZAt(lEmbX, lEmbY, lOutGround) : lOutGround;
+            const double rEmbGround = hasDitch ? groundZAt(rEmbX, rEmbY, rOutGround) : rOutGround;
+            const float lEmbTopZ = hasDitch ? static_cast<float>(lEmbGround + 0.010) : shoulderTopZ;
+            const float rEmbTopZ = hasDitch ? static_cast<float>(rEmbGround + 0.010) : shoulderTopZ;
+            const double lDrop = qMax(0.0, lEmbTopZ - lEmbGround);
+            const double rDrop = qMax(0.0, rEmbTopZ - rEmbGround);
             const double lBatter = qBound(2.0, lDrop * 3.8, 12.0);
             const double rBatter = qBound(2.0, rDrop * 3.8, 12.0);
-            const float lFootZ = static_cast<float>(qMin(lOutGround, static_cast<double>(shoulderTopZ)) - 0.8);
-            const float rFootZ = static_cast<float>(qMin(rOutGround, static_cast<double>(shoulderTopZ)) - 0.8);
-            built.shoulderVertices << QVector3D(static_cast<float>(lOutX), static_cast<float>(lOutY), shoulderTopZ)
-                                   << QVector3D(static_cast<float>(leftX), static_cast<float>(leftY), shoulderTopZ)
-                                   << QVector3D(static_cast<float>(rightX), static_cast<float>(rightY), shoulderTopZ)
-                                   << QVector3D(static_cast<float>(rOutX), static_cast<float>(rOutY), shoulderTopZ);
-            built.embankmentVertices << QVector3D(static_cast<float>(lOutX), static_cast<float>(lOutY), shoulderTopZ)
-                                     << QVector3D(static_cast<float>(lOutX + perpendicularX * lBatter),
-                                                  static_cast<float>(lOutY + perpendicularY * lBatter), lFootZ)
-                                     << QVector3D(static_cast<float>(rOutX), static_cast<float>(rOutY), shoulderTopZ)
-                                     << QVector3D(static_cast<float>(rOutX - perpendicularX * rBatter),
-                                                  static_cast<float>(rOutY - perpendicularY * rBatter), rFootZ);
+            const float lFootZ = static_cast<float>(qMin(lEmbGround, static_cast<double>(lEmbTopZ)) - 0.5);
+            const float rFootZ = static_cast<float>(qMin(rEmbGround, static_cast<double>(rEmbTopZ)) - 0.5);
+            built.embankmentVertices << QVector3D(static_cast<float>(lEmbX), static_cast<float>(lEmbY), lEmbTopZ)
+                                     << QVector3D(static_cast<float>(lEmbX + perpendicularX * lBatter),
+                                                  static_cast<float>(lEmbY + perpendicularY * lBatter), lFootZ)
+                                     << QVector3D(static_cast<float>(rEmbX), static_cast<float>(rEmbY), rEmbTopZ)
+                                     << QVector3D(static_cast<float>(rEmbX - perpendicularX * rBatter),
+                                                  static_cast<float>(rEmbY - perpendicularY * rBatter), rFootZ);
         }
         if (emitEdgeLines && options.edgeLineWidthMeters > 0.0) {
             const double lineW = qMax(0.05, options.edgeLineWidthMeters);

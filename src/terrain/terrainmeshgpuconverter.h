@@ -65,6 +65,7 @@ public:
     static bool isFoliageBatch(quint8 materialKey);
     static bool isBuildingWallBatch(quint8 materialKey);
     static bool isRockBatch(quint8 materialKey);
+    static bool isBlendedGroundBatch(quint8 materialKey);
 };
 
 } // namespace Terrain3D

@@ -8217,15 +8217,27 @@ void MainWindow::openSetup()
     page.middleLayout()->insertWidget(0, card, 1);
     page.middleLayout()->setStretch(1, 0);
 
+    auto *setup3dBtn = new QPushButton(QStringLiteral("3D Setup"), page.bottomZone());
+    setup3dBtn->setIcon(QIcon(tintedIconPixmap(QStringLiteral(":/icons/button_3d_ready.png"), QSize(tabIconPx, tabIconPx))));
+    setup3dBtn->setIconSize(QSize(tabIconPx, tabIconPx));
+    setup3dBtn->setFixedHeight(setupControlHeight);
+    setup3dBtn->setFocusPolicy(Qt::StrongFocus);
+    setup3dBtn->setStyleSheet(QStringLiteral(
+        "QPushButton{background:#0b0d10;color:white;border:1px solid rgba(101,216,255,110);border-radius:10px;padding:6px 18px;font-size:%1px;font-weight:700;}"
+        "QPushButton:hover,QPushButton:focus{background:#185a80;border:2px solid #65d8ff;}")
+        .arg(controlPx));
+    connect(setup3dBtn, &QPushButton::clicked, &page, [this] { open3DSetup(); });
+
     auto *setupHelpBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_question.png"), page.metrics().buttonIconSize,
                                                   QStringLiteral("Setup help"), page.bottomZone());
     setupHelpBtn->setFocusPolicy(Qt::StrongFocus);
     setupHelpBtn->setAccessibleName(QStringLiteral("Setup help"));
+    page.bottomBar()->addWidget(setup3dBtn);
     page.bottomBar()->addStretch(1);
     page.bottomBar()->addWidget(setupHelpBtn);
 
     QList<QWidget *> fullTabOrder;
-    fullTabOrder << col1TabOrder << col2TabOrder << col3TabOrder << setupHelpBtn;
+    fullTabOrder << col1TabOrder << col2TabOrder << col3TabOrder << setup3dBtn << setupHelpBtn;
     if (auto *backBtn = page.topZone() ? page.topZone()->findChild<QPushButton *>() : nullptr) {
         fullTabOrder << backBtn;
     }
@@ -8265,6 +8277,188 @@ void MainWindow::openSetup()
 
     page.execFullscreen();
     if (m_engine.snapshot().state != WorkoutSnapshot::State::Running) m_speech.stop();
+}
+
+void MainWindow::open3DSetup()
+{
+    QSettings settings;
+    FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_3d_ready.png"),
+                               QStringLiteral("3D Setup"), [&page] { page.accept(); });
+    const int screenH = page.metrics().screenH;
+    const int controlPx = qMax(18, qRound(screenH * 0.025));
+    const int labelPx = qMax(17, qRound(screenH * 0.023));
+    const int hintPx = qMax(14, qRound(screenH * 0.018));
+    const int controlH = qBound(42, qRound(screenH * 0.052), 56);
+    const int comboItemH = qMax(36, qRound(screenH * 0.044));
+
+    const QString comboStyle = QStringLiteral(
+        "QComboBox{combobox-popup:0;background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
+        "QComboBox::drop-down{border:none;width:32px;}"
+        "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:#185a80;selection-color:#ffffff;border:2px solid #65d8ff;border-radius:10px;padding:4px;outline:0;}"
+        "QComboBox QAbstractItemView::item{min-height:%2px;padding:6px 12px;border-radius:6px;color:#dce5f2;}"
+        "QComboBox QAbstractItemView::item:selected,QComboBox QAbstractItemView::item:hover{background:#185a80;color:#ffffff;border:2px solid #65d8ff;}")
+        .arg(controlPx).arg(comboItemH);
+
+    auto *card = new QFrame(page.middleZone());
+    card->setObjectName(QStringLiteral("setup3dCard"));
+    card->setStyleSheet(QStringLiteral(
+        "QFrame#setup3dCard{background:rgba(16,16,16,195);border:1px solid rgba(255,255,255,38);border-radius:%1px;}")
+        .arg(qMax(12, qRound(screenH * 0.016))));
+    auto *outer = new QVBoxLayout(card);
+    outer->setContentsMargins(qMax(20, qRound(screenH * 0.032)), qMax(18, qRound(screenH * 0.026)),
+                              qMax(20, qRound(screenH * 0.032)), qMax(18, qRound(screenH * 0.026)));
+    outer->setSpacing(qMax(12, qRound(screenH * 0.016)));
+
+    auto addComboRow = [&](const QString &title, QComboBox *combo) {
+        auto *row = new QHBoxLayout();
+        row->setSpacing(16);
+        auto *lbl = new QLabel(title, card);
+        lbl->setMinimumWidth(qMax(220, qRound(screenH * 0.30)));
+        lbl->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:600;color:#e8edf5;background:transparent;").arg(labelPx));
+        combo->setStyleSheet(comboStyle);
+        combo->setFixedHeight(controlH);
+        combo->setFocusPolicy(Qt::StrongFocus);
+        combo->setMinimumWidth(qMax(240, qRound(screenH * 0.32)));
+        row->addWidget(lbl, 0, Qt::AlignVCenter);
+        row->addWidget(combo, 0, Qt::AlignVCenter);
+        row->addStretch(1);
+        outer->addLayout(row);
+    };
+
+    auto addToggleRow = [&](const QString &title, ToggleSwitch *toggle) {
+        auto *row = new QHBoxLayout();
+        row->setSpacing(16);
+        auto *lbl = new QLabel(title, card);
+        lbl->setMinimumWidth(qMax(220, qRound(screenH * 0.30)));
+        lbl->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:600;color:#e8edf5;background:transparent;").arg(labelPx));
+        row->addWidget(lbl, 0, Qt::AlignVCenter);
+        row->addWidget(toggle, 0, Qt::AlignVCenter);
+        row->addStretch(1);
+        outer->addLayout(row);
+    };
+
+    auto *rendererCombo = new QComboBox(card);
+    rendererCombo->addItem(QStringLiteral("Auto (Platform GPU Default)"), QStringLiteral("auto"));
+    rendererCombo->addItem(QStringLiteral("Force GPU"), QStringLiteral("gpu"));
+    rendererCombo->addItem(QStringLiteral("CPU Software Fallback"), QStringLiteral("cpu"));
+    const QString savedRenderer = settings.value(QStringLiteral("terrain3d/renderer"), QStringLiteral("auto")).toString();
+    rendererCombo->setCurrentIndex(qMax(0, rendererCombo->findData(savedRenderer)));
+    addComboRow(QStringLiteral("Renderer Backend"), rendererCombo);
+    connect(rendererCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [rendererCombo](int) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/renderer"), rendererCombo->currentData().toString());
+    });
+
+    auto *qualityCombo = new QComboBox(card);
+    qualityCombo->addItem(QStringLiteral("Low (512 px, fast / TV)"), QStringLiteral("low"));
+    qualityCombo->addItem(QStringLiteral("Balanced (1024 px)"), QStringLiteral("balanced"));
+    qualityCombo->addItem(QStringLiteral("High (2048 px cap)"), QStringLiteral("high"));
+    const QString savedQuality = settings.value(QStringLiteral("terrain3d/qualityPreset"), QStringLiteral("balanced")).toString();
+    qualityCombo->setCurrentIndex(qMax(0, qualityCombo->findData(savedQuality)));
+    addComboRow(QStringLiteral("Texture & Detail Quality"), qualityCombo);
+    connect(qualityCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [this, qualityCombo](int) {
+        const QString val = qualityCombo->currentData().toString();
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/qualityPreset"), val);
+        if (m_activityPage && m_activityPage->terrainView()) m_activityPage->terrainView()->setQualityPreset(val);
+    });
+
+    auto *msaaCombo = new QComboBox(card);
+    msaaCombo->addItem(QStringLiteral("Off (1× — fastest)"), 1);
+    msaaCombo->addItem(QStringLiteral("2× MSAA"), 2);
+    msaaCombo->addItem(QStringLiteral("4× MSAA (smooth edges)"), 4);
+#if defined(Q_OS_ANDROID)
+    const int defaultMsaa = 1;
+#else
+    const int defaultMsaa = 4;
+#endif
+    const int savedMsaa = settings.value(QStringLiteral("terrain3d/msaaSamples"), defaultMsaa).toInt();
+    msaaCombo->setCurrentIndex(qMax(0, msaaCombo->findData(savedMsaa)));
+    addComboRow(QStringLiteral("Anti-Aliasing (MSAA)"), msaaCombo);
+    connect(msaaCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [msaaCombo](int) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/msaaSamples"), msaaCombo->currentData().toInt());
+    });
+
+    auto *normalCombo = new QComboBox(card);
+    normalCombo->addItem(QStringLiteral("Auto (Off on TV / Low)"), QStringLiteral("auto"));
+    normalCombo->addItem(QStringLiteral("On (Surface Relief)"), QStringLiteral("on"));
+    normalCombo->addItem(QStringLiteral("Off (Lower GPU Load)"), QStringLiteral("off"));
+    const QString savedNormal = settings.value(QStringLiteral("terrain3d/normalMaps"), QStringLiteral("auto")).toString();
+    normalCombo->setCurrentIndex(qMax(0, normalCombo->findData(savedNormal)));
+    addComboRow(QStringLiteral("Normal Mapping"), normalCombo);
+    connect(normalCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [this, normalCombo](int) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/normalMaps"), normalCombo->currentData().toString());
+        if (m_activityPage && m_activityPage->terrainView()) {
+            m_activityPage->terrainView()->setQualityPreset(m_activityPage->terrainView()->qualityPreset());
+        }
+    });
+
+    const int toggleSize = qMax(30, qRound(screenH * 0.036));
+    auto *texturesToggle = new ToggleSwitch(toggleSize, card);
+    texturesToggle->setChecked(settings.value(QStringLiteral("terrain3d/texturesEnabled"), true).toBool());
+    addToggleRow(QStringLiteral("CC0 Photographic Textures"), texturesToggle);
+    connect(texturesToggle, &ToggleSwitch::toggled, &page, [this](bool on) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/texturesEnabled"), on);
+        if (m_activityPage && m_activityPage->terrainView()) m_activityPage->terrainView()->setTexturesEnabled(on);
+    });
+
+    auto *atmoToggle = new ToggleSwitch(toggleSize, card);
+    atmoToggle->setChecked(settings.value(QStringLiteral("terrain3d/atmosphereEnabled"), true).toBool());
+    addToggleRow(QStringLiteral("Sky, Sun Glow & Haze"), atmoToggle);
+    connect(atmoToggle, &ToggleSwitch::toggled, &page, [this](bool on) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/atmosphereEnabled"), on);
+        if (m_activityPage && m_activityPage->terrainView()) m_activityPage->terrainView()->setAtmosphereEnabled(on);
+    });
+
+    auto *hudToggle = new ToggleSwitch(toggleSize, card);
+    hudToggle->setChecked(settings.value(QStringLiteral("terrain3d/showDiagnostics"), false).toBool());
+    addToggleRow(QStringLiteral("Live GPU Diagnostics HUD"), hudToggle);
+    connect(hudToggle, &ToggleSwitch::toggled, &page, [this](bool on) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/showDiagnostics"), on);
+        if (m_activityPage && m_activityPage->terrainView()) m_activityPage->terrainView()->setDiagnosticsEnabled(on);
+    });
+
+    const QString guard = settings.value(QStringLiteral("terrain3d/gpuBlockedByCrashGuard")).toString();
+    auto *statusNote = new QLabel(
+        guard.isEmpty()
+            ? QStringLiteral("Renderer backend and MSAA changes apply next time a route 3D view opens.")
+            : QStringLiteral("GPU crash guard active (%1) — clear below to retry GPU rendering.").arg(guard),
+        card);
+    statusNote->setWordWrap(true);
+    statusNote->setStyleSheet(QStringLiteral("font-size:%1px;color:%2;background:transparent;")
+        .arg(hintPx).arg(guard.isEmpty() ? QStringLiteral("#9fb3c8") : QStringLiteral("#f5bd4f")));
+    outer->addWidget(statusNote);
+
+    auto *resetGuardBtn = new QPushButton(QStringLiteral("Clear GPU Crash Guard"), card);
+    resetGuardBtn->setFixedHeight(controlH);
+    resetGuardBtn->setFocusPolicy(Qt::StrongFocus);
+    resetGuardBtn->setVisible(!guard.isEmpty());
+    resetGuardBtn->setStyleSheet(QStringLiteral(
+        "QPushButton{background:#0b0d10;color:white;border:1px solid rgba(245,189,79,140);border-radius:10px;padding:6px 16px;font-size:%1px;font-weight:700;}"
+        "QPushButton:hover,QPushButton:focus{background:#5a4518;border:2px solid #f5bd4f;}")
+        .arg(labelPx));
+    connect(resetGuardBtn, &QPushButton::clicked, &page, [statusNote, resetGuardBtn] {
+        QSettings s;
+        s.remove(QStringLiteral("terrain3d/gpuBlockedByCrashGuard"));
+        s.remove(QStringLiteral("terrain3d/initPendingBackend"));
+        statusNote->setText(QStringLiteral("GPU crash guard cleared. GPU rendering will retry next time a route opens."));
+        statusNote->setStyleSheet(statusNote->styleSheet().replace(QStringLiteral("#f5bd4f"), QStringLiteral("#7ee0aa")));
+        resetGuardBtn->setVisible(false);
+    });
+    outer->addWidget(resetGuardBtn, 0, Qt::AlignLeft);
+
+    page.middleLayout()->addWidget(card, 0, Qt::AlignCenter);
+
+    QList<QWidget *> order{rendererCombo, qualityCombo, msaaCombo, normalCombo,
+                           texturesToggle, atmoToggle, hudToggle, resetGuardBtn};
+    for (int i = 1; i < order.size(); ++i) QWidget::setTabOrder(order.at(i - 1), order.at(i));
+    page.setProperty("tvInitialFocus", QVariant::fromValue<QObject *>(rendererCombo));
+    page.execFullscreen();
 }
 
 void MainWindow::openAppearance()
