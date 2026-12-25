@@ -2,7 +2,7 @@ name: Build and publish unified multiplatform builder
 
 on:
   push:
-    branches: [main, win-build]
+    branches: [main, win-build, 3d]
     paths:
       - "docker/**"
       - "version_builder.txt"
@@ -89,7 +89,7 @@ jobs:
             "$IMAGE" /usr/local/bin/verify-builder
 
   publish_credentials:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/win-build' || github.event_name == 'workflow_dispatch')
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/win-build' || github.ref == 'refs/heads/3d' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     outputs:
       configured: ${{ steps.check.outputs.configured }}
