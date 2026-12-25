@@ -32,7 +32,7 @@ ASSETS = [
 ]
 
 
-def fetch_color_jpg(asset_id: str) -> Image.Image:
+def fetch_maps(asset_id: str) -> tuple[Image.Image, Image.Image]:
     api = f"https://ambientcg.com/api/v2/full_json?id={asset_id}&include=downloadData"
     with urllib.request.urlopen(urllib.request.Request(api, headers=UA), timeout=30) as resp:
         found = json.loads(resp.read().decode("utf-8")).get("foundAssets", [])
@@ -42,11 +42,17 @@ def fetch_color_jpg(asset_id: str) -> Image.Image:
     pick = next((d for d in downloads if d["attribute"] == "1K-JPG"), downloads[0])
     with urllib.request.urlopen(urllib.request.Request(pick["downloadLink"], headers=UA), timeout=60) as resp:
         blob = resp.read()
+    color_img = None
+    normal_img = None
     with zipfile.ZipFile(io.BytesIO(blob)) as zf:
         for entry in zf.namelist():
             if entry.endswith("_Color.jpg"):
-                return Image.open(io.BytesIO(zf.read(entry))).convert("RGB")
-    raise RuntimeError(f"No _Color.jpg in {asset_id} archive")
+                color_img = Image.open(io.BytesIO(zf.read(entry))).convert("RGB")
+            elif entry.endswith("_NormalGL.jpg"):
+                normal_img = Image.open(io.BytesIO(zf.read(entry))).convert("RGB")
+    if color_img is None or normal_img is None:
+        raise RuntimeError(f"Missing _Color.jpg or _NormalGL.jpg in {asset_id} archive")
+    return color_img, normal_img
 
 
 def apply_tint(im: Image.Image, r: float, g: float, b: float) -> Image.Image:
@@ -60,7 +66,8 @@ def apply_tint(im: Image.Image, r: float, g: float, b: float) -> Image.Image:
 def main() -> None:
     os.makedirs(TEX_DIR, exist_ok=True)
     for out_name, asset_id, tint, contrast in ASSETS:
-        im = fetch_color_jpg(asset_id).resize((1024, 1024), Image.LANCZOS)
+        raw_color, raw_normal = fetch_maps(asset_id)
+        im = raw_color.resize((1024, 1024), Image.LANCZOS)
         if tint:
             im = apply_tint(im, *tint)
         if contrast:
@@ -71,7 +78,16 @@ def main() -> None:
             method=Image.Quantize.FASTOCTREE,
             dither=Image.Dither.FLOYDSTEINBERG,
         ).save(dest, "PNG", optimize=True)
-        print(f"{out_name}.png <- {asset_id} ({os.path.getsize(dest) // 1024} KB)")
+        norm_dest = os.path.join(TEX_DIR, f"{out_name}_normal.png")
+        raw_normal.resize((512, 512), Image.LANCZOS).quantize(
+            colors=128,
+            method=Image.Quantize.FASTOCTREE,
+            dither=Image.Dither.NONE,
+        ).save(norm_dest, "PNG", optimize=True)
+        print(
+            f"{out_name}.png ({os.path.getsize(dest) // 1024} KB) + "
+            f"{out_name}_normal.png ({os.path.getsize(norm_dest) // 1024} KB) <- {asset_id}"
+        )
 
 
 if __name__ == "__main__":

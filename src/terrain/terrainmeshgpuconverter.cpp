@@ -176,6 +176,46 @@ QString TerrainMeshGpuConverter::textureResourceForBatch(quint8 materialKey)
     }
 }
 
+QString TerrainMeshGpuConverter::normalResourceForBatch(quint8 materialKey)
+{
+    if (materialKey == SteepRockBatchKey) return QStringLiteral("rock_cliff_normal.png");
+    switch (static_cast<MeshMaterial>(materialKey)) {
+    case MeshMaterial::Terrain: return QStringLiteral("grass_meadow_normal.png");
+    case MeshMaterial::Road: return QStringLiteral("asphalt_road_normal.png");
+    case MeshMaterial::RoadGravel:
+    case MeshMaterial::RoadShoulder: return QStringLiteral("gravel_road_normal.png");
+    case MeshMaterial::RoadDirt:
+    case MeshMaterial::RoadDitch: return QStringLiteral("dirt_trail_normal.png");
+    case MeshMaterial::Field: return QStringLiteral("field_crop_normal.png");
+    case MeshMaterial::Vegetation: return QStringLiteral("forest_floor_normal.png");
+    case MeshMaterial::BuildingRoof: return QStringLiteral("building_roof_normal.png");
+    case MeshMaterial::BuildingRoofSlate: return QStringLiteral("building_roof_slate_normal.png");
+    case MeshMaterial::Rock: return QStringLiteral("rock_cliff_normal.png");
+    case MeshMaterial::TreeTrunk: return QStringLiteral("tree_bark_normal.png");
+    default: return {};
+    }
+}
+
+float TerrainMeshGpuConverter::normalStrengthForBatch(quint8 materialKey)
+{
+    if (materialKey == SteepRockBatchKey) return 0.85F;
+    switch (static_cast<MeshMaterial>(materialKey)) {
+    case MeshMaterial::Road: return 0.55F;
+    case MeshMaterial::RoadGravel:
+    case MeshMaterial::RoadShoulder: return 0.70F;
+    case MeshMaterial::RoadDirt:
+    case MeshMaterial::RoadDitch: return 0.65F;
+    case MeshMaterial::Terrain: return 0.45F;
+    case MeshMaterial::Field: return 0.50F;
+    case MeshMaterial::Vegetation: return 0.60F;
+    case MeshMaterial::BuildingRoof: return 0.65F;
+    case MeshMaterial::BuildingRoofSlate: return 0.75F;
+    case MeshMaterial::Rock: return 0.85F;
+    case MeshMaterial::TreeTrunk: return 0.75F;
+    default: return 0.0F;
+    }
+}
+
 QVector3D TerrainMeshGpuConverter::tintForBatch(quint8 materialKey,
                                                 const SoftwareRenderOptions &options,
                                                 bool texturesEnabled,

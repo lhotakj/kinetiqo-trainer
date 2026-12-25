@@ -123,7 +123,9 @@ private:
 
     std::unique_ptr<QRhiSampler> m_sampler;
     std::unique_ptr<QRhiTexture> m_whiteTexture;
+    std::unique_ptr<QRhiTexture> m_flatNormalTexture;
     std::map<QString, std::unique_ptr<QRhiTexture>> m_texturesByName;
+    std::map<QString, std::unique_ptr<QRhiTexture>> m_normalTexturesByName;
     std::vector<std::unique_ptr<QRhiShaderResourceBindings>> m_materialSrbs;
     QHash<QString, int> m_srbIndexByTexName;
     int m_whiteSrbIndex = 0;

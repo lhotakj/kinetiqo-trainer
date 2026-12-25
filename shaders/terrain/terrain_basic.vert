@@ -10,7 +10,8 @@ layout(std140, binding = 0) uniform FrameUbo {
     vec4 tintAndTexFlag;     // rgb = material tint or solid color, w = 1.0 textured / 0.0 solid
     vec4 fogColorAndStart;   // rgb = fog color, w = fog start distance (meters)
     vec4 fogParams;          // x = invFogSpan (0 disables fog), y = isFoliage, z = isBuildingWall, w = isRock
-    vec4 chunkOffsetAndMeta; // xyz = chunkOrigin - camPos, w = isTerrain (enables subtle macro breakup)
+    vec4 chunkOffsetAndMeta; // xyz = chunkOrigin - camPos, w = matKind (1=terrain,2=water,3=roof,4=road)
+    vec4 pbrParams;          // x = normalStrength (0 disables normal map), y = fadeStart, z = fadeInvSpan, w = reserved
 };
 
 layout(location = 0) out vec3 vNormal;

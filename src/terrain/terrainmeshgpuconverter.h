@@ -56,6 +56,8 @@ public:
     static GpuChunkPayload convert(const TerrainMeshChunk &chunk);
     static QImage toRgba8Texture(const QImage &src, int maxTextureSize);
     static QString textureResourceForBatch(quint8 materialKey);
+    static QString normalResourceForBatch(quint8 materialKey);
+    static float normalStrengthForBatch(quint8 materialKey);
     static QVector3D tintForBatch(quint8 materialKey, const SoftwareRenderOptions &options,
                                   bool texturesEnabled, bool *useTexture);
     static float depthPullForBatch(quint8 materialKey);

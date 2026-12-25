@@ -3675,6 +3675,18 @@ int main(int argc, char **argv)
         const uchar *px = rgba.constScanLine(0);
         check(px[0] == 255 && px[1] == 0 && px[2] == 0 && px[3] == 255,
               "toRgba8Texture places pure red in RGBA byte order [255,0,0,255]");
+
+        check(Terrain3D::TerrainMeshGpuConverter::textureResourceForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::BuildingRoofSlate)) ==
+                  QStringLiteral("building_roof_slate.png") &&
+              Terrain3D::TerrainMeshGpuConverter::normalResourceForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::Road)) ==
+                  QStringLiteral("asphalt_road_normal.png") &&
+              Terrain3D::TerrainMeshGpuConverter::normalStrengthForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::Rock)) > 0.5F &&
+              Terrain3D::TerrainMeshGpuConverter::normalStrengthForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::Water)) == 0.0F,
+              "GPU material converter maps slate roof and adaptive normal resources cleanly");
     }
 
     return 0;

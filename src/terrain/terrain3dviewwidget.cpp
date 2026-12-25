@@ -561,17 +561,29 @@ void Terrain3DViewWidget::applyQualityPresetPolicy()
         policy.maxLodLevel = 2;
         policy.maxPixelError = 2.2;
         m_config.maxTextureSize = qMin(m_config.maxTextureSize, 512);
+        m_config.enableNormalMaps = false;
     } else if (m_qualityPreset == QLatin1String("high")) {
         policy.maxLodLevel = 1;
         policy.maxPixelError = 0.6;
 #if !defined(KINETIQO_ANDROID_TV)
         m_config.maxTextureSize = 2048;
+        m_config.enableNormalMaps = true;
+        m_config.maxNormalTextureSize = 512;
+#else
+        m_config.enableNormalMaps = false;
 #endif
     } else {
         policy.maxLodLevel = 2;
         policy.maxPixelError = 1.1;
 #if !defined(KINETIQO_ANDROID_TV) && !defined(Q_OS_ANDROID)
         m_config.maxTextureSize = 2048;
+        m_config.enableNormalMaps = true;
+        m_config.maxNormalTextureSize = 512;
+#elif defined(Q_OS_ANDROID) && !defined(KINETIQO_ANDROID_TV)
+        m_config.enableNormalMaps = true;
+        m_config.maxNormalTextureSize = 256;
+#else
+        m_config.enableNormalMaps = false;
 #endif
     }
     if (m_worker) {

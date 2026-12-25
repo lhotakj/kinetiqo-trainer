@@ -12,14 +12,47 @@ layout(std140, binding = 0) uniform FrameUbo {
     vec4 fogColorAndStart;
     vec4 fogParams;
     vec4 chunkOffsetAndMeta;
+    vec4 pbrParams;
 };
 
 layout(binding = 1) uniform sampler2D uAlbedo;
+layout(binding = 2) uniform sampler2D uNormal;
 
 void main()
 {
     vec3 n = normalize(vNormal);
     if (n.z < 0.0) n = -n;
+    float camDist = length(vRelPos);
+
+    // Adaptive screen-space derivative normal mapping (skipped on Android TV / Low
+    // preset where pbrParams.x == 0, and faded smoothly with distance to avoid shimmer).
+    if (pbrParams.x > 0.001 && camDist < 220.0) {
+        float fade = 1.0 - clamp((camDist - pbrParams.y) * pbrParams.z, 0.0, 1.0);
+        float strength = pbrParams.x * fade;
+        if (strength > 0.005) {
+            vec3 dp1 = dFdx(vRelPos);
+            vec3 dp2 = dFdy(vRelPos);
+            vec2 duv1 = dFdx(vUv);
+            vec2 duv2 = dFdy(vUv);
+            float det = duv1.x * duv2.y - duv1.y * duv2.x;
+            if (abs(det) > 1e-8) {
+                float invDet = 1.0 / det;
+                vec3 T = (dp1 * duv2.y - dp2 * duv1.y) * invDet;
+                vec3 B = (dp2 * duv1.x - dp1 * duv2.x) * invDet;
+                float tLen2 = dot(T, T);
+                float bLen2 = dot(B, B);
+                if (tLen2 > 1e-8 && bLen2 > 1e-8) {
+                    T *= inversesqrt(tLen2);
+                    B *= inversesqrt(bLen2);
+                    vec3 tn = texture(uNormal, vUv).xyz * 2.0 - 1.0;
+                    tn.xy *= strength;
+                    n = normalize(T * tn.x + B * tn.y + n * max(0.05, tn.z));
+                    if (n.z < 0.0) n = -n;
+                }
+            }
+        }
+    }
+
     vec3 lightDir = normalize(lightDirAndBias.xyz);
     vec3 viewDir = normalize(-vRelPos);
     vec3 halfVec = normalize(lightDir + viewDir);
@@ -90,7 +123,6 @@ void main()
     lit = clamp(lit, 0.0, 1.0);
     float invFogSpan = fogParams.x;
     if (invFogSpan > 0.0) {
-        float camDist = length(vRelPos);
         float fogF = clamp((camDist - fogColorAndStart.w) * invFogSpan, 0.0, 1.0);
         // Aerial perspective: warm Mie sun scatter blends into distant fog.
         float mie = pow(max(0.0, dot(-viewDir, lightDir)), 5.0);

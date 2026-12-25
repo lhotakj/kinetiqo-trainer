@@ -38,6 +38,8 @@ struct TerrainRenderDiagnostics {
 struct TerrainRenderConfig {
     GraphicsBackendChoice backend = GraphicsBackendChoice::Auto;
     int maxTextureSize = 2048;
+    bool enableNormalMaps = true;
+    int maxNormalTextureSize = 512;
     int anisotropy = 8;
     int msaaSamples = 4;
     qint64 gpuCacheBudgetBytes = 512LL * 1024LL * 1024LL;
@@ -48,16 +50,22 @@ inline TerrainRenderConfig defaultPlatformRenderConfig()
     TerrainRenderConfig cfg;
 #if defined(KINETIQO_ANDROID_TV)
     cfg.maxTextureSize = 512;
+    cfg.enableNormalMaps = false;
+    cfg.maxNormalTextureSize = 128;
     cfg.anisotropy = 2;
     cfg.msaaSamples = 1;
     cfg.gpuCacheBudgetBytes = 96LL * 1024LL * 1024LL;
 #elif defined(Q_OS_ANDROID) || (defined(Q_OS_LINUX) && (defined(__aarch64__) || defined(__arm__)))
     cfg.maxTextureSize = 1024;
+    cfg.enableNormalMaps = true;
+    cfg.maxNormalTextureSize = 256;
     cfg.anisotropy = 4;
     cfg.msaaSamples = 1;
     cfg.gpuCacheBudgetBytes = 256LL * 1024LL * 1024LL;
 #else
     cfg.maxTextureSize = 2048;
+    cfg.enableNormalMaps = true;
+    cfg.maxNormalTextureSize = 512;
     cfg.anisotropy = 8;
     cfg.msaaSamples = 4;
     cfg.gpuCacheBudgetBytes = 512LL * 1024LL * 1024LL;

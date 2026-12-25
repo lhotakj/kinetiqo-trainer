@@ -38,8 +38,9 @@ struct FrameUboData {
     float fogColorAndStart[4];
     float fogParams[4];
     float chunkOffsetAndMeta[4];
+    float pbrParams[4];
 };
-static_assert(sizeof(FrameUboData) == 144);
+static_assert(sizeof(FrameUboData) == 160);
 
 QShader loadShader(const QString &resourcePath)
 {
@@ -126,6 +127,37 @@ QStringList allBundledTextureNames()
         QStringLiteral("foliage_conifer.png"),
         QStringLiteral("foliage_broadleaf.png")
     };
+}
+
+QStringList allBundledNormalNames()
+{
+    return {
+        QStringLiteral("asphalt_road_normal.png"),
+        QStringLiteral("gravel_road_normal.png"),
+        QStringLiteral("dirt_trail_normal.png"),
+        QStringLiteral("grass_meadow_normal.png"),
+        QStringLiteral("field_crop_normal.png"),
+        QStringLiteral("forest_floor_normal.png"),
+        QStringLiteral("rock_cliff_normal.png"),
+        QStringLiteral("building_roof_normal.png"),
+        QStringLiteral("building_roof_slate_normal.png"),
+        QStringLiteral("tree_bark_normal.png")
+    };
+}
+
+QString normalNameForAlbedo(const QString &albedoName)
+{
+    if (albedoName == QLatin1String("asphalt_road.png")) return QStringLiteral("asphalt_road_normal.png");
+    if (albedoName == QLatin1String("gravel_road.png")) return QStringLiteral("gravel_road_normal.png");
+    if (albedoName == QLatin1String("dirt_trail.png")) return QStringLiteral("dirt_trail_normal.png");
+    if (albedoName == QLatin1String("grass_meadow.png")) return QStringLiteral("grass_meadow_normal.png");
+    if (albedoName == QLatin1String("field_crop.png")) return QStringLiteral("field_crop_normal.png");
+    if (albedoName == QLatin1String("forest_floor.png")) return QStringLiteral("forest_floor_normal.png");
+    if (albedoName == QLatin1String("rock_cliff.png")) return QStringLiteral("rock_cliff_normal.png");
+    if (albedoName == QLatin1String("building_roof.png")) return QStringLiteral("building_roof_normal.png");
+    if (albedoName == QLatin1String("building_roof_slate.png")) return QStringLiteral("building_roof_slate_normal.png");
+    if (albedoName == QLatin1String("tree_bark.png")) return QStringLiteral("tree_bark_normal.png");
+    return {};
 }
 
 } // namespace
@@ -223,7 +255,9 @@ void QrhiTerrainViewWidget::clearCameraPose()
 
 void QrhiTerrainViewWidget::setConfig(const TerrainRenderConfig &config)
 {
-    const bool texCapChanged = (m_config.maxTextureSize != config.maxTextureSize);
+    const bool texCapChanged = (m_config.maxTextureSize != config.maxTextureSize) ||
+                               (m_config.enableNormalMaps != config.enableNormalMaps) ||
+                               (m_config.maxNormalTextureSize != config.maxNormalTextureSize);
     m_config = config;
     if (texCapChanged) m_texturesReady = false;
     update();
@@ -291,7 +325,9 @@ void QrhiTerrainViewWidget::destroyGpuObjects()
     m_materialSrbs.clear();
     m_srbIndexByTexName.clear();
     m_texturesByName.clear();
+    m_normalTexturesByName.clear();
     m_whiteTexture.reset();
+    m_flatNormalTexture.reset();
     m_sampler.reset();
     m_gpuChunks.clear();
     m_gpuBufferBytes = 0;
@@ -388,6 +424,7 @@ bool QrhiTerrainViewWidget::createTexturesAndSrbs(QRhiResourceUpdateBatch *updat
                                                   QString *error)
 {
     m_texturesByName.clear();
+    m_normalTexturesByName.clear();
     m_materialSrbs.clear();
     m_srbIndexByTexName.clear();
     m_gpuTextureBytes = 0;
@@ -429,6 +466,19 @@ bool QrhiTerrainViewWidget::createTexturesAndSrbs(QRhiResourceUpdateBatch *updat
         m_gpuTextureBytes += 4;
     }
 
+    // 1x1 flat OpenGL tangent-space normal (0,0,1) -> (128,128,255,255).
+    if (!m_flatNormalTexture) {
+        m_flatNormalTexture.reset(m_rhi->newTexture(QRhiTexture::RGBA8, QSize(1, 1), 1));
+        if (!m_flatNormalTexture || !m_flatNormalTexture->create()) {
+            if (error) *error = QStringLiteral("Failed to create fallback flat normal texture.");
+            return false;
+        }
+        QImage flat(1, 1, QImage::Format_RGBA8888);
+        flat.fill(QColor(128, 128, 255, 255));
+        updates->uploadTexture(m_flatNormalTexture.get(), flat);
+        m_gpuTextureBytes += 4;
+    }
+
     const QStringList names = allBundledTextureNames();
     for (const QString &name : names) {
         const QImage raw = loadTextureImage(m_options.texturePackPath, name);
@@ -454,21 +504,56 @@ bool QrhiTerrainViewWidget::createTexturesAndSrbs(QRhiResourceUpdateBatch *updat
         m_texturesByName.insert_or_assign(name, std::move(tex));
     }
 
-    auto makeTexSrb = [&](QRhiTexture *tex) -> std::unique_ptr<QRhiShaderResourceBindings> {
+    if (m_config.enableNormalMaps) {
+        const QStringList normalNames = allBundledNormalNames();
+        for (const QString &name : normalNames) {
+            const QImage raw = loadTextureImage(m_options.texturePackPath, name);
+            const QImage rgba = TerrainMeshGpuConverter::toRgba8Texture(raw, m_config.maxNormalTextureSize);
+            if (rgba.isNull()) continue;
+            const bool useMips = rgba.width() >= 2 && rgba.height() >= 2;
+            QRhiTexture::Flags flags = useMips
+                ? (QRhiTexture::MipMapped | QRhiTexture::UsedWithGenerateMips)
+                : QRhiTexture::Flags{};
+            std::unique_ptr<QRhiTexture> tex(m_rhi->newTexture(QRhiTexture::RGBA8, rgba.size(), 1, flags));
+            if (!tex || !tex->create()) {
+                tex.reset(m_rhi->newTexture(QRhiTexture::RGBA8, rgba.size(), 1));
+                if (!tex || !tex->create()) continue;
+                updates->uploadTexture(tex.get(), rgba);
+                m_gpuTextureBytes += static_cast<qint64>(rgba.width()) * rgba.height() * 4;
+            } else {
+                updates->uploadTexture(tex.get(), rgba);
+                if (useMips) updates->generateMips(tex.get());
+                m_gpuTextureBytes += static_cast<qint64>(rgba.width()) * rgba.height() * 4 * (useMips ? 4 / 3 : 1);
+            }
+            m_normalTexturesByName.insert_or_assign(name, std::move(tex));
+        }
+    }
+
+    auto normalTexForAlbedo = [&](const QString &albedoName) -> QRhiTexture * {
+        if (!m_config.enableNormalMaps) return m_flatNormalTexture.get();
+        const QString nName = normalNameForAlbedo(albedoName);
+        if (nName.isEmpty()) return m_flatNormalTexture.get();
+        auto it = m_normalTexturesByName.find(nName);
+        return (it != m_normalTexturesByName.end()) ? it->second.get() : m_flatNormalTexture.get();
+    };
+
+    auto makeTexSrb = [&](QRhiTexture *tex, QRhiTexture *normTex) -> std::unique_ptr<QRhiShaderResourceBindings> {
         std::unique_ptr<QRhiShaderResourceBindings> srb(m_rhi->newShaderResourceBindings());
         srb->setBindings({
             QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
                 0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
                 m_frameUbo.get(), sizeof(FrameUboData)),
             QRhiShaderResourceBinding::sampledTexture(
-                1, QRhiShaderResourceBinding::FragmentStage, tex, m_sampler.get())
+                1, QRhiShaderResourceBinding::FragmentStage, tex, m_sampler.get()),
+            QRhiShaderResourceBinding::sampledTexture(
+                2, QRhiShaderResourceBinding::FragmentStage, normTex, m_sampler.get())
         });
         if (!srb->create()) return nullptr;
         return srb;
     };
 
     m_whiteSrbIndex = 0;
-    auto whiteSrb = makeTexSrb(m_whiteTexture.get());
+    auto whiteSrb = makeTexSrb(m_whiteTexture.get(), m_flatNormalTexture.get());
     if (!whiteSrb) {
         if (error) *error = QStringLiteral("Failed to create fallback material SRB.");
         return false;
@@ -476,7 +561,7 @@ bool QrhiTerrainViewWidget::createTexturesAndSrbs(QRhiResourceUpdateBatch *updat
     m_materialSrbs.push_back(std::move(whiteSrb));
 
     for (auto it = m_texturesByName.cbegin(); it != m_texturesByName.cend(); ++it) {
-        auto srb = makeTexSrb(it->second.get());
+        auto srb = makeTexSrb(it->second.get(), normalTexForAlbedo(it->first));
         if (!srb) continue;
         m_srbIndexByTexName.insert(it->first, static_cast<int>(m_materialSrbs.size()));
         m_materialSrbs.push_back(std::move(srb));
@@ -511,22 +596,31 @@ bool QrhiTerrainViewWidget::ensureDynamicUboCapacity(int requiredDraws)
     m_frameUboCapacityDraws = newCap;
 
     // Rebuild SRBs referencing the new UBO buffer.
-    if (!m_materialSrbs.empty() && m_whiteTexture && m_sampler) {
-        auto rebuild = [&](int idx, QRhiTexture *tex) {
+    if (!m_materialSrbs.empty() && m_whiteTexture && m_flatNormalTexture && m_sampler) {
+        auto rebuild = [&](int idx, QRhiTexture *tex, QRhiTexture *normTex) {
             auto srb = std::unique_ptr<QRhiShaderResourceBindings>(m_rhi->newShaderResourceBindings());
             srb->setBindings({
                 QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
                     0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
                     m_frameUbo.get(), sizeof(FrameUboData)),
                 QRhiShaderResourceBinding::sampledTexture(
-                    1, QRhiShaderResourceBinding::FragmentStage, tex, m_sampler.get())
+                    1, QRhiShaderResourceBinding::FragmentStage, tex, m_sampler.get()),
+                QRhiShaderResourceBinding::sampledTexture(
+                    2, QRhiShaderResourceBinding::FragmentStage, normTex, m_sampler.get())
             });
             if (srb->create()) m_materialSrbs[static_cast<size_t>(idx)] = std::move(srb);
         };
-        rebuild(m_whiteSrbIndex, m_whiteTexture.get());
+        rebuild(m_whiteSrbIndex, m_whiteTexture.get(), m_flatNormalTexture.get());
         for (auto it = m_srbIndexByTexName.cbegin(); it != m_srbIndexByTexName.cend(); ++it) {
             auto texIt = m_texturesByName.find(it.key());
-            if (texIt != m_texturesByName.end()) rebuild(it.value(), texIt->second.get());
+            if (texIt == m_texturesByName.end()) continue;
+            QRhiTexture *normTex = m_flatNormalTexture.get();
+            if (m_config.enableNormalMaps) {
+                const QString nName = normalNameForAlbedo(it.key());
+                auto nIt = m_normalTexturesByName.find(nName);
+                if (nIt != m_normalTexturesByName.end()) normTex = nIt->second.get();
+            }
+            rebuild(it.value(), texIt->second.get(), normTex);
         }
     }
     return true;
@@ -826,6 +920,11 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
             ubo.chunkOffsetAndMeta[1] = relOrigin.y();
             ubo.chunkOffsetAndMeta[2] = relOrigin.z();
             ubo.chunkOffsetAndMeta[3] = matKind;
+            const bool useNormal = m_config.enableNormalMaps && m_options.enableTextures;
+            ubo.pbrParams[0] = useNormal ? TerrainMeshGpuConverter::normalStrengthForBatch(batch.materialKey) : 0.0F;
+            ubo.pbrParams[1] = 24.0F;
+            ubo.pbrParams[2] = 1.0F / 180.0F;
+            ubo.pbrParams[3] = 0.0F;
             std::memcpy(m_frameUboStaging.data() + static_cast<qsizetype>(drawIdx) * m_uboStrideBytes,
                         &ubo, sizeof(ubo));
             draws.append(DrawCmd{
@@ -892,6 +991,37 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
     m_diag.framebufferSize = outSize;
     m_diag.resolutionScale = 1.0;
     emit diagnosticsUpdated(m_diag);
+}
+
+QStringList allBundledNormalNames()
+{
+    return {
+        QStringLiteral("asphalt_road_normal.png"),
+        QStringLiteral("gravel_road_normal.png"),
+        QStringLiteral("dirt_trail_normal.png"),
+        QStringLiteral("grass_meadow_normal.png"),
+        QStringLiteral("field_crop_normal.png"),
+        QStringLiteral("forest_floor_normal.png"),
+        QStringLiteral("rock_cliff_normal.png"),
+        QStringLiteral("building_roof_normal.png"),
+        QStringLiteral("building_roof_slate_normal.png"),
+        QStringLiteral("tree_bark_normal.png")
+    };
+}
+
+QString normalNameForAlbedo(const QString &albedoName)
+{
+    if (albedoName == QLatin1String("asphalt_road.png")) return QStringLiteral("asphalt_road_normal.png");
+    if (albedoName == QLatin1String("gravel_road.png")) return QStringLiteral("gravel_road_normal.png");
+    if (albedoName == QLatin1String("dirt_trail.png")) return QStringLiteral("dirt_trail_normal.png");
+    if (albedoName == QLatin1String("grass_meadow.png")) return QStringLiteral("grass_meadow_normal.png");
+    if (albedoName == QLatin1String("field_crop.png")) return QStringLiteral("field_crop_normal.png");
+    if (albedoName == QLatin1String("forest_floor.png")) return QStringLiteral("forest_floor_normal.png");
+    if (albedoName == QLatin1String("rock_cliff.png")) return QStringLiteral("rock_cliff_normal.png");
+    if (albedoName == QLatin1String("building_roof.png")) return QStringLiteral("building_roof_normal.png");
+    if (albedoName == QLatin1String("building_roof_slate.png")) return QStringLiteral("building_roof_slate_normal.png");
+    if (albedoName == QLatin1String("tree_bark.png")) return QStringLiteral("tree_bark_normal.png");
+    return {};
 }
 
 } // namespace Terrain3D
