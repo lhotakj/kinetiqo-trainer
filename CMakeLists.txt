@@ -188,6 +188,7 @@ endif()
 target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::GuiPrivate Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network Qt6::TextToSpeech TIFF::tiff)
 qt_add_shaders(kinetiqo-trainer "terrain_shaders"
     PREFIX "/shaders"
+    BASE "shaders/terrain"
     GLSL "300 es,330,440"
     HLSL 50
     MSL 12

@@ -40,8 +40,15 @@ static_assert(sizeof(FrameUboData) == 144);
 QShader loadShader(const QString &resourcePath)
 {
     QFile f(resourcePath);
-    if (!f.open(QIODevice::ReadOnly)) return {};
-    return QShader::fromSerialized(f.readAll());
+    if (!f.open(QIODevice::ReadOnly)) {
+        qWarning().noquote() << QStringLiteral("[TERRAIN-GPU] Shader resource missing: %1").arg(resourcePath);
+        return {};
+    }
+    const QShader shader = QShader::fromSerialized(f.readAll());
+    if (!shader.isValid()) {
+        qWarning().noquote() << QStringLiteral("[TERRAIN-GPU] Shader resource failed QShader::fromSerialized: %1").arg(resourcePath);
+    }
+    return shader;
 }
 
 QString deviceTypeString(QRhiDriverInfo::DeviceType type)
