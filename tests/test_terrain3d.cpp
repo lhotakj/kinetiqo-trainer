@@ -2611,7 +2611,8 @@ int main(int argc, char **argv)
     check(Terrain3D::RoadGeometryBuilder::build(
               detailRoadRoute, roadTerrain, detailRoadOpts, &detailRoad, &error) &&
           detailRoad.isValid() &&
-          detailRoad.shoulderTriangleCount() == detailRoad.triangleCount() * 4 &&
+          detailRoad.shoulderTriangleCount() == detailRoad.triangleCount() * 2 &&
+          detailRoad.embankmentTriangleCount() == detailRoad.triangleCount() * 2 &&
           detailRoad.markingTriangleCount() >= 4,
           "road builder generates shoulders and dashed centreline markings on curved route");
 
@@ -3540,6 +3541,46 @@ int main(int argc, char **argv)
             }
         }
         check(fieldTrisOnRoute == 0, "no field triangles sit inside the road carriageway");
+
+        // Verify crossing OSM side streets & junction aprons stay cleanly below
+        // the hero GPX road deck (never interrupting the lane or edge line).
+        Terrain3D::OsmFeatureSet crossSet;
+        crossSet.parsedSuccessfully = true;
+        Terrain3D::OsmFeature streetA;
+        streetA.osmId = 9201;
+        streetA.type = Terrain3D::OsmFeatureType::RoadMetadata;
+        streetA.points = {{50.2195, 12.2385}, {50.2195, 12.2405}, {50.2195, 12.2425}};
+        streetA.tags.insert(QStringLiteral("highway"), QStringLiteral("residential"));
+        crossSet.features.append(streetA);
+        Terrain3D::OsmFeature streetB;
+        streetB.osmId = 9202;
+        streetB.type = Terrain3D::OsmFeatureType::RoadMetadata;
+        streetB.points = {{50.2185, 12.2405}, {50.2195, 12.2405}, {50.2205, 12.2405}};
+        streetB.tags.insert(QStringLiteral("highway"), QStringLiteral("residential"));
+        crossSet.features.append(streetB);
+        Terrain3D::TerrainMesh crossMesh;
+        check(Terrain3D::OsmSceneBuilder::build(
+                  crossSet, flatDem, dupRoute, &crossMesh, nullptr, &error),
+              "crossing side streets build cleanly");
+        float maxCrossRoadZOnHero = -1e9F;
+        for (qsizetype t = 0; t + 2 < crossMesh.indices.size(); t += 3) {
+            if (static_cast<Terrain3D::MeshMaterial>(crossMesh.triangleMaterials.at(t / 3)) !=
+                Terrain3D::MeshMaterial::Road) continue;
+            const QVector3D &va = crossMesh.vertices.at(crossMesh.indices.at(t));
+            const QVector3D &vb = crossMesh.vertices.at(crossMesh.indices.at(t + 1));
+            const QVector3D &vc = crossMesh.vertices.at(crossMesh.indices.at(t + 2));
+            const float cx = (va.x() + vb.x() + vc.x()) / 3.0F;
+            const float cy = (va.y() + vb.y() + vc.y()) / 3.0F;
+            for (const auto &gp : dupRoute.points) {
+                const QVector2D lp = toLW(gp.latitude, gp.longitude);
+                if (std::hypot(cx - lp.x(), cy - lp.y()) < 2.0F) {
+                    maxCrossRoadZOnHero = qMax(maxCrossRoadZOnHero, qMax(va.z(), qMax(vb.z(), vc.z())));
+                    break;
+                }
+            }
+        }
+        check(maxCrossRoadZOnHero < 620.14F,
+              "crossing side streets and aprons stay tucked below the hero road deck");
     }
 
     return 0;

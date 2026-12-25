@@ -58,6 +58,8 @@ struct RoadGeometry {
     QVector<quint32> indices;
     QVector<QVector3D> shoulderVertices;
     QVector<quint32> shoulderIndices;
+    QVector<QVector3D> embankmentVertices;
+    QVector<quint32> embankmentIndices;
     QVector<QVector3D> markingVertices;
     QVector<quint32> markingIndices;
     QVector<QVector3D> edgeLineVertices;
@@ -75,6 +77,7 @@ struct RoadGeometry {
     bool isValid() const;
     int triangleCount() const { return static_cast<int>(indices.size() / 3); }
     int shoulderTriangleCount() const { return static_cast<int>(shoulderIndices.size() / 3); }
+    int embankmentTriangleCount() const { return static_cast<int>(embankmentIndices.size() / 3); }
     int markingTriangleCount() const { return static_cast<int>(markingIndices.size() / 3); }
     int edgeLineTriangleCount() const { return static_cast<int>(edgeLineIndices.size() / 3); }
     int ditchTriangleCount() const { return static_cast<int>(ditchIndices.size() / 3); }

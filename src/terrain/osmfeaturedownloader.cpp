@@ -16,13 +16,14 @@ constexpr int MaximumQueries = 64;
 constexpr qint64 MaximumResponseBytes = 16LL * 1024LL * 1024LL;
 constexpr qint64 MaximumCombinedBytes = 64LL * 1024LL * 1024LL;
 constexpr int MaximumElements = 500000;
-constexpr int MaximumAttempts = 4;
+constexpr int MaximumAttempts = 6;
 
 QStringList defaultOverpassEndpoints()
 {
     return {
         QStringLiteral("https://overpass-api.de/api/interpreter"),
-        QStringLiteral("https://overpass.kumi.systems/api/interpreter")
+        QStringLiteral("https://overpass.private.coffee/api/interpreter"),
+        QStringLiteral("https://maps.mail.ru/osm/tools/overpass/api/interpreter")
     };
 }
 
@@ -134,7 +135,7 @@ void OsmFeatureDownloader::requestCurrentQuery()
                       QStringLiteral("KinetiqoTrainer/3D-Terrain (+https://kinetiqo.org)"));
     request.setHeader(QNetworkRequest::ContentTypeHeader,
                       QStringLiteral("application/x-www-form-urlencoded"));
-    request.setTransferTimeout(90000);
+    request.setTransferTimeout(120000);
     const QByteArray body = QByteArray("data=") +
         QUrl::toPercentEncoding(m_queries.at(m_queryIndex));
     m_currentBody.clear();
@@ -251,12 +252,16 @@ void OsmFeatureDownloader::retryCurrent(const QString &reason)
         return;
     }
     ++m_attempts;
-    qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Overpass retry query=%1/%2 attempt=%3/%4 nextEndpoint=%5 reason=%6")
+    const int delayMs = qMin(30000, m_attempts == 1 ? 2000
+                                    : m_attempts == 2 ? 4000
+                                    : m_attempts == 3 ? 6000
+                                    : m_attempts == 4 ? 10000
+                                    : 15000);
+    qWarning().noquote() << QStringLiteral("[TERRAIN-NET] Overpass retry query=%1/%2 attempt=%3/%4 delayMs=%5 nextEndpoint=%6 reason=%7")
                             .arg(m_queryIndex + 1).arg(m_queries.size())
-                            .arg(m_attempts + 1).arg(MaximumAttempts)
+                            .arg(m_attempts + 1).arg(MaximumAttempts).arg(delayMs)
                             .arg(m_endpoints.at((m_endpointIndex + 1) % m_endpoints.size()), reason);
     m_endpointIndex = (m_endpointIndex + 1) % m_endpoints.size();
-    const int delayMs = qMin(30000, 1000 * (1 << qMin(m_attempts - 1, 4)));
     QTimer::singleShot(delayMs, this, &OsmFeatureDownloader::requestCurrentQuery);
 }
 

@@ -152,7 +152,7 @@ QString bbox(double south, double west, double north, double east)
 QString queryForBbox(const QString &box)
 {
     return QStringLiteral(
-        "[out:json][timeout:25];("
+        "[out:json][timeout:60];("
         "way[\"building\"](%1);"
         "relation[\"type\"=\"multipolygon\"][\"building\"](%1);"
         "way[\"natural\"=\"water\"](%1);"

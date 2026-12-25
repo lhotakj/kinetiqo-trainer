@@ -43,14 +43,72 @@ The immediate goal is eliminating severe CPU frame drops and pixelation across *
 | **Only downside** | Public `Qt6::OpenGLWidgets`. | Requires `Qt6::GuiPrivate` for `<rhi/qrhi.h>` (minor CMake line; stable across Qt 6.x LTS; guarded in `verify-builder.sh`). |
 
 ### Platform Backend Selection & Fallback Matrix
-| Platform | Default `Api` (`graphicsBackend=auto`) | Fallback Chain | Default AA | Default Shadow Tier | Max Texture Cap | Frame Pacing |
+| Platform | 1st Priority (`graphicsBackend=auto`) | Fallback Chain | Default AA | Default Shadow Tier | Max Texture Cap | Frame Pacing |
 |---|---|---|---|---|---|---|
-| **Windows x64** | `QRhiWidget::Api::Direct3D11` | `D3D11 → OpenGL → Vulkan → Software CPU` | MSAA 4× (or FXAA if unsupported) | 2-cascade 2048 px | 2048 px | On demand / vsync (≤ 60 Hz) |
-| **Linux x64** | `QRhiWidget::Api::OpenGL` | `OpenGL → Vulkan → Software CPU` | MSAA 4× (or FXAA) | 2-cascade 2048 px | 2048 px | On demand / vsync (≤ 60 Hz) |
+| **Windows x64** | `QRhiWidget::Api::Direct3D11` *(D3D12 opt-in)* | `D3D11 → Vulkan → OpenGL → Software CPU` | MSAA 4× (or FXAA if unsupported) | 2-cascade 2048 px | 2048 px | On demand / vsync (≤ 60 Hz) |
+| **Linux x64** | `QRhiWidget::Api::Vulkan` *(only if hardware GPU probe passes)* | `Vulkan → OpenGL 3.3+ → Software CPU` | MSAA 4× (or FXAA) | 2-cascade 2048 px | 2048 px | On demand / vsync (≤ 60 Hz) |
 | **Linux ARM64** | `QRhiWidget::Api::OpenGL` (GLES 3.0 / GL 3.1) | `OpenGL → Software CPU` | FXAA (or Off) | Off / 1-cascade 1024 px | 1024 px | On demand / ≤ 30–60 Hz |
-| **Android Phone** | `QRhiWidget::Api::OpenGL` (GLES 3.0) | `OpenGL → Software CPU` *(Vulkan opt-in API 29+)* | FXAA | 1-cascade 1024 px / Off | 1024 px | On demand / ≤ 60 Hz |
-| **Android TV (`KINETIQO_ANDROID_TV=1`)** | `QRhiWidget::Api::OpenGL` (GLES 3.0) | `OpenGL → Software CPU` *(no Vulkan auto)* | Off (or FXAA) | Off | 512 px | On demand / **capped 30 Hz** |
+| **Android Phone** | `QRhiWidget::Api::Vulkan` *(API 29+, non-TV, hardware GPU, non-crash-flagged)* | `Vulkan → OpenGL ES 3.0+ → Software CPU` | FXAA | 1-cascade 1024 px / Off | 1024 px | On demand / ≤ 60 Hz |
+| **Android TV (`KINETIQO_ANDROID_TV=1` or runtime `UI_MODE_TYPE_TELEVISION`)** | `QRhiWidget::Api::OpenGL` (GLES 3.0) | `OpenGL → Software CPU` *(Vulkan opt-in only)* | Off (or FXAA) | Off | 512 px | On demand / **capped 30 Hz** |
 | **Headless / CI / Wine** | `SoftwareTerrainRenderer` | — | Contrast-edge AA | Baked vertex shading | 1024 px | Synchronous / offscreen |
+
+### 2.1 Validation of External AI Advice (`Qt Quick 3D` vs `QRhiWidget`)
+A third-party recommendation suggested using `Qt 6 QRhi + QtShaderTools` with `Qt Quick 3D` / `QQuickRhiItem` and `QQuickWindow::setGraphicsApi(...)`. Validated against **this repository**:
+
+| Recommendation | Verdict | Reason (Verified Against Repo) |
+|---|---|---|
+| Use Qt 6 native `QRhi` + `QtShaderTools` (no bgfx, avoid Qt 3D) | **ACCEPT** | Matches our architecture; single `.qsb` shader serves Vulkan, D3D11/12, GL/GLES 3.0, and Metal. |
+| Use `Qt Quick 3D` / `QQuickRhiItem` / `QQuickWindow::setGraphicsApi()` | **REJECT** | Kinetiqo Trainer is a **pure `Qt6::Widgets` C++ app** (`QMainWindow`, `QStackedWidget`, `FullscreenAmbientPage`, `QDialog`, zero QML). Pulling in `Qt6::Quick`/`Qml`/`Quick3D` adds 40–80 MB bloat across all 4 Android ABIs and forces a UI rewrite. **`QRhiWidget`** gives direct `QRhiCommandBuffer` control inside `Qt6::Widgets` with zero QML. |
+| Call `QSurfaceFormat::setDefaultFormat(QQuick3D::idealSurfaceFormat())` | **ADAPT** | Don't pull in `QQuick3D` just for a helper. Construct `QSurfaceFormat` manually in `main.cpp` (depth 24, stencil 8; `OpenGLES 3.0` on Android/ARM, `Core 3.3` on desktop Linux — see Section 5.5). |
+| Probe `QVulkanInstance::create()` before picking Vulkan | **ACCEPT (with 3 guards!)** | `QVulkanInstance::create()` alone succeeds on **software Vulkan (`lavapipe`/`llvmpipe`)**! Always: (1) check `rhi()->driverInfo().deviceType != QRhiDriverInfo::CpuDevice`, (2) skip Vulkan probing on Android TV (`KINETIQO_ANDROID_TV=1` OR runtime `UiModeManager == UI_MODE_TYPE_TELEVISION`), and (3) wrap init in a persisted crash-guard flag so a driver segfault disables that API next launch. |
+| Prioritise D3D11 on Windows, Vulkan on Linux x64 & modern Android Phones, GLES 3.0 on Android TV | **ACCEPT** | Incorporated into the Backend Matrix above (D3D12 opt-in on Windows to avoid older-driver PSO stutters; Vulkan opt-out via crash guard on quirky phone drivers). |
+| Set `QSG_INFO=1` for diagnostics | **ADAPT** | `QSG_INFO=1` only logs for Qt Quick Scene Graph (`QQuickWindow`). For **`QRhiWidget`**, enable `QLoggingCategory("qt.rhi.*")` (`QT_LOGGING_RULES="qt.rhi.general=true"`) **and** log `rhi()->backendName()` + `rhi()->driverInfo()` automatically inside `initialize()` so user `.log` downloads always include exact GPU/API details. |
+
+### 2.2 Startup GPU Probe, `setApi()` Timing & Crash-Guard Blueprint
+> [!IMPORTANT]
+> **`QRhiWidget::setApi()` timing rule (Qt 6.12):** `setApi()` **only** works when called in the constructor **before** the widget is inserted into a layout or shown. Runtime fallback between APIs (e.g., `Vulkan → OpenGL → Software CPU`) works cleanly by **destroying the failed `QrhiTerrainViewWidget` child and constructing the next one** inside `Terrain3DViewWidget`'s `QStackedLayout` — zero app restart required!
+
+```cpp
+// src/terrain/gpuprobe.h — Pure QtGui probe (safe to compile on all 5 platforms)
+bool isAndroidTelevisionRuntime(); // #ifdef Q_OS_ANDROID: checks KINETIQO_ANDROID_TV OR UiModeManager UI_MODE_TYPE_TELEVISION
+bool probeHardwareVulkan();        // creates QVulkanInstance, checks supportedApiVersion >= 1.1; rejects TV/offscreen
+
+// Fallback chain builder in Terrain3DViewWidget:
+QVector<GraphicsBackendChoice> buildBackendChain(GraphicsBackendChoice requested) {
+    if (requested == GraphicsBackendChoice::SoftwareCpu ||
+        QGuiApplication::platformName() == QLatin1String("offscreen"))
+        return {GraphicsBackendChoice::SoftwareCpu};
+    if (requested != GraphicsBackendChoice::Auto)
+        return {requested, GraphicsBackendChoice::SoftwareCpu};
+#if defined(Q_OS_WIN)
+    return {GraphicsBackendChoice::Direct3D11, GraphicsBackendChoice::Vulkan,
+            GraphicsBackendChoice::OpenGL, GraphicsBackendChoice::SoftwareCpu};
+#elif defined(Q_OS_ANDROID)
+    QVector<GraphicsBackendChoice> chain;
+    if (!isAndroidTelevisionRuntime() && probeHardwareVulkan())
+        chain << GraphicsBackendChoice::Vulkan;
+    chain << GraphicsBackendChoice::OpenGL << GraphicsBackendChoice::SoftwareCpu;
+    return chain;
+#elif defined(Q_OS_LINUX) && (defined(__aarch64__) || defined(__arm__))
+    return {GraphicsBackendChoice::OpenGL, GraphicsBackendChoice::SoftwareCpu};
+#elif defined(Q_OS_LINUX)
+    QVector<GraphicsBackendChoice> chain;
+    if (probeHardwareVulkan()) chain << GraphicsBackendChoice::Vulkan;
+    chain << GraphicsBackendChoice::OpenGL << GraphicsBackendChoice::SoftwareCpu;
+    return chain;
+#else
+    return {GraphicsBackendChoice::OpenGL, GraphicsBackendChoice::SoftwareCpu};
+#endif
+}
+```
+- **Crash-guard persistence (`QSettings`):**
+  1. Right before calling `QRhiWidget::initialize()` for API `X`, write `terrain3d/initPendingApi = X` and `sync()`.
+  2. Immediately after the **first successful rendered frame**, clear `terrain3d/initPendingApi`.
+  3. On next launch, if `initPendingApi` is still set (meaning a buggy GPU driver hard-crashed inside `X`), record `X` in `terrain3d/blockedApis` (clearable via **3D Setup → Reset 3D Defaults**) and automatically advance to the next fallback API!
+- **Software-GPU rejection inside `initialize()`:**
+  - Read `const QRhiDriverInfo info = rhi()->driverInfo();`
+  - Log: `qInfo() << "[TERRAIN-GPU]" << rhi()->backendName() << "device=" << QString::fromUtf8(info.deviceName) << "vendor=" << Qt::hex << info.vendorId << "type=" << info.deviceType;`
+  - If `api() == Api::Vulkan && info.deviceType == QRhiDriverInfo::CpuDevice` (e.g. `lavapipe`/`llvmpipe`), emit `fallbackRequested("Software Vulkan detected")` so we fall back to hardware OpenGL / D3D11 instead of silently running slower on CPU!
 
 > [!IMPORTANT]
 > **Critical GLES 3.0 Shader Rule (Applies to ALL Shaders in All Phases):**
@@ -745,8 +803,13 @@ Once Phase 1 delivers **60 FPS native-resolution GPU rendering**, each visual up
 | **Free3D** (`#56906`, `#67970`, `#48016`, `#3498`, `#5099`, `#2452`, `#8504`) | Trees, birch, meadow/forest grass, flowers | Verify per item (often Personal Use Only) | User-local `.glb` override only |
 | **Meshy.ai** (grass, wet grey rock, dark weathered rock) | Ground & rock PBR | Check tier (Free = CC-BY 4.0) | Optional user-local override + attribution |
 | **[ambientCG](https://ambientcg.com)** | Asphalt, Road Lines, Paving Stones, Gravel, Grass, Forest Ground, Bark, Rock | **CC0 (Public Domain)** | **Recommended default bundle** (record in `THIRD_PARTY_NOTICES.md`) |
-| **[Poly Haven](https://polyhaven.com)** | Roof Tiles, Plaster, Brick, Stone, Rock, CC0 3D models | **CC0 (Public Domain)** | **Recommended default bundle** |
-| **[Poly Pizza](https://poly.pizza) / [OpenGameArt](https://opengameart.org)** | Low-poly CC0 trees, shrubs, flowers, windows | **CC0 filter only** | **Recommended default bundle** |
+| **[Poly Haven Textures](https://polyhaven.com/textures)** | Roof Tiles, Plaster, Brick, Stone, Leaf Litter, Rock | **CC0 (Public Domain)** | **Recommended default bundle** |
+| **[Poly Haven Nature & Outdoor Models](https://polyhaven.com/models/nature)** | Photorealistic **Pine Tree**, woody multi-stem **Bushes/Shrubs**, **Grass Medium 01/02**, **Grass Bermuda**, weed clusters, **Moss 01**, plus **Street Lamps** (*Street & Outdoor* category) | **CC0 (Public Domain)** | **Recommended default hero LOD 0** (decimate for mobile/TV!) |
+| **[Quaternius](https://quaternius.com/)** (*Ultimate Nature Pack*, *Stylized Nature MegaKit*) | Complete GLTF/GLB packs: **pines, oaks, birch, bushes, flowers, grass tufts, boulders, rocks** | **CC0 (Public Domain)** | **Recommended default forest/meadow kit** (super clean topology, tiny footprint!) |
+| **[KayKit](https://kaylousberg.itch.io/)** (*Forest Nature Pack*, *City Builder Bits*) | Modular **glTF** **pines, rocks, fences, outdoor environment & urban props** | **CC0 (Public Domain)** | **Great Android TV / Low-tier instancing pack** |
+| **[Kenney](https://kenney.nl/assets?q=3d)** (*Nature Kit*, *City Kit*; GLB browsers on itch.io & [getcarve.app](https://www.getcarve.app)) | 300+ modular **trees, pines, rocks, fences, benches, road signs, street lamps** (convert `.fbx`/`.obj` → `.glb` via Blender or grab CC0 GLB mirrors) | **CC0 (Public Domain)** | **Great roadside props (fences, signs, bollards, benches)** |
+| **[FABREMO Low Poly Nature & Park Props](https://fabremo.com)** | Ready-made 15-model **GLB** kit: **pine trees, rocks, wooden fence, park bench, emissive street lamp** | **CC0 (Public Domain)** | **Fastest drop-in starter pack for Phase 5 testing** |
+| **[Poly Pizza](https://poly.pizza) / [OpenGameArt](https://opengameart.org) / Sketchfab** | Individual **trees, bushes, ferns, wildflowers, hedges, fences, farm props** (**must filter explicitly by CC0**) | **CC0 filter only** | Curated supplements (verify every item license before commit!) |
 | **Original scripts** (`scripts/generate_terrain_textures.py`, wave normals, EU road decals) | Fallback PNGs, water normals, crosswalk/arrow SVG→PNG | **MIT** | Always bundled offline baseline |
 
 Unified directory contract (`<pack-root>/pack.json`): supports `.png` universally (plus optional `.ktx2`/Basis with ETC2/ASTC/BC7 fallback — **always keep `.png` fallback for Android TV boxes lacking a given compressed format!**) and stores `attribution` displayed in the HUD.
@@ -814,3 +877,49 @@ An AI implementing this concept end-to-end MUST proceed in exact order and pass 
 | **Qt 6 minor update breaks `Qt6::GuiPrivate` header** | Pin `QT_VERSION=6.12.1` in Docker & catch breakage immediately inside `docker/windows-toolchain-probe/qt_probe.cpp` during image build. |
 | **Installer size bloat from HD textures** | Ship compact `512–1024 px` CC0 starter pack (`~15–30 MB`); offer optional 2K/4K HD pack download separately. |
 | **Accidental commercial asset redistribution** | `scripts/prepare_asset_pack.py` validates `pack.json` license tags; CI rejects unrecorded files under `textures/` or `models/`. |
+
+---
+
+## 11. Autonomous AI Build, Test & Rebuild Loop (End-to-End Execution Protocol)
+
+When authorized to implement this specification, the AI agent should execute **autonomously from Phase 0 through Phase 10** (editing → building → testing → diagnosing → fixing → rebuilding until green), stopping **only** for irreversible external actions (registry push credentials, license decisions, or real-device manual sign-off).
+
+### Exact Build & Verification Commands per Phase
+```bash
+# Phase 0: Docker builder image (linux/amd64 first, then linux/arm64)
+docker buildx bake -f docker/buildx-bake.hcl --set builder.platform=linux/amd64 --load
+docker run --rm kinetiqo/trainer-builder-multiplatform-gpu:1.2 /usr/local/bin/verify-builder
+
+# Windows x64 cross-build (WSL Ubuntu):
+wsl -d Ubuntu bash -c "cd /mnt/c/Users/lhota/WORKING/kinetiqo-trainer && ./build.sh windows-x64 --no-pull"
+
+# Linux x64 build + AppImage safety verification (WSL Ubuntu / Linux runner):
+wsl -d Ubuntu bash -c "cd /mnt/c/Users/lhota/WORKING/kinetiqo-trainer && ./build.sh linux-x64 --no-pull"
+
+# Android Phone & TV APK builds (WSL Ubuntu / Linux runner):
+wsl -d Ubuntu bash -c "cd /mnt/c/Users/lhota/WORKING/kinetiqo-trainer && ./build.sh android-phone --no-pull"
+wsl -d Ubuntu bash -c "cd /mnt/c/Users/lhota/WORKING/kinetiqo-trainer && ./build.sh android-tv --no-pull"
+```
+```powershell
+# Native Windows headless unit + GPU converter + CPU renderer tests:
+$ver = "<LATEST_BUILT_VERSION>"
+$rt  = "C:\Users\lhota\WORKING\kinetiqo-trainer\dist\windows-x64\$ver\runtime"
+$exe = "C:\Users\lhota\WORKING\kinetiqo-trainer\dist\windows-x64\$ver\tests\test-terrain-3d.exe"
+$env:PATH = "$rt;$env:PATH"; $env:QT_PLUGIN_PATH = $rt; $env:QT_QPA_PLATFORM = "offscreen"
+& $exe; if ($LASTEXITCODE -ne 0) { throw "test-terrain-3d failed ($LASTEXITCODE)" }
+
+# Enable QRhi driver logging when testing the real GPU executable on Windows:
+$env:QT_LOGGING_RULES = "qt.rhi.general=true"
+Start-Process -FilePath "$rt\kinetiqo-trainer.exe" -WorkingDirectory $rt
+```
+
+### Mandatory Autonomous Loop Rules
+1. **Never delete `SoftwareTerrainRenderer`:** headless CI (`QT_QPA_PLATFORM=offscreen`) and crash-guard recovery depend on it.
+2. **Every compile or test failure → fix root cause → rebuild → re-run `test-terrain-3d.exe` until `EXIT=0`.** Never skip a failing test or weaken an assertion without proving why the contract changed.
+3. **Never touch `main` or push Docker images / git commits** without explicit user confirmation unless running in a CI workflow.
+4. **Update `THIRD_PARTY_NOTICES.md` immediately** whenever any CC0 model/texture or `third_party/cgltf.h` is added.
+5. **Phase-by-phase smoke check:**
+   - Verify `[TERRAIN-GPU]` log line prints active backend (`D3D11` / `Vulkan` / `OpenGL` / `OpenGL ES`), non-`CpuDevice` GPU name, and zero shader/pipeline errors.
+   - Verify colors match reference (no BGRA red/blue swap), road stays on top of field/side-streets, camera stays clamped above ground/road, GPS HUD renders cleanly on top of `QRhiWidget`, and `openRoutePreview` + `/ride 25` runs smoothly without stalls or leaks.
+   - Verify crash-guard recovery (`terrain3d/initPendingApi` set → simulated skip to next fallback API).
+6. **Always report clickable artifact paths** (`kinetiqo-trainer.exe`, `.zip`, `.AppImage`, `.apk`), exact test exit codes, active GPU backend/FPS measured, and remaining real-device checks (Android Phone, TCL/budget Android TV, Raspberry Pi/ARM64).

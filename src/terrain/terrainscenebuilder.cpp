@@ -70,6 +70,7 @@ bool TerrainSceneBuilder::combine(const TerrainMesh &terrain, const RoadGeometry
             combined.triangleMaterials.append(static_cast<quint8>(material));
     };
     appendRoadLayer(road.shoulderVertices, road.shoulderIndices, MeshMaterial::RoadShoulder);
+    appendRoadLayer(road.embankmentVertices, road.embankmentIndices, MeshMaterial::Terrain);
     appendRoadLayer(road.edgeLineVertices, road.edgeLineIndices, MeshMaterial::RoadEdgeLine);
     appendRoadLayer(road.markingVertices, road.markingIndices, MeshMaterial::RoadMarking);
     appendRoadLayer(road.ditchVertices, road.ditchIndices, MeshMaterial::RoadDitch);

@@ -32,7 +32,7 @@ constexpr int TerrariumPreparationZoom = 12;
 constexpr int MaximumCopernicusGeocellsPerRoute = 16;
 constexpr double RouteCorridorHalfWidthMeters = 1000.0;
 constexpr qint64 DefaultTerrainCacheLimitBytes = 2LL * 1024LL * 1024LL * 1024LL;
-constexpr auto ProcessingVersion = "terrain-3d-impl-17";
+constexpr auto ProcessingVersion = "terrain-3d-impl-19";
 
 void replaceAsset(TerrainPreparationManifest *manifest,
                   const TerrainAssetRecord &asset)
@@ -791,7 +791,7 @@ void TerrainPreparationService::buildActiveRoute()
     options.road.twoWay = true;
     options.road.subdivideCurves = true;
     options.road.curveSampleSpacingMeters = 1.5;
-    options.road.roadLiftMeters = 0.22;
+    options.road.roadLiftMeters = 0.18;
     options.road.buildShoulders = true;
     options.road.shoulderWidthMeters = 0.65;
     options.road.buildEdgeLines = true;

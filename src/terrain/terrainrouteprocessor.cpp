@@ -123,8 +123,8 @@ ElevationRaster gradeRoadbedCorridor(const ElevationRaster &src, const GpxRoute 
     constexpr double EarthRadiusMeters = 6371008.8;
     constexpr double DegreesToRadians = 0.01745329251994329577;
     constexpr double Pi = 3.14159265358979323846;
-    constexpr double FlatHalfWidthMeters = 5.5;
-    constexpr double BlendOuterMeters = 26.0;
+    constexpr double FlatHalfWidthMeters = 7.5;
+    constexpr double BlendOuterMeters = 34.0;
     const double originLat = route.points.constFirst().latitude;
     const double originLon = route.points.constFirst().longitude;
     const double originCos = std::cos(originLat * DegreesToRadians);
@@ -149,8 +149,8 @@ ElevationRaster gradeRoadbedCorridor(const ElevationRaster &src, const GpxRoute 
         return src.sampleBilinear(fx, fy, zOut);
     };
 
-    QVector<QVector3D> pts;
-    pts.reserve(route.points.size());
+    QVector<QVector3D> rawPts;
+    rawPts.reserve(route.points.size());
     double minX = 1e18, maxX = -1e18, minY = 1e18, maxY = -1e18;
     for (const RoutePoint &rp : route.points) {
         float rz = 0.0F;
@@ -162,19 +162,41 @@ ElevationRaster gradeRoadbedCorridor(const ElevationRaster &src, const GpxRoute 
         const double py = EarthRadiusMeters * (rp.latitude - originLat) * DegreesToRadians;
         minX = qMin(minX, px); maxX = qMax(maxX, px);
         minY = qMin(minY, py); maxY = qMax(maxY, py);
-        pts.append(QVector3D(static_cast<float>(px), static_cast<float>(py), rz));
+        rawPts.append(QVector3D(static_cast<float>(px), static_cast<float>(py), rz));
     }
-    if (pts.size() < 2) return src;
+    if (rawPts.size() < 2) return src;
 
-    // Gentle longitudinal smoothing along the corridor prevents choppy steps.
-    QVector<float> smoothZ(pts.size());
-    for (int i = 0; i < pts.size(); ++i) {
-        const float zPrev = pts.at(qMax(0, i - 1)).z();
-        const float zCurr = pts.at(i).z();
-        const float zNext = pts.at(qMin(pts.size() - 1, i + 1)).z();
-        smoothZ[i] = 0.25F * zPrev + 0.50F * zCurr + 0.25F * zNext;
+    // Densify corridor points (~4 m) so curves grade smoothly without cutting
+    // corners across steep hillsides.
+    QVector<QVector3D> pts;
+    pts.reserve(rawPts.size() * 4);
+    for (int i = 0; i + 1 < rawPts.size(); ++i) {
+        const QVector3D &a = rawPts.at(i);
+        const QVector3D &b = rawPts.at(i + 1);
+        pts.append(a);
+        const double segLen = std::hypot(b.x() - a.x(), b.y() - a.y());
+        const int steps = qBound(1, qCeil(segLen / 4.0), 16);
+        for (int s = 1; s < steps; ++s) {
+            const float f = static_cast<float>(s) / steps;
+            const float mx = a.x() + (b.x() - a.x()) * f;
+            const float my = a.y() + (b.y() - a.y()) * f;
+            const float mz = a.z() + (b.z() - a.z()) * f;
+            pts.append(QVector3D(mx, my, mz));
+        }
     }
-    for (int i = 0; i < pts.size(); ++i) pts[i].setZ(smoothZ.at(i));
+    pts.append(rawPts.constLast());
+
+    // Multi-pass longitudinal smoothing eliminates stair-like terrain humps.
+    QVector<float> smoothZ(pts.size());
+    for (int pass = 0; pass < 3; ++pass) {
+        for (int i = 0; i < pts.size(); ++i) {
+            const float zPrev = pts.at(qMax(0, i - 1)).z();
+            const float zCurr = pts.at(i).z();
+            const float zNext = pts.at(qMin(pts.size() - 1, i + 1)).z();
+            smoothZ[i] = 0.25F * zPrev + 0.50F * zCurr + 0.25F * zNext;
+        }
+        for (int i = 0; i < pts.size(); ++i) pts[i].setZ(smoothZ.at(i));
+    }
 
     ElevationRaster graded = src;
     for (int ry = 0; ry < src.height; ++ry) {
@@ -224,7 +246,7 @@ ElevationRaster gradeRoadbedCorridor(const ElevationRaster &src, const GpxRoute 
                 weight = 0.5 * (1.0 + std::cos(Pi * frac));
             }
             const float curZ = graded.elevationsMeters.at(idx);
-            const double delta = qBound(-6.0, (targetZ - curZ) * weight, 6.0);
+            const double delta = qBound(-10.0, (targetZ - curZ) * weight, 10.0);
             graded.elevationsMeters[idx] = static_cast<float>(curZ + delta);
         }
     }

@@ -1504,10 +1504,14 @@ bool appendStreetOrRoundabout(const StreetPolyline &street,
                               const ElevationRaster &terrain,
                               double originLatitude, double originLongitude,
                               const TerrainMesh *renderedTerrain,
-                              TerrainMesh *mesh)
+                              TerrainMesh *mesh,
+                              const QVector<QVector2D> &routeLocalPts = {})
 {
     if (street.points.size() < 2) return false;
-    constexpr double StreetLiftMeters = 0.20;
+    constexpr double StreetLiftMeters = 0.09;
+    constexpr double HeroCorridorLiftMeters = 0.01;
+    constexpr double HeroCorridorRadiusSq = 6.5 * 6.5;
+    constexpr double HeroSkipRadiusSq = 2.75 * 2.75;
     const QVector<QVector2D> curvePts = smoothStreetPolyline(
         street.points, street.isRoundabout, street.isRoundabout ? 2.0 : 4.0);
     const int n = curvePts.size();
@@ -1558,10 +1562,26 @@ bool appendStreetOrRoundabout(const StreetPolyline &street,
             !sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, bxR, byR, &zbR))
             continue;
         // Strictly horizontal left-to-right cross-section deck anchored to the
-        // street center (with mild upward lift above average edges) and grassy
-        // embankment mass supporting the downhill side.
-        const float fzaDeck = static_cast<float>(qMax(zaC, 0.5 * (zaL + zaR)) + StreetLiftMeters);
-        const float fzbDeck = static_cast<float>(qMax(zbC, 0.5 * (zbL + zbR)) + StreetLiftMeters);
+        // street center and tucked cleanly below the hero GPX road wherever ANY
+        // corner approaches it so side streets never swallow the lane or edge lines.
+        const auto nearHero = [&](double x, double y, double rSq) {
+            return !routeLocalPts.isEmpty() && minDistanceToRouteSq(x, y, routeLocalPts) < rSq;
+        };
+        const double midX = 0.5 * (p0.x() + p1.x());
+        const double midY = 0.5 * (p0.y() + p1.y());
+        if (nearHero(p0.x(), p0.y(), HeroSkipRadiusSq) &&
+            nearHero(p1.x(), p1.y(), HeroSkipRadiusSq) &&
+            nearHero(midX, midY, HeroSkipRadiusSq)) {
+            continue;
+        }
+        const bool nearHeroA = nearHero(p0.x(), p0.y(), HeroCorridorRadiusSq) ||
+            nearHero(axL, ayL, HeroCorridorRadiusSq) || nearHero(axR, ayR, HeroCorridorRadiusSq);
+        const bool nearHeroB = nearHero(p1.x(), p1.y(), HeroCorridorRadiusSq) ||
+            nearHero(bxL, byL, HeroCorridorRadiusSq) || nearHero(bxR, byR, HeroCorridorRadiusSq);
+        const double liftA = nearHeroA ? HeroCorridorLiftMeters : StreetLiftMeters;
+        const double liftB = nearHeroB ? HeroCorridorLiftMeters : StreetLiftMeters;
+        const float fzaDeck = static_cast<float>((nearHeroA ? zaC : qMax(zaC, 0.5 * (zaL + zaR))) + liftA);
+        const float fzbDeck = static_cast<float>((nearHeroB ? zbC : qMax(zbC, 0.5 * (zbL + zbR))) + liftB);
         const quint32 aL = appendVertex(mesh, QVector3D(static_cast<float>(axL), static_cast<float>(ayL), fzaDeck));
         const quint32 aR = appendVertex(mesh, QVector3D(static_cast<float>(axR), static_cast<float>(ayR), fzaDeck));
         const quint32 bL = appendVertex(mesh, QVector3D(static_cast<float>(bxL), static_cast<float>(byL), fzbDeck));
@@ -1622,7 +1642,8 @@ bool appendIntersectionApron(double cx, double cy, double radius,
                              const ElevationRaster &terrain,
                              double originLatitude, double originLongitude,
                              const TerrainMesh *renderedTerrain,
-                             TerrainMesh *mesh)
+                             TerrainMesh *mesh,
+                             const QVector<QVector2D> &routeLocalPts = {})
 {
     constexpr int Sides = 16;
     double maxZ = -1e9;
@@ -1645,12 +1666,18 @@ bool appendIntersectionApron(double cx, double cy, double radius,
         }
     }
     if (!any) return false;
-    // Anchor intersection apron to the crossing centre ground (not maxZ across
-    // the whole radius) so sloped intersections never create horizontal walls
-    // blocking approaching roads. Blend rim smoothly into adjacent ground.
+    // Skip circular aprons centered directly on the hero GPX route (the hero
+    // road deck itself owns that surface), and tuck any nearby rim vertices
+    // cleanly down to ground + 0.01 m so nothing can swallow the left edge line.
+    constexpr double ApronLiftMeters = 0.09;
+    constexpr double HeroApronLiftMeters = 0.01;
+    if (!routeLocalPts.isEmpty() && minDistanceToRouteSq(cx, cy, routeLocalPts) < 5.5 * 5.5)
+        return false;
+    const bool centerNearHero = !routeLocalPts.isEmpty() &&
+        minDistanceToRouteSq(cx, cy, routeLocalPts) < 8.5 * 8.5;
     const double baseCenterZ = cz;
-    const float centerZ = static_cast<float>(baseCenterZ + 0.21);
-    const float footZ = static_cast<float>(minZ - 1.8);
+    const float centerZ = static_cast<float>(baseCenterZ + (centerNearHero ? HeroApronLiftMeters : ApronLiftMeters));
+    const float footZ = static_cast<float>(minZ - 1.2);
     const quint32 centerV = appendVertex(mesh, QVector3D(static_cast<float>(cx), static_cast<float>(cy), centerZ));
     quint32 rim[Sides], bot[Sides];
     for (int k = 0; k < Sides; ++k) {
@@ -1659,7 +1686,10 @@ bool appendIntersectionApron(double cx, double cy, double radius,
         const float py = static_cast<float>(cy + std::sin(ang) * radius);
         double rz = baseCenterZ;
         sampleLocalSurfaceZ(terrain, originLatitude, originLongitude, renderedTerrain, px, py, &rz);
-        const float rimZ = static_cast<float>(qBound(baseCenterZ - 0.6, rz, baseCenterZ + 0.6) + 0.21);
+        const bool rimNearHero = !routeLocalPts.isEmpty() &&
+            minDistanceToRouteSq(px, py, routeLocalPts) < 8.5 * 8.5;
+        const double rimLift = rimNearHero ? HeroApronLiftMeters : ApronLiftMeters;
+        const float rimZ = static_cast<float>((rimNearHero ? rz : qBound(baseCenterZ - 0.5, rz, baseCenterZ + 0.5)) + rimLift);
         rim[k] = appendVertex(mesh, QVector3D(px, py, rimZ));
         bot[k] = appendVertex(mesh, QVector3D(px + static_cast<float>(std::cos(ang) * 0.9),
                                               py + static_cast<float>(std::sin(ang) * 0.9), footZ));
@@ -2332,7 +2362,7 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
             if (st.material == MeshMaterial::Road) j.material = MeshMaterial::Road;
         }
         if (appendStreetOrRoundabout(st, terrain, originLatitude, originLongitude,
-                                     renderedTerrain, &built)) {
+                                     renderedTerrain, &built, routeLocalPts)) {
             if (st.isRoundabout) ++result.roundabouts;
             else ++result.adjacentStreets;
             streets.append(std::move(st));
@@ -2352,7 +2382,7 @@ bool OsmSceneBuilder::build(const OsmFeatureSet &features,
         const double jy = j.sumY / j.hits;
         if (appendIntersectionApron(jx, jy, j.maxHalfWidth * 1.25 + 0.6, j.material,
                                     terrain, originLatitude, originLongitude,
-                                    renderedTerrain, &built)) {
+                                    renderedTerrain, &built, routeLocalPts)) {
             ++result.intersections;
         }
     }
