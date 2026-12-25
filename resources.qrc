@@ -106,6 +106,7 @@
     <file alias="rock_cliff.png">textures/rock_cliff.png</file>
     <file alias="building_facade.png">textures/building_facade.png</file>
     <file alias="building_roof.png">textures/building_roof.png</file>
+    <file alias="building_roof_slate.png">textures/building_roof_slate.png</file>
     <file alias="water_surface.png">textures/water_surface.png</file>
     <file alias="tree_bark.png">textures/tree_bark.png</file>
     <file alias="foliage_conifer.png">textures/foliage_conifer.png</file>

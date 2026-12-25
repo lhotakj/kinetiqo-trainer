@@ -104,6 +104,7 @@ private:
     bool saveMorphingSettings(const AmbientMorphSettings &settings, QString *error = nullptr);
     qint64 m_lastFinishedActivityId = 0;
     std::function<bool(const QStringList &, QString *, bool *)> m_previewRideCommandHandler;
+    QPointer<QWidget> m_activePreviewTerrainView;
     QPointer<DebugConsole> m_debugConsole;
     Workout m_displayWorkout;
     WorkoutRepository m_repository;

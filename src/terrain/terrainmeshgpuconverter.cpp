@@ -164,8 +164,8 @@ QString TerrainMeshGpuConverter::textureResourceForBatch(quint8 materialKey)
     case MeshMaterial::BuildingPeach:
     case MeshMaterial::BuildingSage:
     case MeshMaterial::BuildingOchre: return QStringLiteral("building_facade.png");
-    case MeshMaterial::BuildingRoof:
-    case MeshMaterial::BuildingRoofSlate: return QStringLiteral("building_roof.png");
+    case MeshMaterial::BuildingRoof: return QStringLiteral("building_roof.png");
+    case MeshMaterial::BuildingRoofSlate: return QStringLiteral("building_roof_slate.png");
     case MeshMaterial::Water: return QStringLiteral("water_surface.png");
     case MeshMaterial::Rock: return QStringLiteral("rock_cliff.png");
     case MeshMaterial::TreeTrunk: return QStringLiteral("tree_bark.png");
@@ -192,7 +192,7 @@ QVector3D TerrainMeshGpuConverter::tintForBatch(quint8 materialKey,
         case MeshMaterial::BuildingPeach: return QVector3D(1.12F, 0.88F, 0.76F);
         case MeshMaterial::BuildingSage: return QVector3D(0.86F, 1.00F, 0.90F);
         case MeshMaterial::BuildingOchre: return QVector3D(1.10F, 0.98F, 0.70F);
-        case MeshMaterial::BuildingRoofSlate: return QVector3D(0.42F, 0.56F, 0.76F);
+        case MeshMaterial::BuildingRoofSlate: return QVector3D(1.0F, 1.0F, 1.0F);
         case MeshMaterial::Rock: return QVector3D(1.16F, 1.12F, 1.04F);
         default: return QVector3D(1.0F, 1.0F, 1.0F);
         }

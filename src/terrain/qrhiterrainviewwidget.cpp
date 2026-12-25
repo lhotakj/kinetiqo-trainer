@@ -24,8 +24,12 @@ namespace {
 struct SkyUboData {
     float zenith[4];
     float horizon[4];
+    float sunDirAndGlow[4];
+    float camForward[4];
+    float camRight[4];
+    float camUp[4];
 };
-static_assert(sizeof(SkyUboData) == 32);
+static_assert(sizeof(SkyUboData) == 96);
 
 struct FrameUboData {
     float mvp[16];
@@ -116,6 +120,7 @@ QStringList allBundledTextureNames()
         QStringLiteral("rock_cliff.png"),
         QStringLiteral("building_facade.png"),
         QStringLiteral("building_roof.png"),
+        QStringLiteral("building_roof_slate.png"),
         QStringLiteral("water_surface.png"),
         QStringLiteral("tree_bark.png"),
         QStringLiteral("foliage_conifer.png"),
@@ -670,18 +675,6 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
 
     const QSize outSize = rt->pixelSize();
     const bool hasAtmosphere = m_options.enableAtmosphere;
-    SkyUboData sky{};
-    const QColor zenith = hasAtmosphere ? m_options.skyZenith : m_options.background;
-    const QColor horizon = hasAtmosphere ? m_options.skyHorizon : m_options.background;
-    sky.zenith[0] = static_cast<float>(zenith.redF());
-    sky.zenith[1] = static_cast<float>(zenith.greenF());
-    sky.zenith[2] = static_cast<float>(zenith.blueF());
-    sky.zenith[3] = m_rhi->isYUpInNDC() ? 0.0F : 1.0F;
-    sky.horizon[0] = static_cast<float>(horizon.redF());
-    sky.horizon[1] = static_cast<float>(horizon.greenF());
-    sky.horizon[2] = static_cast<float>(horizon.blueF());
-    sky.horizon[3] = 1.0F;
-    updates->updateDynamicBuffer(m_skyUbo.get(), 0, sizeof(SkyUboData), &sky);
 
     // Camera-relative view matrix centered at (0,0,0) eliminates Mali FP16/FP32 jitter.
     QVector3D forward = m_cameraTarget - m_cameraPos;
@@ -698,6 +691,39 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
                           static_cast<double>(qMax(1, outSize.height()));
     const double tanY = std::tan(qDegreesToRadians(fovDeg) * 0.5);
     const double tanX = tanY * aspect;
+    QVector3D lightDir = m_options.lightDirection;
+    if (lightDir.lengthSquared() < 1e-8F) lightDir = QVector3D(-0.35F, -0.45F, 0.82F);
+    lightDir.normalize();
+
+    SkyUboData sky{};
+    const QColor zenith = hasAtmosphere ? m_options.skyZenith : m_options.background;
+    const QColor horizon = hasAtmosphere ? m_options.skyHorizon : m_options.background;
+    sky.zenith[0] = static_cast<float>(zenith.redF());
+    sky.zenith[1] = static_cast<float>(zenith.greenF());
+    sky.zenith[2] = static_cast<float>(zenith.blueF());
+    sky.zenith[3] = m_rhi->isYUpInNDC() ? 0.0F : 1.0F;
+    sky.horizon[0] = static_cast<float>(horizon.redF());
+    sky.horizon[1] = static_cast<float>(horizon.greenF());
+    sky.horizon[2] = static_cast<float>(horizon.blueF());
+    sky.horizon[3] = hasAtmosphere ? 1.0F : 0.0F;
+    sky.sunDirAndGlow[0] = lightDir.x();
+    sky.sunDirAndGlow[1] = lightDir.y();
+    sky.sunDirAndGlow[2] = lightDir.z();
+    sky.sunDirAndGlow[3] = hasAtmosphere ? 1.0F : 0.0F;
+    sky.camForward[0] = forward.x();
+    sky.camForward[1] = forward.y();
+    sky.camForward[2] = forward.z();
+    sky.camForward[3] = static_cast<float>(tanX);
+    sky.camRight[0] = right.x();
+    sky.camRight[1] = right.y();
+    sky.camRight[2] = right.z();
+    sky.camRight[3] = static_cast<float>(tanY);
+    sky.camUp[0] = up.x();
+    sky.camUp[1] = up.y();
+    sky.camUp[2] = up.z();
+    sky.camUp[3] = 0.0F;
+    updates->updateDynamicBuffer(m_skyUbo.get(), 0, sizeof(SkyUboData), &sky);
+
     const bool hasFog = m_options.enableAtmosphere &&
         std::isfinite(m_options.fogStartMeters) && std::isfinite(m_options.fogEndMeters) &&
         m_options.fogEndMeters > m_options.fogStartMeters;
@@ -711,10 +737,6 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
     QMatrix4x4 view;
     view.lookAt(QVector3D(0.0F, 0.0F, 0.0F), forward, up);
     const QMatrix4x4 corrVp = m_rhi->clipSpaceCorrMatrix() * proj * view;
-
-    QVector3D lightDir = m_options.lightDirection;
-    if (lightDir.lengthSquared() < 1e-8F) lightDir = QVector3D(-0.35F, -0.45F, 0.82F);
-    lightDir.normalize();
 
     struct DrawCmd {
         const GpuChunkEntry *entry = nullptr;
@@ -792,10 +814,18 @@ void QrhiTerrainViewWidget::render(QRhiCommandBuffer *cb)
             ubo.fogParams[1] = TerrainMeshGpuConverter::isFoliageBatch(batch.materialKey) ? 1.0F : 0.0F;
             ubo.fogParams[2] = TerrainMeshGpuConverter::isBuildingWallBatch(batch.materialKey) ? 1.0F : 0.0F;
             ubo.fogParams[3] = TerrainMeshGpuConverter::isRockBatch(batch.materialKey) ? 1.0F : 0.0F;
+            float matKind = 0.0F;
+            if (batch.materialKey == static_cast<quint8>(MeshMaterial::Terrain)) matKind = 1.0F;
+            else if (batch.materialKey == static_cast<quint8>(MeshMaterial::Water)) matKind = 2.0F;
+            else if (batch.materialKey == static_cast<quint8>(MeshMaterial::BuildingRoof) ||
+                     batch.materialKey == static_cast<quint8>(MeshMaterial::BuildingRoofSlate)) matKind = 3.0F;
+            else if (batch.materialKey == static_cast<quint8>(MeshMaterial::Road) ||
+                     batch.materialKey == static_cast<quint8>(MeshMaterial::RoadGravel) ||
+                     batch.materialKey == static_cast<quint8>(MeshMaterial::RoadDirt)) matKind = 4.0F;
             ubo.chunkOffsetAndMeta[0] = relOrigin.x();
             ubo.chunkOffsetAndMeta[1] = relOrigin.y();
             ubo.chunkOffsetAndMeta[2] = relOrigin.z();
-            ubo.chunkOffsetAndMeta[3] = (batch.materialKey == static_cast<quint8>(MeshMaterial::Terrain)) ? 1.0F : 0.0F;
+            ubo.chunkOffsetAndMeta[3] = matKind;
             std::memcpy(m_frameUboStaging.data() + static_cast<qsizetype>(drawIdx) * m_uboStrideBytes,
                         &ubo, sizeof(ubo));
             draws.append(DrawCmd{

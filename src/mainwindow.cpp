@@ -2907,6 +2907,7 @@ public:
     }
 
     bool hasTerrainScene() const { return m_hasTerrainScene; }
+    Terrain3D::Terrain3DViewWidget *terrainView() const { return m_terrainView; }
 
     void setTerrainScene(std::shared_ptr<const QVector<Terrain3D::TerrainMeshChunk>> chunks,
                          double originLatitude = 0.0, double originLongitude = 0.0,
@@ -10241,6 +10242,7 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
     visualizationLayout->setContentsMargins(0, 0, 0, 0);
     visualizationLayout->setSpacing(qMax(8, qRound(m.screenH * 0.010)));
     auto *terrainView = new Terrain3D::Terrain3DViewWidget(visualizationHost);
+    m_activePreviewTerrainView = terrainView;
     terrainView->setMinimumHeight(qMax(150, qRound(cardHeight * 0.42)));
     auto *profile = new RouteProfileWidget(visualizationHost);
     profile->setCompact(true);
@@ -10983,6 +10985,84 @@ void MainWindow::handleDebugCommand(const QString &command)
             if (isError) m_debugConsole->appendError(msg);
             else m_debugConsole->appendLine(msg);
         }
+    } else if (cmd == QStringLiteral("/renderer")) {
+        const QStringList parts = command.trimmed().split(QRegularExpression(QStringLiteral("\\s+")),
+                                                          Qt::SkipEmptyParts);
+        auto *activeView = m_activePreviewTerrainView
+            ? qobject_cast<Terrain3D::Terrain3DViewWidget *>(m_activePreviewTerrainView.data())
+            : (m_activityPage ? m_activityPage->terrainView() : nullptr);
+        const QString sub = parts.size() >= 2 ? parts.at(1).toLower() : QStringLiteral("status");
+        QSettings settings;
+        if (sub == QStringLiteral("status")) {
+            const QString mode = settings.value(QStringLiteral("terrain3d/renderer"),
+                                                QStringLiteral("auto")).toString();
+            const QString guard = settings.value(QStringLiteral("terrain3d/gpuBlockedByCrashGuard")).toString();
+            if (!activeView) {
+                m_debugConsole->appendLine(QStringLiteral("Renderer mode=%1 crashGuard=%2 (open a route to inspect live GPU stats)")
+                    .arg(mode, guard.isEmpty() ? QStringLiteral("none") : guard));
+                return;
+            }
+            const auto d = activeView->renderDiagnostics();
+            const double vramMb = static_cast<double>(d.gpuBufferBytes + d.gpuTextureBytes) / (1024.0 * 1024.0);
+            m_debugConsole->appendLine(QStringLiteral(
+                "Renderer=%1 backend=%2 device=%3 (vendor=0x%4 type=%5) mode=%6 quality=%7 hud=%8")
+                .arg(d.usingGpu ? QStringLiteral("GPU") : QStringLiteral("CPU"),
+                     d.backendName.isEmpty() ? QStringLiteral("cpu") : d.backendName,
+                     d.deviceName.isEmpty() ? QStringLiteral("-") : d.deviceName)
+                .arg(d.vendorId, 0, 16)
+                .arg(d.deviceType.isEmpty() ? QStringLiteral("-") : d.deviceType,
+                     mode, activeView->qualityPreset(),
+                     activeView->diagnosticsEnabled() ? QStringLiteral("on") : QStringLiteral("off")));
+            m_debugConsole->appendLine(QStringLiteral(
+                "Frame=%1 ms avg=%2 ms | Chunks %3/%4 | Tris %5/%6 | Draws=%7 | VRAM=%8 MB | Cache h/m/e=%9/%10/%11 | Size=%12x%13")
+                .arg(d.frameCpuMs, 0, 'f', 2).arg(d.averageFrameMs, 0, 'f', 2)
+                .arg(d.visibleChunks).arg(d.totalChunks)
+                .arg(d.visibleTriangles).arg(d.totalTriangles)
+                .arg(d.drawCalls).arg(vramMb, 0, 'f', 1)
+                .arg(d.cacheHits).arg(d.cacheMisses).arg(d.cacheEvictions)
+                .arg(d.framebufferSize.width()).arg(d.framebufferSize.height()));
+            if (!d.fallbackReason.isEmpty()) {
+                m_debugConsole->appendLine(QStringLiteral("Fallback reason: %1").arg(d.fallbackReason));
+            }
+        } else if (sub == QStringLiteral("hud") && parts.size() >= 3) {
+            const QString val = parts.at(2).toLower();
+            if (val != QLatin1String("on") && val != QLatin1String("off")) {
+                m_debugConsole->appendError(QStringLiteral("Usage: /renderer hud on|off"));
+                return;
+            }
+            const bool on = (val == QLatin1String("on"));
+            settings.setValue(QStringLiteral("terrain3d/showDiagnostics"), on);
+            if (activeView) activeView->setDiagnosticsEnabled(on);
+            if (m_activityPage && m_activityPage->terrainView())
+                m_activityPage->terrainView()->setDiagnosticsEnabled(on);
+            m_debugConsole->appendLine(QStringLiteral("3D diagnostics HUD: %1").arg(on ? QStringLiteral("on") : QStringLiteral("off")));
+        } else if (sub == QStringLiteral("mode") && parts.size() >= 3) {
+            const QString val = parts.at(2).toLower();
+            if (val != QLatin1String("auto") && val != QLatin1String("gpu") && val != QLatin1String("cpu")) {
+                m_debugConsole->appendError(QStringLiteral("Usage: /renderer mode auto|gpu|cpu"));
+                return;
+            }
+            settings.setValue(QStringLiteral("terrain3d/renderer"), val);
+            m_debugConsole->appendLine(QStringLiteral("Saved renderer mode=%1 (takes effect next time a route 3D view opens).").arg(val));
+        } else if (sub == QStringLiteral("quality") && parts.size() >= 3) {
+            const QString val = parts.at(2).toLower();
+            if (val != QLatin1String("low") && val != QLatin1String("balanced") && val != QLatin1String("high")) {
+                m_debugConsole->appendError(QStringLiteral("Usage: /renderer quality low|balanced|high"));
+                return;
+            }
+            settings.setValue(QStringLiteral("terrain3d/qualityPreset"), val);
+            if (activeView) activeView->setQualityPreset(val);
+            if (m_activityPage && m_activityPage->terrainView())
+                m_activityPage->terrainView()->setQualityPreset(val);
+            m_debugConsole->appendLine(QStringLiteral("3D quality preset=%1").arg(val));
+        } else if (sub == QStringLiteral("clear-guard")) {
+            settings.remove(QStringLiteral("terrain3d/gpuBlockedByCrashGuard"));
+            settings.remove(QStringLiteral("terrain3d/initPendingBackend"));
+            m_debugConsole->appendLine(QStringLiteral("Cleared 3D GPU crash guard."));
+        } else {
+            m_debugConsole->appendError(QStringLiteral(
+                "Usage: /renderer [status] | hud on|off | mode auto|gpu|cpu | quality low|balanced|high | clear-guard"));
+        }
     } else if (cmd == QStringLiteral("/gps")) {
         const bool gpxRideActive = m_routeRideActive && m_activityPage && m_pages &&
             m_pages->currentWidget() == m_activityPage && m_activeRoute.isValid();
@@ -11064,6 +11144,7 @@ void MainWindow::handleDebugCommand(const QString &command)
             "/help  show this command list\n"
             "/ride <speed-in-kmh>|pause|resume|start  simulate riding in route preview mode\n"
             "/gps  show current GPS coordinates during a GPX-controlled ride\n"
+            "/renderer [status]|hud on|off|mode auto|gpu|cpu|quality low|balanced|high|clear-guard  inspect or control 3D renderer\n"
             "/devices  list connected sensors and current telemetry\n"
             "/finish  finish the active ride immediately\n"
             "/forward <x>s|<x>m  move the active ride forward by seconds or minutes\n"

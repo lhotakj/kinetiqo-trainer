@@ -7,14 +7,14 @@
 | Phase | Completeness | Chapters / unfinished, tricky, or missing parts |
 |---:|---:|---|
 | **0 — GPU builder foundation** | **100%** | [`3d.md`](3d.md) Ch. 9 (Phase 0), 13.2.1, 14.1–14.3; below §1 (#1–3, #9–10). **Phase 0A DONE** (`37f609b`): `kinetiqo/trainer-builder-multiplatform:1.0-gpu@sha256:af2ab1a7...1aac04` pushed & pulled; legacy `:1.0` untouched (`sha256:3ecd9e67...efb0c1`). **Phase 0B DONE:** Windows x64 `1.4.devel+6B2E3DAC` built (`72/72`, zero `ShaderTools` leak), `16/18` native Windows tests PASS (`test-terrain-3d.exe` & `test-gpx-route.exe` `EXIT=0`), and real D3D11 init verified (`[TERRAIN-GPU] Initialized backend=D3D11 device=AMD Radeon RX 580 2048SP vendor=0x1002`). |
-| **1 — Repository audit & GPU spike** | **85%** | [`3d.md`](3d.md) Ch. 9 (Phase 1), 14.4; below §1–2. All 4 targets built cleanly via `1.0-gpu`: **Windows x64** (`1.4.devel+6B2E3DAC`, D3D11 init + CPU fallback verified live!), **Linux x64** (`1.4.devel+6B2E3EE1`, `19/19` `ctest`), **Android TV `armeabi-v7a`** (`101.7 MB`), **Android Phone `arm64-v8a`** (`113.8 MB`). **Active fix:** added `BASE "shaders/terrain"` to `qt_add_shaders` after live log caught `:/shaders/shaders/terrain/*.qsb` mismatch; rebuilding Windows x64 to verify live D3D11 route frames. **Pending:** physical runtime checks on Linux x64 GPU, Linux ARM64, Android ARM64, TCL 65P7K TV. |
-| **2 — Renderer skeleton & fallback** | **90%** | [`3d.md`](3d.md) Ch. 1.1, 9 (Phase 2); below §1 (#4, #8). **Live CPU fallback PROVEN** on Windows (`AMD Radeon RX 580 2048SP`): missing `.qsb` shader triggered clean `[TERRAIN-GPU] Fallback to CPU requested` without crashing or blocking the app! Facade, sibling overlay, `QSurfaceFormat`, crash guard, mutex-safe worker verified. **Missing:** resize/minimize/restore/surface-loss checks after `.qsb` fix. |
-| **3 — Terrain GPU buffers & shaders** | **85%** | [`3d.md`](3d.md) Ch. 9 (Phase 3); below §1 (#6). `TerrainMeshGpuConverter` **PASS** on Windows & Linux. Fixed `qt_add_shaders` missing `BASE "shaders/terrain"` (generated `.qrc` previously prefixed `shaders/terrain/` twice). Rebuilding Windows x64 now to verify live D3D11 shaders & route geometry. |
-| **4 — Road, materials & texture pipeline** | **70%** | [`3d.md`](3d.md) Ch. 9 (Phase 4); below §1 (#5). Material batching, `RGBA8888` red-pixel & dimension-cap tests, `renderOrderForBatch` sorting, and `depthPullForBatch` (`0.00008/0.00005/0.00002` at `near=0.5 m`) **PASS** in native Windows `test-terrain-3d.exe`. **Missing:** visual check on Route screen (no R/B swaps, no road-through-building, clean crossing/edge lines, LRU pressure). |
+| **1 — Repository audit & GPU spike** | **90%** | [`3d.md`](3d.md) Ch. 9 (Phase 1), 14.4; below §1–2. All 4 targets built cleanly via `1.0-gpu`. **Windows x64 (`1.4.devel+6B2E42DA`, `db4616c`) CONFIRMED LIVE & FAST** on D3D11 (`AMD Radeon RX 580 2048SP`, `vendor=0x1002`). **Pending:** physical runtime checks on Linux x64 GPU, Linux ARM64, Android ARM64, and TCL 65P7K Android TV ARMv7. |
+| **2 — Renderer skeleton & fallback** | **95%** | [`3d.md`](3d.md) Ch. 1.1, 9 (Phase 2); below §1 (#4, #8). Live D3D11 rendering + live CPU fallback both proven on Windows! Facade, sibling overlay, `QSurfaceFormat`, crash guard, mutex-safe worker verified. **Remaining:** explicit resize/minimize/restore/surface-loss stress test + `/renderer` live toggle. |
+| **3 — Terrain GPU buffers & shaders** | **92%** | [`3d.md`](3d.md) Ch. 9 (Phase 3); below §1 (#6). `BASE "shaders/terrain"` fixed; `TerrainMeshGpuConverter` PASS on Windows & Linux; `.qsb` shaders compiled across all 4 targets and **rendering live on Windows D3D11**. **Remaining:** close inspection of chunk seams across long routes + physical Android ES 3.00 check. |
+| **4 — Road, materials & texture pipeline** | **96%** | [`3d.md`](3d.md) Ch. 9 (Phase 4); below §1 (#5). **10 curated `1024×1024` CC0 1.0 `ambientCG` textures** (`5.08 MB` total quantized PNGs, zero JPEG DLL risk) + dedicated `building_roof_slate.png` (`RoofingTiles002`) compiled, **PASS** in native Windows `test-terrain-3d.exe` (`EXIT=0`), and running live in **`1.4.devel+6B2E461C` (`PID=29520`)**. Adaptive upload cap (`512 px` TV / `1024 px` Phone & Balanced / `2048 px` High). |
 | **5 — Vegetation & mapped scenery** | **0%** | [`3d.md`](3d.md) Ch. 9 (Phase 5). Not started (alpha-cutout foliage, density tiers, distant billboards, Android TV overdraw budget). |
-| **6 — Lighting & atmosphere** | **0%** | [`3d.md`](3d.md) Ch. 9 (Phase 6). Basic hemisphere/sun + sky gradient + fog shaders drafted in Phase 3, but optional shadow maps, normal mapping, terrain blending, and device-gated quality tiers are not started. |
+| **6 — Lighting & atmosphere** | **82%** | [`3d.md`](3d.md) Ch. 9 (Phase 6). `sky_dome.frag` (world-ray gradient, warm horizon haze, Mie sun glow + solar disc) and `terrain_basic.frag` (aerial perspective sun scatter, water Fresnel + ripples + sun glint, sunlit foliage backlighting, rock strata, roof/road sheen) compiled, tested, and running live in Windows **`1.4.devel+6B2E461C` (`PID=29520`)**. **Missing:** optional shadow maps & PBR normal mapping. |
 | **7 — Topology-aware LOD & streaming** | **0%** | [`3d.md`](3d.md) Ch. 3.3, 9 (Phase 7). Not started (height-grid topology metadata, shared-edge stitching, camera-ahead local chunk streaming). |
-| **8 — Performance & diagnostics** | **0%** | [`3d.md`](3d.md) Ch. 9 (Phase 8), 13.6. Diagnostics struct/overlay wired, but GPU timer queries, p50/p95/p99 profiling, quality-tier tuning on real desktop/ARM64/TCL TV, and `/renderer` diagnostics command are not started. |
+| **8 — Performance & diagnostics** | **55%** | [`3d.md`](3d.md) Ch. 9 (Phase 8), 13.6. Diagnostics HUD overlay + `/renderer [status]|hud on|off|mode auto|gpu|cpu|quality low|balanced|high|clear-guard` compiled & live in Windows **`1.4.devel+6B2E461C` (`PID=29520`)**. **Missing:** GPU timer queries, p50/p95/p99 profiling, quality-tier tuning on real ARM64/TCL TV. |
 | **9 — Reliability & platform hardening** | **0%** | [`3d.md`](3d.md) Ch. 7, 8.3, 9 (Phase 9); below §1 (#7, #10). Android manifest optional GLES3/Vulkan features and Linux AppImage `xcbglintegrations`/host-driver checks are in place; device-loss, minimize/restore, Android pause/resume, offline, cache-eviction, and trainer-ride regressions are not yet executed. |
 | **10 — Visual/product acceptance** | **0%** | [`3d.md`](3d.md) Ch. 9 (Phase 10), 10. Not started (reference gallery comparison, long-ride sign-off, platform/device matrix). |
 
@@ -22,23 +22,37 @@
 
 - **Last updated:** 2026-12-25
 - **Branch:** `3d` (all commits stay local — **do NOT `git push`**)
-- **Last commit:** `5b31c35` (`Phase 1-4: QRhiWidget GPU terrain renderer, shaders, tests and packaging guards`)
+- **Last commit:** `db4616c` (`Fix qt_add_shaders resource path using BASE "shaders/terrain"`)
 - **Published GPU builder image:** `kinetiqo/trainer-builder-multiplatform:1.0-gpu@sha256:af2ab1a7b38b6b86111f41a0e023dee02eb360b65919b108cb9041ea351aac04`
 - **Legacy builder image (untouched):** `kinetiqo/trainer-builder-multiplatform:1.0@sha256:3ecd9e6777c9f3028b723c84777d25a3c5edfe52a5de7100b0e6cb065befb0c1`
-- **Uncommitted changes:** tracker update only (`concepts/3d-qt6.md`).
-- **Active background job:** Windows x64 rebuild with `BASE "shaders/terrain"` shader resource fix (`./build.sh windows-x64 --image kinetiqo/trainer-builder-multiplatform:1.0-gpu --no-pull --windows-tests compile --jobs 4`).
-- **Running Windows app:** previous build `1.4.devel+6B2E3DAC` (`PID=15160`); will launch the new build once ready so the user sees live D3D11 GPU rendering!
-- **Disk status:** Windows `C:\` (`~16 GB` free); WSL `/` (`~849 GB` free). `dist/` + `build*` total `~1.9 GB`.
+- **Uncommitted changes:** committing Phase 6 + Phase 8 `/renderer` + 10 curated CC0 textures locally.
+- **Active background job:** Android TV `armeabi-v7a` APK rebuild (`./build.sh android-tv --image kinetiqo/trainer-builder-multiplatform:1.0-gpu --no-pull --abi armv7 --jobs 4`).
+- **Running Windows app:** `dist/windows-x64/1.4.devel+6B2E461C/runtime/kinetiqo-trainer.exe` (`PID=29520`, Phase 6 shaders + Phase 8 `/renderer` + 10 CC0 `1024×1024` textures).
+- **Disk status:** Windows `C:\` (`32.25 GB` free); WSL `/` (`~849 GB` free).
 - **Next steps on resume:**
-  1. Verify route-screen GPU rendering visually in the running Windows app (`kinetiqo-trainer.exe`, `PID=15160`) and check `%LOCALAPPDATA%\Kinetiqo\Kinetiqo Trainer\logs\kinetiqo-trainer.log` for `[TERRAIN-GPU] Initialized backend=D3D11`.
-  2. Run Linux x64 cross/container build (`./build.sh linux-x64 --image kinetiqo/trainer-builder-multiplatform:1.0-gpu --no-pull --skip-package`) and verify Linux `test-terrain-3d` passes (`EXIT=0`).
-  3. Run Android TV (`armv7`) and Android Phone (`arm64`) builds with `--image kinetiqo/trainer-builder-multiplatform:1.0-gpu --no-pull`.
+  1. Wait for Android TV `armv7` rebuild, then rebuild Android Phone `arm64`.
+  2. Next feature wave: **Phase 5 (foliage/alpha-cutout/billboard polish)** & **Phase 6B (CC0 `_NormalGL` normal mapping in `terrain_basic.frag` gated to balanced/high presets)**.
+  3. Physical-device validation (`TCL 65P7K`, Android phone, Linux ARM64) remains **NOT RUN**.
+  4. Commit cleanly locally (no `git push`).
   4. Continue into **Phase 5 (Vegetation/OSM)**, **Phase 6 (Lighting/atmosphere)**, **Phase 7 (LOD/streaming)**, and **Phase 8 (Performance & `/renderer` diagnostics)**.
   5. Mark physical-device gates (`TCL 65P7K`, Android phone, Linux ARM64) honestly as `NOT RUN` until physically tested.
 
 ### Change & evidence log
 
 - **2026-12-25 (`37f609b`):** Phase 0A complete — added GL/EGL, GLES3, Vulkan, Android NDK GLES3, Windows D3D11/D3D12, `qsb`, and `QRhiWidget` probes; fixed `qsb`/`qt_add_shaders` by removing invalid `--spirv`/`SPIRV`; built & pushed multi-arch `1.0-gpu`; confirmed legacy `:1.0` digest unchanged.
+- **2026-12-25 (`1.4.devel+6B2E4714`):** **Linux x64 build + `19/19` `ctest` + `14/14` Rust + offscreen smoke PASS** with Phase 6 shaders + Phase 8 `/renderer` + 10 CC0 `1024×1024` PNG textures (`terrain-3d` 1.56s, `tv-navigation` 16.41s, `speechservice` 7.37s).
+- **2026-12-25 (`1.4.devel+6B2E461C`):** **Windows x64 built (`92/92`), native tests PASS (`test-terrain-3d.exe` `EXIT=0`, `test-gpx-route.exe` `EXIT=0`), and live app launched (`PID=29520`, `RUNNING=True`)** with Phase 6 shaders + Phase 8 `/renderer` + 10 CC0 `1024×1024` PNG textures (`building_roof_slate.png` included). `C:\` free space: `32.25 GB`.
+- **2026-12-25 (plugin catch & CC0 install):** Checked `dist/windows-x64/.../runtime/` and caught that **`imageformats/qjpeg.dll` is NOT shipped on Windows!** Switched all 10 curated `1024×1024` CC0 `ambientCG` textures from JPG to **256-color quantized `FASTOCTREE`+`FLOYDSTEINBERG` PNGs** (`5.08 MB` total — 100% built-in Qt PNG decoder on all 4 platforms, zero plugin risk!). Wired `building_roof_slate.png` (`RoofingTiles002`) in `resources.qrc`, `terrainmeshgpuconverter.cpp`, and `qrhiterrainviewwidget.cpp`. Updated `scripts/fetch_cc0_textures.py` + `THIRD_PARTY_NOTICES.md`.
+- **2026-12-25 (`1.4.devel+6B2E452A`):** **Phase 6 shaders + Phase 8 `/renderer` compiled & packaged cleanly on Windows x64 (`72/72`).**
+- **2026-12-25 (CC0 assets):** Downloaded, visually inspected, and optimized 10 seamless `1024×1024` CC0 1.0 PBR albedo textures from ambientCG into `textures/*.jpg` (`2.72 MB` total; reproducible via `scripts/fetch_cc0_textures.py`, documented in `THIRD_PARTY_NOTICES.md`):
+  - `asphalt_road.jpg` (`Asphalt012`, 236 KB), `gravel_road.jpg` (`Gravel023` warm-darkened `0.70/0.67/0.62`, 191 KB), `dirt_trail.jpg` (`Ground037`, 459 KB), `grass_meadow.jpg` (`Grass001`, 262 KB), `field_crop.jpg` (`Grass008` sunlit tint, 282 KB), `forest_floor.jpg` (`Ground068`, 337 KB), `rock_cliff.jpg` (`Rock030`, 336 KB), `building_roof.jpg` (`RoofingTiles012A`, 73 KB), `building_roof_slate.jpg` (`RoofingTiles002` scalloped dark slate, 218 KB), `tree_bark.jpg` (`Bark001` warm-darkened `0.72/0.60/0.48`, 253 KB).
+  - Kept `building_facade.png` (windows/shutters), `water_surface.png`, `foliage_conifer.png`, and `foliage_broadleaf.png`.
+  - **Adaptive GPU texture scaling (already active in `defaultPlatformRenderConfig()` + `toRgba8Texture()`):** `2048 px` cap on Desktop High, `1024 px` on Phone/Balanced Desktop, `512 px` on Android TV ARMv7 / Low preset (automatically downscales bundled 1K CC0 textures at upload time for low-end GPUs).
+  - **Pending wire-up (after `task-1363` finishes):** update `resources.qrc` + `BuildingRoofSlate` mapping, remove old replaced PNGs, rebuild & test.
+- **2026-12-25 (`db4616c` / `1.4.devel+6B2E42DA`):** **Live Windows D3D11 GPU rendering confirmed by user ("super fast")!**
+  - Log: `2026-12-25 11:23:28.283 [INFO] [TERRAIN-GPU] Initialized backend=D3D11 device=AMD Radeon RX 580 2048SP vendor=0x1002 type=unknown` (zero shader/pipeline errors, zero fallback).
+  - Verified generated `terrain_shaders.qrc` embeds `:/shaders/{sky_dome,terrain_basic}.{vert,frag}.qsb`.
+- **2026-12-25 (research):** Added verified CC0/MIT PBR texture, 3D model, HDRI, and GLSL/QRhi shader catalog below (flagging proprietary/NC/ND traps like Poliigon, Textures.com, Shadertoy default, and LearnOpenGL code).
 - **2026-12-25 (bugfix):** Live Windows log proved **both** D3D11 init AND CPU fallback worked:
   - `[TERRAIN-GPU] Initialized backend=D3D11 device=AMD Radeon RX 580 2048SP vendor=0x1002 type=unknown` (all 13 textures/SRBs/UBOs created in 61 ms!).
   - `[TERRAIN-GPU] Fallback to CPU requested: Embedded .qsb terrain shaders are missing or invalid.`
@@ -980,3 +994,129 @@ Start-Process -FilePath "$rt\kinetiqo-trainer.exe" -WorkingDirectory $rt
    - Verify colors match reference (no BGRA red/blue swap), road stays on top of field/side-streets, camera stays clamped above ground/road, GPS HUD renders cleanly on top of `QRhiWidget`, and `openRoutePreview` + `/ride 25` runs smoothly without stalls or leaks.
    - Verify crash-guard recovery (`terrain3d/initPendingApi` set → simulated skip to next fallback API).
 6. **Always report clickable artifact paths** (`kinetiqo-trainer.exe`, `.zip`, `.AppImage`, `.apk`), exact test exit codes, active GPU backend/FPS measured, and remaining real-device checks (Android Phone, TCL/budget Android TV, Raspberry Pi/ARM64).
+
+---
+
+## Verified Free, Redistribution-Safe 3D Assets, PBR Textures & Shader References (OSM + DEM Catalog)
+
+> Research verified 2026-12-25. All primary texture, model, and HDRI recommendations prioritize **CC0 1.0 (Public Domain)** or **MIT** licenses so assets can be bundled, downscaled, packed, and redistributed inside desktop and Android/Android TV builds without attribution overhead or commercial restrictions. Proprietary, CC-BY, CC BY-NC, and CC-ND traps are flagged explicitly.
+
+### License & Redistribution Trap Summary
+
+| Source | License | Redistribution Safety | Key Traps & Caveats |
+| :--- | :--- | :--- | :--- |
+| **[ambientCG](https://ambientcg.com/)** | **CC0 1.0** | Safe (commercial, modify, bundle, no attribution) | Download JPG/PNG ZIPs (1K–8K/16K). Note: `RoofingTiles008` does **not** exist (use `002`, `003`, `005`, `006`, `010`, `012`). |
+| **[Poly Haven](https://polyhaven.com/textures)** | **CC0 1.0** | Safe | No login required. Best scans, HDRIs, and nature/prop models. |
+| **[cgbookcase](https://cgbookcase.com)** | **CC0 1.0** | Safe | Up to 4K full PBR sets (BaseColor, OpenGL/DX Normal, Roughness, Height, AO, Metalness). |
+| **[ShareTextures](https://www.sharetextures.com/)** | **CC0 1.0** | Safe | Good architectural/road coverage; verify OpenGL (+Y) vs DirectX (-Y) normal convention. |
+| **[3DTextures.me](https://3dtextures.me/)** | **CC0 1.0** | Safe | Free individual downloads; bulk link is supporter-gated. |
+| **[Quaternius](https://quaternius.com)** | **CC0 1.0** | Safe | Stylized low-poly glTF/FBX/OBJ. Great for Android TV / distant LODs. |
+| **[Kenney](https://kenney.nl/assets)** | **CC0 1.0** | Safe | Stylized low-poly glTF/OBJ/FBX/DAE. Consistent grid scale for fallback props. |
+| **[3Dassets.one](https://3dassets.one/)** | Aggregator | Check linked source | Meta-search indexing CC0 PBR libraries. |
+| **[OpenGameArt](https://opengameart.org)** | Mixed (**CC0 / CC-BY / CC-BY-SA / GPL**) | Verify per asset | Avoid GPL/CC-BY-SA unless share-alike obligations are acceptable. |
+| **[Poly.pizza](https://poly.pizza)** | Mixed (**CC0** ~30% / **CC-BY** ~70%) | Verify per asset | Filter strictly by `CC0`; CC-BY requires visible attribution. Trademarks are not cleared. |
+| **[Sketchfab](https://sketchfab.com)** | Mixed (**CC0 / CC-BY / CC-NC / CC-ND**) | High friction | Avoid `NC` (non-commercial) and `ND` (resizing/decimation violates ND). No bulk API bundling. |
+| **[Textures.com](https://www.textures.com/)** | Proprietary | **Trap** | Prohibits redistributing raw standalone textures; login/credit caps; $150k/yr Indie cap. |
+| **[Poliigon](https://www.poliigon.com/)** | Proprietary Royalty-Free | **Trap** | Bulk library is paid/login-gated; prohibits redistributing raw standalone textures/scraping. |
+| **[Inigo Quilez](https://iquilezles.org)** | **MIT** | Safe (keep notice) | Gold-standard fog, terrain slope blending, water, and triplanar math. |
+| **[Shadertoy](https://www.shadertoy.com/)** | **Default CC BY-NC-SA 3.0** | **Trap (NC)** | Do **not** copy random Shadertoy code unless explicitly MIT/CC0 in header. |
+| **[LearnOpenGL](https://learnopengl.com)** | **CC BY-NC 4.0** (code) | **Trap (NC code)** | Reference math/concepts only — write clean-room Qt QRhi shaders. |
+
+### 1. Roads & Paths (`highway=*`, `surface=*`)
+
+| Sub-category | Verified Direct CC0 URLs | Catalog URLs | Implementation Notes |
+| :--- | :--- | :--- | :--- |
+| **Worn / cracked asphalt** | [Asphalt012](https://ambientcg.com/a/Asphalt012) · [Asphalt025](https://ambientcg.com/a/Asphalt025) | [ambientCG Asphalt](https://ambientcg.com/?category=Asphalt) · [Poly Haven Asphalt](https://polyhaven.com/textures/asphalt) | Drive wetness procedurally in shader (darken albedo `0.55–0.7×`, roughness `0.06–0.20`). |
+| **Asphalt w/ markings** | [Road007](https://ambientcg.com/a/Road007) | [ambientCG Road](https://ambientcg.com/?category=Road) | **Best:** plain asphalt + procedural shader lane/edge/crosswalk markings via ribbon UVs. |
+| **Cobblestones / setts** | [cobblestone_floor_06](https://polyhaven.com/a/cobblestone_floor_06) · [PavingStones036](https://ambientcg.com/a/PavingStones036) · [PavingStones065](https://ambientcg.com/a/PavingStones065) · [PavingStones070](https://ambientcg.com/a/PavingStones070) | [Poly Haven Cobblestone](https://polyhaven.com/textures/stone/cobblestone_and_paving) · [ambientCG PavingStones](https://ambientcg.com/?category=PavingStones) | Czech historic village squares (`surface=cobblestone`/`sett`); fade normal strength with distance to prevent TV shimmer. |
+| **Pavers / sidewalks** | [PavingStones081](https://ambientcg.com/a/PavingStones081) · [PavingStones115](https://ambientcg.com/a/PavingStones115) · [PavingStones150](https://ambientcg.com/a/PavingStones150) · [Concrete012](https://ambientcg.com/a/Concrete012) | [ambientCG PavingStones](https://ambientcg.com/?category=PavingStones) · [Poly Haven Textures](https://polyhaven.com/textures) | Tint interlocking pavers slightly via vertex color for suburban variety. |
+| **Curbs** | [Concrete034](https://ambientcg.com/a/Concrete034) · [Concrete012](https://ambientcg.com/a/Concrete012) | [ambientCG Concrete](https://ambientcg.com/list?category=Concrete) | Extrude beveled curb strip along road edges; fake bottom crevice AO via vertex darkening. |
+| **Gravel** | [Gravel023](https://ambientcg.com/a/Gravel023) | [Poly Haven Ground](https://polyhaven.com/textures/ground) | Maps to `surface=gravel`, `fine_gravel`, `compacted`. |
+| **Dirt / forest trails** | [Ground037](https://ambientcg.com/a/Ground037) · [Ground048](https://ambientcg.com/a/Ground048) · [Ground068](https://ambientcg.com/a/Ground068) | [Poly Haven Ground](https://polyhaven.com/textures/ground) | Softly blend trail edges into terrain via vertex alpha. |
+| **Mud / sand** | [Ground054](https://ambientcg.com/a/Ground054) | [ambientCG](https://ambientcg.com/) | Reuse dry soil albedo with shader darkening + low roughness for wet mud tracks. |
+
+### 2. Bridges, Retaining Walls & Railings (`bridge=yes`, `barrier=*`)
+
+| Sub-category | Verified Direct CC0 URLs | Catalog URLs | Notes |
+| :--- | :--- | :--- | :--- |
+| **Bridge decks / piers** | [Concrete012](https://ambientcg.com/a/Concrete012) · [Concrete034](https://ambientcg.com/a/Concrete034) | [ambientCG Concrete](https://ambientcg.com/list?category=Concrete) | Add vertical weathering/drip darkening near undersides & waterlines. |
+| **Stone / masonry retaining walls** | [Rock030](https://ambientcg.com/a/Rock030) · [Rock035](https://ambientcg.com/a/Rock035) · [Bricks066](https://ambientcg.com/a/Bricks066) | [Poly Haven Textures](https://polyhaven.com/textures) · [ShareTextures](https://www.sharetextures.com/) | Triplanar projection avoids vertical stretching on curved walls. |
+| **Gabion walls** | *(Combine gravel/rock + wire overlay)* | [3Dassets.one](https://3dassets.one/) *(search `gabion`)* | Rock PBR base + world-space procedural hex wire mesh. |
+| **Metal railings / guardrails** | [CorrugatedSteel005](https://ambientcg.com/a/CorrugatedSteel005) | [Kenney](https://kenney.nl/assets) *(`City Kit (Roads)`)* | Extrude W-beam guardrails procedurally along road splines with galvanized metal tint. |
+
+### 3. Buildings — European / Czech Architecture (`building=*`)
+
+> **Optimization Tip:** Use one neutral light stucco PBR texture tinted per building (`#EAE0C8` cream, `#D9B77A` ochre, `#E2B49A` peach, `#B9C5B0` sage, `#CBCBC4` grey, `#ECEBE6` white) to keep VRAM tiny on Android TV.
+
+| Sub-category | Verified Direct CC0 URLs | Catalog URLs | Notes |
+| :--- | :--- | :--- | :--- |
+| **Stucco / plaster** | [Plaster001](https://ambientcg.com/a/Plaster001) | [cgbookcase](https://cgbookcase.com) · [ShareTextures](https://www.sharetextures.com/) | Neutral base tinted in linear space per building. |
+| **Brick** | [Bricks066](https://ambientcg.com/a/Bricks066) | [Poly Haven Textures](https://polyhaven.com/textures) | Farm outbuildings, barns, railway stations, garden walls. |
+| **Panelák / concrete slab** | [Concrete012](https://ambientcg.com/a/Concrete012) · [Concrete034](https://ambientcg.com/a/Concrete034) | [ambientCG Concrete](https://ambientcg.com/list?category=Concrete) | Concrete panels + procedural joint seams + pastel insulated-renovation tints. |
+| **Timber / wood cladding** | *(Catalog)* | [ambientCG WoodSiding](https://ambientcg.com/list?q=WoodSiding) | Cottages (*chalupy*), hay barns, mountain huts. |
+| **Windows / doors atlas** | *(Author custom `1024`/`2048` atlas)* | [ambientCG](https://ambientcg.com/) *(category `Facade`)* | Low roughness (`0.05–0.10`) on glass panes sells realism better than flat rectangles. |
+| **Red clay roof tiles** | [RoofingTiles006](https://ambientcg.com/a/RoofingTiles006) · [RoofingTiles012](https://ambientcg.com/a/RoofingTiles012) · [RoofingTiles002](https://ambientcg.com/a/RoofingTiles002) · [RoofingTiles003](https://ambientcg.com/a/RoofingTiles003) | [ambientCG](https://ambientcg.com/) *(avoid absent `008`)* | Classic Czech terracotta (*bobrovka* / *bramack*). |
+| **Concrete roof tiles** | [RoofingTiles010](https://ambientcg.com/a/RoofingTiles010) | [ambientCG](https://ambientcg.com/) | Tint dark charcoal/brown for modern suburban roofs. |
+| **Dark slate roofs** | [RoofingTiles005](https://ambientcg.com/a/RoofingTiles005) | [Poly Haven Textures](https://polyhaven.com/textures) | Churches, municipal buildings, mountain homes. |
+| **Metal / flat bitumen roofs** | [CorrugatedSteel005](https://ambientcg.com/a/CorrugatedSteel005) · [Asphalt012](https://ambientcg.com/a/Asphalt012) | [Poly Haven Asphalt](https://polyhaven.com/textures/asphalt) | Barns/sheds/paneláky (`roof:shape=flat`). |
+| **Optional village kits** | *(Catalog)* | [Quaternius](https://quaternius.com) *(`Medieval Village`, `Farm Buildings`)* · [Kenney](https://kenney.nl/assets) *(`City Kit Suburban/Industrial`)* | Distant silhouettes/outbuildings. |
+
+### 4. Terrain & Landcover (`landuse=*`, `natural=*`)
+
+| Sub-category | Verified Direct CC0 URLs | Catalog URLs | Notes |
+| :--- | :--- | :--- | :--- |
+| **Meadow / park grass** | [Grass001](https://ambientcg.com/a/Grass001) · [Grass008](https://ambientcg.com/a/Grass008) · [Grass004](https://ambientcg.com/a/Grass004) | [Poly Haven Ground](https://polyhaven.com/textures/ground) · [ShareTextures](https://www.sharetextures.com/) | Blend rotated macro sample to eliminate km-scale repeating patterns. |
+| **Forest floor** | [Ground037](https://ambientcg.com/a/Ground037) · [Ground068](https://ambientcg.com/a/Ground068) | [ambientCG](https://ambientcg.com/) *(search `Forest`, `LeafSet`)* | Darken slightly under dense forest canopy for cheap ambient occlusion. |
+| **Farmland** | [Ground048](https://ambientcg.com/a/Ground048) · [Ground054](https://ambientcg.com/a/Ground054) | [Poly Haven Ground](https://polyhaven.com/textures/ground) | Rotate procedural furrow stripes per OSM field polygon ID (`wheat`/`canola`/`plowed`). |
+| **Rock / cliff / scree** | [Rock030](https://ambientcg.com/a/Rock030) · [Rock035](https://ambientcg.com/a/Rock035) | [cgbookcase](https://cgbookcase.com) | Triplanar blending where `abs(N.z) < 0.7`. |
+| **Wetlands / reeds** | *(Catalog)* | [ambientCG](https://ambientcg.com/) *(search `Moss`, `Mud`)* | Blend dark wet soil + reed cards along pond margins. |
+
+### 5. Water (`waterway=*`, `natural=water`)
+
+| Sub-category | Verified Direct URLs | License & Notes |
+| :--- | :--- | :--- |
+| **Animated water normal map** | [Three.js `waternormals.jpg`](https://github.com/mrdoob/three.js) *(`examples/textures/water/waternormals.jpg`)* | **MIT**. Dual-scroll two rotated UV layers oriented along river centerline tangent. |
+| **Foam / bank pebbles / bed** | [Gravel023](https://ambientcg.com/a/Gravel023) · [Ground054](https://ambientcg.com/a/Ground054) | **CC0**. Beer-Lambert absorption tint (`exp(-depth * vec3(0.45, 0.12, 0.08))`) for Czech ponds/rivers (*rybníky*). |
+
+### 6. Vegetation (Desktop LOD0 + Android TV Cross-Cards)
+
+| Sub-category | Verified Sources | License & Scalability Notes |
+| :--- | :--- | :--- |
+| **Alpha-cutout branch/leaf cards** | [ambientCG Foliage](https://ambientcg.com/list?category=Foliage) *(verified IDs: `LeafSet022`, `LeafSet024`, `LeafSet030`)* | **CC0**. Pack spruce/oak/beech/birch/grass into **one shared atlas** (`2048` desktop / `1024` phone / `512` TV) with pre-dilated RGB + alpha-coverage-preserving mipmaps. |
+| **Tree bark** | [Bark001](https://ambientcg.com/a/Bark001) · [ambientCG Bark](https://ambientcg.com/list?q=bark) | **CC0**. Reuse 1–2 bark textures (tint pale for birch). |
+| **High-detail bake/LOD0 models** | [Poly Haven Models](https://polyhaven.com/models) *(`Fir Tree`, `Tree Small`, `Grass Medium 01/02`, boulders)* | **CC0**. Desktop LOD0 or Blender bake source for crisp branch cards/billboards. |
+| **Low-poly 3D trees & bushes** | [Quaternius](https://quaternius.com) *(`Ultimate Stylized Nature Pack`, `Stylized Nature MegaKit`)* · [Kenney](https://kenney.nl/assets) *(`Nature Kit`)* | **CC0**. Android TV / distant impostor bases (`8–24` cards/tree, billboards `>250 m`). |
+
+### 7. Street Furniture & OSM Landmarks
+
+| Sub-category | Sources | Notes |
+| :--- | :--- | :--- |
+| **Benches, lamps, poles, bollards** | [Poly Haven Models](https://polyhaven.com/models) · [Quaternius](https://quaternius.com) · [Kenney](https://kenney.nl/assets) *(all CC0)* | Prefer simple procedural European extrusions for authentic proportions and minimal draw calls. |
+| **Fences** | [Poly Haven Models](https://polyhaven.com/models) *(`Modular Chainlink Fence`)* · [Kenney](https://kenney.nl/assets) | Render `barrier=fence`/`hedge` as continuous ribbons. |
+| **Traffic & cycling signs** | Generate procedurally in SVG/Canvas → single `1024×1024` atlas | 100% original/clean; Czech yellow cycling fingerposts & EU road signs. |
+| **Hay bales, wind turbines, silos, chapels** | [OpenGameArt](https://opengameart.org) · [Poly.pizza](https://poly.pizza) *(strictly `CC0`)* | Prefer <200 tri procedural meshes + vertex-shader wind-turbine rotation. |
+
+### 8. Skies, HDRIs & Qt 6.12 QRhi Shader References
+
+| Technique | Verified Reference / Repo | License | QRhi / GLES 3.0 Notes |
+| :--- | :--- | :--- | :--- |
+| **CC0 HDRIs** | [polyhaven.com/hdris](https://polyhaven.com/hdris) *(`Kloofendal`, `Syferfontein`)* | **CC0 1.0** | Pre-bake `32–64px` irradiance + `128–256px` prefiltered env cubemap. |
+| **Analytic Sky (time-of-day)** | [diharaw/sky-models](https://github.com/diharaw/sky-models) · [podgorskiy/ProceduralSky_bgfx](https://github.com/podgorskiy/ProceduralSky_bgfx) · [Three.js `Sky.js`](https://github.com/mrdoob/three.js) | **MIT** | Single fragment pass, zero texture download. |
+| **Water ripples & Fresnel** | [tuxalin/water-shader](https://github.com/tuxalin/water-shader) · [Three.js `Water.js`](https://github.com/mrdoob/three.js) · [Inigo Quilez](https://iquilezles.org) | **MIT** | Dual-scrolled normals + Schlick Fresnel + sky reflection. |
+| **Triplanar cliffs** | [JonasFolletete/glsl-triplanar-mapping](https://github.com/JonasFolletete/glsl-triplanar-mapping) · [Inigo Quilez](https://iquilezles.org) | **MIT** | Gate behind slope check; 2-tap on Android TV. |
+| **Aerial perspective / Mie haze** | [Inigo Quilez](https://iquilezles.org) · [diharaw/sky-models](https://github.com/diharaw/sky-models) | **MIT** | ~10 ALU ops; hides LOD pop-in naturally. |
+| **Foliage wind sway** | [linko/terra](https://github.com/linko/terra) *(`grass.vert.glsl`)* | **MIT** | Vertex-shader-only gust wave. |
+| **Cascaded Shadow Maps** | [diharaw/cascaded-shadow-maps](https://github.com/diharaw/cascaded-shadow-maps) | **MIT** | Desktop: 2–3 cascades; TV: 1 local `512–1024px` map + contact AO. |
+
+### Resolution Tiers & GPU Compression Rules (`ORM` + `KTX2`/Basis)
+
+| Category | Desktop | Android Phone | Android TV ARMv7 |
+| :--- | :---: | :---: | :---: |
+| **Hero road / terrain PBR** | `2048×2048` | `1024×1024` | `512×512` |
+| **Building wall / roof PBR** | `1024×1024` | `512–1024` | `512×512` |
+| **Facade & foliage atlases** | `2048×2048` | `1024×1024` | `512×512` |
+| **Water normal / sign atlas** | `512` / `1024` | `512` / `512` | `256` / `512` |
+
+- **Channel pack linear `ORM`:** `R = AO`, `G = Roughness` (linear), `B = Metallic` (or terrain blend mask).
+- **Color spaces:** Albedo = **sRGB** (pre-dilate RGB into transparent alpha-cutout margin); Normal/ORM/Height = **Linear**. Standardize normals to **OpenGL (+Y up)**.
+- **Block compression (future KTX2 phase):** `ETC1S` for albedo, `UASTC` for normals/ORM → transcode to `BC7` (desktop), `ETC2` (universal GLES 3.0), `ASTC 4×4` (modern mobile/TV). Avoid leaving dozens of uncompressed 2K `RGBA8888` textures (~21.3 MB VRAM each with mips) on Android TV.
