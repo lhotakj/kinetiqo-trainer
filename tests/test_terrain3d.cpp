@@ -3,6 +3,7 @@
 #include "../src/terrain/softwarerenderer.h"
 #include "../src/terrain/terrainmesh.h"
 #include "../src/terrain/terrainmeshchunker.h"
+#include "../src/terrain/terrainmeshgpuconverter.h"
 #include "../src/terrain/terrainmeshchunkserializer.h"
 #include "../src/terrain/terrainmeshserializer.h"
 #include "../src/terrain/terrariumprovider.h"
@@ -3581,6 +3582,99 @@ int main(int argc, char **argv)
         }
         check(maxCrossRoadZOnHero < 620.14F,
               "crossing side streets and aprons stay tucked below the hero road deck");
+    }
+
+    // TerrainMeshGpuConverter unit tests (pure QtCore + QtGui, headless safe).
+    {
+        static_assert(sizeof(Terrain3D::GpuVertex) == 32, "GpuVertex must be 32 bytes");
+        Terrain3D::TerrainMeshChunk gpuChunk;
+        gpuChunk.column = 2;
+        gpuChunk.row = -3;
+        gpuChunk.worldOrigin = QVector3D(100.0F, 200.0F, 10.0F);
+        gpuChunk.mesh.vertices = {
+            // Flat terrain triangle (nz = 1.0)
+            {0.0F, 0.0F, 0.0F}, {6.0F, 0.0F, 0.0F}, {0.0F, 6.0F, 0.0F},
+            // Steep terrain triangle (normal tilted nearly horizontal -> nz < 0.45 -> SteepRock 255)
+            {10.0F, 0.0F, 0.0F}, {10.0F, 4.0F, 0.0F}, {10.0F, 0.0F, 4.0F},
+            // Degenerate triangle (zero area -> skipped)
+            {20.0F, 0.0F, 0.0F}, {20.0F, 0.0F, 0.0F}, {20.0F, 1.0F, 0.0F},
+            // Road triangle (render order 2, rendered after terrain)
+            {0.0F, 0.0F, 0.2F}, {6.0F, 0.0F, 0.2F}, {0.0F, 6.0F, 0.2F},
+            // Road marking triangle (render order 3, rendered last)
+            {0.0F, 0.0F, 0.25F}, {2.0F, 0.0F, 0.25F}, {0.0F, 2.0F, 0.25F}
+        };
+        // Winding of flat triangle gives +Z normal; test inverted winding too -> converter flips nz >= 0.
+        gpuChunk.mesh.indices = {0, 2, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14};
+        gpuChunk.mesh.triangleMaterials = {
+            static_cast<quint8>(Terrain3D::MeshMaterial::Terrain),
+            static_cast<quint8>(Terrain3D::MeshMaterial::Terrain),
+            static_cast<quint8>(Terrain3D::MeshMaterial::Terrain),
+            static_cast<quint8>(Terrain3D::MeshMaterial::Road),
+            static_cast<quint8>(Terrain3D::MeshMaterial::RoadMarking)
+        };
+        gpuChunk.mesh.minimum = QVector3D(0.0F, 0.0F, 0.0F);
+        gpuChunk.mesh.maximum = QVector3D(20.0F, 6.0F, 4.0F);
+
+        const Terrain3D::GpuChunkPayload payload = Terrain3D::TerrainMeshGpuConverter::convert(gpuChunk);
+        check(payload.isValid(), "GPU chunk converter produces valid payload");
+        check(payload.byteSize() == 12 * static_cast<qsizetype>(sizeof(Terrain3D::GpuVertex)),
+              "GPU chunk converter skips degenerate triangle and packs 12 vertices");
+        const auto *verts = reinterpret_cast<const Terrain3D::GpuVertex *>(
+            payload.interleavedVertices.constData());
+        bool allNormalsUpward = true;
+        for (int i = 0; i < 12; ++i) {
+            if (verts[i].nz < 0.0F) allNormalsUpward = false;
+        }
+        check(allNormalsUpward, "GPU chunk converter ensures upward-facing normals (nz >= 0)");
+
+        bool hasTerrain = false;
+        bool hasSteepRock = false;
+        int prevOrder = -1;
+        bool ordersMonotonic = true;
+        for (const auto &batch : payload.batches) {
+            const int order = Terrain3D::TerrainMeshGpuConverter::renderOrderForBatch(batch.materialKey);
+            if (order < prevOrder) ordersMonotonic = false;
+            prevOrder = order;
+            if (batch.materialKey == static_cast<quint8>(Terrain3D::MeshMaterial::Terrain)) {
+                hasTerrain = true;
+                // Check UV scale (28.0 m) using worldOrigin offset (100, 200).
+                const Terrain3D::GpuVertex &v0 = verts[batch.firstVertex];
+                check(std::abs(v0.u - (100.0F / 28.0F)) < 1e-4F &&
+                          std::abs(v0.v - (200.0F / 28.0F)) < 1e-4F,
+                      "GPU chunk converter computes world-space tiled UVs");
+            }
+            if (batch.materialKey == Terrain3D::TerrainMeshGpuConverter::SteepRockBatchKey) {
+                hasSteepRock = true;
+                check(Terrain3D::TerrainMeshGpuConverter::isRockBatch(batch.materialKey),
+                      "steep rock batch key 255 is classified as rock");
+            }
+        }
+        check(hasTerrain && hasSteepRock,
+              "GPU chunk converter splits steep terrain triangles into rock batch 255");
+        check(ordersMonotonic,
+              "GPU chunk converter sorts batches by render order (terrain before road before markings)");
+
+        check(Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::RoadMarking)) >
+                  Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                      static_cast<quint8>(Terrain3D::MeshMaterial::Road)) &&
+              Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::Road)) >
+                  Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                      static_cast<quint8>(Terrain3D::MeshMaterial::RoadShoulder)) &&
+              Terrain3D::TerrainMeshGpuConverter::depthPullForBatch(
+                  static_cast<quint8>(Terrain3D::MeshMaterial::RoadShoulder)) > 0.0F,
+              "depthPull ordering keeps markings above road above shoulder above terrain");
+
+        // Verify ARGB32 (BGRA little-endian) converts to RGBA8888 with red in byte 0.
+        QImage bgra(64, 32, QImage::Format_ARGB32);
+        bgra.fill(QColor(255, 0, 0, 255));
+        const QImage rgba = Terrain3D::TerrainMeshGpuConverter::toRgba8Texture(bgra, 32);
+        check(rgba.format() == QImage::Format_RGBA8888 && rgba.width() == 32 && rgba.height() == 16,
+              "toRgba8Texture converts to Format_RGBA8888 and caps max texture dimension preserving aspect");
+        const uchar *px = rgba.constScanLine(0);
+        check(px[0] == 255 && px[1] == 0 && px[2] == 0 && px[3] == 255,
+              "toRgba8Texture places pure red in RGBA byte order [255,0,0,255]");
     }
 
     return 0;

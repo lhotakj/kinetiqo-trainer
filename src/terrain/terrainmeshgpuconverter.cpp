@@ -1,0 +1,282 @@
+#include "terrainmeshgpuconverter.h"
+
+#include <QHash>
+#include <cmath>
+#include <cstring>
+#include <vector>
+
+namespace Terrain3D {
+namespace {
+
+void computeBatchUv(const QVector3D &worldPos, MeshMaterial material,
+                    const QVector3D &normal, float *u, float *v)
+{
+    if (material == MeshMaterial::Building ||
+        material == MeshMaterial::BuildingCream ||
+        material == MeshMaterial::BuildingPeach ||
+        material == MeshMaterial::BuildingSage ||
+        material == MeshMaterial::BuildingOchre) {
+        const float tLen = std::hypot(normal.x(), normal.y());
+        const float tx = tLen > 1e-5F ? (-normal.y() / tLen) : 1.0F;
+        const float ty = tLen > 1e-5F ? (normal.x() / tLen) : 0.0F;
+        *u = (worldPos.x() * tx + worldPos.y() * ty) / 10.0F;
+        *v = -worldPos.z() / 6.2F;
+        return;
+    }
+    if (material == MeshMaterial::TreeTrunk) {
+        const float tLen = std::hypot(normal.x(), normal.y());
+        const float tx = tLen > 1e-5F ? (-normal.y() / tLen) : 1.0F;
+        const float ty = tLen > 1e-5F ? (normal.x() / tLen) : 0.0F;
+        *u = (worldPos.x() * tx + worldPos.y() * ty) / 2.0F;
+        *v = -worldPos.z() / 3.5F;
+        return;
+    }
+    float scale = 28.0F;
+    switch (material) {
+    case MeshMaterial::Road: scale = 6.0F; break;
+    case MeshMaterial::RoadGravel:
+    case MeshMaterial::RoadShoulder: scale = 5.0F; break;
+    case MeshMaterial::RoadDirt:
+    case MeshMaterial::RoadDitch: scale = 6.0F; break;
+    case MeshMaterial::Field: scale = 22.0F; break;
+    case MeshMaterial::Vegetation: scale = 18.0F; break;
+    case MeshMaterial::BuildingRoof:
+    case MeshMaterial::BuildingRoofSlate: scale = 7.0F; break;
+    case MeshMaterial::Water: scale = 16.0F; break;
+    case MeshMaterial::Rock: scale = 10.0F; break;
+    case MeshMaterial::TreeConifer: scale = 4.5F; break;
+    case MeshMaterial::TreeBroadleaf:
+    case MeshMaterial::Bush: scale = 4.2F; break;
+    default: scale = 28.0F; break;
+    }
+    *u = worldPos.x() / scale;
+    *v = worldPos.y() / scale;
+}
+
+QVector3D colorToVec3(const QColor &c)
+{
+    return QVector3D(static_cast<float>(c.redF()),
+                     static_cast<float>(c.greenF()),
+                     static_cast<float>(c.blueF()));
+}
+
+} // namespace
+
+GpuChunkPayload TerrainMeshGpuConverter::convert(const TerrainMeshChunk &chunk)
+{
+    GpuChunkPayload out;
+    out.column = chunk.column;
+    out.row = chunk.row;
+    out.worldOrigin = chunk.worldOrigin;
+    out.localMin = chunk.mesh.minimum;
+    out.localMax = chunk.mesh.maximum;
+    out.sourceTriangles = chunk.mesh.triangleCount();
+    const TerrainMesh &mesh = chunk.mesh;
+    if (!mesh.isValid() || mesh.indices.size() < 3) return out;
+
+    const qsizetype indexCount = mesh.indices.size();
+    const bool hasMats = !mesh.triangleMaterials.isEmpty();
+    QHash<quint8, std::vector<GpuVertex>> buckets;
+    buckets.reserve(16);
+
+    for (qsizetype i = 0; i + 2 < indexCount; i += 3) {
+        const quint32 ia = mesh.indices.at(i);
+        const quint32 ib = mesh.indices.at(i + 1);
+        const quint32 ic = mesh.indices.at(i + 2);
+        const QVector3D &va = mesh.vertices.at(ia);
+        const QVector3D &vb = mesh.vertices.at(ib);
+        const QVector3D &vc = mesh.vertices.at(ic);
+        QVector3D n = QVector3D::crossProduct(vb - va, vc - va);
+        if (n.lengthSquared() < 1e-10F) continue;
+        n.normalize();
+        if (n.z() < 0.0F) n = -n;
+
+        const quint8 rawMat = hasMats ? mesh.triangleMaterials.at(i / 3)
+                                      : static_cast<quint8>(MeshMaterial::Terrain);
+        const MeshMaterial matEnum = static_cast<MeshMaterial>(rawMat);
+        const bool steepRock = (matEnum == MeshMaterial::Terrain && n.z() < 0.45F);
+        const quint8 batchKey = steepRock ? SteepRockBatchKey : rawMat;
+        const MeshMaterial uvMat = steepRock ? MeshMaterial::Rock : matEnum;
+
+        auto &vec = buckets[batchKey];
+        const QVector3D corners[3] = {va, vb, vc};
+        for (const QVector3D &localPos : corners) {
+            float u = 0.0F, v = 0.0F;
+            computeBatchUv(localPos + chunk.worldOrigin, uvMat, n, &u, &v);
+            vec.push_back(GpuVertex{localPos.x(), localPos.y(), localPos.z(),
+                                    n.x(), n.y(), n.z(), u, v});
+        }
+    }
+
+    QVector<quint8> keys = buckets.keys().toVector();
+    std::sort(keys.begin(), keys.end(), [](quint8 a, quint8 b) {
+        const int oa = renderOrderForBatch(a);
+        const int ob = renderOrderForBatch(b);
+        return oa != ob ? (oa < ob) : (a < b);
+    });
+
+    qsizetype totalVerts = 0;
+    for (quint8 k : keys) totalVerts += static_cast<qsizetype>(buckets.value(k).size());
+    if (totalVerts <= 0) return out;
+
+    out.interleavedVertices.resize(totalVerts * static_cast<qsizetype>(sizeof(GpuVertex)));
+    auto *dst = reinterpret_cast<GpuVertex *>(out.interleavedVertices.data());
+    quint32 cursor = 0;
+    for (quint8 k : keys) {
+        const auto &vec = buckets[k];
+        if (vec.empty()) continue;
+        std::memcpy(dst + cursor, vec.data(), vec.size() * sizeof(GpuVertex));
+        out.batches.append(GpuMaterialBatch{
+            k, cursor, static_cast<quint32>(vec.size())});
+        cursor += static_cast<quint32>(vec.size());
+    }
+    return out;
+}
+
+QImage TerrainMeshGpuConverter::toRgba8Texture(const QImage &src, int maxTextureSize)
+{
+    if (src.isNull()) return {};
+    QImage out = src;
+    const int cap = qMax(16, maxTextureSize);
+    if (out.width() > cap || out.height() > cap) {
+        out = out.scaled(cap, cap, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    if (out.format() != QImage::Format_RGBA8888) {
+        out = out.convertToFormat(QImage::Format_RGBA8888);
+    }
+    return out;
+}
+
+QString TerrainMeshGpuConverter::textureResourceForBatch(quint8 materialKey)
+{
+    if (materialKey == SteepRockBatchKey) return QStringLiteral("rock_cliff.png");
+    switch (static_cast<MeshMaterial>(materialKey)) {
+    case MeshMaterial::Terrain: return QStringLiteral("grass_meadow.png");
+    case MeshMaterial::Road: return QStringLiteral("asphalt_road.png");
+    case MeshMaterial::RoadGravel:
+    case MeshMaterial::RoadShoulder: return QStringLiteral("gravel_road.png");
+    case MeshMaterial::RoadDirt:
+    case MeshMaterial::RoadDitch: return QStringLiteral("dirt_trail.png");
+    case MeshMaterial::Field: return QStringLiteral("field_crop.png");
+    case MeshMaterial::Vegetation: return QStringLiteral("forest_floor.png");
+    case MeshMaterial::Building:
+    case MeshMaterial::BuildingCream:
+    case MeshMaterial::BuildingPeach:
+    case MeshMaterial::BuildingSage:
+    case MeshMaterial::BuildingOchre: return QStringLiteral("building_facade.png");
+    case MeshMaterial::BuildingRoof:
+    case MeshMaterial::BuildingRoofSlate: return QStringLiteral("building_roof.png");
+    case MeshMaterial::Water: return QStringLiteral("water_surface.png");
+    case MeshMaterial::Rock: return QStringLiteral("rock_cliff.png");
+    case MeshMaterial::TreeTrunk: return QStringLiteral("tree_bark.png");
+    case MeshMaterial::TreeConifer: return QStringLiteral("foliage_conifer.png");
+    case MeshMaterial::TreeBroadleaf:
+    case MeshMaterial::Bush: return QStringLiteral("foliage_broadleaf.png");
+    default: return {};
+    }
+}
+
+QVector3D TerrainMeshGpuConverter::tintForBatch(quint8 materialKey,
+                                                const SoftwareRenderOptions &options,
+                                                bool texturesEnabled,
+                                                bool *useTexture)
+{
+    const bool hasTex = texturesEnabled && !textureResourceForBatch(materialKey).isEmpty();
+    if (useTexture) *useTexture = hasTex;
+    if (materialKey == SteepRockBatchKey)
+        return hasTex ? QVector3D(1.0F, 1.0F, 1.0F) : colorToVec3(options.rockColor);
+    const auto mat = static_cast<MeshMaterial>(materialKey);
+    if (hasTex) {
+        switch (mat) {
+        case MeshMaterial::BuildingCream: return QVector3D(1.06F, 1.04F, 0.98F);
+        case MeshMaterial::BuildingPeach: return QVector3D(1.12F, 0.88F, 0.76F);
+        case MeshMaterial::BuildingSage: return QVector3D(0.86F, 1.00F, 0.90F);
+        case MeshMaterial::BuildingOchre: return QVector3D(1.10F, 0.98F, 0.70F);
+        case MeshMaterial::BuildingRoofSlate: return QVector3D(0.42F, 0.56F, 0.76F);
+        case MeshMaterial::Rock: return QVector3D(1.16F, 1.12F, 1.04F);
+        default: return QVector3D(1.0F, 1.0F, 1.0F);
+        }
+    }
+    switch (mat) {
+    case MeshMaterial::Terrain: return colorToVec3(options.lowland);
+    case MeshMaterial::Road: return colorToVec3(options.roadColor);
+    case MeshMaterial::RoadGravel: return colorToVec3(options.roadGravelColor);
+    case MeshMaterial::RoadDirt: return colorToVec3(options.roadDirtColor);
+    case MeshMaterial::RoadShoulder: return colorToVec3(options.roadShoulderColor);
+    case MeshMaterial::RoadMarking: return colorToVec3(options.roadMarkingColor);
+    case MeshMaterial::RoadEdgeLine: return colorToVec3(options.roadEdgeLineColor);
+    case MeshMaterial::RoadDitch: return colorToVec3(options.roadDitchColor);
+    case MeshMaterial::Field: return colorToVec3(options.fieldLowland);
+    case MeshMaterial::Vegetation: return colorToVec3(options.vegetationLowland);
+    case MeshMaterial::Water: return colorToVec3(options.waterLowland);
+    case MeshMaterial::Landmark: return colorToVec3(options.landmarkLowland);
+    case MeshMaterial::Building:
+    case MeshMaterial::BuildingCream:
+    case MeshMaterial::BuildingPeach:
+    case MeshMaterial::BuildingSage:
+    case MeshMaterial::BuildingOchre: return colorToVec3(options.buildingLowland);
+    case MeshMaterial::BuildingRoof: return colorToVec3(options.buildingRoofColor);
+    case MeshMaterial::BuildingRoofSlate: return colorToVec3(QColor(78, 84, 96));
+    case MeshMaterial::TreeTrunk: return colorToVec3(options.treeTrunkColor);
+    case MeshMaterial::TreeConifer: return colorToVec3(options.treeConiferColor);
+    case MeshMaterial::TreeBroadleaf: return colorToVec3(options.treeBroadleafColor);
+    case MeshMaterial::Bush: return colorToVec3(options.bushColor);
+    case MeshMaterial::Rock: return colorToVec3(options.rockColor);
+    }
+    return QVector3D(0.7F, 0.7F, 0.7F);
+}
+
+float TerrainMeshGpuConverter::depthPullForBatch(quint8 materialKey)
+{
+    if (materialKey == SteepRockBatchKey) return 0.0F;
+    switch (static_cast<MeshMaterial>(materialKey)) {
+    // Tuned for near=0.5 m: prevents z-fighting on coplanar overlays without
+    // pulling distant roads through adjacent buildings.
+    case MeshMaterial::RoadMarking:
+    case MeshMaterial::RoadEdgeLine: return 0.00008F;
+    case MeshMaterial::Road:
+    case MeshMaterial::RoadGravel:
+    case MeshMaterial::RoadDirt: return 0.00005F;
+    case MeshMaterial::RoadShoulder: return 0.00002F;
+    default: return 0.0F;
+    }
+}
+
+int TerrainMeshGpuConverter::renderOrderForBatch(quint8 materialKey)
+{
+    if (materialKey == SteepRockBatchKey) return 0;
+    switch (static_cast<MeshMaterial>(materialKey)) {
+    case MeshMaterial::RoadShoulder: return 1;
+    case MeshMaterial::Road:
+    case MeshMaterial::RoadGravel:
+    case MeshMaterial::RoadDirt: return 2;
+    case MeshMaterial::RoadMarking:
+    case MeshMaterial::RoadEdgeLine: return 3;
+    default: return 0;
+    }
+}
+
+bool TerrainMeshGpuConverter::isFoliageBatch(quint8 materialKey)
+{
+    if (materialKey == SteepRockBatchKey) return false;
+    const auto m = static_cast<MeshMaterial>(materialKey);
+    return m == MeshMaterial::TreeConifer || m == MeshMaterial::TreeBroadleaf ||
+           m == MeshMaterial::Bush;
+}
+
+bool TerrainMeshGpuConverter::isBuildingWallBatch(quint8 materialKey)
+{
+    if (materialKey == SteepRockBatchKey) return false;
+    const auto m = static_cast<MeshMaterial>(materialKey);
+    return m == MeshMaterial::Building || m == MeshMaterial::BuildingCream ||
+           m == MeshMaterial::BuildingPeach || m == MeshMaterial::BuildingSage ||
+           m == MeshMaterial::BuildingOchre;
+}
+
+bool TerrainMeshGpuConverter::isRockBatch(quint8 materialKey)
+{
+    return materialKey == SteepRockBatchKey ||
+           static_cast<MeshMaterial>(materialKey) == MeshMaterial::Rock;
+}
+
+} // namespace Terrain3D

@@ -52,7 +52,7 @@ if(NOT WIN32 AND ANDROID)
     set(OPENSSL_SSL_LIBRARY "${_kinetiqo_android_openssl}/lib/libssl.a" CACHE FILEPATH
         "Android OpenSSL SSL library" FORCE)
 endif()
-find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network TextToSpeech)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets GuiPrivate ShaderTools Sql Xml Bluetooth Network TextToSpeech)
 if(NOT WIN32)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
@@ -142,6 +142,10 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/terrain/terrainprovider.h src/terrain/terrainprovider.cpp
     src/terrain/terrariumprovider.h src/terrain/terrariumprovider.cpp
     src/terrain/terrainrenderworker.h src/terrain/terrainrenderworker.cpp
+    src/terrain/terrainrenderbackend.h
+    src/terrain/terrainmeshgpuconverter.h src/terrain/terrainmeshgpuconverter.cpp
+    src/terrain/terrainoverlaywidget.h src/terrain/terrainoverlaywidget.cpp
+    src/terrain/qrhiterrainviewwidget.h src/terrain/qrhiterrainviewwidget.cpp
     src/terrain/terrain3dviewwidget.h src/terrain/terrain3dviewwidget.cpp
     src/terrain/terrainmanifest.h src/terrain/terrainmanifest.cpp
     src/terrain/terraincoverageplanner.h src/terrain/terraincoverageplanner.cpp
@@ -181,7 +185,18 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
 if(ANDROID)
     target_sources(kinetiqo-trainer PRIVATE src/androidantusb.cpp src/androidantusb.h)
 endif()
-target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network Qt6::TextToSpeech TIFF::tiff)
+target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::GuiPrivate Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network Qt6::TextToSpeech TIFF::tiff)
+qt_add_shaders(kinetiqo-trainer "terrain_shaders"
+    PREFIX "/shaders"
+    GLSL "300 es,330,440"
+    HLSL 50
+    MSL 12
+    FILES
+        shaders/terrain/sky_dome.vert
+        shaders/terrain/sky_dome.frag
+        shaders/terrain/terrain_basic.vert
+        shaders/terrain/terrain_basic.frag
+)
 qt_import_plugins(kinetiqo-trainer EXCLUDE Qt6::QTextToSpeechMockPlugin)
 if(WIN32)
     target_link_libraries(kinetiqo-trainer PRIVATE bcrypt)
@@ -243,6 +258,7 @@ if(ANDROID)
         set(_android_package_name "org.kinetiqo.trainer.tv")
         set(_android_app_name "Kinetiqo Trainer TV")
         set(_android_package_source "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android/tv")
+        target_compile_definitions(kinetiqo-trainer PRIVATE KINETIQO_ANDROID_TV=1)
     else()
         message(FATAL_ERROR "KINETIQO_ANDROID_FLAVOR must be 'phone' or 'tv'.")
     endif()
@@ -385,6 +401,7 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/terrain/terrainmeshchunkserializer.cpp src/terrain/terrainmeshchunkserializer.h
         src/terrain/terrainmeshserializer.cpp src/terrain/terrainmeshserializer.h
         src/terrain/softwarerenderer.cpp src/terrain/softwarerenderer.h
+        src/terrain/terrainmeshgpuconverter.cpp src/terrain/terrainmeshgpuconverter.h
         src/terrain/terrainrenderworker.cpp src/terrain/terrainrenderworker.h
         src/terrain/terrainprovider.cpp src/terrain/terrainprovider.h
         src/terrain/terrariumprovider.cpp src/terrain/terrariumprovider.h

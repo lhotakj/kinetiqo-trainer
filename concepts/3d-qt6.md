@@ -1,6 +1,54 @@
 # Kinetiqo Trainer — Cross-Platform Qt 6.12 QRhi (OpenGL ES 3.0 / Vulkan / D3D11) 3D Upgrade Concept
 
-> **Status:** Authoritative End-to-End Concept & Implementation Specification (**implementation not started yet — execute Phase 0 → Phase 10 in order**).
+## Overall phase status (live tracker)
+
+> **Authority & alignment note:** Updated after every change, build, test, and commit so work can resume cleanly if interrupted. Where older draft items below differ from [`concepts/3d.md`](3d.md) (for example Docker tag `kinetiqo/trainer-builder-multiplatform:1.0-gpu` keeping `version_builder.txt` at `1.0`, and no intra-window QRhi backend switching), the stricter policy in [`concepts/3d.md`](3d.md) governs. Percentages reflect verified code, build, test, and physical-device evidence — code presence alone never counts as 100%.
+
+| Phase | Completeness | Chapters / unfinished, tricky, or missing parts |
+|---:|---:|---|
+| **0 — GPU builder foundation** | **98%** | [`3d.md`](3d.md) Ch. 9 (Phase 0), 13.2.1, 14.1–14.3; below §1 (#1–3, #9–10). **Phase 0A DONE** (`37f609b`): `kinetiqo/trainer-builder-multiplatform:1.0-gpu@sha256:af2ab1a7...1aac04` pushed & pulled; legacy `:1.0` untouched (`sha256:3ecd9e67...efb0c1`). **Phase 0B DONE (build + tests + D3D11 adapter):** Windows x64 `1.4.devel+6B2E3DAC` built (`72/72`, zero `Qt6ShaderTools.dll` leak), `16/18` native Windows tests PASS (`test-terrain-3d.exe` `EXIT=0`, `test-gpx-route.exe` `EXIT=0`), `kinetiqo-trainer.exe` (`PID=15160`) running on Windows D3D11 (`AMD Radeon RX 580 2048SP`, `vendor 0x1002`, `device 0x6FDF`, `FLIP_*`). **Remaining (2%):** open a prepared route to capture `[TERRAIN-GPU] Initialized backend=D3D11` line; note `test-speechservice.exe` (needs excluded `mock` TTS plugin) and `test-tv-navigation.exe` (needs `qoffscreen.dll`). |
+| **1 — Repository audit & GPU spike** | **70%** | [`3d.md`](3d.md) Ch. 9 (Phase 1), 14.4; below §1–2. `QRhiWidget` + `qt_add_shaders` compiled, linked, and Windows D3D11 QRhi adapter initialized cleanly on `AMD Radeon RX 580 2048SP`. **Missing / tricky:** capture route-screen `[TERRAIN-GPU]` frame render; verify Linux x64 OpenGL, Linux ARM64, Android ARM64, and physical TCL 65P7K Android TV ARMv7. |
+| **2 — Renderer skeleton & fallback** | **80%** | [`3d.md`](3d.md) Ch. 1.1, 9 (Phase 2); below §1 (#4, #8). `Terrain3DViewWidget` facade, `QrhiTerrainViewWidget` (platform-default API once in ctor), sibling `TerrainOverlayWidget`, `QSurfaceFormat`, crash guard, mutex-safe worker cancellation, and CPU fallback compiled & running on Windows without crash. **Missing:** route-open `[TERRAIN-GPU]` log, resize/minimize/restore/surface-loss checks, and explicit GPU failure-injection test. |
+| **3 — Terrain GPU buffers & shaders** | **75%** | [`3d.md`](3d.md) Ch. 9 (Phase 3); below §1 (#6). `TerrainMeshGpuConverter` compiled & **PASS** in native Windows `test-terrain-3d.exe` (`EXIT=0`): 32 B `GpuVertex`, upward normals `nz >= 0`, steep rock `255`, UV tiling, degenerate skip; `terrain_basic.{vert,frag}` + `sky_dome.{vert,frag}` baked into `.qsb` via `qsb` 6.12. **Missing:** visual check of chunk seams & depth on a real route in the running app. |
+| **4 — Road, materials & texture pipeline** | **70%** | [`3d.md`](3d.md) Ch. 9 (Phase 4); below §1 (#5). Material batching, `RGBA8888` red-pixel & dimension-cap tests, `renderOrderForBatch` sorting, and `depthPullForBatch` (`0.00008/0.00005/0.00002` at `near=0.5 m`) **PASS** in native Windows `test-terrain-3d.exe`. **Missing:** visual check on Route screen (no R/B swaps, no road-through-building, clean crossing/edge lines, LRU pressure). |
+| **5 — Vegetation & mapped scenery** | **0%** | [`3d.md`](3d.md) Ch. 9 (Phase 5). Not started (alpha-cutout foliage, density tiers, distant billboards, Android TV overdraw budget). |
+| **6 — Lighting & atmosphere** | **0%** | [`3d.md`](3d.md) Ch. 9 (Phase 6). Basic hemisphere/sun + sky gradient + fog shaders drafted in Phase 3, but optional shadow maps, normal mapping, terrain blending, and device-gated quality tiers are not started. |
+| **7 — Topology-aware LOD & streaming** | **0%** | [`3d.md`](3d.md) Ch. 3.3, 9 (Phase 7). Not started (height-grid topology metadata, shared-edge stitching, camera-ahead local chunk streaming). |
+| **8 — Performance & diagnostics** | **0%** | [`3d.md`](3d.md) Ch. 9 (Phase 8), 13.6. Diagnostics struct/overlay wired, but GPU timer queries, p50/p95/p99 profiling, quality-tier tuning on real desktop/ARM64/TCL TV, and `/renderer` diagnostics command are not started. |
+| **9 — Reliability & platform hardening** | **0%** | [`3d.md`](3d.md) Ch. 7, 8.3, 9 (Phase 9); below §1 (#7, #10). Android manifest optional GLES3/Vulkan features and Linux AppImage `xcbglintegrations`/host-driver checks are in place; device-loss, minimize/restore, Android pause/resume, offline, cache-eviction, and trainer-ride regressions are not yet executed. |
+| **10 — Visual/product acceptance** | **0%** | [`3d.md`](3d.md) Ch. 9 (Phase 10), 10. Not started (reference gallery comparison, long-ride sign-off, platform/device matrix). |
+
+### Resume checkpoint
+
+- **Last updated:** 2026-12-25
+- **Branch:** `3d` (all commits stay local — **do NOT `git push`**)
+- **Last commit:** `37f609b` (`Phase_0A_graphics_probes_and_verify_builder_1.0-gpu`)
+- **Published GPU builder image:** `kinetiqo/trainer-builder-multiplatform:1.0-gpu@sha256:af2ab1a7b38b6b86111f41a0e023dee02eb360b65919b108cb9041ea351aac04`
+- **Legacy builder image (untouched):** `kinetiqo/trainer-builder-multiplatform:1.0@sha256:3ecd9e6777c9f3028b723c84777d25a3c5edfe52a5de7100b0e6cb065befb0c1`
+- **Uncommitted changes:** committing Phase 1–4 locally right after updating this tracker.
+- **Running Windows app:** `dist/windows-x64/1.4.devel+6B2E3DAC/runtime/kinetiqo-trainer.exe` (`PID=15160`, D3D11 adapter `AMD Radeon RX 580 2048SP`).
+- **Disk status:** Windows `C:\` (`~16 GB` free); WSL `/` (`~849 GB` free). `dist/` + `build*` total `~1.9 GB`.
+- **Next steps on resume:**
+  1. Verify route-screen GPU rendering visually in the running Windows app (`kinetiqo-trainer.exe`, `PID=15160`) and check `%LOCALAPPDATA%\Kinetiqo\Kinetiqo Trainer\logs\kinetiqo-trainer.log` for `[TERRAIN-GPU] Initialized backend=D3D11`.
+  2. Run Linux x64 cross/container build (`./build.sh linux-x64 --image kinetiqo/trainer-builder-multiplatform:1.0-gpu --no-pull --skip-package`) and verify Linux `test-terrain-3d` passes (`EXIT=0`).
+  3. Run Android TV (`armv7`) and Android Phone (`arm64`) builds with `--image kinetiqo/trainer-builder-multiplatform:1.0-gpu --no-pull`.
+  4. Continue into **Phase 5 (Vegetation/OSM)**, **Phase 6 (Lighting/atmosphere)**, **Phase 7 (LOD/streaming)**, and **Phase 8 (Performance & `/renderer` diagnostics)**.
+  5. Mark physical-device gates (`TCL 65P7K`, Android phone, Linux ARM64) honestly as `NOT RUN` until physically tested.
+
+### Change & evidence log
+
+- **2026-12-25 (`37f609b`):** Phase 0A complete — added GL/EGL, GLES3, Vulkan, Android NDK GLES3, Windows D3D11/D3D12, `qsb`, and `QRhiWidget` probes; fixed `qsb`/`qt_add_shaders` by removing invalid `--spirv`/`SPIRV`; built & pushed multi-arch `1.0-gpu`; confirmed legacy `:1.0` digest unchanged.
+- **2026-12-25 (`1.4.devel+6B2E3DAC`):** **Phase 0B Windows x64 build + tests + D3D11 adapter verified!**
+  - Built & packaged cleanly (`72/72`, zero `Qt6ShaderTools.dll` in `runtime/`).
+  - Native Windows tests (`QT_PLUGIN_PATH=runtime`): **16/18 PASS**, including `test-terrain-3d.exe` (`EXIT=0`, all `TerrainMeshGpuConverter` tests green) and `test-gpx-route.exe` (`EXIT=0`). Two expected packaging-mismatch failures: `test-speechservice.exe` (requests excluded `mock` TTS plugin) and `test-tv-navigation.exe` (requests `qoffscreen.dll`, not bundled in `runtime/`).
+  - Runtime smoke on Windows (`QT_LOGGING_RULES="qt.rhi.general=true"`): `PID=15160 RUNNING=True`, D3D11 `FLIP_*` swapchain, `Adapter 0: 'AMD Radeon RX 580 2048SP' (vendor 0x1002 device 0x6FDF)`.
+- **2026-12-25 (uncommitted):** Phase 0B attempt 2 (`task-1225`) fixed `QRhiResourceUpdateBatch` and compiled `terrain3dviewwidget.cpp` cleanly; remaining 2 issues fixed (`#include <QSize>` in `terrainrenderbackend.h`; `std::map`/`std::vector` for move-only `std::unique_ptr` QRhi resources in `qrhiterrainviewwidget.{h,cpp}`).
+- **2026-12-25 (uncommitted):** Phase 0B attempt 1 (`task-1197`) reached `225/293` (shaders + `src/main.cpp` compiled cleanly); fixed missing forward declaration `class QRhiResourceUpdateBatch;` in `src/terrain/qrhiterrainviewwidget.h`.
+- **2026-12-25 (uncommitted):** Added optional `glEsVersion` (`0x00030000`) and `vulkan.version` Android manifest features, Linux AppImage `xcbglintegrations`/no-bundled-drivers check in `build.sh`, and `TerrainMeshGpuConverter` unit tests in `tests/test_terrain3d.cpp`.
+
+---
+
+> **Historical header note:** Original draft text below is preserved for reference. See the live tracker above and [`concepts/3d.md`](3d.md) for current phase status and authoritative policy.
 > **Verified Against Repo:** `CMakeLists.txt`, `docker/Dockerfile`, `docker/apt-packages.txt`, `docker/verify-builder.sh`, `docker/windows-builder.lock.json`, `docker/buildx-bake.hcl`, `docker/windows-toolchain-probe/`, `cmake/toolchains/windows-x64-clang-cl.cmake`, `scripts/build-windows-cross.sh`, `scripts/package-windows-cross.py`, `build.sh`, `packaging/android/{phone,tv}/AndroidManifest.xml`, `resources.qrc`, `src/main.cpp`, `src/mainwindow.cpp`, `src/terrain/terrainmesh.h`, `src/terrain/terrainmeshchunker.h`, `src/terrain/terrain3dviewwidget.{h,cpp}`, `src/terrain/softwarerenderer.{h,cpp}`.
 > **Scope:** Replace **only** CPU rasterization (`SoftwareTerrainRenderer`) and framebuffer presentation inside `Terrain3DViewWidget` with a **Qt 6.12 `QRhiWidget` GPU backend**, keeping **100%** of elevation acquisition, Copernicus/Terrarium mosaics, OSM parsers/scene builders, content-addressed cache, manifests, camera controller, and workout/ride engines unchanged.
 

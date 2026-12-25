@@ -1,6 +1,7 @@
 #include "terrain3dviewwidget.h"
 
-#include <QFontMetrics>
+#include <QDebug>
+#include <QGuiApplication>
 #include <QMetaObject>
 #include <QPainter>
 #include <QPaintEvent>
@@ -10,104 +11,8 @@
 #include <cmath>
 
 namespace Terrain3D {
-
-Terrain3DViewWidget::Terrain3DViewWidget(QWidget *parent)
-    : QWidget(parent),
-      m_worker(new TerrainRenderWorker)
-{
-    setMinimumSize(160, 120);
-    QSettings settings;
-    m_diagnosticsEnabled = settings.value(QStringLiteral("terrain3d/showDiagnostics"), false).toBool();
-    m_qualityPreset = settings.value(QStringLiteral("terrain3d/qualityPreset"), QStringLiteral("balanced")).toString();
-    m_lodEnabled = settings.value(QStringLiteral("terrain3d/lodEnabled"), true).toBool();
-    m_options.enableAtmosphere = settings.value(QStringLiteral("terrain3d/atmosphereEnabled"), true).toBool();
-    m_options.enableTextures = settings.value(QStringLiteral("terrain3d/texturesEnabled"), true).toBool();
-    m_options.texturePackPath = settings.value(QStringLiteral("terrain3d/texturePackPath"), QString()).toString();
-    m_worker->setTerrainLodEnabled(m_lodEnabled);
-    applyQualityPresetPolicy();
-    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    setAttribute(Qt::WA_OpaquePaintEvent);
-    m_worker->moveToThread(&m_renderThread);
-    connect(&m_renderThread, &QThread::finished, m_worker, &QObject::deleteLater);
-    connect(m_worker, &TerrainRenderWorker::frameReady, this,
-            [this](const QImage &frame, quint64 requestId, qint64 renderTimeMs) {
-        m_renderPending.store(false);
-        if (requestId == m_latestRequestId && !frame.isNull()) {
-            m_lastRenderMs = static_cast<double>(renderTimeMs);
-            const bool qualityChanged = m_qualityController.observeFrame(renderTimeMs);
-            m_frame = frame;
-            update();
-            emit renderPerformanceChanged(m_qualityController.averageRenderTimeMs(),
-                                          m_qualityController.resolutionScale());
-            if (qualityChanged) requestRender();
-        } else if (requestId != m_latestRequestId) {
-            requestRender();
-        }
-    }, Qt::QueuedConnection);
-    connect(m_worker, &TerrainRenderWorker::renderFailed, this,
-            [this](const QString &reason, quint64 requestId) {
-        m_renderPending.store(false);
-        if (requestId != m_latestRequestId) {
-            requestRender();
-            return;
-        }
-        m_frame = {};
-        emit renderFailed(reason);
-        update();
-    }, Qt::QueuedConnection);
-    connect(m_worker, &TerrainRenderWorker::chunkVisibilityReady, this,
-            [this](int visible, int total, qint64 visibleTriangles,
-                   qint64 totalTriangles, quint64 requestId) {
-        if (requestId == m_latestRequestId) {
-            m_visibleChunks = visible; m_totalChunks = total;
-            m_visibleTriangles = visibleTriangles; m_totalTriangles = totalTriangles;
-            emit chunkVisibilityChanged(visible, total, visibleTriangles, totalTriangles);
-            update();
-        }
-    }, Qt::QueuedConnection);
-    m_renderThread.setObjectName(QStringLiteral("Terrain3D.Render"));
-    m_renderThread.start();
-}
-
-Terrain3DViewWidget::~Terrain3DViewWidget()
-{
-    m_renderThread.quit();
-    m_renderThread.wait();
-    m_worker = nullptr;
-}
-
-void Terrain3DViewWidget::setTerrainMesh(std::shared_ptr<const TerrainMesh> mesh)
-{
-    m_mesh = std::move(mesh);
-    m_chunks.reset();
-    m_qualityController.reset();
-    m_frame = {};
-    m_hasCameraPos = false;
-    m_lastGroundChunkIdx = -1;
-    requestRender();
-    update();
-}
-
-void Terrain3DViewWidget::setTerrainChunks(
-    std::shared_ptr<const QVector<TerrainMeshChunk>> chunks)
-{
-    m_chunks = std::move(chunks);
-    m_mesh.reset();
-    m_qualityController.reset();
-    m_frame = {};
-    m_hasCameraPos = false;
-    m_lastGroundChunkIdx = -1;
-    requestRender();
-    update();
-}
-
-void Terrain3DViewWidget::setRenderOptions(const SoftwareRenderOptions &options)
-{
-    m_options = options;
-    requestRender();
-}
-
 namespace {
+
 bool pointInTriXY(double px, double py, const QVector3D &a, const QVector3D &b,
                   const QVector3D &c, float *zOut)
 {
@@ -163,7 +68,233 @@ bool sampleMeshSurfaceZ(const TerrainMesh &mesh, const QVector3D &origin,
     if (found) *zOut = bestZ;
     return found;
 }
+
+bool shouldTryGpu(QString *skipReason)
+{
+    const QString platform = QGuiApplication::platformName();
+    if (platform == QLatin1String("offscreen") || platform == QLatin1String("minimal")) {
+        if (skipReason) *skipReason = QStringLiteral("Headless Qt platform (%1)").arg(platform);
+        return false;
+    }
+    QSettings settings;
+    const QString mode = settings.value(QStringLiteral("terrain3d/renderer"),
+                                        QStringLiteral("auto")).toString().trimmed().toLower();
+    if (mode == QLatin1String("cpu") || mode == QLatin1String("software")) {
+        if (skipReason) *skipReason = QStringLiteral("CPU renderer selected in settings");
+        return false;
+    }
+    const QString pending = settings.value(QStringLiteral("terrain3d/initPendingBackend")).toString();
+    if (!pending.isEmpty()) {
+        qWarning().noquote() << QStringLiteral(
+            "[TERRAIN-GPU] Previous GPU initialization did not complete (%1); starting in CPU fallback.")
+            .arg(pending);
+        settings.remove(QStringLiteral("terrain3d/initPendingBackend"));
+        settings.setValue(QStringLiteral("terrain3d/gpuBlockedByCrashGuard"), pending);
+        if (skipReason) *skipReason = QStringLiteral("Crash guard after prior %1 init failure").arg(pending);
+        return false;
+    }
+    const QString blocked = settings.value(QStringLiteral("terrain3d/gpuBlockedByCrashGuard")).toString();
+    if (!blocked.isEmpty() && mode != QLatin1String("gpu")) {
+        if (skipReason) *skipReason = QStringLiteral("GPU blocked by crash guard (%1)").arg(blocked);
+        return false;
+    }
+    return true;
+}
+
 } // namespace
+
+Terrain3DViewWidget::Terrain3DViewWidget(QWidget *parent)
+    : QWidget(parent),
+      m_config(defaultPlatformRenderConfig())
+{
+    setMinimumSize(160, 120);
+    QSettings settings;
+    m_diagnosticsEnabled = settings.value(QStringLiteral("terrain3d/showDiagnostics"), false).toBool();
+    m_qualityPreset = settings.value(QStringLiteral("terrain3d/qualityPreset"), QStringLiteral("balanced")).toString();
+    m_lodEnabled = settings.value(QStringLiteral("terrain3d/lodEnabled"), true).toBool();
+    m_options.enableAtmosphere = settings.value(QStringLiteral("terrain3d/atmosphereEnabled"), true).toBool();
+    m_options.enableTextures = settings.value(QStringLiteral("terrain3d/texturesEnabled"), true).toBool();
+    m_options.texturePackPath = settings.value(QStringLiteral("terrain3d/texturePackPath"), QString()).toString();
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+
+    m_overlay = new TerrainOverlayWidget(this);
+    m_overlay->setDiagnosticsEnabled(m_diagnosticsEnabled);
+
+    QString skipReason;
+    if (shouldTryGpu(&skipReason)) {
+        m_gpuWidget = new QrhiTerrainViewWidget(m_config, this);
+        m_gpuWidget->setRenderOptions(m_options);
+        m_usingGpu = true;
+        connect(m_gpuWidget, &QrhiTerrainViewWidget::fallbackRequested,
+                this, [this](const QString &reason) {
+            activateCpuFallback(reason);
+        });
+        connect(m_gpuWidget, &QrhiTerrainViewWidget::diagnosticsUpdated,
+                this, [this](const TerrainRenderDiagnostics &diag) {
+            m_lastDiag = diag;
+            m_lastRenderMs = diag.frameCpuMs;
+            m_visibleChunks = diag.visibleChunks;
+            m_totalChunks = diag.totalChunks;
+            m_visibleTriangles = diag.visibleTriangles;
+            m_totalTriangles = diag.totalTriangles;
+            m_overlay->setDiagnostics(diag);
+            emit renderPerformanceChanged(diag.averageFrameMs, diag.resolutionScale);
+            emit chunkVisibilityChanged(diag.visibleChunks, diag.totalChunks,
+                                        diag.visibleTriangles, diag.totalTriangles);
+        });
+        m_gpuWidget->setGeometry(rect());
+        m_gpuWidget->show();
+    } else {
+        m_lastDiag.usingGpu = false;
+        m_lastDiag.fallbackReason = skipReason;
+        ensureCpuWorkerStarted();
+    }
+    m_overlay->setGeometry(rect());
+    m_overlay->raise();
+    applyQualityPresetPolicy();
+}
+
+Terrain3DViewWidget::~Terrain3DViewWidget()
+{
+    if (m_cpuWorkerStarted) {
+        m_renderThread.quit();
+        m_renderThread.wait();
+        m_worker = nullptr;
+    }
+}
+
+void Terrain3DViewWidget::ensureCpuWorkerStarted()
+{
+    if (m_cpuWorkerStarted) return;
+    setAttribute(Qt::WA_OpaquePaintEvent);
+    m_worker = new TerrainRenderWorker;
+    m_worker->setTerrainLodEnabled(m_lodEnabled);
+    m_worker->moveToThread(&m_renderThread);
+    connect(&m_renderThread, &QThread::finished, m_worker, &QObject::deleteLater);
+    connect(m_worker, &TerrainRenderWorker::frameReady, this,
+            [this](const QImage &frame, quint64 requestId, qint64 renderTimeMs) {
+        m_renderPending.store(false);
+        if (requestId == m_latestRequestId && !frame.isNull()) {
+            m_lastRenderMs = static_cast<double>(renderTimeMs);
+            const bool qualityChanged = m_qualityController.observeFrame(renderTimeMs);
+            m_frame = frame;
+            m_lastDiag.usingGpu = false;
+            m_lastDiag.frameCpuMs = m_lastRenderMs;
+            m_lastDiag.averageFrameMs = m_qualityController.averageRenderTimeMs();
+            m_lastDiag.resolutionScale = m_qualityController.resolutionScale();
+            m_lastDiag.visibleChunks = m_visibleChunks;
+            m_lastDiag.totalChunks = m_totalChunks;
+            m_lastDiag.visibleTriangles = m_visibleTriangles;
+            m_lastDiag.totalTriangles = m_totalTriangles;
+            m_overlay->setDiagnostics(m_lastDiag);
+            update();
+            emit renderPerformanceChanged(m_qualityController.averageRenderTimeMs(),
+                                          m_qualityController.resolutionScale());
+            if (qualityChanged) requestRender();
+        } else if (requestId != m_latestRequestId) {
+            requestRender();
+        }
+    }, Qt::QueuedConnection);
+    connect(m_worker, &TerrainRenderWorker::renderFailed, this,
+            [this](const QString &reason, quint64 requestId) {
+        m_renderPending.store(false);
+        if (requestId != m_latestRequestId) {
+            requestRender();
+            return;
+        }
+        m_frame = {};
+        emit renderFailed(reason);
+        update();
+    }, Qt::QueuedConnection);
+    connect(m_worker, &TerrainRenderWorker::chunkVisibilityReady, this,
+            [this](int visible, int total, qint64 visibleTriangles,
+                   qint64 totalTriangles, quint64 requestId) {
+        if (requestId == m_latestRequestId) {
+            m_visibleChunks = visible;
+            m_totalChunks = total;
+            m_visibleTriangles = visibleTriangles;
+            m_totalTriangles = totalTriangles;
+            emit chunkVisibilityChanged(visible, total, visibleTriangles, totalTriangles);
+            update();
+        }
+    }, Qt::QueuedConnection);
+    m_renderThread.setObjectName(QStringLiteral("Terrain3D.Render"));
+    m_renderThread.start();
+    m_cpuWorkerStarted = true;
+}
+
+void Terrain3DViewWidget::activateCpuFallback(const QString &reason)
+{
+    if (!m_usingGpu) return;
+    m_usingGpu = false;
+    m_lastDiag.usingGpu = false;
+    m_lastDiag.fallbackReason = reason;
+    if (m_gpuWidget) {
+        m_gpuWidget->hide();
+    }
+    ensureCpuWorkerStarted();
+    applyQualityPresetPolicy();
+    if (m_overlay) {
+        m_overlay->setDiagnostics(m_lastDiag);
+        m_overlay->raise();
+    }
+    requestRender();
+    update();
+}
+
+void Terrain3DViewWidget::syncChildGeometry()
+{
+    if (m_gpuWidget) m_gpuWidget->setGeometry(rect());
+    if (m_overlay) {
+        m_overlay->setGeometry(rect());
+        m_overlay->raise();
+    }
+}
+
+void Terrain3DViewWidget::setTerrainMesh(std::shared_ptr<const TerrainMesh> mesh)
+{
+    m_mesh = std::move(mesh);
+    m_chunks.reset();
+    ++m_sceneGeneration;
+    m_qualityController.reset();
+    m_frame = {};
+    m_hasCameraPos = false;
+    m_lastGroundChunkIdx = -1;
+    if (m_usingGpu && m_gpuWidget) {
+        m_gpuWidget->setTerrainMesh(m_mesh, m_sceneGeneration);
+    } else {
+        requestRender();
+    }
+    update();
+}
+
+void Terrain3DViewWidget::setTerrainChunks(
+    std::shared_ptr<const QVector<TerrainMeshChunk>> chunks)
+{
+    m_chunks = std::move(chunks);
+    m_mesh.reset();
+    ++m_sceneGeneration;
+    m_qualityController.reset();
+    m_frame = {};
+    m_hasCameraPos = false;
+    m_lastGroundChunkIdx = -1;
+    if (m_usingGpu && m_gpuWidget) {
+        m_gpuWidget->setTerrainChunks(m_chunks, m_sceneGeneration);
+    } else {
+        requestRender();
+    }
+    update();
+}
+
+void Terrain3DViewWidget::setRenderOptions(const SoftwareRenderOptions &options)
+{
+    m_options = options;
+    if (m_usingGpu && m_gpuWidget) {
+        m_gpuWidget->setRenderOptions(m_options);
+    } else {
+        requestRender();
+    }
+}
 
 bool Terrain3DViewWidget::sampleGroundOrRoadZ(double x, double y, float *zOut) const
 {
@@ -184,7 +315,6 @@ bool Terrain3DViewWidget::sampleGroundOrRoadZ(double x, double y, float *zOut) c
     if (m_chunks) {
         bool found = false;
         float bestZ = -1e9F;
-        // Check the cached chunk from the previous frame first for O(1) locality.
         const int n = m_chunks->size();
         const int startIdx = (m_lastGroundChunkIdx >= 0 && m_lastGroundChunkIdx < n)
             ? m_lastGroundChunkIdx : 0;
@@ -211,12 +341,33 @@ void Terrain3DViewWidget::setRouteOrigin(double latitude, double longitude)
     if (!std::isfinite(latitude) || !std::isfinite(longitude) ||
         qAbs(latitude) > 90.0 || qAbs(longitude) > 180.0) {
         m_hasRouteOrigin = false;
+        updateOverlayGps();
         return;
     }
     m_originLatitude = latitude;
     m_originLongitude = longitude;
     m_hasRouteOrigin = true;
-    update();
+    updateOverlayGps();
+}
+
+void Terrain3DViewWidget::updateOverlayGps()
+{
+    if (!m_overlay) return;
+    if (!m_hasRouteOrigin || !m_hasCameraPos) {
+        m_overlay->setGpsText({});
+        return;
+    }
+    constexpr double EarthRadiusMeters = 6371008.8;
+    constexpr double RadToDeg = 57.295779513082320877;
+    const double cosLat = qMax(1e-6, std::cos(qDegreesToRadians(m_originLatitude)));
+    const double lat = m_originLatitude + (static_cast<double>(m_lastCameraPos.y()) / EarthRadiusMeters) * RadToDeg;
+    const double lon = m_originLongitude + (static_cast<double>(m_lastCameraPos.x()) / (EarthRadiusMeters * cosLat)) * RadToDeg;
+    const QString latHem = lat >= 0.0 ? QStringLiteral("N") : QStringLiteral("S");
+    const QString lonHem = lon >= 0.0 ? QStringLiteral("E") : QStringLiteral("W");
+    m_overlay->setGpsText(QStringLiteral("%1° %2, %3° %4 · %5 m")
+        .arg(qAbs(lat), 0, 'f', 6).arg(latHem)
+        .arg(qAbs(lon), 0, 'f', 6).arg(lonHem)
+        .arg(qRound(m_lastCameraPos.z())));
 }
 
 bool Terrain3DViewWidget::cameraHitsBuilding(const QVector3D &camPos,
@@ -256,7 +407,6 @@ bool Terrain3DViewWidget::cameraHitsBuilding(const QVector3D &camPos,
             const float triMinZ = qMin(a.z(), qMin(b.z(), c.z()));
             const float triMaxZ = qMax(a.z(), qMax(b.z(), c.z()));
             if (triMaxZ < segMin.z() || triMinZ > segMax.z()) continue;
-            // Fast 2D distance check from camera (or near ray midpoint) to triangle.
             const QVector3D e1 = b - a;
             const QVector3D e2 = c - a;
             const QVector3D h = QVector3D::crossProduct(dir, e2);
@@ -288,8 +438,6 @@ void Terrain3DViewWidget::setCameraPose(const TerrainCameraPose &pose)
     if (!pose.valid) return;
     QVector3D camPos = pose.position;
     QVector3D targetPos = pose.target;
-    // Skip expensive full-chunk ground/building triangle scans on the UI thread
-    // when the camera moved less than 0.25 m since the last clamp.
     const bool reuseClamp = m_hasCameraPos &&
         (pose.position - m_lastRawCameraPos).lengthSquared() < (0.25F * 0.25F) &&
         (pose.target - m_lastRawTargetPos).lengthSquared() < (0.5F * 0.5F);
@@ -299,9 +447,6 @@ void Terrain3DViewWidget::setCameraPose(const TerrainCameraPose &pose)
     } else {
         m_lastRawCameraPos = pose.position;
         m_lastRawTargetPos = pose.target;
-        // Anchor camera and target safely above the actual rendered terrain/road
-        // surface so DSM-vs-GPX elevation offsets can never place the viewer
-        // underneath the green terrain mesh looking at sky underneath the road.
         float camGroundZ = 0.0F;
         if (sampleGroundOrRoadZ(camPos.x(), camPos.y(), &camGroundZ)) {
             const float minCamZ = camGroundZ + 2.8F;
@@ -314,8 +459,6 @@ void Terrain3DViewWidget::setCameraPose(const TerrainCameraPose &pose)
             if (targetPos.z() < minTargetZ || targetPos.z() > targetGroundZ + 20.0F)
                 targetPos.setZ(targetGroundZ + 1.4F);
         }
-        // Raise camera smoothly if a flanking corner building blocks the sightline,
-        // keeping camera XY strictly locked to the route instead of pushing off-road.
         for (int attempt = 0; attempt < 4 && cameraHitsBuilding(camPos, targetPos); ++attempt) {
             camPos.setZ(camPos.z() + 1.5F);
         }
@@ -327,7 +470,12 @@ void Terrain3DViewWidget::setCameraPose(const TerrainCameraPose &pose)
     m_options.cameraPosition = camPos;
     m_options.cameraTarget = targetPos;
     m_options.cameraUp = QVector3D(0.0F, 0.0F, 1.0F);
-    requestRender();
+    updateOverlayGps();
+    if (m_usingGpu && m_gpuWidget) {
+        m_gpuWidget->setCameraPose(camPos, targetPos, m_options.cameraUp);
+    } else {
+        requestRender();
+    }
 }
 
 void Terrain3DViewWidget::setDiagnosticsEnabled(bool enabled)
@@ -336,6 +484,7 @@ void Terrain3DViewWidget::setDiagnosticsEnabled(bool enabled)
     m_diagnosticsEnabled = enabled;
     QSettings settings;
     settings.setValue(QStringLiteral("terrain3d/showDiagnostics"), enabled);
+    if (m_overlay) m_overlay->setDiagnosticsEnabled(enabled);
     update();
 }
 
@@ -349,7 +498,11 @@ void Terrain3DViewWidget::setQualityPreset(const QString &preset)
     QSettings settings;
     settings.setValue(QStringLiteral("terrain3d/qualityPreset"), m_qualityPreset);
     applyQualityPresetPolicy();
-    requestRender();
+    if (m_usingGpu && m_gpuWidget) {
+        m_gpuWidget->setConfig(m_config);
+    } else {
+        requestRender();
+    }
     update();
 }
 
@@ -363,7 +516,7 @@ void Terrain3DViewWidget::setLodEnabled(bool enabled)
             w->setTerrainLodEnabled(enabled);
         }, Qt::QueuedConnection);
     }
-    requestRender();
+    if (!m_usingGpu) requestRender();
 }
 
 void Terrain3DViewWidget::setAtmosphereEnabled(bool enabled)
@@ -371,7 +524,8 @@ void Terrain3DViewWidget::setAtmosphereEnabled(bool enabled)
     m_options.enableAtmosphere = enabled;
     QSettings settings;
     settings.setValue(QStringLiteral("terrain3d/atmosphereEnabled"), enabled);
-    requestRender();
+    if (m_usingGpu && m_gpuWidget) m_gpuWidget->setRenderOptions(m_options);
+    else requestRender();
 }
 
 void Terrain3DViewWidget::setTexturesEnabled(bool enabled)
@@ -379,7 +533,8 @@ void Terrain3DViewWidget::setTexturesEnabled(bool enabled)
     m_options.enableTextures = enabled;
     QSettings settings;
     settings.setValue(QStringLiteral("terrain3d/texturesEnabled"), enabled);
-    requestRender();
+    if (m_usingGpu && m_gpuWidget) m_gpuWidget->setRenderOptions(m_options);
+    else requestRender();
 }
 
 void Terrain3DViewWidget::setTexturePackPath(const QString &path)
@@ -387,13 +542,15 @@ void Terrain3DViewWidget::setTexturePackPath(const QString &path)
     m_options.texturePackPath = path.trimmed();
     QSettings settings;
     settings.setValue(QStringLiteral("terrain3d/texturePackPath"), m_options.texturePackPath);
-    requestRender();
+    if (m_usingGpu && m_gpuWidget) m_gpuWidget->setRenderOptions(m_options);
+    else requestRender();
 }
 
 void Terrain3DViewWidget::setAttributionText(const QString &text)
 {
     if (m_attributionText == text) return;
     m_attributionText = text;
+    if (m_overlay) m_overlay->setAttributionText(text);
     update();
 }
 
@@ -403,12 +560,19 @@ void Terrain3DViewWidget::applyQualityPresetPolicy()
     if (m_qualityPreset == QLatin1String("low")) {
         policy.maxLodLevel = 2;
         policy.maxPixelError = 2.2;
+        m_config.maxTextureSize = qMin(m_config.maxTextureSize, 512);
     } else if (m_qualityPreset == QLatin1String("high")) {
         policy.maxLodLevel = 1;
         policy.maxPixelError = 0.6;
+#if !defined(KINETIQO_ANDROID_TV)
+        m_config.maxTextureSize = 2048;
+#endif
     } else {
         policy.maxLodLevel = 2;
         policy.maxPixelError = 1.1;
+#if !defined(KINETIQO_ANDROID_TV) && !defined(Q_OS_ANDROID)
+        m_config.maxTextureSize = 2048;
+#endif
     }
     if (m_worker) {
         QMetaObject::invokeMethod(m_worker, [w = m_worker, policy] {
@@ -422,12 +586,17 @@ void Terrain3DViewWidget::clearCameraPose()
     m_options.usePerspectiveCamera = false;
     m_hasCameraPos = false;
     m_lastGroundChunkIdx = -1;
-    requestRender();
+    updateOverlayGps();
+    if (m_usingGpu && m_gpuWidget) {
+        m_gpuWidget->clearCameraPose();
+    } else {
+        requestRender();
+    }
 }
 
 void Terrain3DViewWidget::requestRender()
 {
-    if (!m_worker || (!m_mesh && !m_chunks) || width() < 2 || height() < 2) return;
+    if (m_usingGpu || !m_worker || (!m_mesh && !m_chunks) || width() < 2 || height() < 2) return;
     const double qualityScale = m_qualityController.resolutionScale();
     QSize targetSize(qMax(2, qRound(width() * qualityScale)),
                      qMax(2, qRound(height() * qualityScale)));
@@ -458,6 +627,7 @@ void Terrain3DViewWidget::requestRender()
 void Terrain3DViewWidget::paintEvent(QPaintEvent *event)
 {
     Q_UNUSED(event);
+    if (m_usingGpu && m_gpuWidget && m_gpuWidget->isVisible()) return;
     QPainter painter(this);
     painter.fillRect(rect(), m_options.background);
     if (!m_frame.isNull()) {
@@ -468,46 +638,6 @@ void Terrain3DViewWidget::paintEvent(QPaintEvent *event)
             painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
         painter.drawImage(target, m_frame);
         painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
-        if (m_diagnosticsEnabled) {
-            const double reduction = m_totalTriangles > 0 ? 100.0 * (1.0 - static_cast<double>(m_visibleTriangles) / m_totalTriangles) : 0.0;
-            const QString overlay = QStringLiteral("Frame %1 ms | Chunks %2/%3 | Triangles %4/%5 (%6% reduced) | Scale %7%")
-                .arg(m_lastRenderMs, 0, 'f', 1).arg(m_visibleChunks).arg(m_totalChunks)
-                .arg(m_visibleTriangles).arg(m_totalTriangles).arg(reduction, 0, 'f', 1)
-                .arg(m_qualityController.resolutionScale() * 100.0, 0, 'f', 0);
-            const QRect panel(8, 8, qMin(width() - 16, 620), 28);
-            painter.fillRect(panel, QColor(0, 0, 0, 175)); painter.setPen(Qt::white);
-            painter.drawText(panel.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft, overlay);
-        }
-        if (!m_attributionText.isEmpty()) {
-            const QRect attrRect(8, height() - 26, qMin(width() - 16, 480), 20);
-            painter.fillRect(attrRect, QColor(0, 0, 0, 140));
-            painter.setPen(QColor(210, 220, 232));
-            painter.drawText(attrRect.adjusted(6, 0, -6, 0),
-                             Qt::AlignVCenter | Qt::AlignLeft, m_attributionText);
-        }
-        if (m_hasRouteOrigin && m_hasCameraPos) {
-            constexpr double EarthRadiusMeters = 6371008.8;
-            constexpr double RadToDeg = 57.295779513082320877;
-            const double cosLat = qMax(1e-6, std::cos(qDegreesToRadians(m_originLatitude)));
-            const double lat = m_originLatitude + (static_cast<double>(m_lastCameraPos.y()) / EarthRadiusMeters) * RadToDeg;
-            const double lon = m_originLongitude + (static_cast<double>(m_lastCameraPos.x()) / (EarthRadiusMeters * cosLat)) * RadToDeg;
-            const QString latHem = lat >= 0.0 ? QStringLiteral("N") : QStringLiteral("S");
-            const QString lonHem = lon >= 0.0 ? QStringLiteral("E") : QStringLiteral("W");
-            const QString gpsText = QStringLiteral("%1° %2, %3° %4 · %5 m")
-                .arg(qAbs(lat), 0, 'f', 6).arg(latHem)
-                .arg(qAbs(lon), 0, 'f', 6).arg(lonHem)
-                .arg(qRound(m_lastCameraPos.z()));
-            QFont gpsFont = painter.font();
-            gpsFont.setPointSizeF(qMax(7.5, gpsFont.pointSizeF() > 0 ? gpsFont.pointSizeF() * 0.78 : 8.5));
-            painter.setFont(gpsFont);
-            const QFontMetrics fm(gpsFont);
-            const int boxW = fm.horizontalAdvance(gpsText) + 14;
-            const int boxH = fm.height() + 6;
-            const QRect gpsRect(width() - boxW - 8, height() - boxH - 8, boxW, boxH);
-            painter.fillRect(gpsRect, QColor(0, 0, 0, 150));
-            painter.setPen(QColor(235, 245, 255));
-            painter.drawText(gpsRect, Qt::AlignCenter, gpsText);
-        }
         return;
     }
 
@@ -520,7 +650,8 @@ void Terrain3DViewWidget::paintEvent(QPaintEvent *event)
 void Terrain3DViewWidget::resizeEvent(QResizeEvent *event)
 {
     QWidget::resizeEvent(event);
-    requestRender();
+    syncChildGeometry();
+    if (!m_usingGpu) requestRender();
 }
 
 } // namespace Terrain3D

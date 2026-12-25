@@ -20,6 +20,7 @@
 #include <QPropertyAnimation>
 #include <QSplashScreen>
 #include <QScreen>
+#include <QSurfaceFormat>
 #include <QTimer>
 #include <QEventLoop>
 #include <QColor>
@@ -398,6 +399,18 @@ int main(int argc, char *argv[])
     if (qEnvironmentVariableIsEmpty("QT_STYLE_OVERRIDE"))
         qputenv("QT_STYLE_OVERRIDE", "Fusion");
 #endif
+
+    QSurfaceFormat glFormat;
+    glFormat.setDepthBufferSize(24);
+    glFormat.setStencilBufferSize(8);
+#if defined(Q_OS_ANDROID) || (defined(Q_OS_LINUX) && (defined(__aarch64__) || defined(__arm__)))
+    glFormat.setRenderableType(QSurfaceFormat::OpenGLES);
+    glFormat.setVersion(3, 0);
+#elif defined(Q_OS_LINUX)
+    glFormat.setVersion(3, 3);
+    glFormat.setProfile(QSurfaceFormat::CoreProfile);
+#endif
+    QSurfaceFormat::setDefaultFormat(glFormat);
 
     QApplication app(argc, argv);
     QCommandLineParser parser;
