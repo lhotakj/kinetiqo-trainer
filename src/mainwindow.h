@@ -10,10 +10,12 @@
 #include "voicecoach.h"
 #include "routerepository.h"
 #include "routerideengine.h"
+#include "terrain/terraincameracontroller.h"
 #include <QMainWindow>
 #include <QPointer>
 
 class DebugConsole;
+namespace Terrain3D { class TerrainPreparationService; }
 class QTableWidget;
 class QLabel;
 class QPushButton;
@@ -93,6 +95,7 @@ private:
     void openIntegrations();
     void openDeviceSetup();
     void openSetup();
+    void open3DSetup();
     void openAppearance();
     void reloadVoicePhrases(const QString &locale);
     void openHelp();
@@ -101,10 +104,20 @@ private:
     AmbientMorphSettings loadMorphingSettings() const;
     bool saveMorphingSettings(const AmbientMorphSettings &settings, QString *error = nullptr);
     qint64 m_lastFinishedActivityId = 0;
+    std::function<bool(const QStringList &, QString *, bool *)> m_previewRideCommandHandler;
+    QPointer<QWidget> m_activePreviewTerrainView;
     QPointer<DebugConsole> m_debugConsole;
     Workout m_displayWorkout;
     WorkoutRepository m_repository;
     RouteRepository m_routeRepository;
+    Terrain3D::TerrainPreparationService *m_terrainPreparation = nullptr;
+    GpxRoute m_terrainSourceRoute;
+    Terrain3D::TerrainCameraController m_terrainCamera;
+    QElapsedTimer m_terrainCameraClock;
+    bool m_terrainReverse = false;
+    bool m_activeTerrainSceneReady = false;
+    bool m_routeRefreshPending = false;
+    int m_terrainLapIndex = -1;
     SpeechService m_speech;
     VoiceCoach m_voiceCoach;
     QElapsedTimer m_voiceClock;

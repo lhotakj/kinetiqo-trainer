@@ -19,16 +19,26 @@ add_executable(raw-probe WIN32
 )
 target_link_libraries(raw-probe PRIVATE bcrypt winmm user32)
 
-# M2 Qt6 host-tool (moc/rcc) + target Windows Qt probe
-find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network TextToSpeech Multimedia)
+# M2 Qt6 host-tool (moc/rcc/qsb) + target Windows Qt/QRhi probe
+find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets GuiPrivate ShaderTools Sql Xml Bluetooth Network TextToSpeech Multimedia)
 qt_standard_project_setup()
 
 add_executable(qt-probe WIN32
     qt_probe.cpp
     raw_probe.rc
 )
+qt_add_shaders(qt-probe "win_probe_shaders"
+    PREFIX "/shaders"
+    GLSL "300 es,330,440"
+    HLSL 50
+    MSL 12
+    FILES
+        probe.vert
+        probe.frag
+)
 target_link_libraries(qt-probe PRIVATE
     Qt6::Widgets
+    Qt6::GuiPrivate
     Qt6::Sql
     Qt6::Xml
     Qt6::Bluetooth

@@ -11,6 +11,9 @@
 #include "gpximporter.h"
 #include "routeanalyzer.h"
 #include "routeprofilewidget.h"
+#include "terrain/terrainpreparationservice.h"
+#include "terrain/terrain3dviewwidget.h"
+#include "terrain/terraincameracontroller.h"
 #include <QLocale>
 #include <QJsonDocument>
 #include <QAbstractItemView>
@@ -49,6 +52,8 @@
 #include <QHideEvent>
 #include <QtMath>
 #include <QPushButton>
+#include <QProgressBar>
+#include <QSlider>
 #include <QScrollBar>
 #include <QStatusBar>
 #include <QSplashScreen>
@@ -63,6 +68,7 @@
 #include <QTimer>
 #include <QTransform>
 #include <memory>
+#include <utility>
 #include <QVariant>
 #include <QFrame>
 #include <QDialog>
@@ -2406,11 +2412,26 @@ public:
         m_textEventBanner->hide();
         rightLayout->addWidget(m_textEventBanner);
 
+        m_rightLayout = rightLayout;
         m_chart = new ActivityChartWidget(rightCard);
         rightLayout->addWidget(m_chart, 1);
-        m_routeProfile = new RouteProfileWidget(rightCard);
-        m_routeProfile->hide();
-        rightLayout->addWidget(m_routeProfile, 1);
+        m_routeVisualizationHost = new QWidget(rightCard);
+        m_routeVisualizationLayout = new QHBoxLayout(m_routeVisualizationHost);
+        m_routeVisualizationLayout->setContentsMargins(0, 0, 0, 0);
+        m_routeVisualizationLayout->setSpacing(10);
+        m_terrainView = new Terrain3D::Terrain3DViewWidget(m_routeVisualizationHost);
+        m_terrainView->setMinimumHeight(qMax(150, qRound(h * 0.22)));
+        connect(m_terrainView, &Terrain3D::Terrain3DViewWidget::renderFailed,
+                this, [this](const QString &reason) {
+            qWarning() << "[TERRAIN] Active 3D rendering failed; continuing with 2D profile:" << reason;
+            clearTerrainScene();
+        });
+        m_routeProfile = new RouteProfileWidget(m_routeVisualizationHost);
+        m_routeProfile->setCompact(true);
+        m_routeVisualizationLayout->addWidget(m_terrainView, 7);
+        m_routeVisualizationLayout->addWidget(m_routeProfile, 3);
+        rightLayout->addWidget(m_routeVisualizationHost, 1);
+        m_routeVisualizationHost->hide();
 
         bodyCols->addWidget(leftCard, 3);
         bodyCols->addWidget(rightCard, 7);
@@ -2788,6 +2809,12 @@ public:
     {
         m_workout = workout;
         m_routeMode = false;
+        m_hasTerrainScene = false;
+        if (m_terrainView) {
+            m_terrainView->setTerrainChunks({});
+            m_terrainView->clearCameraPose();
+            m_terrainView->hide();
+        }
         m_routeSegmentFrames.clear();
         m_routeSegmentLabels.clear();
         m_routeSegmentColors.clear();
@@ -2859,6 +2886,7 @@ public:
             m_routeProfile->setProgress(0.0);
             m_routeProfile->show();
         }
+        updateTerrainLayout();
         if (m_intervalLeftLabel) m_intervalLeftLabel->hide();
         if (m_intervalBar) m_intervalBar->hide();
         if (m_intervalAvgLabel) m_intervalAvgLabel->hide();
@@ -2876,6 +2904,36 @@ public:
             : QStringLiteral("Elevation is unavailable · distance-only route"));
         rebuildRouteSegmentsList();
         applyRouteSnapshot(RouteRideSnapshot{});
+    }
+
+    bool hasTerrainScene() const { return m_hasTerrainScene; }
+    Terrain3D::Terrain3DViewWidget *terrainView() const { return m_terrainView; }
+
+    void setTerrainScene(std::shared_ptr<const QVector<Terrain3D::TerrainMeshChunk>> chunks,
+                         double originLatitude = 0.0, double originLongitude = 0.0,
+                         bool hasOrigin = false)
+    {
+        m_hasTerrainScene = chunks && !chunks->isEmpty();
+        if (m_terrainView) {
+            if (hasOrigin) m_terrainView->setRouteOrigin(originLatitude, originLongitude);
+            m_terrainView->setTerrainChunks(std::move(chunks));
+        }
+        updateTerrainLayout();
+    }
+
+    void setTerrainCameraPose(const Terrain3D::TerrainCameraPose &pose)
+    {
+        if (m_terrainView && m_hasTerrainScene) m_terrainView->setCameraPose(pose);
+    }
+
+    void clearTerrainScene()
+    {
+        m_hasTerrainScene = false;
+        if (m_terrainView) {
+            m_terrainView->setTerrainChunks({});
+            m_terrainView->clearCameraPose();
+        }
+        updateTerrainLayout();
     }
 
     void applyRouteSnapshot(const RouteRideSnapshot &snapshot)
@@ -3496,6 +3554,26 @@ public:
     void reject() override {}
 
 private:
+    void updateTerrainLayout()
+    {
+        if (!m_terrainView || !m_routeProfile ||
+            !m_routeVisualizationHost || !m_routeVisualizationLayout) return;
+        if (m_routeMode) {
+            m_routeVisualizationHost->show();
+            m_routeProfile->show();
+            if (m_hasTerrainScene) {
+                m_terrainView->show();
+                m_routeVisualizationLayout->setStretchFactor(m_terrainView, 7);
+                m_routeVisualizationLayout->setStretchFactor(m_routeProfile, 3);
+            } else {
+                m_terrainView->hide();
+                m_routeVisualizationLayout->setStretchFactor(m_routeProfile, 1);
+            }
+        } else {
+            m_routeVisualizationHost->hide();
+        }
+    }
+
     struct SegmentWidgets {
         QFrame *frame = nullptr;
         QLabel *icon = nullptr;
@@ -3962,6 +4040,11 @@ private:
     QLabel *m_stepCounterLabel = nullptr;
     QScrollArea *m_segmentsScroll = nullptr;
     RouteProfileWidget *m_routeProfile = nullptr;
+    Terrain3D::Terrain3DViewWidget *m_terrainView = nullptr;
+    QWidget *m_routeVisualizationHost = nullptr;
+    QHBoxLayout *m_routeVisualizationLayout = nullptr;
+    QVBoxLayout *m_rightLayout = nullptr;
+    bool m_hasTerrainScene = false;
     QList<QFrame *> m_routeSegmentFrames;
     QList<QLabel *> m_routeSegmentLabels;
     QList<QColor> m_routeSegmentColors;
@@ -4248,8 +4331,36 @@ MainWindow::MainWindow(QSplashScreen *startupSplash, QWidget *parent)
         handlePostRideUploadResult(QStringLiteral("Intervals.icu"), success, message);
     });
     buildUi();
+    m_terrainPreparation = new Terrain3D::TerrainPreparationService(
+        &m_routeRepository, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation), this);
+    const auto scheduleRouteRefresh = [this] {
+        if (m_routeRefreshPending) return;
+        m_routeRefreshPending = true;
+        QTimer::singleShot(0, this, [this] {
+            m_routeRefreshPending = false;
+            refreshRoutes();
+        });
+    };
+    connect(m_terrainPreparation, &Terrain3D::TerrainPreparationService::routeStatusChanged,
+            this, [scheduleRouteRefresh](qint64, int, int, const QString &, const QString &) {
+        scheduleRouteRefresh();
+    });
+    connect(m_terrainPreparation, &Terrain3D::TerrainPreparationService::routeReady,
+            this, [scheduleRouteRefresh](qint64) { scheduleRouteRefresh(); });
+    connect(m_terrainPreparation, &Terrain3D::TerrainPreparationService::routeFailed,
+            this, [scheduleRouteRefresh](qint64, const QString &) { scheduleRouteRefresh(); });
+    QString terrainInitError;
+    if (!m_terrainPreparation->initialize(&terrainInitError))
+        qWarning() << "[TERRAIN] Preparation service unavailable:" << terrainInitError;
+    refreshRoutes();
     installTvNavigation(this);
     m_debugConsole = new DebugConsole(this);
+    m_debugConsole->setHistory(m_repository.consoleHistory());
+    m_debugConsole->setHistoryWriter([this](const QString &command) {
+        QString err;
+        if (!m_repository.appendConsoleHistory(command, 200, &err) && !err.isEmpty())
+            qWarning() << "[CONSOLE] Failed to persist command history:" << err;
+    });
     m_debugConsole->setCommandHandler([this](const QString &command) { handleDebugCommand(command); });
     installDebugConsoleToggle(m_debugConsole, this);
     if (startupSplash) {
@@ -4498,18 +4609,22 @@ void MainWindow::buildUi()
         if (auto *item = m_activityTable->item(row, 1))
             openActivityResult(item->data(Qt::UserRole).toLongLong());
     });
-    m_routeTable = new QTableWidget(0, 8, m_libraryContent);
+    m_routeTable = new QTableWidget(0, 9, m_libraryContent);
     configureLibraryTable(m_routeTable, rowFontPx, rowHeight);
     m_routeTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);
     m_routeTable->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    for (int col = 2; col < 8; ++col)
+    for (int col = 2; col < 9; ++col)
         m_routeTable->horizontalHeader()->setSectionResizeMode(col, QHeaderView::Fixed);
     m_routeTable->setColumnWidth(0, rowBtnIconSize + 24);
-    m_routeTable->setColumnWidth(2, qRound((rowFm.horizontalAdvance(QStringLiteral("999.9 km")) + 64) * 1.2));
-    m_routeTable->setColumnWidth(3, qRound((rowFm.horizontalAdvance(QStringLiteral("9999 m ascent")) + 64) * 1.2));
-    m_routeTable->setColumnWidth(4, qRound((rowFm.horizontalAdvance(QStringLiteral("99 climbs")) + 64) * 1.2));
-    m_routeTable->setColumnWidth(5, qRound((rowFm.horizontalAdvance(QStringLiteral("9999–9999 m")) + 64) * 1.2));
-    for (int col = 6; col < 8; ++col)
+    // Compact metadata columns leave useful space for the actual route name.
+    m_routeTable->setWordWrap(true);
+    m_routeTable->setTextElideMode(Qt::ElideNone);
+    m_routeTable->setColumnWidth(2, qMax(92, rowFm.horizontalAdvance(QStringLiteral("999.9 km")) + 20));
+    m_routeTable->setColumnWidth(3, qMax(108, rowFm.horizontalAdvance(QStringLiteral("9999 m ascent")) + 20));
+    m_routeTable->setColumnWidth(4, qMax(82, rowFm.horizontalAdvance(QStringLiteral("99 climbs")) + 20));
+    m_routeTable->setColumnWidth(5, qMax(100, rowFm.horizontalAdvance(QStringLiteral("9999–9999 m")) + 20));
+    m_routeTable->setColumnWidth(6, qMax(260, rowFm.horizontalAdvance(QStringLiteral("Preparing terrain 100%")) + 118));
+    for (int col = 7; col < 9; ++col)
         m_routeTable->setColumnWidth(col, rowBtnIconSize + 24);
     connect(m_routeTable, &QTableWidget::cellClicked, this, [this](int row, int col) {
         if (col == 0 || col >= 6) return;
@@ -8102,15 +8217,27 @@ void MainWindow::openSetup()
     page.middleLayout()->insertWidget(0, card, 1);
     page.middleLayout()->setStretch(1, 0);
 
+    auto *setup3dBtn = new QPushButton(QStringLiteral("3D Setup"), page.bottomZone());
+    setup3dBtn->setIcon(QIcon(tintedIconPixmap(QStringLiteral(":/icons/button_3d_ready.png"), QSize(tabIconPx, tabIconPx))));
+    setup3dBtn->setIconSize(QSize(tabIconPx, tabIconPx));
+    setup3dBtn->setFixedHeight(setupControlHeight);
+    setup3dBtn->setFocusPolicy(Qt::StrongFocus);
+    setup3dBtn->setStyleSheet(QStringLiteral(
+        "QPushButton{background:#0b0d10;color:white;border:1px solid rgba(101,216,255,110);border-radius:10px;padding:6px 18px;font-size:%1px;font-weight:700;}"
+        "QPushButton:hover,QPushButton:focus{background:#185a80;border:2px solid #65d8ff;}")
+        .arg(controlPx));
+    connect(setup3dBtn, &QPushButton::clicked, &page, [this] { open3DSetup(); });
+
     auto *setupHelpBtn = makeFullscreenIconButton(QStringLiteral(":/icons/button_question.png"), page.metrics().buttonIconSize,
                                                   QStringLiteral("Setup help"), page.bottomZone());
     setupHelpBtn->setFocusPolicy(Qt::StrongFocus);
     setupHelpBtn->setAccessibleName(QStringLiteral("Setup help"));
+    page.bottomBar()->addWidget(setup3dBtn);
     page.bottomBar()->addStretch(1);
     page.bottomBar()->addWidget(setupHelpBtn);
 
     QList<QWidget *> fullTabOrder;
-    fullTabOrder << col1TabOrder << col2TabOrder << col3TabOrder << setupHelpBtn;
+    fullTabOrder << col1TabOrder << col2TabOrder << col3TabOrder << setup3dBtn << setupHelpBtn;
     if (auto *backBtn = page.topZone() ? page.topZone()->findChild<QPushButton *>() : nullptr) {
         fullTabOrder << backBtn;
     }
@@ -8150,6 +8277,188 @@ void MainWindow::openSetup()
 
     page.execFullscreen();
     if (m_engine.snapshot().state != WorkoutSnapshot::State::Running) m_speech.stop();
+}
+
+void MainWindow::open3DSetup()
+{
+    QSettings settings;
+    FullscreenAmbientPage page(this, QStringLiteral(":/icons/button_3d_ready.png"),
+                               QStringLiteral("3D Setup"), [&page] { page.accept(); });
+    const int screenH = page.metrics().screenH;
+    const int controlPx = qMax(18, qRound(screenH * 0.025));
+    const int labelPx = qMax(17, qRound(screenH * 0.023));
+    const int hintPx = qMax(14, qRound(screenH * 0.018));
+    const int controlH = qBound(42, qRound(screenH * 0.052), 56);
+    const int comboItemH = qMax(36, qRound(screenH * 0.044));
+
+    const QString comboStyle = QStringLiteral(
+        "QComboBox{combobox-popup:0;background:#0b0d10;color:white;border:1px solid rgba(255,255,255,55);border-radius:10px;padding:6px 12px;font-size:%1px;}"
+        "QComboBox::drop-down{border:none;width:32px;}"
+        "QComboBox QAbstractItemView{background:#0b0d10;color:white;selection-background-color:#185a80;selection-color:#ffffff;border:2px solid #65d8ff;border-radius:10px;padding:4px;outline:0;}"
+        "QComboBox QAbstractItemView::item{min-height:%2px;padding:6px 12px;border-radius:6px;color:#dce5f2;}"
+        "QComboBox QAbstractItemView::item:selected,QComboBox QAbstractItemView::item:hover{background:#185a80;color:#ffffff;border:2px solid #65d8ff;}")
+        .arg(controlPx).arg(comboItemH);
+
+    auto *card = new QFrame(page.middleZone());
+    card->setObjectName(QStringLiteral("setup3dCard"));
+    card->setStyleSheet(QStringLiteral(
+        "QFrame#setup3dCard{background:rgba(16,16,16,195);border:1px solid rgba(255,255,255,38);border-radius:%1px;}")
+        .arg(qMax(12, qRound(screenH * 0.016))));
+    auto *outer = new QVBoxLayout(card);
+    outer->setContentsMargins(qMax(20, qRound(screenH * 0.032)), qMax(18, qRound(screenH * 0.026)),
+                              qMax(20, qRound(screenH * 0.032)), qMax(18, qRound(screenH * 0.026)));
+    outer->setSpacing(qMax(12, qRound(screenH * 0.016)));
+
+    auto addComboRow = [&](const QString &title, QComboBox *combo) {
+        auto *row = new QHBoxLayout();
+        row->setSpacing(16);
+        auto *lbl = new QLabel(title, card);
+        lbl->setMinimumWidth(qMax(220, qRound(screenH * 0.30)));
+        lbl->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:600;color:#e8edf5;background:transparent;").arg(labelPx));
+        combo->setStyleSheet(comboStyle);
+        combo->setFixedHeight(controlH);
+        combo->setFocusPolicy(Qt::StrongFocus);
+        combo->setMinimumWidth(qMax(240, qRound(screenH * 0.32)));
+        row->addWidget(lbl, 0, Qt::AlignVCenter);
+        row->addWidget(combo, 0, Qt::AlignVCenter);
+        row->addStretch(1);
+        outer->addLayout(row);
+    };
+
+    auto addToggleRow = [&](const QString &title, ToggleSwitch *toggle) {
+        auto *row = new QHBoxLayout();
+        row->setSpacing(16);
+        auto *lbl = new QLabel(title, card);
+        lbl->setMinimumWidth(qMax(220, qRound(screenH * 0.30)));
+        lbl->setStyleSheet(QStringLiteral("font-size:%1px;font-weight:600;color:#e8edf5;background:transparent;").arg(labelPx));
+        row->addWidget(lbl, 0, Qt::AlignVCenter);
+        row->addWidget(toggle, 0, Qt::AlignVCenter);
+        row->addStretch(1);
+        outer->addLayout(row);
+    };
+
+    auto *rendererCombo = new QComboBox(card);
+    rendererCombo->addItem(QStringLiteral("Auto (Platform GPU Default)"), QStringLiteral("auto"));
+    rendererCombo->addItem(QStringLiteral("Force GPU"), QStringLiteral("gpu"));
+    rendererCombo->addItem(QStringLiteral("CPU Software Fallback"), QStringLiteral("cpu"));
+    const QString savedRenderer = settings.value(QStringLiteral("terrain3d/renderer"), QStringLiteral("auto")).toString();
+    rendererCombo->setCurrentIndex(qMax(0, rendererCombo->findData(savedRenderer)));
+    addComboRow(QStringLiteral("Renderer Backend"), rendererCombo);
+    connect(rendererCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [rendererCombo](int) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/renderer"), rendererCombo->currentData().toString());
+    });
+
+    auto *qualityCombo = new QComboBox(card);
+    qualityCombo->addItem(QStringLiteral("Low (512 px, fast / TV)"), QStringLiteral("low"));
+    qualityCombo->addItem(QStringLiteral("Balanced (1024 px)"), QStringLiteral("balanced"));
+    qualityCombo->addItem(QStringLiteral("High (2048 px cap)"), QStringLiteral("high"));
+    const QString savedQuality = settings.value(QStringLiteral("terrain3d/qualityPreset"), QStringLiteral("balanced")).toString();
+    qualityCombo->setCurrentIndex(qMax(0, qualityCombo->findData(savedQuality)));
+    addComboRow(QStringLiteral("Texture & Detail Quality"), qualityCombo);
+    connect(qualityCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [this, qualityCombo](int) {
+        const QString val = qualityCombo->currentData().toString();
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/qualityPreset"), val);
+        if (m_activityPage && m_activityPage->terrainView()) m_activityPage->terrainView()->setQualityPreset(val);
+    });
+
+    auto *msaaCombo = new QComboBox(card);
+    msaaCombo->addItem(QStringLiteral("Off (1× — fastest)"), 1);
+    msaaCombo->addItem(QStringLiteral("2× MSAA"), 2);
+    msaaCombo->addItem(QStringLiteral("4× MSAA (smooth edges)"), 4);
+#if defined(Q_OS_ANDROID)
+    const int defaultMsaa = 1;
+#else
+    const int defaultMsaa = 4;
+#endif
+    const int savedMsaa = settings.value(QStringLiteral("terrain3d/msaaSamples"), defaultMsaa).toInt();
+    msaaCombo->setCurrentIndex(qMax(0, msaaCombo->findData(savedMsaa)));
+    addComboRow(QStringLiteral("Anti-Aliasing (MSAA)"), msaaCombo);
+    connect(msaaCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [msaaCombo](int) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/msaaSamples"), msaaCombo->currentData().toInt());
+    });
+
+    auto *normalCombo = new QComboBox(card);
+    normalCombo->addItem(QStringLiteral("Auto (Off on TV / Low)"), QStringLiteral("auto"));
+    normalCombo->addItem(QStringLiteral("On (Surface Relief)"), QStringLiteral("on"));
+    normalCombo->addItem(QStringLiteral("Off (Lower GPU Load)"), QStringLiteral("off"));
+    const QString savedNormal = settings.value(QStringLiteral("terrain3d/normalMaps"), QStringLiteral("auto")).toString();
+    normalCombo->setCurrentIndex(qMax(0, normalCombo->findData(savedNormal)));
+    addComboRow(QStringLiteral("Normal Mapping"), normalCombo);
+    connect(normalCombo, qOverload<int>(&QComboBox::currentIndexChanged), &page, [this, normalCombo](int) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/normalMaps"), normalCombo->currentData().toString());
+        if (m_activityPage && m_activityPage->terrainView()) {
+            m_activityPage->terrainView()->setQualityPreset(m_activityPage->terrainView()->qualityPreset());
+        }
+    });
+
+    const int toggleSize = qMax(30, qRound(screenH * 0.036));
+    auto *texturesToggle = new ToggleSwitch(toggleSize, card);
+    texturesToggle->setChecked(settings.value(QStringLiteral("terrain3d/texturesEnabled"), true).toBool());
+    addToggleRow(QStringLiteral("CC0 Photographic Textures"), texturesToggle);
+    connect(texturesToggle, &ToggleSwitch::toggled, &page, [this](bool on) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/texturesEnabled"), on);
+        if (m_activityPage && m_activityPage->terrainView()) m_activityPage->terrainView()->setTexturesEnabled(on);
+    });
+
+    auto *atmoToggle = new ToggleSwitch(toggleSize, card);
+    atmoToggle->setChecked(settings.value(QStringLiteral("terrain3d/atmosphereEnabled"), true).toBool());
+    addToggleRow(QStringLiteral("Sky, Sun Glow & Haze"), atmoToggle);
+    connect(atmoToggle, &ToggleSwitch::toggled, &page, [this](bool on) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/atmosphereEnabled"), on);
+        if (m_activityPage && m_activityPage->terrainView()) m_activityPage->terrainView()->setAtmosphereEnabled(on);
+    });
+
+    auto *hudToggle = new ToggleSwitch(toggleSize, card);
+    hudToggle->setChecked(settings.value(QStringLiteral("terrain3d/showDiagnostics"), false).toBool());
+    addToggleRow(QStringLiteral("Live GPU Diagnostics HUD"), hudToggle);
+    connect(hudToggle, &ToggleSwitch::toggled, &page, [this](bool on) {
+        QSettings s;
+        s.setValue(QStringLiteral("terrain3d/showDiagnostics"), on);
+        if (m_activityPage && m_activityPage->terrainView()) m_activityPage->terrainView()->setDiagnosticsEnabled(on);
+    });
+
+    const QString guard = settings.value(QStringLiteral("terrain3d/gpuBlockedByCrashGuard")).toString();
+    auto *statusNote = new QLabel(
+        guard.isEmpty()
+            ? QStringLiteral("Renderer backend and MSAA changes apply next time a route 3D view opens.")
+            : QStringLiteral("GPU crash guard active (%1) — clear below to retry GPU rendering.").arg(guard),
+        card);
+    statusNote->setWordWrap(true);
+    statusNote->setStyleSheet(QStringLiteral("font-size:%1px;color:%2;background:transparent;")
+        .arg(hintPx).arg(guard.isEmpty() ? QStringLiteral("#9fb3c8") : QStringLiteral("#f5bd4f")));
+    outer->addWidget(statusNote);
+
+    auto *resetGuardBtn = new QPushButton(QStringLiteral("Clear GPU Crash Guard"), card);
+    resetGuardBtn->setFixedHeight(controlH);
+    resetGuardBtn->setFocusPolicy(Qt::StrongFocus);
+    resetGuardBtn->setVisible(!guard.isEmpty());
+    resetGuardBtn->setStyleSheet(QStringLiteral(
+        "QPushButton{background:#0b0d10;color:white;border:1px solid rgba(245,189,79,140);border-radius:10px;padding:6px 16px;font-size:%1px;font-weight:700;}"
+        "QPushButton:hover,QPushButton:focus{background:#5a4518;border:2px solid #f5bd4f;}")
+        .arg(labelPx));
+    connect(resetGuardBtn, &QPushButton::clicked, &page, [statusNote, resetGuardBtn] {
+        QSettings s;
+        s.remove(QStringLiteral("terrain3d/gpuBlockedByCrashGuard"));
+        s.remove(QStringLiteral("terrain3d/initPendingBackend"));
+        statusNote->setText(QStringLiteral("GPU crash guard cleared. GPU rendering will retry next time a route opens."));
+        statusNote->setStyleSheet(statusNote->styleSheet().replace(QStringLiteral("#f5bd4f"), QStringLiteral("#7ee0aa")));
+        resetGuardBtn->setVisible(false);
+    });
+    outer->addWidget(resetGuardBtn, 0, Qt::AlignLeft);
+
+    page.middleLayout()->addWidget(card, 0, Qt::AlignCenter);
+
+    QList<QWidget *> order{rendererCombo, qualityCombo, msaaCombo, normalCombo,
+                           texturesToggle, atmoToggle, hudToggle, resetGuardBtn};
+    for (int i = 1; i < order.size(); ++i) QWidget::setTabOrder(order.at(i - 1), order.at(i));
+    page.setProperty("tvInitialFocus", QVariant::fromValue<QObject *>(rendererCombo));
+    page.execFullscreen();
 }
 
 void MainWindow::openAppearance()
@@ -9527,6 +9836,9 @@ void MainWindow::refreshRoutes()
             [this, routeId] { openRoutePreview(routeId); });
         auto *name = new QTableWidgetItem(route.name);
         name->setData(Qt::UserRole, routeId);
+        name->setToolTip(route.name);
+        name->setTextAlignment(Qt::AlignVCenter | Qt::AlignLeft);
+        name->setFlags(name->flags() & ~Qt::ItemIsEditable);
         m_routeTable->setItem(row, 1, name);
         m_routeTable->setItem(row, 2, new QTableWidgetItem(
             QStringLiteral("%1 km").arg(route.distanceMeters / 1000.0, 0, 'f', 1)));
@@ -9538,22 +9850,183 @@ void MainWindow::refreshRoutes()
             route.maxElevationMeters > route.minElevationMeters
                 ? QStringLiteral("%1–%2 m").arg(qRound(route.minElevationMeters)).arg(qRound(route.maxElevationMeters))
                 : QStringLiteral("—")));
-        setTableActionCell(m_routeTable, row, 6, QStringLiteral(":/icons/button_play.png"), iconSize,
+
+        const Terrain3D::RoutePreparationStatus preparation = m_terrainPreparation
+            ? m_terrainPreparation->status(routeId) : Terrain3D::RoutePreparationStatus{};
+        auto *statusCell = new QWidget(m_routeTable);
+        statusCell->setAttribute(Qt::WA_TranslucentBackground);
+        auto *statusLayout = new QVBoxLayout(statusCell);
+        statusLayout->setContentsMargins(5, 2, 5, 2);
+        statusLayout->setSpacing(2);
+        auto *statusRow = new QHBoxLayout();
+        statusRow->setContentsMargins(0, 0, 0, 0);
+        statusRow->setSpacing(4);
+        const QString statusIconPath =
+            preparation.state == Terrain3D::PreparationState::Ready
+                ? QStringLiteral(":/icons/button_3d_ready.png")
+                : preparation.state == Terrain3D::PreparationState::Failed
+                    ? QStringLiteral(":/icons/button_3d_warning.png")
+                    : QStringLiteral(":/icons/button_3d_missing.png");
+        auto *statusIcon = new QLabel(statusCell);
+        statusIcon->setFixedSize(30, 30);
+        statusIcon->setAlignment(Qt::AlignCenter);
+        statusIcon->setPixmap(QPixmap(statusIconPath).scaled(
+            28, 28, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        statusIcon->setToolTip(preparation.state == Terrain3D::PreparationState::Ready
+            ? QStringLiteral("3D data ready")
+            : preparation.state == Terrain3D::PreparationState::Failed
+                ? QStringLiteral("3D data preparation failed")
+                : QStringLiteral("3D data missing or still preparing"));
+        statusRow->addWidget(statusIcon, 0, Qt::AlignVCenter);
+
+        auto *statusLabel = new QLabel(statusCell);
+        statusLabel->setMinimumWidth(72);
+        statusLabel->setStyleSheet(QStringLiteral(
+            "font-size:16px;font-weight:800;color:#dce5f2;background:transparent;"));
+        statusRow->addWidget(statusLabel, 1);
+
+        auto makeStatusButton = [this, statusCell, statusRow](const QString &text,
+                                                              const QString &tooltip,
+                                                              std::function<void()> action) {
+            auto *button = new QPushButton(text, statusCell);
+            button->setToolTip(tooltip);
+            button->setCursor(Qt::PointingHandCursor);
+            button->setFocusPolicy(Qt::StrongFocus);
+            button->setFixedHeight(32);
+            button->setStyleSheet(QStringLiteral(
+                "QPushButton{background:rgba(101,216,255,28);border:1px solid rgba(101,216,255,100);"
+                "border-radius:7px;color:#e8f7ff;font-size:14px;font-weight:800;padding:3px 9px;}"
+                "QPushButton:focus{border:2px solid #65d8ff;}"
+                "QPushButton:disabled{color:#7b8795;background:rgba(255,255,255,8);border-color:rgba(255,255,255,20);}"
+            ));
+            QObject::connect(button, &QPushButton::clicked, this, [this, action = std::move(action)] {
+                if (action) action();
+            });
+            statusRow->addWidget(button);
+            return button;
+        };
+
+        QProgressBar *progress = nullptr;
+        const bool activePreparation = preparation.state == Terrain3D::PreparationState::Preparing ||
+            preparation.state == Terrain3D::PreparationState::Paused ||
+            preparation.state == Terrain3D::PreparationState::Queued ||
+            preparation.state == Terrain3D::PreparationState::GeometryReady;
+        if (activePreparation) {
+            progress = new QProgressBar(statusCell);
+            progress->setRange(0, 100);
+            progress->setValue(qBound(0, preparation.progressPercent, 100));
+            progress->setTextVisible(true);
+            progress->setFormat(QStringLiteral("%p%"));
+            progress->setFixedHeight(18);
+            progress->setStyleSheet(QStringLiteral(
+                "QProgressBar{background:rgba(255,255,255,18);border:0;border-radius:5px;"
+                "color:#ffffff;font-size:14px;font-weight:800;text-align:center;padding:0 5px;}"
+                "QProgressBar::chunk{background:#2188b8;border-radius:5px;}"));
+        }
+
+        switch (preparation.state) {
+        case Terrain3D::PreparationState::Ready:
+            statusLabel->setText(QStringLiteral("3D Ready"));
+            makeStatusButton(QStringLiteral("View"), QStringLiteral("Open prepared 3D route preview"),
+                [this, routeId] { openRoutePreview(routeId); });
+            break;
+        case Terrain3D::PreparationState::Preparing:
+            statusLabel->setText(QStringLiteral("Preparing %1%").arg(preparation.progressPercent));
+            makeStatusButton(QStringLiteral("Pause"), QStringLiteral("Pause terrain preparation"),
+                [this] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->pause(&actionError))
+                        showAppError(this, QStringLiteral("Could not pause preparation"), actionError);
+                });
+            makeStatusButton(QStringLiteral("Stop"), QStringLiteral("Cancel and clean this route preparation"),
+                [this, routeId] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->cancelRoute(routeId, &actionError))
+                        showAppError(this, QStringLiteral("Could not stop preparation"), actionError);
+                });
+            break;
+        case Terrain3D::PreparationState::Paused:
+            statusLabel->setText(QStringLiteral("Paused %1%").arg(preparation.progressPercent));
+            makeStatusButton(QStringLiteral("Resume"), QStringLiteral("Resume terrain preparation"),
+                [this] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->resume(&actionError))
+                        showAppError(this, QStringLiteral("Could not resume preparation"), actionError);
+                });
+            makeStatusButton(QStringLiteral("Stop"), QStringLiteral("Cancel and clean this route preparation"),
+                [this, routeId] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->cancelRoute(routeId, &actionError))
+                        showAppError(this, QStringLiteral("Could not stop preparation"), actionError);
+                });
+            break;
+        case Terrain3D::PreparationState::GeometryReady: {
+            statusLabel->setText(QStringLiteral("Geometry 95%"));
+            auto *waiting = makeStatusButton(QStringLiteral("Waiting"),
+                QStringLiteral("Terrain and road are built; mandatory Copernicus/OSM layers are not ready yet."),
+                [] {});
+            waiting->setEnabled(false);
+            break;
+        }
+        case Terrain3D::PreparationState::Queued:
+            statusLabel->setText(QStringLiteral("Queued"));
+            makeStatusButton(QStringLiteral("Stop"), QStringLiteral("Remove this route from the preparation queue"),
+                [this, routeId] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->cancelRoute(routeId, &actionError))
+                        showAppError(this, QStringLiteral("Could not cancel preparation"), actionError);
+                });
+            break;
+        case Terrain3D::PreparationState::Failed:
+            statusLabel->setText(QStringLiteral("Failed"));
+            makeStatusButton(QStringLiteral("Retry"), QStringLiteral("Retry terrain preparation"),
+                [this, routeId] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->prepareRoute(routeId, &actionError))
+                        showAppError(this, QStringLiteral("Could not prepare route"), actionError);
+                });
+            break;
+        case Terrain3D::PreparationState::NotReady:
+        case Terrain3D::PreparationState::Cancelling:
+            statusLabel->setText(QStringLiteral("Not ready"));
+            makeStatusButton(QStringLiteral("Prepare"), QStringLiteral("Download and prepare offline 3D terrain"),
+                [this, routeId] {
+                    QString actionError;
+                    if (m_terrainPreparation && !m_terrainPreparation->prepareRoute(routeId, &actionError))
+                        showAppError(this, QStringLiteral("Could not prepare route"), actionError);
+                });
+            break;
+        }
+        statusCell->setToolTip(preparation.error.isEmpty()
+            ? preparation.stage : preparation.stage + QStringLiteral("\n") + preparation.error);
+        statusLayout->addLayout(statusRow);
+        if (progress) statusLayout->addWidget(progress);
+        m_routeTable->setCellWidget(row, 6, statusCell);
+
+        setTableActionCell(m_routeTable, row, 7, QStringLiteral(":/icons/button_play.png"), iconSize,
             QStringLiteral("Configure and ride this route"),
             [this, routeId] { openRoutePreview(routeId); });
-        setTableActionCell(m_routeTable, row, 7, QStringLiteral(":/icons/delete.png"), iconSize,
+        setTableActionCell(m_routeTable, row, 8, QStringLiteral(":/icons/delete.png"), iconSize,
             QStringLiteral("Delete route"),
             [this, routeId] {
                 showLibraryConfirmOverlay(
                     QStringLiteral("Delete this GPX route? Completed activities will remain saved."),
                     [this, routeId] {
                         QString deleteError;
+                        if (m_terrainPreparation &&
+                            !m_terrainPreparation->deleteRouteAssets(routeId, &deleteError)) {
+                            showAppError(this, QStringLiteral("Could not clean route terrain"), deleteError);
+                            return;
+                        }
                         if (!m_routeRepository.deleteRoute(routeId, &deleteError))
                             showAppError(this, QStringLiteral("Could not delete route"), deleteError);
                         refreshRoutes();
                     });
             }, QColor("#dce5f2"), 12);
     }
+    m_routeTable->resizeRowsToContents();
+    for (int row = 0; row < m_routeTable->rowCount(); ++row)
+        m_routeTable->setRowHeight(row, qMax(62, m_routeTable->rowHeight(row)));
 }
 
 void MainWindow::refreshActivities()
@@ -9954,9 +10427,59 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
     summary->setStyleSheet(QString("font-size:%1px;font-weight:600;color:#b8c5d6;background:transparent;border:0;").arg(metaFontPx));
     overviewLayout->addWidget(summary);
 
-    auto *profile = new RouteProfileWidget(overviewCard);
-    profile->setMinimumHeight(qMax(170, qRound(cardHeight * 0.40)));
-    overviewLayout->addWidget(profile, 1);
+    QVector<Terrain3D::TerrainMeshChunk> preparedChunks;
+    QString terrainLoadError;
+    const bool terrainReady = m_terrainPreparation &&
+        m_terrainPreparation->loadSceneChunks(routeId, &preparedChunks, &terrainLoadError);
+    auto *visualizationHost = new QWidget(overviewCard);
+    auto *visualizationLayout = new QHBoxLayout(visualizationHost);
+    visualizationLayout->setContentsMargins(0, 0, 0, 0);
+    visualizationLayout->setSpacing(qMax(8, qRound(m.screenH * 0.010)));
+    auto *terrainView = new Terrain3D::Terrain3DViewWidget(visualizationHost);
+    m_activePreviewTerrainView = terrainView;
+    terrainView->setMinimumHeight(qMax(150, qRound(cardHeight * 0.42)));
+    auto *profile = new RouteProfileWidget(visualizationHost);
+    profile->setCompact(true);
+    profile->setMinimumHeight(qMax(90, qRound(cardHeight * 0.42)));
+    visualizationLayout->addWidget(terrainView, 7);
+    visualizationLayout->addWidget(profile, 3);
+    overviewLayout->addWidget(visualizationHost, 1);
+
+    bool previewTerrainAvailable = terrainReady;
+    if (terrainReady) {
+        if (!route.points.isEmpty()) {
+            terrainView->setRouteOrigin(route.points.constFirst().latitude,
+                                        route.points.constFirst().longitude);
+        }
+        terrainView->setTerrainChunks(
+            std::make_shared<const QVector<Terrain3D::TerrainMeshChunk>>(std::move(preparedChunks)));
+    } else {
+        terrainView->hide();
+        visualizationLayout->setStretchFactor(profile, 1);
+        terrainView->setToolTip(terrainLoadError.isEmpty()
+            ? QStringLiteral("Prepare this route from the 3D column in the Routes library.")
+            : terrainLoadError);
+    }
+    connect(terrainView, &Terrain3D::Terrain3DViewWidget::renderFailed,
+            &dialog, [terrainView, profile, visualizationLayout,
+                      &previewTerrainAvailable](const QString &reason) {
+        previewTerrainAvailable = false;
+        qWarning() << "[TERRAIN] Route preview rendering failed; keeping 2D profile:" << reason;
+        terrainView->hide();
+        visualizationLayout->setStretchFactor(profile, 1);
+    });
+
+    auto *routePositionSlider = new QSlider(Qt::Horizontal, overviewCard);
+    routePositionSlider->setRange(0, 1000);
+    routePositionSlider->setValue(0);
+    routePositionSlider->setFocusPolicy(Qt::StrongFocus);
+    routePositionSlider->setToolTip(QStringLiteral("Scrub route position to move the 3D camera"));
+    routePositionSlider->setFixedHeight(qMax(24, qRound(m.screenH * 0.032)));
+    routePositionSlider->setStyleSheet(QStringLiteral(
+        "QSlider::groove:horizontal{height:5px;background:rgba(255,255,255,35);border-radius:3px;}"
+        "QSlider::sub-page:horizontal{background:#65d8ff;border-radius:3px;}"
+        "QSlider::handle:horizontal{width:15px;margin:-6px 0;background:#e8f7ff;border:2px solid #65d8ff;border-radius:8px;}"));
+    overviewLayout->addWidget(routePositionSlider);
 
     auto *quality = new QLabel(route.hasElevation
         ? QStringLiteral("Elevation quality: %1% · Green = flat, Amber/Orange/Red = climb, Blue = descent · Click or hover profile to inspect")
@@ -9973,7 +10496,68 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
         return QStringLiteral("%1 m").arg(qRound(meters));
     };
 
-    const auto populatePreview = [&](const GpxRoute &shownRoute) {
+    GpxRoute previewRoute = route;
+    bool previewReverse = false;
+    double previewSimDistanceMeters = 0.0;
+    double previewSimSpeedKmh = 0.0;
+    bool previewSimRunning = false;
+    bool syncingSliderFromSim = false;
+    QTimer previewSimTimer(&dialog);
+    previewSimTimer.setInterval(50);
+    QElapsedTimer previewSimClock;
+    Terrain3D::TerrainCameraSettings previewCameraSettings;
+    const auto updatePreviewCameraAt = [&](double shownDistance) {
+        const double clamped = qBound(0.0, shownDistance, previewRoute.distanceMeters);
+        profile->setProgress(clamped);
+        if (previewRoute.distanceMeters > 1e-6) {
+            const int sliderVal = qBound(0, qRound(clamped / previewRoute.distanceMeters * 1000.0), 1000);
+            if (routePositionSlider->value() != sliderVal) {
+                syncingSliderFromSim = true;
+                routePositionSlider->setValue(sliderVal);
+                syncingSliderFromSim = false;
+            }
+        }
+        if (!previewTerrainAvailable) return;
+        const double originalDistance = previewReverse
+            ? qMax(0.0, route.distanceMeters - clamped) : clamped;
+        previewCameraSettings.reverseDirection = previewReverse;
+        Terrain3D::TerrainCameraPose pose;
+        QString cameraError;
+        if (!Terrain3D::TerrainCameraController::poseForRoute(
+                route, originalDistance, previewCameraSettings, &pose, &cameraError)) return;
+        terrainView->setCameraPose(pose);
+    };
+    connect(routePositionSlider, &QSlider::valueChanged, &dialog,
+            [&](int value) {
+                if (syncingSliderFromSim) return;
+                previewSimDistanceMeters = previewRoute.distanceMeters *
+                    static_cast<double>(value) / 1000.0;
+                updatePreviewCameraAt(previewSimDistanceMeters);
+            });
+    connect(&previewSimTimer, &QTimer::timeout, &dialog, [&] {
+        if (!previewSimRunning || previewSimSpeedKmh <= 0.0 ||
+            previewRoute.distanceMeters <= 0.0) {
+            previewSimTimer.stop();
+            previewSimRunning = false;
+            return;
+        }
+        const double dtSec = qBound(0.0, previewSimClock.restart() / 1000.0, 0.25);
+        previewSimDistanceMeters = qMin(
+            previewRoute.distanceMeters,
+            previewSimDistanceMeters + (previewSimSpeedKmh / 3.6) * dtSec);
+        updatePreviewCameraAt(previewSimDistanceMeters);
+        if (previewSimDistanceMeters >= previewRoute.distanceMeters) {
+            previewSimTimer.stop();
+            previewSimRunning = false;
+        }
+    });
+
+    const auto populatePreview = [&](const GpxRoute &shownRoute, bool reverse) {
+        previewSimTimer.stop();
+        previewSimRunning = false;
+        previewSimDistanceMeters = 0.0;
+        previewRoute = shownRoute;
+        previewReverse = reverse;
         const int climbCount = static_cast<int>(std::count_if(
             shownRoute.segments.cbegin(), shownRoute.segments.cend(), [](const RouteSegment &segment) {
                 return segment.kind == TerrainKind::GentleClimb || segment.kind == TerrainKind::Climb ||
@@ -9988,6 +10572,10 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
             .arg(climbCount)
             .arg(shownRoute.points.size()));
         profile->setRoute(shownRoute);
+        syncingSliderFromSim = true;
+        routePositionSlider->setValue(0);
+        syncingSliderFromSim = false;
+        updatePreviewCameraAt(0.0);
         segmentList->clear();
         for (const RouteSegment &segment : shownRoute.segments) {
             QString kind;
@@ -10081,7 +10669,7 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
     }
     repeatCombo->setCurrentIndex(qBound(0, initialOptions.repeatCount - 1, 5));
 
-    populatePreview(initialOptions.reverse ? RouteAnalyzer::reverseRoute(route) : route);
+    populatePreview(initialOptions.reverse ? RouteAnalyzer::reverseRoute(route) : route, initialOptions.reverse);
 
     setupGrid->addWidget(directionCombo, 0, 0);
     setupGrid->addWidget(modeCombo, 0, 1);
@@ -10091,9 +10679,9 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
 
     connect(directionCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), &dialog, [&](int) {
         if (directionCombo->currentData().toBool()) {
-            populatePreview(RouteAnalyzer::reverseRoute(route));
+            populatePreview(RouteAnalyzer::reverseRoute(route), true);
         } else {
-            populatePreview(route);
+            populatePreview(route, false);
         }
     });
 
@@ -10116,7 +10704,8 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
     dialog.bottomBar()->addWidget(trainerStatus, 1);
     dialog.bottomBar()->addWidget(ride);
 
-    QWidget::setTabOrder(segmentList, directionCombo);
+    QWidget::setTabOrder(segmentList, routePositionSlider);
+    QWidget::setTabOrder(routePositionSlider, directionCombo);
     QWidget::setTabOrder(directionCombo, modeCombo);
     QWidget::setTabOrder(modeCombo, scaleCombo);
     QWidget::setTabOrder(scaleCombo, repeatCombo);
@@ -10134,8 +10723,75 @@ void MainWindow::openRoutePreview(qint64 routeId, const RouteRideOptions &initia
         dialog.accept();
     });
 
+    m_previewRideCommandHandler = [&](const QStringList &args, QString *message, bool *isError) -> bool {
+        if (isError) *isError = false;
+        if (args.size() != 2) {
+            if (isError) *isError = true;
+            if (message) *message = QStringLiteral("Usage: /ride <speed-in-kmh> | /ride pause | /ride resume | /ride start");
+            return false;
+        }
+        const QString sub = args.at(1).toLower();
+        if (sub == QLatin1String("pause")) {
+            previewSimTimer.stop();
+            previewSimRunning = false;
+            if (message) *message = QStringLiteral("Preview ride paused at %1 km.")
+                .arg(previewSimDistanceMeters / 1000.0, 0, 'f', 2);
+            return true;
+        }
+        if (sub == QLatin1String("resume")) {
+            if (previewSimSpeedKmh <= 0.0) {
+                if (isError) *isError = true;
+                if (message) *message = QStringLiteral("No preview ride speed set. Use /ride <speed-in-kmh>.");
+                return false;
+            }
+            if (previewRoute.distanceMeters <= 0.0 ||
+                previewSimDistanceMeters >= previewRoute.distanceMeters - 0.1) {
+                if (isError) *isError = true;
+                if (message) *message = QStringLiteral("Preview ride is at the end of the route. Use /ride start to reset.");
+                return false;
+            }
+            previewSimRunning = true;
+            previewSimClock.restart();
+            previewSimTimer.start();
+            if (message) *message = QStringLiteral("Preview ride resumed at %1 km/h.")
+                .arg(previewSimSpeedKmh, 0, 'f', 1);
+            return true;
+        }
+        if (sub == QLatin1String("start")) {
+            previewSimTimer.stop();
+            previewSimRunning = false;
+            previewSimDistanceMeters = 0.0;
+            updatePreviewCameraAt(0.0);
+            if (message) *message = QStringLiteral("Preview ride reset to start (paused).");
+            return true;
+        }
+        bool ok = false;
+        const double speedKmh = sub.toDouble(&ok);
+        if (!ok || !std::isfinite(speedKmh) || speedKmh <= 0.0 || speedKmh > 150.0) {
+            if (isError) *isError = true;
+            if (message) *message = QStringLiteral("Usage: /ride <speed-in-kmh> (1–150) | /ride pause | /ride resume | /ride start");
+            return false;
+        }
+        if (previewRoute.distanceMeters <= 0.0) {
+            if (isError) *isError = true;
+            if (message) *message = QStringLiteral("Preview route has zero length.");
+            return false;
+        }
+        previewSimSpeedKmh = speedKmh;
+        if (previewSimDistanceMeters >= previewRoute.distanceMeters - 0.1)
+            previewSimDistanceMeters = 0.0;
+        previewSimRunning = true;
+        previewSimClock.restart();
+        previewSimTimer.start();
+        if (message) *message = QStringLiteral("Preview ride started at %1 km/h.")
+            .arg(previewSimSpeedKmh, 0, 'f', 1);
+        return true;
+    };
+
     ride->setFocus();
     dialog.execFullscreen();
+    previewSimTimer.stop();
+    m_previewRideCommandHandler = {};
     if (shouldRide) startRouteRide(routeId, rideOptions);
 }
 
@@ -10296,6 +10952,12 @@ void MainWindow::startRouteRide(qint64 routeId, const RouteRideOptions &options)
     if (route.processingVersion < 3 && RouteAnalyzer::analyze(&route, RouteAnalysisOptions{})) {
         m_routeRepository.updateRoute(route);
     }
+    m_terrainSourceRoute = route;
+    m_terrainReverse = options.reverse;
+    m_terrainCamera.reset();
+    m_terrainCameraClock.start();
+    m_terrainLapIndex = -1;
+    m_activeTerrainSceneReady = false;
     if (options.reverse) {
         route = RouteAnalyzer::reverseRoute(route);
         if (!route.isValid()) {
@@ -10352,6 +11014,23 @@ void MainWindow::startRouteRide(qint64 routeId, const RouteRideOptions &options)
         m_activityPage->loadSession(routeSession, ftp, maxHr, weightKg,
                                     hrLineStyle, powerLineStyle, hrvLineStyle);
         m_activityPage->setRouteMode(route);
+        QVector<Terrain3D::TerrainMeshChunk> terrainChunks;
+        QString terrainSceneError;
+        if (m_terrainPreparation &&
+            m_terrainPreparation->loadSceneChunks(routeId, &terrainChunks, &terrainSceneError)) {
+            m_activeTerrainSceneReady = true;
+            const bool hasOrigin = !m_terrainSourceRoute.points.isEmpty();
+            const double origLat = hasOrigin ? m_terrainSourceRoute.points.constFirst().latitude : 0.0;
+            const double origLon = hasOrigin ? m_terrainSourceRoute.points.constFirst().longitude : 0.0;
+            m_activityPage->setTerrainScene(
+                std::make_shared<const QVector<Terrain3D::TerrainMeshChunk>>(std::move(terrainChunks)),
+                origLat, origLon, hasOrigin);
+        } else {
+            m_activeTerrainSceneReady = false;
+            m_activityPage->clearTerrainScene();
+            if (!terrainSceneError.isEmpty())
+                qWarning() << "[TERRAIN] 3D route scene unavailable; continuing in 2D:" << terrainSceneError;
+        }
     }
     m_pages->setCurrentIndex(1);
     updateExecution(m_engine.snapshot());
@@ -10383,13 +11062,228 @@ void MainWindow::updateRouteRide(const RouteRideSnapshot &snapshot)
     }
     if (m_activityPage)
         m_activityPage->applyRouteSnapshot(snapshot);
+
+    if (m_activeTerrainSceneReady && m_activityPage &&
+        m_activityPage->hasTerrainScene() && m_terrainSourceRoute.isValid() && m_terrainSourceRoute.distanceMeters > 0.0) {
+        const double baseDistance = m_terrainSourceRoute.distanceMeters;
+        const double routeDistance = qBound(0.0, snapshot.routePositionMeters,
+                                            m_activeRoute.distanceMeters);
+        int lapIndex = 0;
+        double localDistance = 0.0;
+        if (routeDistance >= m_activeRoute.distanceMeters - 1e-6) {
+            lapIndex = qMax(0, m_lastRouteOptions.repeatCount - 1);
+            localDistance = baseDistance;
+        } else {
+            lapIndex = qMax(0, qFloor(routeDistance / baseDistance));
+            localDistance = routeDistance - lapIndex * baseDistance;
+        }
+        localDistance = qBound(0.0, localDistance, baseDistance);
+        if (lapIndex != m_terrainLapIndex) {
+            m_terrainCamera.reset();
+            m_terrainLapIndex = lapIndex;
+        }
+        const double sourceDistance = m_terrainReverse
+            ? baseDistance - localDistance : localDistance;
+        Terrain3D::TerrainCameraSettings cameraSettings;
+        cameraSettings.reverseDirection = m_terrainReverse;
+        Terrain3D::TerrainCameraPose cameraPose;
+        const double deltaSeconds = m_terrainCameraClock.isValid()
+            ? qBound(0.001, m_terrainCameraClock.restart() / 1000.0, 0.25)
+            : 1.0 / 30.0;
+        if (m_terrainCamera.updateForRoute(m_terrainSourceRoute, sourceDistance,
+                                           deltaSeconds, cameraSettings, &cameraPose))
+            m_activityPage->setTerrainCameraPose(cameraPose);
+    }
 }
 
 void MainWindow::handleDebugCommand(const QString &command)
 {
     if (!m_debugConsole) return;
     const QString cmd = command.section(QLatin1Char(' '), 0, 0).toLower();
-    if (cmd == QStringLiteral("/devices")) {
+    if (cmd == QStringLiteral("/log")) {
+        const QStringList args = command.trimmed().split(QRegularExpression(QStringLiteral("\\s+")),
+                                                         Qt::SkipEmptyParts);
+        const QString logPath = qApp->property("kinetiqoLogPath").toString();
+        if (args.size() == 3 && args.at(1).compare(QStringLiteral("print"), Qt::CaseInsensitive) == 0) {
+            if (args.at(2).compare(QStringLiteral("start"), Qt::CaseInsensitive) == 0) {
+                m_debugConsole->startLogPrint(logPath);
+            } else if (args.at(2).compare(QStringLiteral("stop"), Qt::CaseInsensitive) == 0) {
+                m_debugConsole->stopLogPrint();
+            } else {
+                m_debugConsole->appendError(QStringLiteral("Usage: /log print start|stop"));
+            }
+        } else if (args.size() == 2 && args.at(1).compare(QStringLiteral("download"), Qt::CaseInsensitive) == 0) {
+            if (logPath.isEmpty() || !QFileInfo::exists(logPath)) {
+                m_debugConsole->appendError(QStringLiteral("Application log file does not exist."));
+                return;
+            }
+            const QString suggestedName = QStringLiteral("kinetiqo-trainer-%1.log")
+                .arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+            const QString destination = QFileDialog::getSaveFileName(
+                this, QStringLiteral("Save application log"),
+                QDir::home().filePath(suggestedName),
+                QStringLiteral("Log files (*.log);;All files (*)"));
+            if (destination.isEmpty()) return;
+            QFile source(logPath);
+            QSaveFile target(destination);
+            if (!source.open(QIODevice::ReadOnly) || !target.open(QIODevice::WriteOnly)) {
+                m_debugConsole->appendError(QStringLiteral("Could not open log for download: %1")
+                    .arg(source.isOpen() ? target.errorString() : source.errorString()));
+                return;
+            }
+            const QByteArray contents = source.readAll();
+            if (source.error() != QFileDevice::NoError || target.write(contents) != contents.size() ||
+                !target.commit()) {
+                const QString error = target.errorString().isEmpty()
+                    ? source.errorString() : target.errorString();
+                target.cancelWriting();
+                m_debugConsole->appendError(QStringLiteral("Log download failed: %1").arg(error));
+                return;
+            }
+            m_debugConsole->appendLine(QStringLiteral("Log saved to %1 (%2 bytes).")
+                .arg(QDir::toNativeSeparators(destination)).arg(contents.size()));
+            qInfo() << "[LOG] User exported application log to" << destination
+                    << "bytes=" << contents.size();
+        } else if (args.size() >= 2 && args.at(1).compare(QStringLiteral("level"), Qt::CaseInsensitive) == 0) {
+            if (args.size() == 2) {
+                m_debugConsole->appendLine(QStringLiteral("Console log level: %1 (allowed: %2)")
+                    .arg(logLevelCanonicalName(m_debugConsole->consoleLogLevel()), logLevelOptionsText()));
+            } else if (args.size() == 3) {
+                LogLevel level = LogLevel::Debug;
+                QString canonical;
+                if (!parseLogLevel(args.at(2), &level, &canonical)) {
+                    m_debugConsole->appendError(QStringLiteral("Invalid log level '%1'. Allowed: %2")
+                        .arg(args.at(2), logLevelOptionsText()));
+                } else {
+                    m_debugConsole->setConsoleLogLevel(level);
+                    m_debugConsole->appendLine(QStringLiteral("Console log level set to %1 (console display only).").arg(canonical));
+                }
+            } else {
+                m_debugConsole->appendError(QStringLiteral("Usage: /log level <%1>").arg(logLevelOptionsText()));
+            }
+        } else {
+            m_debugConsole->appendError(QStringLiteral("Usage: /log print start|stop  |  /log level <%1>  |  /log download")
+                .arg(logLevelOptionsText()));
+        }
+    } else if (cmd == QStringLiteral("/ride")) {
+        if (!m_previewRideCommandHandler) {
+            m_debugConsole->appendError(QStringLiteral("Route preview is not open."));
+            return;
+        }
+        const QStringList args = command.trimmed().split(QRegularExpression(QStringLiteral("\\s+")),
+                                                         Qt::SkipEmptyParts);
+        QString msg;
+        bool isError = false;
+        m_previewRideCommandHandler(args, &msg, &isError);
+        if (!msg.isEmpty()) {
+            if (isError) m_debugConsole->appendError(msg);
+            else m_debugConsole->appendLine(msg);
+        }
+    } else if (cmd == QStringLiteral("/renderer")) {
+        const QStringList parts = command.trimmed().split(QRegularExpression(QStringLiteral("\\s+")),
+                                                          Qt::SkipEmptyParts);
+        auto *activeView = m_activePreviewTerrainView
+            ? qobject_cast<Terrain3D::Terrain3DViewWidget *>(m_activePreviewTerrainView.data())
+            : (m_activityPage ? m_activityPage->terrainView() : nullptr);
+        const QString sub = parts.size() >= 2 ? parts.at(1).toLower() : QStringLiteral("status");
+        QSettings settings;
+        if (sub == QStringLiteral("status")) {
+            const QString mode = settings.value(QStringLiteral("terrain3d/renderer"),
+                                                QStringLiteral("auto")).toString();
+            const QString guard = settings.value(QStringLiteral("terrain3d/gpuBlockedByCrashGuard")).toString();
+            if (!activeView) {
+                m_debugConsole->appendLine(QStringLiteral("Renderer mode=%1 crashGuard=%2 (open a route to inspect live GPU stats)")
+                    .arg(mode, guard.isEmpty() ? QStringLiteral("none") : guard));
+                return;
+            }
+            const auto d = activeView->renderDiagnostics();
+            const double vramMb = static_cast<double>(d.gpuBufferBytes + d.gpuTextureBytes) / (1024.0 * 1024.0);
+            m_debugConsole->appendLine(QStringLiteral(
+                "Renderer=%1 backend=%2 device=%3 (vendor=0x%4 type=%5) mode=%6 quality=%7 hud=%8")
+                .arg(d.usingGpu ? QStringLiteral("GPU") : QStringLiteral("CPU"),
+                     d.backendName.isEmpty() ? QStringLiteral("cpu") : d.backendName,
+                     d.deviceName.isEmpty() ? QStringLiteral("-") : d.deviceName)
+                .arg(d.vendorId, 0, 16)
+                .arg(d.deviceType.isEmpty() ? QStringLiteral("-") : d.deviceType,
+                     mode, activeView->qualityPreset(),
+                     activeView->diagnosticsEnabled() ? QStringLiteral("on") : QStringLiteral("off")));
+            m_debugConsole->appendLine(QStringLiteral(
+                "Frame=%1 ms avg=%2 ms | Chunks %3/%4 | Tris %5/%6 | Draws=%7 | VRAM=%8 MB | Cache h/m/e=%9/%10/%11 | Size=%12x%13")
+                .arg(d.frameCpuMs, 0, 'f', 2).arg(d.averageFrameMs, 0, 'f', 2)
+                .arg(d.visibleChunks).arg(d.totalChunks)
+                .arg(d.visibleTriangles).arg(d.totalTriangles)
+                .arg(d.drawCalls).arg(vramMb, 0, 'f', 1)
+                .arg(d.cacheHits).arg(d.cacheMisses).arg(d.cacheEvictions)
+                .arg(d.framebufferSize.width()).arg(d.framebufferSize.height()));
+            if (!d.fallbackReason.isEmpty()) {
+                m_debugConsole->appendLine(QStringLiteral("Fallback reason: %1").arg(d.fallbackReason));
+            }
+        } else if (sub == QStringLiteral("hud") && parts.size() >= 3) {
+            const QString val = parts.at(2).toLower();
+            if (val != QLatin1String("on") && val != QLatin1String("off")) {
+                m_debugConsole->appendError(QStringLiteral("Usage: /renderer hud on|off"));
+                return;
+            }
+            const bool on = (val == QLatin1String("on"));
+            settings.setValue(QStringLiteral("terrain3d/showDiagnostics"), on);
+            if (activeView) activeView->setDiagnosticsEnabled(on);
+            if (m_activityPage && m_activityPage->terrainView())
+                m_activityPage->terrainView()->setDiagnosticsEnabled(on);
+            m_debugConsole->appendLine(QStringLiteral("3D diagnostics HUD: %1").arg(on ? QStringLiteral("on") : QStringLiteral("off")));
+        } else if (sub == QStringLiteral("mode") && parts.size() >= 3) {
+            const QString val = parts.at(2).toLower();
+            if (val != QLatin1String("auto") && val != QLatin1String("gpu") && val != QLatin1String("cpu")) {
+                m_debugConsole->appendError(QStringLiteral("Usage: /renderer mode auto|gpu|cpu"));
+                return;
+            }
+            settings.setValue(QStringLiteral("terrain3d/renderer"), val);
+            m_debugConsole->appendLine(QStringLiteral("Saved renderer mode=%1 (takes effect next time a route 3D view opens).").arg(val));
+        } else if (sub == QStringLiteral("quality") && parts.size() >= 3) {
+            const QString val = parts.at(2).toLower();
+            if (val != QLatin1String("low") && val != QLatin1String("balanced") && val != QLatin1String("high")) {
+                m_debugConsole->appendError(QStringLiteral("Usage: /renderer quality low|balanced|high"));
+                return;
+            }
+            settings.setValue(QStringLiteral("terrain3d/qualityPreset"), val);
+            if (activeView) activeView->setQualityPreset(val);
+            if (m_activityPage && m_activityPage->terrainView())
+                m_activityPage->terrainView()->setQualityPreset(val);
+            m_debugConsole->appendLine(QStringLiteral("3D quality preset=%1").arg(val));
+        } else if (sub == QStringLiteral("clear-guard")) {
+            settings.remove(QStringLiteral("terrain3d/gpuBlockedByCrashGuard"));
+            settings.remove(QStringLiteral("terrain3d/initPendingBackend"));
+            m_debugConsole->appendLine(QStringLiteral("Cleared 3D GPU crash guard."));
+        } else {
+            m_debugConsole->appendError(QStringLiteral(
+                "Usage: /renderer [status] | hud on|off | mode auto|gpu|cpu | quality low|balanced|high | clear-guard"));
+        }
+    } else if (cmd == QStringLiteral("/gps")) {
+        const bool gpxRideActive = m_routeRideActive && m_activityPage && m_pages &&
+            m_pages->currentWidget() == m_activityPage && m_activeRoute.isValid();
+        if (!gpxRideActive) {
+            m_debugConsole->appendLine(QStringLiteral("GPS not available"));
+            return;
+        }
+        const double routeDistance = qBound(0.0, m_routeRideEngine.snapshot().routePositionMeters,
+                                            m_activeRoute.distanceMeters);
+        const RoutePosition pos = RouteAnalyzer::positionAtDistance(m_activeRoute, routeDistance);
+        if (!pos.hasPosition) {
+            m_debugConsole->appendLine(QStringLiteral("GPS not available"));
+            return;
+        }
+        const QString latHem = pos.latitude >= 0.0 ? QStringLiteral("N") : QStringLiteral("S");
+        const QString lonHem = pos.longitude >= 0.0 ? QStringLiteral("E") : QStringLiteral("W");
+        if (pos.hasElevation) {
+            m_debugConsole->appendLine(QStringLiteral("%1° %2, %3° %4 · %5 m")
+                .arg(qAbs(pos.latitude), 0, 'f', 6).arg(latHem)
+                .arg(qAbs(pos.longitude), 0, 'f', 6).arg(lonHem)
+                .arg(qRound(pos.elevationMeters)));
+        } else {
+            m_debugConsole->appendLine(QStringLiteral("%1° %2, %3° %4")
+                .arg(qAbs(pos.latitude), 0, 'f', 6).arg(latHem)
+                .arg(qAbs(pos.longitude), 0, 'f', 6).arg(lonHem));
+        }
+    } else if (cmd == QStringLiteral("/devices")) {
         const QStringList lines = m_sensors.connectedDeviceDetails();
         if (lines.isEmpty()) {
             m_debugConsole->appendLine(QStringLiteral("No devices connected."));
@@ -10421,7 +11315,8 @@ void MainWindow::handleDebugCommand(const QString &command)
             return;
         }
         const QRegularExpressionMatch match = QRegularExpression(
-            QStringLiteral("^/forward\\s+(\\d+)\\s*([smSM])$")).match(command.trimmed());
+            QStringLiteral("^/forward\\s+(\\d+)\\s*([sm])$"),
+            QRegularExpression::CaseInsensitiveOption).match(command.trimmed());
         const qint64 amount = match.hasMatch() ? match.captured(1).toLongLong() : 0;
         if (!match.hasMatch() || amount <= 0 || amount > 100000) {
             m_debugConsole->appendError(QStringLiteral("Usage: /forward <x>s or /forward <x>m"));
@@ -10438,10 +11333,21 @@ void MainWindow::handleDebugCommand(const QString &command)
                  QString::fromLatin1(__TIME__),
                  QString::fromLatin1(qVersion())));
     } else if (cmd == QStringLiteral("/help")) {
-        m_debugConsole->appendLine(QStringLiteral("/devices  list connected sensors with details\n"
-                                                  "/finish   jump the active ride to its end\n"
-                                                  "/forward <x>s|<x>m  move the active ride forward by x seconds or minutes\n"
-                                                  "/version  show version and build date"));
+        m_debugConsole->appendLine(QStringLiteral(
+            "Commands are case-insensitive; use Up/Down arrows for history.\n"
+            "/help  show this command list\n"
+            "/ride <speed-in-kmh>|pause|resume|start  simulate riding in route preview mode\n"
+            "/gps  show current GPS coordinates during a GPX-controlled ride\n"
+            "/renderer [status]|hud on|off|mode auto|gpu|cpu|quality low|balanced|high|clear-guard  inspect or control 3D renderer\n"
+            "/devices  list connected sensors and current telemetry\n"
+            "/finish  finish the active ride immediately\n"
+            "/forward <x>s|<x>m  move the active ride forward by seconds or minutes\n"
+            "/version  show application version, build date and Qt version\n"
+            "/log print start  stream the latest visible log lines in this console\n"
+            "/log print stop  stop live log output\n"
+            "/log level <%1>  set console-only log filter level (aliases: DBG, WARNING, ERR, CRITICAL, CRIT, NONE)\n"
+            "/log download  save the complete application log to a file")
+            .arg(logLevelOptionsText()));
     } else {
         m_debugConsole->appendError(QStringLiteral("Unknown command: %1 (try /help)").arg(command));
     }

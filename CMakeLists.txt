@@ -52,10 +52,55 @@ if(NOT WIN32 AND ANDROID)
     set(OPENSSL_SSL_LIBRARY "${_kinetiqo_android_openssl}/lib/libssl.a" CACHE FILEPATH
         "Android OpenSSL SSL library" FORCE)
 endif()
-find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets Sql Xml Bluetooth Network TextToSpeech)
+find_package(Qt6 6.12 REQUIRED COMPONENTS Widgets GuiPrivate ShaderTools Sql Xml Bluetooth Network TextToSpeech)
 if(NOT WIN32)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()
+
+# A pinned, static LibTIFF + zlib pair keeps GeoTIFF decoding available on
+# Linux, Windows cross-builds and every Android ABI without relying on host
+# packages or runtime DLL deployment.
+include(FetchContent)
+set(BUILD_SHARED_LIBS OFF)
+set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(kinetiqo_zlib
+    GIT_REPOSITORY https://github.com/madler/zlib.git
+    GIT_TAG v1.3.1
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(kinetiqo_zlib)
+if(NOT TARGET ZLIB::ZLIB)
+    add_library(ZLIB::ZLIB ALIAS zlibstatic)
+endif()
+set(ZLIB_INCLUDE_DIR "${kinetiqo_zlib_SOURCE_DIR}" CACHE PATH "Bundled zlib headers" FORCE)
+set(ZLIB_LIBRARY "zlibstatic" CACHE STRING "Bundled static zlib target" FORCE)
+set(ZLIB_LIBRARY_RELEASE "zlibstatic" CACHE STRING "Bundled static zlib release target" FORCE)
+set(ZLIB_LIBRARY_DEBUG "zlibstatic" CACHE STRING "Bundled static zlib debug target" FORCE)
+set(ZLIB_USE_STATIC_LIBS ON CACHE BOOL "" FORCE)
+set(tiff-tools OFF CACHE BOOL "" FORCE)
+set(tiff-tests OFF CACHE BOOL "" FORCE)
+set(tiff-contrib OFF CACHE BOOL "" FORCE)
+set(tiff-docs OFF CACHE BOOL "" FORCE)
+set(tiff-install OFF CACHE BOOL "" FORCE)
+set(tiff-deprecated OFF CACHE BOOL "" FORCE)
+set(zlib ON CACHE BOOL "" FORCE)
+set(jpeg OFF CACHE BOOL "" FORCE)
+set(jbig OFF CACHE BOOL "" FORCE)
+set(lerc OFF CACHE BOOL "" FORCE)
+set(lzma OFF CACHE BOOL "" FORCE)
+set(zstd OFF CACHE BOOL "" FORCE)
+set(webp OFF CACHE BOOL "" FORCE)
+set(mdi OFF CACHE BOOL "" FORCE)
+set(cxx OFF CACHE BOOL "" FORCE)
+set(tiff-opengl OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(kinetiqo_libtiff
+    GIT_REPOSITORY https://github.com/libsdl-org/libtiff.git
+    GIT_TAG v4.7.0
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(kinetiqo_libtiff)
+set_target_properties(zlibstatic tiff PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
 qt_standard_project_setup()
 if(ANDROID)
     qt_policy(SET QTP0002 NEW)
@@ -65,6 +110,7 @@ endif()
 set(CMAKE_AUTORCC ON)
 set_property(SOURCE workouts/starter.qrc PROPERTY AUTORCC_OPTIONS "--no-zstd")
 set_property(SOURCE voice/coaching.qrc PROPERTY AUTORCC_OPTIONS "--no-zstd")
+# 3D terrain subsystem: CPU rendering is the guaranteed cross-platform baseline.
 qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/main.cpp
     resources.qrc
@@ -73,6 +119,7 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/mainwindow.cpp src/mainwindow.h
     src/tvnavigation.cpp src/tvnavigation.h
     src/debugconsole.cpp src/debugconsole.h
+    src/loglevel.h
     src/workout.h
     src/route.h src/route.cpp
     src/gpximporter.h src/gpximporter.cpp
@@ -80,6 +127,38 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
     src/routerepository.h src/routerepository.cpp
     src/routerideengine.h src/routerideengine.cpp
     src/routeprofilewidget.h src/routeprofilewidget.cpp
+    src/terrain/elevationraster.h src/terrain/elevationraster.cpp
+    src/terrain/copernicusglo30cogadapter.h src/terrain/copernicusglo30cogadapter.cpp
+    src/terrain/copernicusglo30provider.h src/terrain/copernicusglo30provider.cpp
+    src/terrain/copernicuscogobjecttransfer.h src/terrain/copernicuscogobjecttransfer.cpp
+    src/terrain/geographicelevationmosaicbuilder.h src/terrain/geographicelevationmosaicbuilder.cpp
+    src/terrain/osmfeaturedownloader.h src/terrain/osmfeaturedownloader.cpp
+    src/terrain/osmscenebuilder.h src/terrain/osmscenebuilder.cpp
+    src/terrain/terrainmesh.h src/terrain/terrainmesh.cpp
+    src/terrain/terrainmeshchunker.h src/terrain/terrainmeshchunker.cpp
+    src/terrain/terrainmeshchunkserializer.h src/terrain/terrainmeshchunkserializer.cpp
+    src/terrain/terrainmeshserializer.h src/terrain/terrainmeshserializer.cpp
+    src/terrain/softwarerenderer.h src/terrain/softwarerenderer.cpp
+    src/terrain/terrainprovider.h src/terrain/terrainprovider.cpp
+    src/terrain/terrariumprovider.h src/terrain/terrariumprovider.cpp
+    src/terrain/terrainrenderworker.h src/terrain/terrainrenderworker.cpp
+    src/terrain/terrainrenderbackend.h
+    src/terrain/terrainmeshgpuconverter.h src/terrain/terrainmeshgpuconverter.cpp
+    src/terrain/terrainoverlaywidget.h src/terrain/terrainoverlaywidget.cpp
+    src/terrain/qrhiterrainviewwidget.h src/terrain/qrhiterrainviewwidget.cpp
+    src/terrain/terrain3dviewwidget.h src/terrain/terrain3dviewwidget.cpp
+    src/terrain/terrainmanifest.h src/terrain/terrainmanifest.cpp
+    src/terrain/terraincoverageplanner.h src/terrain/terraincoverageplanner.cpp
+    src/terrain/roadgeometrybuilder.h src/terrain/roadgeometrybuilder.cpp
+    src/terrain/terrainscenebuilder.h src/terrain/terrainscenebuilder.cpp
+    src/terrain/terraincameracontroller.h src/terrain/terraincameracontroller.cpp
+    src/terrain/elevationmosaicbuilder.h src/terrain/elevationmosaicbuilder.cpp
+    src/terrain/terrainassetcache.h src/terrain/terrainassetcache.cpp
+    src/terrain/terrainrouteprocessor.h src/terrain/terrainrouteprocessor.cpp
+    src/terrain/terrainpreparationqueue.h src/terrain/terrainpreparationqueue.cpp
+    src/terrain/terrainpreparationservice.h src/terrain/terrainpreparationservice.cpp
+    src/terrain/osmfeatureparser.h src/terrain/osmfeatureparser.cpp
+    src/terrain/terraintiledownloadmanager.h src/terrain/terraintiledownloadmanager.cpp
     src/workoutrepository.cpp src/workoutrepository.h
     src/fitexporter.cpp src/fitexporter.h
     src/garminconnectuploader.cpp src/garminconnectuploader.h
@@ -106,7 +185,19 @@ qt_add_executable(kinetiqo-trainer MANUAL_FINALIZATION
 if(ANDROID)
     target_sources(kinetiqo-trainer PRIVATE src/androidantusb.cpp src/androidantusb.h)
 endif()
-target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network Qt6::TextToSpeech)
+target_link_libraries(kinetiqo-trainer PRIVATE Qt6::Widgets Qt6::GuiPrivate Qt6::Sql Qt6::Xml Qt6::Bluetooth Qt6::Network Qt6::TextToSpeech TIFF::tiff)
+qt_add_shaders(kinetiqo-trainer "terrain_shaders"
+    PREFIX "/shaders"
+    BASE "shaders/terrain"
+    GLSL "300 es,330,440"
+    HLSL 50
+    MSL 12
+    FILES
+        shaders/terrain/sky_dome.vert
+        shaders/terrain/sky_dome.frag
+        shaders/terrain/terrain_basic.vert
+        shaders/terrain/terrain_basic.frag
+)
 qt_import_plugins(kinetiqo-trainer EXCLUDE Qt6::QTextToSpeechMockPlugin)
 if(WIN32)
     target_link_libraries(kinetiqo-trainer PRIVATE bcrypt)
@@ -168,6 +259,7 @@ if(ANDROID)
         set(_android_package_name "org.kinetiqo.trainer.tv")
         set(_android_app_name "Kinetiqo Trainer TV")
         set(_android_package_source "${CMAKE_CURRENT_SOURCE_DIR}/packaging/android/tv")
+        target_compile_definitions(kinetiqo-trainer PRIVATE KINETIQO_ANDROID_TV=1)
     else()
         message(FATAL_ERROR "KINETIQO_ANDROID_FLAVOR must be 'phone' or 'tv'.")
     endif()
@@ -295,6 +387,41 @@ if(BUILD_TESTING AND NOT ANDROID)
     )
     target_link_libraries(test-gpx-route PRIVATE Qt6::Core Qt6::Gui Qt6::Xml Qt6::Sql)
     add_test(NAME gpx-route COMMAND test-gpx-route)
+
+    add_executable(test-terrain-3d
+        tests/test_terrain3d.cpp
+        src/terrain/elevationraster.cpp src/terrain/elevationraster.h
+        src/terrain/copernicusglo30cogadapter.cpp src/terrain/copernicusglo30cogadapter.h
+        src/terrain/copernicusglo30provider.cpp src/terrain/copernicusglo30provider.h
+        src/terrain/copernicuscogobjecttransfer.cpp src/terrain/copernicuscogobjecttransfer.h
+        src/terrain/geographicelevationmosaicbuilder.cpp src/terrain/geographicelevationmosaicbuilder.h
+        src/terrain/osmfeaturedownloader.cpp src/terrain/osmfeaturedownloader.h
+        src/terrain/osmscenebuilder.cpp src/terrain/osmscenebuilder.h
+        src/terrain/terrainmesh.cpp src/terrain/terrainmesh.h
+        src/terrain/terrainmeshchunker.cpp src/terrain/terrainmeshchunker.h
+        src/terrain/terrainmeshchunkserializer.cpp src/terrain/terrainmeshchunkserializer.h
+        src/terrain/terrainmeshserializer.cpp src/terrain/terrainmeshserializer.h
+        src/terrain/softwarerenderer.cpp src/terrain/softwarerenderer.h
+        src/terrain/terrainmeshgpuconverter.cpp src/terrain/terrainmeshgpuconverter.h
+        src/terrain/terrainrenderworker.cpp src/terrain/terrainrenderworker.h
+        src/terrain/terrainprovider.cpp src/terrain/terrainprovider.h
+        src/terrain/terrariumprovider.cpp src/terrain/terrariumprovider.h
+        src/terrain/terrainmanifest.cpp src/terrain/terrainmanifest.h
+        src/terrain/terraincoverageplanner.cpp src/terrain/terraincoverageplanner.h
+        src/terrain/roadgeometrybuilder.cpp src/terrain/roadgeometrybuilder.h
+        src/terrain/terrainscenebuilder.cpp src/terrain/terrainscenebuilder.h
+        src/terrain/terraincameracontroller.cpp src/terrain/terraincameracontroller.h
+        src/terrain/elevationmosaicbuilder.cpp src/terrain/elevationmosaicbuilder.h
+        src/terrain/terraintiledownloadmanager.cpp src/terrain/terraintiledownloadmanager.h
+        src/terrain/terrainassetcache.cpp src/terrain/terrainassetcache.h
+        src/terrain/terrainrouteprocessor.cpp src/terrain/terrainrouteprocessor.h
+        src/terrain/terrainpreparationqueue.cpp src/terrain/terrainpreparationqueue.h
+        src/terrain/osmfeatureparser.cpp src/terrain/osmfeatureparser.h
+        src/routeanalyzer.cpp src/routeanalyzer.h
+    )
+    target_link_libraries(test-terrain-3d PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::Sql TIFF::tiff)
+    target_compile_definitions(test-terrain-3d PRIVATE KINETIQO_TERRAIN_TESTING=1)
+    add_test(NAME terrain-3d COMMAND test-terrain-3d)
 
     add_executable(test-fit-importer
         tests/test_fitimporter.cpp
@@ -498,6 +625,7 @@ if(BUILD_TESTING AND NOT ANDROID)
             intervalsicuploader
             tv-navigation
             gpx-route
+            terrain-3d
         )
         set_tests_properties(${_windows_qt_tests} PROPERTIES
             ENVIRONMENT_MODIFICATION

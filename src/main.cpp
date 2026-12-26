@@ -1,3 +1,4 @@
+#include "loglevel.h"
 #include "mainwindow.h"
 #include <QApplication>
 #include <QCommandLineOption>
@@ -19,6 +20,7 @@
 #include <QPropertyAnimation>
 #include <QSplashScreen>
 #include <QScreen>
+#include <QSurfaceFormat>
 #include <QTimer>
 #include <QEventLoop>
 #include <QColor>
@@ -40,65 +42,13 @@
 #endif
 
 namespace {
-enum class LogLevel {
-    Debug = 0,
-    Info = 1,
-    Warn = 2,
-    Error = 3,
-    Off = 4
-};
-
 QMutex g_logMutex;
 QString g_logPath;
 LogLevel g_minLogLevel = LogLevel::Debug;
 
-int msgRank(QtMsgType type)
-{
-    switch (type) {
-    case QtDebugMsg: return static_cast<int>(LogLevel::Debug);
-    case QtInfoMsg: return static_cast<int>(LogLevel::Info);
-    case QtWarningMsg: return static_cast<int>(LogLevel::Warn);
-    case QtCriticalMsg: return static_cast<int>(LogLevel::Error);
-    case QtFatalMsg: return static_cast<int>(LogLevel::Off);
-    }
-    return static_cast<int>(LogLevel::Info);
-}
-
-bool parseLogLevel(const QString &raw, LogLevel *outLevel, QString *canonicalName)
-{
-    const QString normalized = raw.trimmed().toUpper();
-    if (normalized == QStringLiteral("DEBUG") || normalized == QStringLiteral("DBG")) {
-        *outLevel = LogLevel::Debug;
-        *canonicalName = QStringLiteral("DEBUG");
-        return true;
-    }
-    if (normalized == QStringLiteral("INFO")) {
-        *outLevel = LogLevel::Info;
-        *canonicalName = QStringLiteral("INFO");
-        return true;
-    }
-    if (normalized == QStringLiteral("WARN") || normalized == QStringLiteral("WARNING")) {
-        *outLevel = LogLevel::Warn;
-        *canonicalName = QStringLiteral("WARN");
-        return true;
-    }
-    if (normalized == QStringLiteral("ERROR") || normalized == QStringLiteral("ERR") ||
-        normalized == QStringLiteral("CRITICAL") || normalized == QStringLiteral("CRIT")) {
-        *outLevel = LogLevel::Error;
-        *canonicalName = QStringLiteral("ERROR");
-        return true;
-    }
-    if (normalized == QStringLiteral("OFF") || normalized == QStringLiteral("NONE")) {
-        *outLevel = LogLevel::Off;
-        *canonicalName = QStringLiteral("OFF");
-        return true;
-    }
-    return false;
-}
-
 void logMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &msg)
 {
-    if (type != QtFatalMsg && msgRank(type) < static_cast<int>(g_minLogLevel)) {
+    if (type != QtFatalMsg && logMsgRank(type) < static_cast<int>(g_minLogLevel)) {
         return;
     }
 
@@ -181,6 +131,9 @@ void initFileLogger(const QString &requestedLevel)
             QFile::rename(g_logPath, g_logPath + QStringLiteral(".old"));
         }
     }
+
+    if (QCoreApplication::instance())
+        QCoreApplication::instance()->setProperty("kinetiqoLogPath", g_logPath);
 
     if (parsedLevel == LogLevel::Debug) {
         QLoggingCategory::setFilterRules(QStringLiteral(
@@ -446,6 +399,18 @@ int main(int argc, char *argv[])
     if (qEnvironmentVariableIsEmpty("QT_STYLE_OVERRIDE"))
         qputenv("QT_STYLE_OVERRIDE", "Fusion");
 #endif
+
+    QSurfaceFormat glFormat;
+    glFormat.setDepthBufferSize(24);
+    glFormat.setStencilBufferSize(8);
+#if defined(Q_OS_ANDROID) || (defined(Q_OS_LINUX) && (defined(__aarch64__) || defined(__arm__)))
+    glFormat.setRenderableType(QSurfaceFormat::OpenGLES);
+    glFormat.setVersion(3, 0);
+#elif defined(Q_OS_LINUX)
+    glFormat.setVersion(3, 3);
+    glFormat.setProfile(QSurfaceFormat::CoreProfile);
+#endif
+    QSurfaceFormat::setDefaultFormat(glFormat);
 
     QApplication app(argc, argv);
     QCommandLineParser parser;

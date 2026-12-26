@@ -24,6 +24,15 @@ patchelf
 desktop-file-utils
 libgl1-mesa-dev
 libegl1-mesa-dev
+libgles2-mesa-dev
+libgl1-mesa-dri
+mesa-utils
+libvulkan-dev
+libvulkan1
+mesa-vulkan-drivers
+vulkan-tools
+vulkan-validationlayers
+glslang-tools
 libxkbcommon-dev
 libxkbcommon-x11-0
 libxcb-cursor0

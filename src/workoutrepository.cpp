@@ -2,6 +2,7 @@
 #include "garminsecretstore.h"
 #include "secretstore.h"
 #include "zwoimporter.h"
+#include <QDateTime>
 #include <QJsonDocument>
 #include <QDir>
 #include <QFile>
@@ -64,7 +65,8 @@ bool WorkoutRepository::verifyIntegrity(QString *error)
              "SELECT COUNT(*) FROM workout_intervals",
              "SELECT COUNT(*) FROM activities",
              "SELECT COUNT(*) FROM settings",
-             "SELECT COUNT(*) FROM activity_uploads"}) {
+             "SELECT COUNT(*) FROM activity_uploads",
+             "SELECT COUNT(*) FROM console_history"}) {
         if (!q.exec(QString::fromLatin1(probeSql))) {
             if (error) *error = q.lastError().text();
             return false;
@@ -111,6 +113,7 @@ bool WorkoutRepository::initialize(QString *error)
     const QStringList statements = {
         "CREATE TABLE IF NOT EXISTS workouts (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '', description TEXT DEFAULT '', source_path TEXT DEFAULT '', duration_seconds INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS console_history (id INTEGER PRIMARY KEY AUTOINCREMENT, command TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT 0)",
         "CREATE TABLE IF NOT EXISTS garmin_credentials ("
         "id INTEGER PRIMARY KEY CHECK(id=1), "
         "encrypted_data BLOB NOT NULL, "
@@ -1124,4 +1127,49 @@ bool WorkoutRepository::loadIntervalsSecrets(QJsonObject *secrets, QString *erro
 bool WorkoutRepository::clearIntervalsSecrets(QString *error)
 {
     return clearProviderSecrets(QStringLiteral("intervals/credentials_v1"), error);
+}
+
+QStringList WorkoutRepository::consoleHistory(int limit) const
+{
+    QStringList history;
+    if (!m_db.isOpen() || limit <= 0) return history;
+    QSqlQuery q(m_db);
+    q.prepare(QStringLiteral("SELECT command FROM (SELECT id, command FROM console_history ORDER BY id DESC LIMIT ?) ORDER BY id ASC"));
+    q.addBindValue(limit);
+    if (!q.exec()) return history;
+    while (q.next()) {
+        const QString cmd = q.value(0).toString().trimmed();
+        if (!cmd.isEmpty()) history.append(cmd);
+    }
+    return history;
+}
+
+bool WorkoutRepository::appendConsoleHistory(const QString &command, int maxEntries, QString *error)
+{
+    const QString trimmed = command.trimmed();
+    if (trimmed.isEmpty()) return true;
+    if (!m_db.isOpen()) {
+        if (error) *error = m_db.lastError().text();
+        return false;
+    }
+    QSqlQuery lastQ(m_db);
+    if (lastQ.exec(QStringLiteral("SELECT command FROM console_history ORDER BY id DESC LIMIT 1")) &&
+        lastQ.next() && lastQ.value(0).toString() == trimmed) {
+        return true;
+    }
+    QSqlQuery ins(m_db);
+    ins.prepare(QStringLiteral("INSERT INTO console_history(command, created_at) VALUES(?, ?)"));
+    ins.addBindValue(trimmed);
+    ins.addBindValue(QDateTime::currentSecsSinceEpoch());
+    if (!ins.exec()) {
+        if (error) *error = ins.lastError().text();
+        return false;
+    }
+    if (maxEntries > 0) {
+        QSqlQuery trim(m_db);
+        trim.prepare(QStringLiteral("DELETE FROM console_history WHERE id NOT IN (SELECT id FROM console_history ORDER BY id DESC LIMIT ?)"));
+        trim.addBindValue(maxEntries);
+        trim.exec();
+    }
+    return true;
 }

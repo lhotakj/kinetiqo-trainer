@@ -1042,6 +1042,20 @@ build_linux_target() {
           --icon-file packaging/kinetiqo-trainer.png \
           --plugin qt
         test -f "$STAGE/usr/plugins/texttospeech/libqtexttospeech_speechd.so"
+        # Ensure Qt GL integration plugin is deployed while host GPU drivers stay external.
+        test -d "$STAGE/usr/plugins/xcbglintegrations" || {
+          echo "[ERROR] AppImage missing Qt xcbglintegrations plugin directory." >&2
+          exit 1
+        }
+        BUNDLED_GPU_LIBS="$(find "$STAGE/usr/lib" -maxdepth 2 \
+          \( -name "libGL.so*" -o -name "libEGL.so*" -o -name "libGLX.so*" \
+             -o -name "libvulkan.so*" -o -name "libdrm.so*" \
+             -o -name "libcuda*.so*" -o -name "libnvidia*.so*" \) 2>/dev/null || true)"
+        if [[ -n "$BUNDLED_GPU_LIBS" ]]; then
+          echo "[ERROR] AppImage unexpectedly bundles host GPU/driver libraries:" >&2
+          echo "$BUNDLED_GPU_LIBS" >&2
+          exit 1
+        fi
         LDAI_OUTPUT="$APPIMAGE_OUT" "$LINUXDEPLOY_CMD" --appimage-extract-and-run --appdir "$STAGE" --output appimage
         test -s "$APPIMAGE_OUT"
       '

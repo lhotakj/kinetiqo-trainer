@@ -48,6 +48,9 @@
     <file alias="button_upload.png">design/white/button_upload.png</file>
     <file alias="button_user.png">design/white/button_user.png</file>
     <file alias="button_workouts.png">design/white/button_workouts.png</file>
+    <file alias="button_3d_missing.png">design/white/button_3d_missing.png</file>
+    <file alias="button_3d_ready.png">design/white/button_3d_ready.png</file>
+    <file alias="button_3d_warning.png">design/white/button_3d_warning.png</file>
     <file alias="cadence.png">design/white/cadence.png</file>
     <file alias="cancel.png">design/white/cancel.png</file>
     <file alias="delete.png">design/white/delete.png</file>
@@ -92,5 +95,31 @@
     <file alias="countdown_2.wav">sounds/countdown_2.wav</file>
     <file alias="countdown_1.wav">sounds/countdown_1.wav</file>
     <file alias="countdown_go.wav">sounds/countdown_go.wav</file>
+  </qresource>
+  <qresource prefix="/textures">
+    <file alias="asphalt_road.png">textures/asphalt_road.png</file>
+    <file alias="asphalt_road_normal.png">textures/asphalt_road_normal.png</file>
+    <file alias="gravel_road.png">textures/gravel_road.png</file>
+    <file alias="gravel_road_normal.png">textures/gravel_road_normal.png</file>
+    <file alias="dirt_trail.png">textures/dirt_trail.png</file>
+    <file alias="dirt_trail_normal.png">textures/dirt_trail_normal.png</file>
+    <file alias="grass_meadow.png">textures/grass_meadow.png</file>
+    <file alias="grass_meadow_normal.png">textures/grass_meadow_normal.png</file>
+    <file alias="field_crop.png">textures/field_crop.png</file>
+    <file alias="field_crop_normal.png">textures/field_crop_normal.png</file>
+    <file alias="forest_floor.png">textures/forest_floor.png</file>
+    <file alias="forest_floor_normal.png">textures/forest_floor_normal.png</file>
+    <file alias="rock_cliff.png">textures/rock_cliff.png</file>
+    <file alias="rock_cliff_normal.png">textures/rock_cliff_normal.png</file>
+    <file alias="building_facade.png">textures/building_facade.png</file>
+    <file alias="building_roof.png">textures/building_roof.png</file>
+    <file alias="building_roof_normal.png">textures/building_roof_normal.png</file>
+    <file alias="building_roof_slate.png">textures/building_roof_slate.png</file>
+    <file alias="building_roof_slate_normal.png">textures/building_roof_slate_normal.png</file>
+    <file alias="water_surface.png">textures/water_surface.png</file>
+    <file alias="tree_bark.png">textures/tree_bark.png</file>
+    <file alias="tree_bark_normal.png">textures/tree_bark_normal.png</file>
+    <file alias="foliage_conifer.png">textures/foliage_conifer.png</file>
+    <file alias="foliage_broadleaf.png">textures/foliage_broadleaf.png</file>
   </qresource>
 </RCC>

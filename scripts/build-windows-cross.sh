@@ -229,6 +229,13 @@ if [[ "${SKIP_TESTS}" == true ]]; then
   BUILD_TESTING_FLAG="OFF"
 fi
 
+# On WSL/Windows bind mounts, FetchContent repositories cloned into /build can
+# appear owned by the host UID rather than the container user.
+if command -v git >/dev/null 2>&1; then
+  git config --global --add safe.directory "${CMAKE_BUILD_DIR}/_deps/kinetiqo_zlib-src"
+  git config --global --add safe.directory "${CMAKE_BUILD_DIR}/_deps/kinetiqo_libtiff-src"
+fi
+
 echo "[INFO] Configuring CMake (Ninja + clang-cl + xwin)..."
 cmake -S "${WORKSPACE_DIR}" -B "${CMAKE_BUILD_DIR}" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE=/opt/windows-cross/windows-x64-clang-cl.cmake \
