@@ -26,6 +26,8 @@ permissions:
 env:
   DOCKER_REPO: kinetiqo/trainer-builder-multiplatform
 
+# Branch 3d publishes the verified multi-architecture builder before application builds consume it.
+
 jobs:
   builder_version:
     name: Resolve builder tag
