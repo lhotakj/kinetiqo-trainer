@@ -108,7 +108,7 @@ jobs:
           fi
 
   publish:
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/win-build' || github.event_name == 'workflow_dispatch') && needs.publish_credentials.outputs.configured == 'true'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/win-build' || github.ref == 'refs/heads/3d' || github.event_name == 'workflow_dispatch') && needs.publish_credentials.outputs.configured == 'true'
     needs: [builder_version, verify, publish_credentials]
     runs-on: ubuntu-latest
     steps:
